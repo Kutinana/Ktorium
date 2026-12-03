@@ -1,0 +1,131 @@
+// title: Scarborough Fair
+@defaultLang: ja
+@speaker ktr: zh=珂朵莉 | en=Chtholly | ja=クトリ
+  .portrait(kutori, left)
+@speaker wil: zh=威廉 | en=William | ja=ヴィレム
+  .portrait(william, right)
+
+// Web Reader 的 music.position 来自这一个 BGM 播放器的实际播放头（秒）。
+// 暂停、seek 与加载状态跟随播放器；clock 声明本身不播放音乐。
+#.playBgm("Scarborough Fair.mp3", volume=0.5).clock(name="scarborough", source="music.position")
+#.track(source="ScarboroughLyrics", name="scarboroughLyrics")
+#.wait(seconds=5).next
+
+ktr:「いつまでも一緒にいるよ」と誓った
+  @en: We vowed to be together forever.
+  @zh: 我曾许下誓言，与他相伴终生
+  
+ktr:誓えたことが幸せだった
+  @en: And that vow brought me happiness.
+  @zh: 正是这份誓言，让我十分欢喜
+
+wil:「いつまでも一緒にいるよ」と誓った
+  @en: We vowed to be together forever.
+  @zh: 我曾许下誓言，与她携手同行
+
+wil:誓えたことが安らぎだった
+  @en: And that vow gave me peace.
+  @zh: 正是这份誓言，让我不再迷惘
+
+ktr:この人のことが　好きだなと思った
+  @en: I realized how much I love him.
+  @zh: 我曾始终坚信，自己倾心于他
+
+wil:こいつのことが　大切だと思った
+  @en: I realized how much she meant to me.
+  @zh: 我曾始终坚信，自己珍视于她
+
+ktr:思えたことが　幸せだった
+  @en: And that realization brought me happiness.
+  @zh: 正是这份坚信，让我无比雀跃
+
+wil:思えたことが　喜びだった
+  @en: And that realization gave me joy.
+  @zh: 正是这份坚信，让我异常欣喜
+
+ktr:「幸せにしてやるよ」と　言ってもらえた
+  @en: He told me he would make me happy.
+  @zh: 他曾向我诉说，定会让我幸福
+
+wil:「幸せにしてやる」と　言ってやれた
+  @en: I told her I would make her happy.
+  @zh: 我曾向她诉说，定会让她幸福
+
+ktr:言ってもらえたことが　幸せだった
+  @en: And those words brought me happiness.
+  @zh: 正是这份诉说，让我万分欣慰
+
+wil:言えたことで　満たされていた
+  @en: And those words gave me satisfaction.
+  @zh: 正是这份诉说，让我无比满足
+
+ktr:こんなにもたくさんの幸せを　あの人に分けてもらった
+  @en: He brought an increadible amount of happiness and joy into my life.
+  @zh: 他所给予我的，是数不尽的幸福
+
+wil:こんなにも色々なものを　こいつから受け取っていた
+  @en: She gave me so many things I never thought I'd have.
+  @zh: 她所给予我的，是数不尽的色彩
+
+wil:なのに　俺は…
+  @en: But I...
+  @zh: 但是，我却…
+
+ktr:だから　きっと…
+  @en: Which is why I can say for certain,
+  @zh: 所以，我相信…
+
+ktr:今の私は　誰が何と言おうと
+  @en: and no one can convince me otherwise,
+  @zh: 此刻的我，无论他人如何言说
+
+ktr:世界一　幸せな女の子だ
+  @en: that I am the happiest girl in the world right now.
+  @zh: 都一定是世上最幸福的女孩
+
+#.setBgmVolume(1, seconds=1.5).next
+
+// 等待歌词头执行结束；不依赖玩家阅读对白的速度。
+#.awaitTrack(name="scarboroughLyrics")
+
+=== ScarboroughLyrics ===
+  // 歌词按录音的歌词文件对时，跟随 BGM 播放头出现；间奏前用 duration 让歌词按时消失。
+  : スカボローの市へ行くのですか？ .at(value=14.87, clock="scarborough")
+    @en: Are you going to Scarborough Fair?
+    @zh: 你要去斯卡伯勒集市吗？
+  : パセリ、セージ、ローズマリー、タイム。 .at(value=22.31, clock="scarborough")
+    @en: Parsley, sage, rosemary and thyme.
+    @zh: 欧芹、鼠尾草、迷迭香与百里香。
+  : そこに暮らすあの人に、よろしく伝えてください。 .at(value=29.77, clock="scarborough")
+    @en: Remember me to one who lives there.
+    @zh: 请代我问候住在那里的人。
+  : かつて心から愛した人なのです。 .at(value=37.31, clock="scarborough").duration(seconds=7.14)
+    @en: He once was a true love of mine.
+    @zh: 他曾是我真心爱过的人。
+  : 麻のシャツを作ってと、あの人に伝えて。 .at(value=47.33, clock="scarborough")
+    @en: Tell him to make me a cambric shirt,
+    @zh: 请他为我缝一件麻布衬衫，
+  : パセリ、セージ、ローズマリー、タイム。 .at(value=54.8, clock="scarborough")
+    @en: Parsley, sage, rosemary and thyme.
+    @zh: 欧芹、鼠尾草、迷迭香与百里香。
+  : 縫い目も針の跡もないものを。 .at(value=64, clock="scarborough")
+    @en: Without no seams nor needlework.
+    @zh: 不留接缝，也不见针脚。
+  : そうすれば、あの人はわたしの真実の恋人。 .at(value=71.35, clock="scarborough").duration(seconds=7.19)
+    @en: Then he'll be a true love of mine.
+    @zh: 那他就会是我真心所爱的人。
+  : 一エーカーの土地を見つけてと、あの人に伝えて。 .at(value=107.38, clock="scarborough")
+    @en: Tell him to find me an acre of land,
+    @zh: 请他为我寻一亩土地，
+  : パセリ、セージ、ローズマリー、タイム。 .at(value=114.85, clock="scarborough")
+    @en: Parsley, sage, rosemary and thyme.
+    @zh: 欧芹、鼠尾草、迷迭香与百里香。
+  : 潮水と浜辺のあいだに。 .at(value=122.34, clock="scarborough")
+    @en: Between the salt water and the sea strand.
+    @zh: 就在咸咸的海水与海滩之间。
+  : そうすれば、あの人はわたしの真実の恋人。 .at(value=129.75, clock="scarborough")
+    @en: Then he'll be a true love of mine.
+    @zh: 那他就会是我真心所爱的人。
+  : スカボローの市へ行くのですか？ .at(value=138.39, clock="scarborough").duration(seconds=13)
+    @en: Are you going to Scarborough Fair?
+    @zh: 你要去斯卡伯勒集市吗？

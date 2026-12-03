@@ -1,0 +1,66 @@
+// title: 灯塔守夜
+@defaultLang: zh
+@speaker yue: zh=月岛 | ja=月島 | en=Tsukishima
+  .portrait(tsukishima, left)
+@speaker shiro: zh=白夜 | ja=白夜 | en=Byakuya
+  .portrait(byakuya, right)
+@speaker keeper: zh=守灯人 | ja=灯台守 | en=Keeper
+
+#.bg(lighthouse_night).playBgm("night_sea.mp3", volume=0.4)
+#.wait(seconds=2).next
+
+: 海风从塔顶的窗缝里钻进来，带着一股潮湿的盐味。
+  @ja: 塔の窓の隙間から、潮の匂いを含んだ海風が吹き込んでくる。
+  @en: The sea wind slipped through the cracks of the tower window, damp with salt.
+
+yue: 你又一个人守到这么晚。
+  @ja: また一人で、こんな遅くまで見張ってたの。
+  @en: You stayed up alone this late again.
+
+shiro: 灯不能灭。今晚有船要回来。 .portrait(byakuya_smile, right)
+  @ja: 灯りは消せないよ。今夜は帰ってくる船があるから。
+  @en: The light can't go out. A ship is coming back tonight.
+
+yue: 你怎么知道？海上什么都看不见。
+  @ja: どうしてわかるの？海の上は何も見えないのに。
+
+shiro: 因为它每年的今天都会回来。哪怕只有我一个人记得，它也会回来。
+  @ja: 毎年の今日、必ず帰ってくるから。覚えているのが私一人だけでも、きっと帰ってくる。
+  @en: Because it comes back on this day every year. Even if I'm the only one who remembers.
+  .wait(seconds=1)
+
+#.playSe("wave_crash.ogg").shake(0.3)
+
+: 一道浪拍上礁石，塔身轻轻震了一下。
+  @ja: 波が岩礁を打ち、塔がかすかに揺れた。
+
+keeper: 两位，下面的楼梯有点滑，要我把灯提上来吗？
+  @ja: お二人とも、下の階段は滑りやすい。灯りを持って上がろうか？
+
+#choice
+  * [@zh: "请他上来"]
+    [@ja: "上がってきてもらう"]
+    [@en: "Ask him to come up"]
+    yue: 麻烦您了，我们正好需要多一盏灯。
+      @ja: お願いします。ちょうど灯りがもう一つ欲しかったんです。
+    -> Watch
+
+  * [@zh: "说不用了"]
+    [@ja: "大丈夫だと言う"]
+    [@en: "Say there's no need"]
+    shiro: 不用了，我们马上就下去。
+      @ja: 大丈夫です。すぐに降りますから。
+    -> Watch
+
+=== Watch ===
+  : 远处，一点微光从雾里浮了出来。 .bg(lighthouse_fog)
+    @ja: 遠くで、小さな光が霧の中から浮かび上がった。
+
+  yue: ……那是船吗？
+    @ja: ……あれ、船？
+
+  shiro: 嗯。是它。 .portrait(byakuya_tears, right).wait(seconds=2)
+    @ja: うん。あの船だよ。
+
+  #.stopBgm(fade=3).wait(seconds=3).next
+
