@@ -1,0 +1,347 @@
+package main
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
+	"ktory-lab/motion"
+)
+
+type rectangleMotion struct {
+	left, top, right, bottom motion.Spring
+}
+
+func (r rectangleMotion) rect() ui.Rect {
+	return ui.Rect{X: float32(r.left.Value), Y: float32(r.top.Value),
+		W: float32(max(0, r.right.Value-r.left.Value)), H: float32(max(0, r.bottom.Value-r.top.Value))}
+}
+
+func springRectangle(r *rectangleMotion, target ui.Rect, dt time.Duration, instant bool) bool {
+	a := step(&r.left, float64(target.X), dt, motion.Selection, false, instant)
+	b := step(&r.top, float64(target.Y), dt, motion.Selection, false, instant)
+	c := step(&r.right, float64(target.X+target.W), dt, motion.Selection, false, instant)
+	d := step(&r.bottom, float64(target.Y+target.H), dt, motion.Selection, false, instant)
+	return a || b || c || d
+}
+
+func lessPosition(a ktory.Position, aRow *paperRow, b ktory.Position, bRow *paperRow) bool {
+	if aRow.order != bRow.order {
+		return aRow.order < bRow.order
+	}
+	if a.Field != b.Field {
+		return a.Field < b.Field
+	}
+	return a.Offset < b.Offset
+}
+
+func (p *paper) selectionRects(e *ktory.Editor) []ui.Rect {
+	begin, end := e.Anchor, e.Cursor
+	if begin == end {
+		return nil
+	}
+	first, last := p.byID[begin.Block], p.byID[end.Block]
+	if first == nil || last == nil {
+		return nil
+	}
+	if lessPosition(end, last, begin, first) {
+		begin, end, first, last = end, begin, last, first
+	}
+	var rectangles []ui.Rect
+	for _, row := range p.rows {
+		if row.exiting || row.rule || row.order < first.order || row.order > last.order {
+			continue
+		}
+		for _, text := range row.texts {
+			if text.field == ktory.StopField {
+				continue
+			}
+			lastField := text.field
+			if text.hasSuffix {
+				lastField = ktory.TagField
+			}
+			if row == first && begin.Field > lastField || row == last && end.Field < text.field {
+				continue
+			}
+			start, stop := 0, len(text.value)
+			if row == first {
+				if i, ok := text.index(begin); ok {
+					start = i
+				}
+			}
+			if row == last {
+				if i, ok := text.index(end); ok {
+					stop = i
+				}
+			}
+			if start >= stop {
+				continue
+			}
+			for _, r := range text.layout.SelectionRects(ui.TextInputRange{
+				Start: ui.UTF16Len(text.value[:start]), End: ui.UTF16Len(text.value[:stop]),
+			}) {
+				r.X += text.x
+				r.Y += row.y + text.y
+				rectangles = append(rectangles, r)
+			}
+		}
+		for _, chip := range row.chips {
+			if row == first && (begin.Field > chip.field || begin.Field == chip.field && begin.Offset > chip.offset) ||
+				row == last && (end.Field < chip.field || end.Field == chip.field && end.Offset <= chip.offset) {
+				continue
+			}
+			r := chip.box
+			r.Y += row.y
+			rectangles = append(rectangles, r)
+		}
+	}
+	return rectangles
+}
+
+func (p *paper) updateSelection(e *ktory.Editor, now time.Time, dt time.Duration) bool {
+	target := p.selectionRects(e)
+	if len(target) == 0 {
+		p.selection = nil
+		p.selectionStart = time.Time{}
+		return false
+	}
+	moving := false
+	if len(p.selection) == 0 {
+		p.selection = make([]rectangleMotion, len(target))
+		for i, r := range target {
+			springRectangle(&p.selection[i], r, 0, true)
+		}
+		p.selectionStart = now
+	} else if len(p.selection) != len(target) {
+		next := make([]rectangleMotion, len(target))
+		for i, to := range target {
+			closest := p.selection[0]
+			for _, r := range p.selection[1:] {
+				if abs(r.rect().Y-to.Y) < abs(closest.rect().Y-to.Y) {
+					closest = r
+				}
+			}
+			next[i] = closest
+		}
+		p.selection = next
+	}
+	for i, r := range target {
+		moving = springRectangle(&p.selection[i], r, dt, p.reduced || p.dragging) || moving
+	}
+	return moving || !p.reduced && !p.dragging && now.Sub(p.selectionStart) < motion.SelectionFade
+}
+
+type popupItem struct {
+	index    int
+	name, id shapedText
+}
+
+type popupState struct {
+	open          bool
+	from, opacity float64
+	since         time.Time
+	items         []popupItem
+	box           ui.Rect
+	highlight     motion.Spring
+}
+
+const popupHeight float32 = 26
+
+func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bool {
+	state := &p.popup
+	geom, haveCaret := p.caret(e.Cursor)
+	if p.composed != nil {
+		geom, haveCaret = p.preeditCaret(p.composition.Caret)
+	}
+	open := p.focused && haveCaret && e.Cursor.Field == ktory.SpeakerField && len(e.Candidates) > 0
+	if open != state.open {
+		state.open, state.from, state.since = open, state.opacity, now
+	}
+	duration, target := motion.SuggestionOut, float64(0)
+	if open {
+		duration, target = motion.SuggestionIn, 1
+	}
+	progress := motion.EaseOut(now.Sub(state.since), duration)
+	if p.reduced {
+		progress = 1
+	}
+	state.opacity = state.from + (target-state.from)*progress
+	moving := state.opacity != target
+	if !open {
+		return moving
+	}
+	const visible = 6
+	first := max(0, min(len(e.Candidates)-visible, e.Candidate-visible+1))
+	last := min(first+visible, len(e.Candidates))
+	state.items = state.items[:0]
+	width := float32(126)
+	for i, candidate := range e.Candidates[first:last] {
+		name := p.shape(e.Script.DisplayName(candidate.ID), styled(p.font, 15, popupHeight, 500), 0, ui.Start)
+		id := p.shape(candidate.ID, styled(p.font, 12, popupHeight, 400), 0, ui.Start)
+		width = max(width, name.width+id.width+36)
+		state.items = append(state.items, popupItem{index: first + i, name: name, id: id})
+	}
+	width = min(width, p.viewportWidth-24)
+	height := float32(len(state.items))*popupHeight + 10
+	x := min(max(12, geom.X-24), p.viewportWidth-width-12)
+	y := geom.Y + geom.H + 7
+	if y+height > p.viewportHeight-7 {
+		y = max(4, geom.Y-height-7)
+	}
+	state.box = ui.Rect{X: x, Y: y, W: width, H: height}
+	return step(&state.highlight, float64(max(0, e.Candidate-first))*float64(popupHeight),
+		dt, motion.Caret, false, p.reduced || now == state.since) || moving
+}
+
+func (p *paper) candidateAt(x, y float32) (int, bool) {
+	state := &p.popup
+	if !state.open || !contains(state.box, x, y) || y < state.box.Y+5 {
+		return 0, false
+	}
+	i := int((y - state.box.Y - 5) / popupHeight)
+	if i >= len(state.items) {
+		return 0, false
+	}
+	return state.items[i].index, true
+}
+
+func offsetRect(r ui.Rect, x, y float32) ui.Rect {
+	r.X += x
+	r.Y += y
+	return r
+}
+
+func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
+	if viewport.W <= 0 || viewport.H <= 0 {
+		return
+	}
+	out.Clip(viewport, 0, func() {
+		coord := viewport.Y - p.scrollY()
+		// Selection is behind the manuscript's letters and inline tags.
+		opacity := float32(motion.EaseOut(p.lastFrame.Sub(p.selectionStart), motion.SelectionFade))
+		if p.dragging || p.reduced {
+			opacity = 1
+		}
+		for _, rect := range p.selection {
+			box := offsetRect(rect.rect(), viewport.X, coord)
+			out.Fill(box, p.palette.selection.Alpha(opacity), 0)
+		}
+		for _, row := range p.rows {
+			y := coord + row.y
+			height := float32(row.heightSpring.Value)
+			if height <= 0 || y+height < viewport.Y || y > viewport.Y+viewport.H {
+				continue
+			}
+			opacity := float32(row.opacity.Value * row.dim.Value)
+			if row.highlight.Value > 0 {
+				box := ui.Rect{X: viewport.X + row.x, Y: y, W: row.right - row.x, H: height}
+				out.Fill(box, p.palette.speaker.Alpha(.10*opacity*float32(row.highlight.Value)), 3)
+			}
+			paintRow := func() {
+				if row.old != nil {
+					alpha := float32(row.swap.Value)
+					p.drawLayer(out, *row.old, viewport.X, y, opacity*(1-alpha), float32(row.widthSpring.Value), 1)
+					p.drawLayer(out, row.paperRowLayout, viewport.X, y, opacity*alpha, float32(row.widthSpring.Value), 1)
+				} else if row.oldName != nil {
+					alpha := float32(row.nameSwap.Value)
+					p.drawLayer(out, row.paperRowLayout, viewport.X, y, opacity, 0, alpha)
+					p.drawText(out, *row.oldName, viewport.X, y, opacity*(1-alpha))
+				} else {
+					p.drawLayer(out, row.paperRowLayout, viewport.X, y, opacity, 0, 1)
+				}
+			}
+			if height < row.height || row.exiting {
+				out.Clip(ui.Rect{X: viewport.X + row.x, Y: max(y, viewport.Y),
+					W: row.right - row.x, H: max(0, min(y+height, viewport.Y+viewport.H)-max(y, viewport.Y))}, 0, paintRow)
+			} else {
+				paintRow()
+			}
+		}
+		if p.placeholder.Value > 0 {
+			p.drawText(out, p.placeholderText, viewport.X, coord, float32(p.placeholder.Value))
+		}
+		if p.composed != nil {
+			t := *p.composed
+			y := coord + p.composeRow.y
+			out.Fill(ui.Rect{X: viewport.X + t.x, Y: y + t.y, W: t.room, H: t.height}, p.palette.paper, 0)
+			p.drawText(out, t, viewport.X, y, 1)
+		}
+		if p.caretVisible {
+			box := ui.Rect{X: viewport.X + float32(p.caretX.Value), Y: coord + float32(p.caretY.Value),
+				W: 2, H: float32(p.caretH.Value)}
+			out.Fill(box, p.palette.text.Alpha(p.caretAlpha), 0)
+		}
+		p.drawPopup(out, viewport)
+	})
+}
+
+func (p *paper) drawText(out *ui.Painter, text paperText, x, y, alpha float32) {
+	out.TextLayout(text.layout, x+text.x, y+text.y, text.color.Alpha(alpha))
+}
+
+func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animatedWidth, nameAlpha float32) {
+	if alpha <= 0 {
+		return
+	}
+	if r.rule {
+		out.Fill(ui.Rect{X: x + r.x, Y: y + 8, W: r.right - r.x, H: 1}, p.palette.rule.Alpha(alpha), 0)
+		return
+	}
+	if r.section && len(r.texts) > 0 {
+		label := r.texts[0]
+		left := x + label.x - 39
+		right := x + label.x + label.width + 11
+		linesY := y + 28 + 12
+		out.Fill(ui.Rect{X: left, Y: linesY, W: 28, H: 1}, p.palette.rule.Alpha(alpha), 0)
+		out.Fill(ui.Rect{X: right, Y: linesY, W: 28, H: 1}, p.palette.rule.Alpha(alpha), 0)
+	}
+	for _, text := range r.texts {
+		if text.x < r.body {
+			a := alpha
+			if text.field == ktory.SpeakerField {
+				a *= nameAlpha
+			}
+			p.drawText(out, text, x, y, a)
+		}
+	}
+	body := func() {
+		for _, text := range r.texts {
+			if text.x >= r.body {
+				p.drawText(out, text, x, y, alpha)
+			}
+		}
+		for _, chip := range r.chips {
+			box := offsetRect(chip.box, x, y)
+			out.Fill(box, chip.ink.fill.Alpha(alpha), 5)
+			out.TextLayout(chip.label.layout, box.X+(box.W-chip.label.width)/2,
+				box.Y+(box.H-chip.label.height)/2, chip.ink.text.Alpha(alpha))
+		}
+	}
+	if animatedWidth > 0 && animatedWidth < r.contentWidth() {
+		// Vary the width of the reveal without stretching manuscript
+		// glyphs, which must keep their usual advance while the edit moves.
+		out.Clip(ui.Rect{X: x + r.body, Y: y, W: animatedWidth, H: r.height}, 0, body)
+	} else {
+		body()
+	}
+}
+
+func (p *paper) drawPopup(out *ui.Painter, viewport ui.Rect) {
+	state := p.popup
+	alpha := float32(state.opacity)
+	if alpha <= 0 || len(state.items) == 0 {
+		return
+	}
+	box := offsetRect(state.box, viewport.X, viewport.Y)
+	out.Fill(offsetRect(box, 0, 1), p.palette.text.Alpha(.20*alpha), 7)
+	out.Fill(box, p.palette.paper.Alpha(alpha), 7)
+	out.Clip(box, 7, func() {
+		highlight := ui.Rect{X: box.X + 4, Y: box.Y + 5 + float32(state.highlight.Value), W: box.W - 8, H: popupHeight}
+		out.Fill(highlight, p.palette.tint.Alpha(alpha), 4)
+		for i, item := range state.items {
+			y := box.Y + 5 + float32(i)*popupHeight
+			out.TextLayout(item.name.layout, box.X+12, y, p.palette.text.Alpha(alpha))
+			out.TextLayout(item.id.layout, box.X+box.W-item.id.width-12, y, p.palette.speaker.Alpha(.67*alpha))
+		}
+	})
+}

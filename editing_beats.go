@@ -1,0 +1,346 @@
+package ktory
+
+import (
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+type draftBeat struct {
+	id, at, atLine, depth, option, columns int
+	prefix, suffix, indent, separator      string
+	section                                string
+}
+
+func (e *Editor) lineIndent(index int) string {
+	line := e.Script.Lines[index]
+	return strings.TrimPrefix(e.Text[line.Start:line.ContentStart], "\ufeff")
+}
+
+func (e *Editor) eol(index int) string {
+	lines := e.Script.Lines
+	for distance := 0; distance < len(lines); distance++ {
+		for _, i := range []int{index - distance, index + distance} {
+			if i >= 0 && i < len(lines) && lines[i].Next > lines[i].End {
+				return e.Text[lines[i].End:lines[i].Next]
+			}
+		}
+	}
+	return "\n"
+}
+
+func (e *Editor) blankSpacing(index int) bool {
+	before := index - 1
+	after := e.structure.lastOwned[index] + 1
+	lines := e.Script.Lines
+	return before > 0 && lines[before].Kind == Blank ||
+		after < len(lines)-1 && lines[after].Kind == Blank
+}
+
+func (e *Editor) makeDraft(atLine int, indent string, depth, option int) *draftBeat {
+	lines := e.Script.Lines
+	eol := e.eol(atLine - 1)
+	d := &draftBeat{id: e.allocateID(), atLine: atLine, depth: depth, option: option, indent: indent, separator: e.defaultSeparator()}
+	for _, r := range indent {
+		if r == '\t' {
+			d.columns += 2 - d.columns%2
+		} else {
+			d.columns++
+		}
+	}
+	if atLine > 0 {
+		d.section = lines[atLine-1].Section
+	}
+	if atLine < len(lines) {
+		d.at = lines[atLine].Start
+		if d.at == 0 && strings.HasPrefix(e.Text, "\ufeff") {
+			d.at = len("\ufeff")
+		}
+		d.suffix = eol
+	} else {
+		d.at = len(e.Text)
+		if d.at > 0 && !strings.HasSuffix(e.Text, "\n") && !strings.HasSuffix(e.Text, "\r") &&
+			e.Text != "\ufeff" {
+			d.prefix = eol
+		}
+	}
+	e.draft = d
+	e.project()
+	e.place(Position{Block: d.id, Field: SpeakerField}, false)
+	return d
+}
+
+func (e *Editor) commitDraft(speaker, body string, discrete bool, at time.Time) {
+	d := e.draft
+	if d == nil {
+		return
+	}
+	e.record(0, at, !discrete)
+	e.materializeDraft(speaker, body, e.Cursor.Field)
+}
+
+func (e *Editor) materializeDraft(speaker, body string, field Field) {
+	d := e.draft
+	e.draft = nil
+	_, width := utf8.DecodeRuneInString(d.separator)
+	e.separators[d.id] = len(d.separator) - width
+	lead := len(d.prefix)
+	if d.at == len("\ufeff") && strings.HasPrefix(e.Text, "\ufeff") {
+		lead -= len("\ufeff")
+	}
+	e.apply(sourceEdit{start: d.at, end: d.at, text: d.prefix + d.indent + speaker + d.separator + body + d.suffix,
+		beforeLine: true, newID: d.id, newStart: d.at + lead})
+	offset := len(speaker)
+	if field == BodyField {
+		offset = len(body)
+	}
+	e.place(Position{Block: d.id, Field: field, Offset: offset}, false)
+}
+
+func (e *Editor) draftForBeat(block Block, before bool) {
+	index := block.LineIndex
+	at := e.structure.lastOwned[index] + 1
+	if before {
+		at = index
+	}
+	d := e.makeDraft(at, e.lineIndent(index), block.Depth, e.structure.optionAt[index])
+	if !e.blankSpacing(index) {
+		return
+	}
+	lines := e.Script.Lines
+	eol := e.eol(at - 1)
+	if before || at < len(lines) && lines[at].IsBeat() {
+		d.suffix += eol
+	}
+	if !before {
+		d.prefix += eol
+	}
+}
+
+func (e *Editor) splitBeat(block Block) {
+	body, _ := block.Cell(BodyField)
+	if e.Cursor.Offset == 0 && body.Start != body.End {
+		e.draftForBeat(block, true)
+		return
+	}
+	pos := body.Start + e.Cursor.Offset
+	if pos == body.End {
+		e.draftForBeat(block, false)
+		return
+	}
+	suffix := e.Text[pos:body.End]
+	e.record(0, time.Time{}, false)
+	e.keepSeparator(block)
+	e.apply(sourceEdit{start: pos, end: body.End})
+	block, _ = e.block(block.ID)
+	e.draftForBeat(block, false)
+	e.materializeDraft("", suffix, SpeakerField)
+}
+
+func (e *Editor) optionIndent(option choiceOption) string {
+	lineIndex := e.structure.groups[option.group].options[0]
+	for _, index := range e.structure.groups[option.group].options {
+		if e.structure.options[index].afterText == option.afterText {
+			lineIndex = index
+			break
+		}
+	}
+	indent := e.lineIndent(lineIndex)
+	for i := option.afterText + 1; i < option.end; i++ {
+		if e.Script.Lines[i].Kind == Blank {
+			continue
+		}
+		if e.Script.Lines[i].Indent > e.Script.Lines[lineIndex].Indent {
+			return e.lineIndent(i)
+		}
+		break
+	}
+	parentIndent := e.lineIndent(e.structure.groups[option.group].start)
+	if step, ok := strings.CutPrefix(indent, parentIndent); ok && step != "" {
+		return indent + step
+	}
+	return indent + "  "
+}
+
+func (e *Editor) atBranchEnd(d *draftBeat) bool {
+	option, exists := e.structure.options[d.option]
+	if !exists {
+		return false
+	}
+	for i := d.atLine; i < option.end; i++ {
+		if e.Script.Lines[i].Kind != Blank {
+			return false
+		}
+	}
+	return true
+}
+
+func (e *Editor) exitChoice() {
+	option := e.structure.options[e.draft.option]
+	group := e.structure.groups[option.group]
+	e.makeDraft(group.end, e.lineIndent(group.start), group.depth-1, e.structure.optionAt[group.start])
+}
+
+func (e *Editor) draftAfterStop(block Block, before bool) {
+	index := block.LineIndex
+	at := index + 1
+	if before {
+		at = index
+	}
+	indent := e.lineIndent(index)
+	if block.Kind == Section {
+		for i := index + 1; i < len(e.Script.Lines); i++ {
+			line := e.Script.Lines[i]
+			if line.Kind == Section {
+				break
+			}
+			if line.IsBeat() || line.Kind == Command || line.Kind == Jump {
+				indent = e.lineIndent(i)
+				break
+			}
+		}
+	}
+	e.makeDraft(at, indent, block.Depth, e.structure.optionAt[index])
+}
+
+func (e *Editor) pasteSource(block Block, raw string, from, to int) {
+	e.record(0, time.Time{}, false)
+	if block.Draft {
+		d := e.draft
+		e.draft = nil
+		e.apply(sourceEdit{start: d.at, end: d.at, text: d.prefix + raw + ensureLineBreak(raw, d.suffix), beforeLine: true})
+		e.place(e.positionAt(d.at+len(d.prefix)+len(raw), BodyField), false)
+		return
+	}
+	index := block.LineIndex
+	eol := e.eol(index)
+	tail := ""
+	if e.Cursor.Field == BodyField {
+		body, _ := block.Cell(BodyField)
+		pos := body.Start + from
+		tail = e.Text[body.Start+to : body.End]
+		if pos != body.End {
+			e.keepSeparator(block)
+			e.apply(sourceEdit{start: pos, end: body.End})
+		}
+	}
+	if e.Cursor.Field == OptionField {
+		cell, _ := block.Cell(OptionField)
+		if from != to {
+			e.apply(sourceEdit{start: cell.Start + from, end: cell.Start + to})
+		}
+		if option, ok := e.structure.options[index]; ok {
+			index = option.afterText
+		}
+	} else {
+		index = e.structure.lastOwned[index]
+	}
+	last := e.Script.Lines[index]
+	at := last.Next
+	prefix, suffix := "", ""
+	if last.Next == last.End {
+		prefix = eol
+	} else {
+		suffix = eol
+	}
+	if tail != "" {
+		end := suffix
+		suffix = ensureLineBreak(raw, eol) + e.lineIndent(block.LineIndex) + e.defaultSeparator() + tail + end
+	} else {
+		suffix = ensureLineBreak(raw, suffix)
+	}
+	e.apply(sourceEdit{start: at, end: at, text: prefix + raw + suffix, beforeLine: true})
+	e.place(e.positionAt(at+len(prefix)+len(raw)+len(suffix), BodyField), false)
+}
+
+func ensureLineBreak(raw, eol string) string {
+	if strings.HasSuffix(raw, "\n") || strings.HasSuffix(raw, "\r") {
+		return ""
+	}
+	return eol
+}
+
+func (e *Editor) stopNear(block Block, direction int, speaker bool) Position {
+	i := e.blockIndex[block.ID]
+	for i += direction; i >= 0 && i < len(e.Blocks); i += direction {
+		next := e.Blocks[i]
+		field := BodyField
+		if speaker {
+			field = SpeakerField
+		}
+		if _, ok := next.Cell(field); ok {
+			pos := Position{Block: next.ID, Field: field}
+			if direction < 0 && !speaker {
+				pos = e.atEnd(pos)
+			}
+			return pos
+		}
+		if _, ok := next.Cell(StopField); ok {
+			return Position{Block: next.ID, Field: StopField}
+		}
+		if !speaker && len(next.Fields) > 0 {
+			pos := Position{Block: next.ID, Field: next.Fields[0].Field}
+			if direction < 0 {
+				pos = e.atEnd(pos)
+			}
+			return pos
+		}
+	}
+	return e.Cursor
+}
+
+func (e *Editor) canMerge(left, right Block) bool {
+	if left.Draft || right.Draft || !left.Line.IsBeat() || !right.Line.IsBeat() ||
+		right.LineIndex <= left.LineIndex || right.Line.Speaker != "" ||
+		e.structure.protected[right.LineIndex] || e.structure.optionAt[left.LineIndex] != e.structure.optionAt[right.LineIndex] {
+		return false
+	}
+	for i := e.structure.lastOwned[left.LineIndex] + 1; i < right.LineIndex; i++ {
+		if e.Script.Lines[i].Kind != Blank {
+			return false
+		}
+	}
+	return true
+}
+
+func (e *Editor) joinBeats(left, right Block) bool {
+	a, _ := left.Cell(BodyField)
+	b, _ := right.Cell(BodyField)
+	text := e.Text[b.Start:b.End]
+	if !e.validBodyEdit(left, a.End, a.End, text) {
+		return false
+	}
+	e.record(0, time.Time{}, false)
+	e.keepSeparator(left)
+	removal := e.removeBeat(right)
+	last := e.Script.Lines[e.structure.lastOwned[left.LineIndex]]
+	if right.Line.Next == len(e.Text) && right.Line.Next == right.Line.End && left.LineIndex == e.structure.lastOwned[left.LineIndex] && len(left.Line.Tags) == 0 {
+		removal.start = last.End
+	} else {
+		removal.start = last.Next
+	}
+	e.apply(removal, sourceEdit{start: a.End, end: a.End, text: text})
+	e.SetCursor(Position{Block: left.ID, Field: BodyField, Offset: a.End - a.Start}, false)
+	e.markEmpty(left.ID)
+	return true
+}
+
+func (e *Editor) draftUndoTarget() Position {
+	index := e.blockIndex[e.draft.id]
+	for i := index - 1; i >= 0; i-- {
+		block := e.Blocks[i]
+		if len(block.Fields) != 0 {
+			return e.atEnd(Position{Block: block.ID, Field: block.Fields[len(block.Fields)-1].Field})
+		}
+	}
+	for i := index + 1; i < len(e.Blocks); i++ {
+		block := e.Blocks[i]
+		if cell, ok := block.Cell(BodyField); ok {
+			return Position{Block: block.ID, Field: cell.Field}
+		}
+		if len(block.Fields) != 0 {
+			return Position{Block: block.ID, Field: block.Fields[0].Field}
+		}
+	}
+	return Position{}
+}

@@ -161,7 +161,7 @@ func TestSampleBeatRangesAndTags(t *testing.T) {
 func TestClassifierMixedNewlinesAndUnfinishedText(t *testing.T) {
 	text := "\ufeff@tagCheck: on\r\n@speaker id: zh=中文 | ja=日本語\n" +
 		"id：一 : 二 .test(\"a.)\", nested(1)).next \t\r\n" +
-		"\t@zh-Hans: 译\n：三\n+ 四\n  => Home\n" +
+		"\t@zh-Hans: 译\r：三\n+ 四\n  => Home\n" +
 		"bot: 终点 .unclosed(\n用户 名: 普通文字\n"
 	script := Parse(text)
 	wantKinds := []Kind{Header, SpeakerDeclaration, Dialogue, Translation, Narration, Option, Jump, Dialogue, Unknown, Blank}
@@ -188,6 +188,9 @@ func TestClassifierMixedNewlinesAndUnfinishedText(t *testing.T) {
 	}
 	if line := script.Lines[3]; line.Language != "zh-Hans" || line.Owner != 2 {
 		t.Errorf("translation metadata = %v", line)
+	}
+	if line := script.Lines[3]; text[line.End:line.Next] != "\r" {
+		t.Errorf("standalone CR was not preserved: %q", text[line.End:line.Next])
 	}
 	if line := script.Lines[7]; len(line.Tags) != 0 || text[line.BodyStart:line.BodyEnd] != "终点 .unclosed(" {
 		t.Errorf("unfinished tag consumed: %v", line)

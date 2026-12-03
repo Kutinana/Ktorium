@@ -113,8 +113,6 @@ func (ed *editor) build(c *ui.Context, buf *Buffer, o options) ui.Element {
 		if ed.o.sharedScroll == nil {
 			ed.restoreScroll()
 			ed.doReveal()
-			ed.stepScroll(c)
-			ed.placeHeldCaret()
 		}
 	}
 	// Hovering: ask what the text under the resting pointer is. The

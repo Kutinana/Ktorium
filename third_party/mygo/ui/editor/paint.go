@@ -43,9 +43,6 @@ func (ed *editor) layout(w, h, scale float32) {
 	if ed.gutterW == 0 {
 		pad = 8
 	}
-	if ed.textInsets.set {
-		pad = ed.textInsets.left
-	}
 	ed.textX = ed.gutterW + pad
 	if ed.o.signs {
 		ed.textX += 2 * v.charWidth
@@ -73,11 +70,7 @@ func (ed *editor) layout(w, h, scale float32) {
 // it even without wrapping: view.wrapWidth is not updated in that mode.
 func (ed *editor) textWidth() float32 {
 	v := &ed.view
-	rightPad := float32(4)
-	if ed.textInsets.set {
-		rightPad = ed.textInsets.right
-	}
-	w := ed.laidW - ed.textX - ed.trackWidth() - rightPad
+	w := ed.laidW - ed.textX - ed.trackWidth() - 4
 	if ed.o.wrapColumn > 0 {
 		w = min(w, float32(ed.o.wrapColumn)*v.charWidth)
 	}
@@ -104,9 +97,6 @@ func (ed *editor) paint(p *ui.Painter, r ui.Rect) {
 	if ed.blinkAgain {
 		ed.blinkStart, ed.blinkAgain = ed.frameNow, false
 	}
-	if ed.typingAgain {
-		ed.typedAt, ed.typingAgain = ed.frameNow, false
-	}
 	ed.r = r
 	ed.measureBlocks()
 	ed.layout(r.W, r.H, p.Scale())
@@ -126,8 +116,6 @@ func (ed *editor) paint(p *ui.Painter, r ui.Rect) {
 	if ed.o.sharedScroll == nil {
 		ed.restoreScroll()
 		ed.doReveal()
-		ed.placeHeldCaret()
-		ed.holdCaret = false
 	}
 	if ed.autoscroll() {
 		p.AnimationFrame()
@@ -175,18 +163,12 @@ func (ed *editor) paint(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, ct.Background, 0)
 	}
 	ed.prepare(&f)
-	ed.caretAlpha = 1
 	if ed.o.cursorShape != CursorNone {
 		if ed.focused {
-			if ed.o.softCaret && ed.o.cursorShape == CursorBar {
-				ed.caretAlpha = ed.softCaretFrame(p)
-				f.caretsOn = ed.caretAlpha > 0
-			} else {
-				phase := ed.frameNow.Sub(ed.blinkStart)
-				f.caretsOn = (phase/blinkInterval)%2 == 0 || ed.gesture.active
-				if !ed.gesture.active {
-					p.After(blinkInterval - phase%blinkInterval)
-				}
+			phase := ed.frameNow.Sub(ed.blinkStart)
+			f.caretsOn = (phase/blinkInterval)%2 == 0 || ed.gesture.active
+			if !ed.gesture.active {
+				p.After(blinkInterval - phase%blinkInterval)
 			}
 		} else if ed.o.cursorShape == CursorBlock {
 			// Outlined, not blinking, as Vim's and Zed's blocks without the
@@ -328,14 +310,7 @@ func (ed *editor) paintLines(p *ui.Painter, r ui.Rect, f *frame) {
 		if h.isHidden(line) {
 			continue
 		}
-		g := h.geometry(line)
-		if h.linePresentation(line).Collapse > 0 {
-			p.Clip(ui.Rect{X: r.X, Y: r.Y + float32(g.rows-ed.scrollY), W: r.W, H: float32(g.below - g.rows)}, 0, func() {
-				ed.paintLine(p, r, f, line, g)
-			})
-		} else {
-			ed.paintLine(p, r, f, line, g)
-		}
+		ed.paintLine(p, r, f, line, h.geometry(line))
 	}
 }
 
@@ -446,7 +421,6 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 		}
 	}
 	v.colorsOf(l, &f.colors)
-	opacity := 1 - v.heights.linePresentation(line).Fade
 	for ri := range l.rows {
 		row := &l.rows[ri]
 		y := r.Y + float32(g.rows-ed.scrollY) + float32(ri)*lh
@@ -554,15 +528,6 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			}
 			ed.ruleRange(p, f, l, row, ox, y, da, dz, c)
 		}
-		if opacity < 1 {
-			override := link
-			link = func(d int, color ui.Color) ui.Color {
-				if override != nil {
-					color = override(d, color)
-				}
-				return color.Alpha(opacity)
-			}
-		}
 		v.paintRow(p, l, row, ox, y, &f.colors, link)
 		ed.paintWhitespace(p, f, l, row, ox, y)
 		ed.paintMarked(p, f, l, row, ox, y)
@@ -615,9 +580,6 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 // stand-ins. The cell stays full-height for IME anchors and reveal.
 func (ed *editor) paintCaret(p *ui.Painter, cell ui.Rect) {
 	color := ed.theme.Cursor
-	if ed.o.softCaret && ed.o.cursorShape == CursorBar {
-		color = color.Alpha(ed.caretAlpha)
-	}
 	switch ed.o.cursorShape {
 	case CursorNone:
 		return

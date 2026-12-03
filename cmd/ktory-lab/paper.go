@@ -1,0 +1,690 @@
+package main
+
+import (
+	"math"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
+	"ktory-lab/motion"
+)
+
+type paperRow struct {
+	paperRowLayout
+	order                                 int
+	y                                     float32
+	exiting                               bool
+	heightSpring, opacity, dim, highlight motion.Spring
+	// A row can retain the decorative layer after its editable geometry
+	// switches to raw source. Hit testing immediately uses the new layer.
+	old               *paperRowLayout
+	swap, widthSpring motion.Spring
+	oldName           *paperText
+	nameSwap          motion.Spring
+}
+
+type paperLayoutKey struct {
+	source       string
+	mode         ktory.Mode
+	block, count int
+	cell         ktory.Field
+	typing, dark bool
+	width, left  float32
+}
+
+type paper struct {
+	layouts                                    map[textSpec]shapedText
+	font                                       ui.Font
+	palette                                    palette
+	rows                                       []*paperRow
+	byID                                       map[int]*paperRow
+	layoutKey                                  paperLayoutKey
+	ready                                      bool
+	left, width, viewportWidth, viewportHeight float32
+	limit                                      float64
+	lastFrame                                  time.Time
+	reduced, focused, focusMode, typewriter    bool
+
+	viewport               motion.Viewport
+	wheel                  motion.Wheel
+	edge                   motion.Spring
+	manual, wheelUntil     time.Time
+	manualTyping           bool
+	reveal                 bool
+	pin                    bool
+	pinY                   float32
+	lastCaretY             float32
+	lastCursor, lastAnchor ktory.Position
+
+	dragging                   bool
+	verticalX                  float32
+	verticalSet                bool
+	affinityPos                ktory.Position
+	affinity                   ui.TextAffinity
+	lastAction, enteredSpeaker time.Time
+	placeholder                motion.Spring
+	placeholderText            paperText
+
+	caretX, caretY, caretH motion.Spring
+	caretVisible           bool
+	caretAlpha             float32
+	selection              []rectangleMotion
+	selectionStart         time.Time
+	popup                  popupState
+	composed               *paperText
+	composition            paperPreedit
+	composeBase            int
+	composeRow             *paperRow
+	composeFrom            *ui.TextLayout
+	composeField           ktory.Field
+}
+
+func step(s *motion.Spring, target float64, dt, period time.Duration, opacity, instant bool) bool {
+	if instant {
+		s.Snap(target)
+		return false
+	}
+	s.Target = target
+	return s.Step(dt, period, opacity)
+}
+
+func (p *paper) userAction(at time.Time, typing bool) {
+	p.lastAction = at
+	p.reveal = true
+	p.pin = false
+	if typing {
+		p.manualTyping = true
+	}
+}
+
+func (p *paper) inputScroll(ev ui.InputEvent) {
+	if ev.DY == 0 {
+		return
+	}
+	p.pin = false
+	p.manual, p.manualTyping = ev.Time, false
+	p.viewport.Snap(p.viewport.Value)
+	delta := float64(ev.DY)
+	if ev.Precise || p.reduced {
+		p.wheel.Reset()
+		p.applyScroll(delta, false)
+		p.wheelUntil = ev.Time.Add(60 * time.Millisecond)
+		return
+	}
+	p.wheel.Add(delta)
+}
+
+func (p *paper) applyScroll(delta float64, wheel bool) {
+	if edge := p.edge.Value; edge*delta < 0 {
+		pulled := motion.Pull(edge, delta, motion.Band(float64(p.viewportHeight)), wheel)
+		p.edge.Snap(pulled)
+		delta -= pulled - edge
+	}
+	want := p.viewport.Value + delta
+	value := min(max(0, want), p.limit)
+	p.viewport.Snap(value)
+	if !p.reduced && want != value {
+		p.edge.Snap(motion.Pull(p.edge.Value, want-value, motion.Band(float64(p.viewportHeight)), wheel))
+	}
+}
+
+func (p *paper) scrollY() float32 {
+	return float32(p.viewport.Value + p.edge.Value)
+}
+
+func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, focus, typewriter, focused bool, preedit paperPreedit) {
+	now := c.Now()
+	dt := now.Sub(p.lastFrame)
+	lastFrame := p.lastFrame
+	if p.lastFrame.IsZero() {
+		dt = 0
+		p.lastAction = now
+	}
+	p.lastFrame = now
+	p.reduced = c.Preferences().ReduceMotion
+	focusChanged := p.focused != focused
+	p.focused = focused
+	p.viewportWidth, p.viewportHeight = width, height
+	p.width = max(0, min(920, width-64))
+	p.left = (width - p.width) / 2
+	if p.layouts == nil {
+		p.layouts = make(map[textSpec]shapedText)
+	}
+	dark := c.Theme().Dark
+	key := paperLayoutKey{e.Text, e.Mode, e.Cursor.Block, len(e.Blocks), e.Cursor.Field, e.SpeakerTyping, dark, p.width, p.left}
+	modeChanged := p.ready && key.mode != p.layoutKey.mode
+	if modeChanged {
+		if r, ok := p.caret(p.lastCursor); ok {
+			p.pin, p.pinY = true, r.Y+r.H/2
+		}
+	}
+	if !p.ready || p.layoutKey != key {
+		p.palette = colors(dark)
+		p.font = scriptFont(e.Script.Language)
+		p.reconcile(e, modeChanged)
+		p.layoutKey = key
+		dt = min(dt, time.Second/60)
+	}
+	if p.lastAction.After(lastFrame) || p.manual.After(lastFrame) || focus != p.focusMode || typewriter != p.typewriter {
+		dt = min(dt, time.Second/60)
+	}
+	p.focusMode, p.typewriter = focus, typewriter
+	moving, structural := p.placeRows(e, focus, typewriter, dt)
+	p.compose(e.Cursor, preedit)
+	geom, lineMid, haveCaret := p.documentGeometry(e.Cursor)
+	if p.composed != nil {
+		geom, lineMid, haveCaret = p.preeditDocument(p.composition.Caret)
+		// Preedit can wrap past the last committed line. Extend the
+		// scrollable area for the overlay without moving other rows.
+		tail := float32(8)
+		if typewriter {
+			tail = height / 2
+		}
+		bottom := p.composeRow.y + p.composed.y + p.composed.height + tail
+		p.limit = max(p.limit, float64(bottom-height))
+	}
+	caretY := geom.Y + geom.H/2
+	cursorChanged := e.Cursor != p.lastCursor
+	if cursorChanged || e.Anchor != p.lastAnchor || focused && focusChanged {
+		p.lastAction = now
+	}
+	if p.wheel.Active() {
+		p.applyScroll(p.wheel.Step(dt), true)
+		moving = moving || p.wheel.Active()
+	}
+	if p.edge.Value != 0 && !p.wheel.Active() {
+		switch {
+		case p.reduced:
+			p.edge.Snap(0)
+		case now.Before(p.wheelUntil):
+			c.After(p.wheelUntil.Sub(now))
+		default:
+			moving = step(&p.edge, 0, dt, motion.EdgeReturn, false, false) || moving
+		}
+	}
+
+	if haveCaret && p.pin {
+		p.viewport.Snap(min(p.limit, max(0, float64(caretY-p.pinY))))
+		p.pin = structural
+	} else if haveCaret && (cursorChanged || p.reveal || lineMid != p.lastCaretY || !p.ready) && !p.dragging {
+		allowed := p.manual.IsZero() || p.manualTyping && !now.Before(p.manual.Add(motion.ManualGrace))
+		if allowed || !typewriter && p.reveal {
+			p.reveal = false
+			target := p.viewport.Value
+			if typewriter {
+				target = float64(lineMid - height/2)
+			} else if y := float64(geom.Y); y < target+8 {
+				target = y - 8
+			} else if y := float64(geom.Y + geom.H); y > target+float64(height)-8 {
+				target = y - float64(height) + 8
+			}
+			target = min(p.limit, max(0, target))
+			if p.reduced || !p.ready {
+				p.viewport.Snap(target)
+			} else {
+				p.viewport.Retarget(target)
+			}
+		} else if p.manualTyping && now.Before(p.manual.Add(motion.ManualGrace)) {
+			p.reveal = true
+			c.After(p.manual.Add(motion.ManualGrace).Sub(now))
+		}
+	}
+	if p.reduced && p.viewport.Active() {
+		p.viewport.Step(motion.ViewportLimit)
+	}
+	moving = p.viewport.Step(dt) || moving
+	if p.viewport.Value > p.limit || p.viewport.Value < 0 {
+		p.viewport.Snap(min(p.limit, max(0, p.viewport.Value)))
+	}
+	p.lastCaretY = lineMid
+	moving = p.updateCaret(c, geom, now, dt, haveCaret && focused && geom.W != 0) || moving
+	moving = p.updatePlaceholder(c, e, now, dt) || moving
+	moving = p.updateSelection(e, now, dt) || moving
+	moving = p.updatePopup(e, now, dt) || moving
+	p.lastCursor, p.lastAnchor = e.Cursor, e.Anchor
+	p.ready = true
+	if moving {
+		c.AnimationFrame()
+	}
+}
+
+func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
+	fresh := make(map[int]*paperRow, len(e.Blocks))
+	owners := make(map[int]int, len(e.Blocks))
+	for _, block := range e.Blocks {
+		if !block.Rule && !block.Draft {
+			owners[block.LineIndex] = block.ID
+		}
+	}
+	list := make([]*paperRow, 0, len(e.Blocks))
+	layouts := make([]paperRowLayout, len(e.Blocks))
+	beatOwners := make(map[int]bool)
+	for i, block := range e.Blocks {
+		layouts[i] = p.block(e, block, owners)
+		if block.Line.IsBeat() || block.Draft {
+			beatOwners[block.ID] = true
+		}
+	}
+	for order, next := range layouts {
+		if order+1 < len(layouts) {
+			after := layouts[order+1]
+			if beatOwners[next.owner] && after.owner != next.owner &&
+				(after.kind == ktory.Dialogue || after.kind == ktory.Narration) {
+				next.height += beatSpacing
+			}
+		}
+		row := p.byID[next.id]
+		if row == nil {
+			row = &paperRow{paperRowLayout: next}
+			row.dim.Snap(1)
+			row.swap.Snap(1)
+			row.nameSwap.Snap(1)
+			if !p.ready || p.reduced {
+				row.heightSpring.Snap(float64(next.height))
+				row.opacity.Snap(1)
+			}
+		} else {
+			last := row.paperRowLayout
+			rawChange := last.raw != next.raw
+			if modeChanged || rawChange {
+				// Retain the old adornment, so losing focus or changing
+				// view cannot make the source view flash for a frame.
+				if row.old != nil {
+					row.swap.Value = 1 - row.swap.Value
+					row.swap.Velocity = -row.swap.Velocity
+				} else {
+					row.swap.Snap(0)
+					row.widthSpring.Snap(float64(last.contentWidth()))
+				}
+				row.old = &last
+			}
+			if !modeChanged && !rawChange && !row.exiting && row.heightSpring.Value == row.heightSpring.Target {
+				// Ordinary line wrapping is immediate. Structural height
+				// differences alone move the rows below a block.
+				row.heightSpring.Snap(float64(next.height))
+			}
+			if len(last.texts) > 0 && len(next.texts) > 0 {
+				before, after := last.texts[0], next.texts[0]
+				if before.field == ktory.SpeakerField && after.field == ktory.SpeakerField &&
+					!before.atomic && after.atomic && before.value != after.value {
+					row.oldName = &before
+					row.nameSwap.Snap(0)
+				}
+			}
+			row.paperRowLayout = next
+		}
+		row.exiting, row.order = false, order
+		fresh[row.id] = row
+		list = append(list, row)
+	}
+	// Keep an exiting row before its next surviving neighbour. It takes
+	// space until it collapses, but no longer participates in hit testing.
+	before := make(map[int][]*paperRow)
+	nextOrder := len(list)
+	for i := len(p.rows) - 1; i >= 0; i-- {
+		old := p.rows[i]
+		if current := fresh[old.id]; current != nil {
+			nextOrder = current.order
+		} else if !p.reduced {
+			old.exiting = true
+			before[nextOrder] = append(before[nextOrder], old)
+		}
+	}
+	rows := make([]*paperRow, 0, len(list)+len(before))
+	for i := 0; i <= len(list); i++ {
+		exiting := before[i]
+		for j := len(exiting) - 1; j >= 0; j-- {
+			rows = append(rows, exiting[j])
+		}
+		if i < len(list) {
+			rows = append(rows, list[i])
+		}
+	}
+	p.rows, p.byID = rows, fresh
+}
+
+func (r paperRowLayout) contentWidth() float32 {
+	width := float32(0)
+	for _, text := range r.texts {
+		if text.x >= r.body {
+			width = max(width, text.x-r.body+text.width)
+		}
+	}
+	for _, chip := range r.chips {
+		width = max(width, chip.box.X+chip.box.W-r.body)
+	}
+	return width
+}
+
+func (p *paper) placeRows(e *ktory.Editor, focus, typewriter bool, dt time.Duration) (moving, structural bool) {
+	top := float32(0)
+	if typewriter {
+		top = p.viewportHeight / 2
+	}
+	y := top
+	current := p.byID[e.Cursor.Block]
+	rows := p.rows[:0]
+	for _, row := range p.rows {
+		height, opacity := float64(row.height), float64(1)
+		period := motion.Layout
+		if row.exiting {
+			height, opacity, period = 0, 0, motion.Control
+		}
+		structural = step(&row.heightSpring, height, dt, motion.Layout, false, p.reduced) || structural
+		moving = step(&row.opacity, opacity, dt, period, true, p.reduced) || moving
+		if row.exiting && row.heightSpring.Value == 0 && row.opacity.Value == 0 {
+			continue
+		}
+		row.y = y
+		y += float32(max(0, row.heightSpring.Value))
+		dim := float64(1)
+		if focus && current != nil && row.owner != current.owner {
+			dim = .35
+		}
+		moving = step(&row.dim, dim, dt, motion.Control, true, p.reduced) || moving
+		highlight, phase := float64(0), motion.Control
+		if row.stop && current == row {
+			highlight, phase = 1, motion.Press
+		}
+		moving = step(&row.highlight, highlight, dt, phase, true, p.reduced) || moving
+		if row.old != nil {
+			moving = step(&row.widthSpring, float64(row.contentWidth()), dt, motion.Control, false, p.reduced) || moving
+			if step(&row.swap, 1, dt, motion.Control, true, p.reduced) {
+				moving = true
+			} else {
+				row.old = nil
+			}
+		}
+		if row.oldName != nil {
+			if step(&row.nameSwap, 1, dt, motion.Press, true, p.reduced) {
+				moving = true
+			} else {
+				row.oldName = nil
+			}
+		}
+		rows = append(rows, row)
+	}
+	p.rows = rows
+	if typewriter {
+		y += p.viewportHeight / 2
+	}
+	p.limit = float64(max(0, y-p.viewportHeight))
+	return moving || structural, structural
+}
+
+func (p *paper) updateCaret(c *ui.Context, geom ui.Rect, now time.Time, dt time.Duration, visible bool) bool {
+	instant := p.reduced || !p.caretVisible || p.dragging || p.composed != nil
+	p.caretVisible = visible
+	if !visible {
+		return false
+	}
+	x := step(&p.caretX, float64(geom.X), dt, motion.Caret, false, instant)
+	y := step(&p.caretY, float64(geom.Y), dt, motion.Caret, false, instant)
+	h := step(&p.caretH, float64(geom.H), dt, motion.Caret, false, instant)
+	caretY := float32(p.caretY.Value) - p.scrollY()
+	pastViewport := caretY < -100 || caretY > p.viewportHeight+100
+	if !pastViewport {
+		elapsed := now.Sub(p.lastAction)
+		p.caretAlpha = float32(motion.Breath(elapsed))
+		if elapsed < motion.BreathHold {
+			c.After(motion.BreathHold - elapsed)
+		} else {
+			c.After(motion.BreathFrame)
+		}
+	}
+	return x || y || h
+}
+
+func (p *paper) updatePlaceholder(c *ui.Context, e *ktory.Editor, now time.Time, dt time.Duration) bool {
+	row := p.byID[e.Cursor.Block]
+	empty := p.focused && row != nil && e.Cursor.Field == ktory.SpeakerField &&
+		len(row.texts) > 0 && row.texts[0].value == "" && p.composed == nil
+	if !empty {
+		p.enteredSpeaker = time.Time{}
+		p.placeholder.Snap(0)
+		return false
+	}
+	if p.enteredSpeaker.IsZero() || p.lastCursor.Block != e.Cursor.Block || p.lastCursor.Field != ktory.SpeakerField {
+		p.enteredSpeaker = now
+		p.placeholder.Snap(0)
+	}
+	wait := p.enteredSpeaker.Add(motion.PlaceholderDelay).Sub(now)
+	if wait > 0 {
+		c.After(wait)
+		return false
+	}
+	p.placeholderText = p.text("旁白", styled(p.font, 14, 34, 400), p.width*.22, row.x, row.y, ui.End,
+		p.palette.speaker.Alpha(.43), ktory.SpeakerField)
+	return step(&p.placeholder, 1, dt, motion.Control, true, p.reduced)
+}
+
+func (p *paper) documentGeometry(pos ktory.Position) (ui.Rect, float32, bool) {
+	row := p.byID[pos.Block]
+	if row == nil {
+		return ui.Rect{}, 0, false
+	}
+	for _, item := range row.texts {
+		if pos.Field == ktory.StopField {
+			break
+		}
+		if offset, ok := item.index(pos); ok {
+			r, mid := item.bound(offset, p.affinityFor(pos))
+			r.Y += row.y
+			return r, row.y + mid, true
+		}
+	}
+	if row.stop && pos.Field == ktory.StopField {
+		return ui.Rect{X: row.body, Y: row.y, H: row.height}, row.y + row.height/2, true
+	}
+	return ui.Rect{}, 0, false
+}
+
+func (p *paper) affinityFor(pos ktory.Position) ui.TextAffinity {
+	if pos == p.affinityPos {
+		return p.affinity
+	}
+	return ui.TextDownstream
+}
+
+func (p *paper) caret(pos ktory.Position) (ui.Rect, bool) {
+	r, _, ok := p.documentGeometry(pos)
+	r.Y -= p.scrollY()
+	return r, ok
+}
+
+func (p *paper) compose(pos ktory.Position, preedit paperPreedit) {
+	if preedit.Text == "" {
+		p.composed, p.composeRow, p.composeFrom = nil, nil, nil
+		return
+	}
+	row := p.byID[pos.Block]
+	if row == nil {
+		p.composed, p.composeRow, p.composeFrom = nil, nil, nil
+		return
+	}
+	for _, item := range row.texts {
+		start, ok := item.index(ktory.Position{Block: pos.Block, Field: pos.Field, Offset: preedit.Start})
+		if !ok {
+			continue
+		}
+		if p.composed != nil && p.composeFrom == item.layout && p.composeRow == row &&
+			p.composed.x == item.x && p.composed.y == item.y && p.composed.color == item.color && p.composition == preedit {
+			return
+		}
+		end, _ := item.index(ktory.Position{Block: pos.Block, Field: pos.Field, Offset: preedit.End})
+		start, end = min(start, end), max(start, end)
+		if item.atomic {
+			start, end = 0, len(item.value)
+		}
+		layout := ui.ShapeRichTextWith(
+			[]ui.Span{{Text: item.value[:start]}, {Text: preedit.Text, Underline: true}, {Text: item.value[end:]}},
+			item.font, ui.TextShape{Width: item.room, Align: alignmentFor(item.field)})
+		w, h := layout.Size()
+		item.value = item.value[:start] + preedit.Text + item.value[end:]
+		item.inlineObjects = false
+		p.composeFrom = item.layout
+		item.shapedText = shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
+		p.composed, p.composeRow, p.composeBase, p.composeField = &item, row, start, pos.Field
+		p.composition = preedit
+		return
+	}
+	p.composed, p.composeRow, p.composeFrom = nil, nil, nil
+}
+
+func alignmentFor(field ktory.Field) ui.Align {
+	if field == ktory.SpeakerField {
+		return ui.End
+	}
+	return ui.Start
+}
+
+func (p *paper) preeditDocument(offset int) (ui.Rect, float32, bool) {
+	if p.composed == nil {
+		return ui.Rect{}, 0, false
+	}
+	r, mid := p.composed.bound(p.composeBase+max(0, min(offset, len(p.composition.Text))), ui.TextDownstream)
+	r.Y += p.composeRow.y
+	return r, p.composeRow.y + mid, true
+}
+
+func (p *paper) preeditCaret(offset int) (ui.Rect, bool) {
+	r, _, ok := p.preeditDocument(offset)
+	r.Y -= p.scrollY()
+	return r, ok
+}
+
+// preeditIndexAt returns a byte offset into the native client's full
+// composed cell, including the text before and after the marked part.
+func (p *paper) preeditIndexAt(x, y float32) (int, bool) {
+	if p.composed == nil {
+		return 0, false
+	}
+	t := p.composed
+	local := ui.Point{X: x - t.x, Y: y + p.scrollY() - p.composeRow.y - t.y}
+	if local.X < 0 || local.X > t.room || local.Y < 0 || local.Y >= t.height {
+		return 0, false
+	}
+	offset := ui.UTF16ByteOffset(t.value, t.layout.IndexAt(local))
+	if t.hasSuffix && p.composeField == ktory.TagField {
+		return max(0, offset-t.suffix), true
+	}
+	return offset + t.origin, true
+}
+
+func contains(r ui.Rect, x, y float32) bool {
+	return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
+}
+
+func (p *paper) hit(x, y float32) (ktory.Position, bool) {
+	y += p.scrollY()
+	var closest *paperRow
+	distance := float32(math.Inf(1))
+	for _, row := range p.rows {
+		if row.rule || row.exiting {
+			continue
+		}
+		if y >= row.y && y < row.y+float32(row.heightSpring.Value) {
+			return p.hitRow(row, ui.Point{X: x, Y: y - row.y})
+		}
+		d := min(abs(y-row.y), abs(y-row.y-float32(row.heightSpring.Value)))
+		if d < distance {
+			distance, closest = d, row
+		}
+	}
+	if closest != nil {
+		return p.hitRow(closest, ui.Point{X: x, Y: y - closest.y})
+	}
+	return ktory.Position{}, false
+}
+
+func abs(n float32) float32 {
+	return float32(math.Abs(float64(n)))
+}
+
+func (p *paper) hitRow(r *paperRow, point ui.Point) (ktory.Position, bool) {
+	if r.stop {
+		return ktory.Position{Block: r.id, Field: ktory.StopField}, true
+	}
+	for _, chip := range r.chips {
+		if contains(chip.box, point.X, point.Y) {
+			return ktory.Position{Block: r.id, Field: chip.field, Offset: chip.offset}, true
+		}
+	}
+	for _, text := range r.texts {
+		if text.field == ktory.StopField || text.field == ktory.SpeakerField && point.X >= r.body-paperGap/2 {
+			continue
+		}
+		return p.hitText(text, r.id, point), true
+	}
+	if len(r.chips) > 0 {
+		chip := r.chips[0]
+		return ktory.Position{Block: r.id, Field: chip.field, Offset: chip.offset}, true
+	}
+	return ktory.Position{}, false
+}
+
+func (p *paper) hitText(text paperText, id int, point ui.Point) ktory.Position {
+	pos, affinity := text.position(id, point)
+	p.affinityPos, p.affinity = pos, affinity
+	return pos
+}
+
+func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, bool) {
+	row := p.byID[pos.Block]
+	geom, _, ok := p.documentGeometry(pos)
+	if !ok || row == nil {
+		return ktory.Position{}, false
+	}
+	if !p.verticalSet {
+		p.verticalX, p.verticalSet = geom.X, true
+	}
+	x := p.verticalX
+	if pos.Field != ktory.SpeakerField && pos.Field != ktory.StopField {
+		for _, text := range row.texts {
+			offset, matches := text.index(pos)
+			if !matches {
+				continue
+			}
+			caret := text.layout.CaretAt(text.visualCaret(ui.UTF16Len(text.value[:offset]), p.affinityFor(pos)))
+			for i, line := range text.lines {
+				j := i + direction
+				if abs(line.Rect.Y-caret.Y) < .1 && j >= 0 && j < len(text.lines) {
+					next := text.lines[j]
+					if !text.inlineObjects || next.Start < ui.UTF16Len(text.value) {
+						return p.hitText(text, row.id, ui.Point{X: x, Y: text.y + next.Rect.Y + next.Rect.H/2}), true
+					}
+					break
+				}
+			}
+		}
+	}
+	start, end := 0, len(p.rows)
+	if direction < 0 {
+		start, end = end-1, -1
+	}
+	for i := start; i != end; i += direction {
+		candidate := p.rows[i]
+		if candidate.rule || candidate.exiting || direction*(candidate.order-row.order) <= 0 {
+			continue
+		}
+		if candidate.stop {
+			return ktory.Position{Block: candidate.id, Field: ktory.StopField}, true
+		}
+		for _, text := range candidate.texts {
+			if text.field == ktory.StopField || pos.Field == ktory.SpeakerField && text.field != ktory.SpeakerField ||
+				pos.Field != ktory.SpeakerField && text.field == ktory.SpeakerField {
+				continue
+			}
+			y := text.y
+			if direction < 0 {
+				y += text.height
+			}
+			return p.hitText(text, candidate.id, ui.Point{X: x, Y: y}), true
+		}
+		if pos.Field != ktory.SpeakerField && len(candidate.chips) > 0 {
+			chip := candidate.chips[0]
+			return ktory.Position{Block: candidate.id, Field: chip.field, Offset: chip.offset}, true
+		}
+	}
+	return ktory.Position{}, false
+}

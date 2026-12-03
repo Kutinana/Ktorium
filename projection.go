@@ -1,0 +1,341 @@
+package ktory
+
+import (
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+type Mode uint8
+
+const (
+	Writing Mode = iota
+	Performance
+)
+
+type Field uint8
+
+const (
+	SpeakerField Field = iota + 1
+	BodyField
+	TagField
+	RawField
+	OptionField
+	StopField
+)
+
+// Position indexes a projected field. Offset is measured in source bytes.
+// Block IDs survive edits to the block and insertions above it.
+type Position struct {
+	Block  int
+	Field  Field
+	Offset int
+}
+
+type Cell struct {
+	Field      Field
+	Start, End int
+	Text       string
+	Editable   bool
+}
+
+type Block struct {
+	ID         int
+	Kind       Kind
+	Line       Line
+	LineIndex  int
+	Depth      int
+	Rule       bool
+	Draft      bool
+	OptionLine int
+	Fields     []Cell
+}
+
+func (b Block) Cell(field Field) (Cell, bool) {
+	for _, cell := range b.Fields {
+		if cell.Field == field {
+			return cell, true
+		}
+	}
+	return Cell{}, false
+}
+
+type choiceGroup struct {
+	start, end, depth int
+	options           []int
+}
+
+type choiceOption struct {
+	group     int
+	textLine  int
+	textStart int
+	textEnd   int
+	afterText int
+	end       int
+}
+
+type structure struct {
+	groups    []choiceGroup
+	options   map[int]choiceOption
+	depth     []int
+	groupAt   []int
+	optionAt  []int
+	lastOwned []int
+	protected []bool
+}
+
+func isChoice(source string, line Line) bool {
+	return line.Kind == Command && strings.TrimSpace(source[line.BodyStart:line.End]) == "choice"
+}
+
+func buildStructure(source string, sc Script) structure {
+	lines := sc.Lines
+	s := structure{
+		options: make(map[int]choiceOption), depth: make([]int, len(lines)),
+		groupAt: make([]int, len(lines)), optionAt: make([]int, len(lines)),
+		lastOwned: make([]int, len(lines)), protected: make([]bool, len(lines)),
+	}
+	var stack []int
+	for i, line := range lines {
+		if line.Kind != Blank {
+			for len(stack) > 0 {
+				g := &s.groups[stack[len(stack)-1]]
+				if len(g.options) == 0 {
+					if line.Kind == Option && line.Indent >= lines[g.start].Indent {
+						break
+					}
+				} else {
+					indent := lines[g.options[len(g.options)-1]].Indent
+					if line.Indent > indent || line.Kind == Option && line.Indent == indent ||
+						line.Kind == OptionTranslation && line.Indent == indent {
+						break
+					}
+				}
+				g.end = i
+				stack = stack[:len(stack)-1]
+			}
+		}
+
+		s.groupAt[i], s.optionAt[i], s.lastOwned[i] = -1, -1, i
+		if len(stack) > 0 {
+			group := stack[len(stack)-1]
+			g := &s.groups[group]
+			s.groupAt[i], s.depth[i] = group, g.depth
+			if line.Kind == Option && (len(g.options) == 0 || line.Indent == lines[g.options[0]].Indent) {
+				g.options = append(g.options, i)
+			}
+			if len(g.options) > 0 {
+				s.optionAt[i] = g.options[len(g.options)-1]
+			}
+		}
+		if isChoice(source, line) {
+			group := len(s.groups)
+			stack = append(stack, group)
+			s.groups = append(s.groups, choiceGroup{start: i, end: len(lines), depth: len(stack)})
+		}
+
+		if line.Kind == Attachment || line.Kind == Translation {
+			owner := line.Owner
+			if owner >= 0 && lines[owner].IsBeat() {
+				s.protected[owner] = true
+				last := s.lastOwned[owner]
+				adjacent := true
+				for j := last + 1; j < i; j++ {
+					if lines[j].Kind != Blank {
+						adjacent = false
+						break
+					}
+				}
+				if adjacent {
+					s.lastOwned[owner] = i
+				}
+			}
+		}
+		if len(line.Tags) > 0 && line.IsBeat() {
+			s.protected[i] = true
+		}
+	}
+	for gi, g := range s.groups {
+		for oi, lineIndex := range g.options {
+			end := g.end
+			if oi+1 < len(g.options) {
+				end = g.options[oi+1]
+			}
+			s.options[lineIndex] = optionFields(sc, lineIndex, end, gi)
+		}
+	}
+	// Unfinished source can contain option rows without their group opener.
+	// An unmatched option still exposes only its default-language field.
+	for i, line := range lines {
+		if line.Kind != Option {
+			continue
+		}
+		if _, exists := s.options[i]; !exists {
+			s.options[i] = optionFields(sc, i, len(lines), -1)
+		}
+	}
+	return s
+}
+
+func optionFields(sc Script, index, end, group int) choiceOption {
+	line := sc.Lines[index]
+	option := choiceOption{group: group, textLine: -1, afterText: index, end: end}
+	if line.Language == "" || strings.EqualFold(line.Language, sc.Language) {
+		option.textLine, option.textStart, option.textEnd = index, line.BodyStart, line.BodyEnd
+	}
+	for i := index + 1; i < end; i++ {
+		line := sc.Lines[i]
+		if line.Kind == Blank {
+			continue
+		}
+		if line.Kind != OptionTranslation || line.Owner != index {
+			break
+		}
+		option.afterText = i
+		if option.textLine < 0 && strings.EqualFold(line.Language, sc.Language) {
+			option.textLine, option.textStart, option.textEnd = i, line.BodyStart, line.BodyEnd
+		}
+	}
+	return option
+}
+
+func (e *Editor) bodyBounds(index int) (start, end int) {
+	line := e.Script.Lines[index]
+	start, end = line.BodyStart, line.BodyEnd
+	colon := line.ContentStart + len(line.Speaker)
+	_, width := utf8.DecodeRuneInString(e.Text[colon:line.End])
+	colonEnd := colon + width
+	if n, ok := e.separators[e.ids[index]]; ok {
+		start = min(colonEnd+n, end)
+		if end == colonEnd && len(line.Tags) > 0 {
+			start = min(colonEnd+n, line.Tags[0].Start)
+			end = start
+		}
+	} else if end == colonEnd && len(line.Tags) > 0 {
+		// In an inherited tags-only line a single space is the tag separator.
+		// If there are multiple spaces, keep the first with the colon.
+		beginTags := line.Tags[0].Start
+		_, size := utf8.DecodeRuneInString(e.Text[colonEnd:beginTags])
+		if size < beginTags-colonEnd {
+			start, end = colonEnd+size, colonEnd+size
+		}
+	}
+	return start, end
+}
+
+func (e *Editor) cell(field Field, start, end int) Cell {
+	return Cell{Field: field, Start: start, End: end, Text: e.Text[start:end], Editable: true}
+}
+
+func (e *Editor) project() {
+	e.Blocks = e.Blocks[:0]
+	e.slots = e.slots[:0]
+	clear(e.blockIndex)
+	appendBlock := func(block Block) {
+		e.blockIndex[block.ID] = len(e.Blocks)
+		e.Blocks = append(e.Blocks, block)
+		for _, cell := range block.Fields {
+			e.slots = append(e.slots, Position{Block: block.ID, Field: cell.Field})
+		}
+	}
+	addDraft := func() {
+		d := e.draft
+		appendBlock(Block{ID: d.id, Kind: Narration, LineIndex: d.atLine, Depth: d.depth, Draft: true,
+			OptionLine: -1, Line: Line{Section: d.section, Indent: d.columns},
+			Fields: []Cell{
+				{Field: SpeakerField, Start: d.at, End: d.at, Editable: true},
+				{Field: BodyField, Start: d.at, End: d.at, Editable: true},
+			}})
+	}
+	addRules := func(lineIndex int) {
+		for gi := len(e.structure.groups) - 1; gi >= 0; gi-- {
+			g := e.structure.groups[gi]
+			if g.end == lineIndex {
+				appendBlock(Block{ID: -e.ids[g.start]*2 - 1, LineIndex: lineIndex, Depth: g.depth, Rule: true})
+			}
+		}
+	}
+	for i, line := range e.Script.Lines {
+		if e.Mode == Writing {
+			addRules(i)
+		}
+		if e.draft != nil && e.draft.atLine == i {
+			addDraft()
+		}
+		block := Block{ID: e.ids[i], Kind: line.Kind, Line: line, LineIndex: i, Depth: e.structure.depth[i], OptionLine: -1}
+		switch {
+		case line.IsBeat():
+			speaker := e.cell(SpeakerField, line.ContentStart, line.ContentStart+len(line.Speaker))
+			if !e.SpeakerTyping || e.Cursor.Block != block.ID || e.Cursor.Field != SpeakerField {
+				speaker.Text = e.Script.DisplayName(line.Speaker)
+			}
+			start, end := e.bodyBounds(i)
+			block.Fields = []Cell{speaker, e.cell(BodyField, start, end)}
+			if e.Mode == Performance && len(line.Tags) > 0 {
+				block.Fields = append(block.Fields, e.cell(TagField, end, line.End))
+			}
+		case e.Mode == Performance:
+			block.Depth = 0
+			block.Fields = []Cell{e.cell(RawField, line.Start, line.End)}
+		case isChoice(e.Text, line):
+			for _, g := range e.structure.groups {
+				if g.start == i {
+					appendBlock(Block{ID: -block.ID * 2, Kind: Command, Line: line, LineIndex: i, Depth: g.depth, Rule: true})
+					break
+				}
+			}
+			continue
+		case line.Kind == Option:
+			option := e.structure.options[i]
+			if option.group >= 0 {
+				g := e.structure.groups[option.group]
+				if len(g.options) > 0 && i != g.options[0] {
+					appendBlock(Block{ID: -block.ID * 2, Kind: Command, Line: line, LineIndex: i, Depth: g.depth, Rule: true})
+				}
+			}
+			block.OptionLine = option.textLine
+			if option.textLine >= 0 {
+				block.Fields = []Cell{e.cell(OptionField, option.textStart, option.textEnd)}
+			} else {
+				block.Fields = []Cell{{Field: StopField, Start: line.Start, End: line.End}}
+			}
+		case line.Kind == Command, line.Kind == Jump, line.Kind == Section:
+			block.Fields = []Cell{{Field: StopField, Start: line.Start, End: line.End}}
+		default:
+			continue
+		}
+		appendBlock(block)
+	}
+	if e.Mode == Writing {
+		addRules(len(e.Script.Lines))
+	}
+	if e.draft != nil && e.draft.atLine == len(e.Script.Lines) {
+		addDraft()
+	}
+}
+
+// WordCount counts only visible story text and the default-language options.
+func (e *Editor) WordCount() int {
+	count := e.Script.WordCount
+	for marker, option := range e.structure.options {
+		if marker == option.textLine {
+			continue
+		}
+		line := e.Script.Lines[marker]
+		count -= storyRunes(e.Text[line.BodyStart:line.BodyEnd])
+		if option.textLine >= 0 {
+			count += storyRunes(e.Text[option.textStart:option.textEnd])
+		}
+	}
+	return count
+}
+
+func storyRunes(value string) int {
+	count := 0
+	for _, r := range value {
+		if !unicode.IsSpace(r) {
+			count++
+		}
+	}
+	return count
+}

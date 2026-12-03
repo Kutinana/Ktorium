@@ -146,7 +146,6 @@ func (ed *editor) insert(text string) {
 		return
 	}
 	if ed.o.autoClose && utf8.RuneCountInString(text) == 1 && ed.autoPair(text) {
-		ed.noteTyping()
 		return
 	}
 	kind := editTyping
@@ -155,9 +154,6 @@ func (ed *editor) insert(text string) {
 	}
 	if ed.replaceEach(kind, false, func(int, sel) string { return text }) {
 		ed.outdentTyped(text)
-		if text != "" {
-			ed.noteTyping()
-		}
 	}
 	ed.afterTyping(text)
 }
@@ -418,24 +414,18 @@ func (ed *editor) undo(redo bool) bool {
 // whole line, which pastes above the line of a caret alone, as Zed and
 // VS Code do.
 func (ed *editor) copy(cut bool) {
-	snapshot := ed.view.buf.Snapshot()
-	if snapshot.Version() != ed.view.version {
-		ed.stale = true
-		return
-	}
-	r := &snapshot.t
+	r := &ed.view.text
 	var pieces []string
 	var whole []bool
 	var edits []Edit
 	for _, s := range ed.sels {
 		if s.empty() {
 			line := r.LineOf(s.head)
-			a, lineEnd := r.LineStart(line), r.LineEnd(line)
-			z := min(r.Len(), lineEnd+1)
-			t := snapshot.rawSlice(a, z)
+			a, z := r.LineStart(line), min(r.Len(), r.LineEnd(line)+1)
+			t := r.Slice(a, z)
 			from := a
-			if z == lineEnd {
-				t += ending(snapshot.ends.at(line - 1))
+			if !strings.HasSuffix(t, "\n") {
+				t += "\n"
 				// The last line has no newline of its own to take along, so
 				// a cut would leave an empty line (or, when it is empty,
 				// nothing at all): take the one before it instead.
@@ -447,7 +437,7 @@ func (ed *editor) copy(cut bool) {
 			edits = append(edits, Edit{Start: from, End: z})
 			continue
 		}
-		pieces, whole = append(pieces, snapshot.rawSlice(s.start(), s.end())), append(whole, false)
+		pieces, whole = append(pieces, r.Slice(s.start(), s.end())), append(whole, false)
 		edits = append(edits, Edit{Start: s.start(), End: s.end()})
 	}
 	var text strings.Builder
@@ -472,20 +462,21 @@ func (ed *editor) paste(text string, splitLines bool) {
 	if ed.o.readOnly || text == "" {
 		return
 	}
+	raw := text
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	r := &ed.view.text
 	pieces := []string{text}
 	whole := []bool{false}
 	clip := lastClip
-	sameClip := clip.text == text || clip.text == strings.ReplaceAll(text, "\r\n", "\n")
 	switch {
-	case sameClip && len(clip.pieces) == len(ed.sels):
+	case clip.text == text && len(clip.pieces) == len(ed.sels):
 		pieces, whole = clip.pieces, clip.lines
-	case sameClip && !slices.Contains(clip.lines, false):
+	case clip.text == text && !slices.Contains(clip.lines, false):
 		// Whole lines, from one caret or several: pasted as lines above
 		// each caret's, as Zed's.
 		whole = []bool{true}
 	case splitLines && len(ed.sels) > 1:
-		if trimmed := strings.TrimSuffix(lf(text), "\n"); strings.Count(trimmed, "\n")+1 == len(ed.sels) {
+		if trimmed := strings.TrimSuffix(lf(raw), "\n"); strings.Count(trimmed, "\n")+1 == len(ed.sels) {
 			lines := strings.Split(trimmed, "\n")
 			ed.replaceEach(editOther, false, func(i int, _ sel) string { return lines[i] })
 			return

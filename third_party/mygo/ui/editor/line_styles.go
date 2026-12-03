@@ -18,9 +18,6 @@ type LineStyle struct {
 	// LineHeight is the height of the line's rows as a multiple of its
 	// font's size, as State.LineHeight; 0 takes the editor's.
 	LineHeight float32
-	// FirstIndent and WrapIndent inset the first and subsequent visual
-	// rows, in DIPs. A zero WrapIndent keeps automatic indentation.
-	FirstIndent, WrapIndent float32
 }
 
 // appLineStyle is a style the app gave, with where its line starts, which
@@ -33,9 +30,8 @@ type appLineStyle struct {
 // lineStyleKey tells apart the views that lay out styled lines: one for
 // each font and line height.
 type lineStyleKey struct {
-	font                    ui.Font
-	height                  float32
-	firstIndent, wrapIndent float32
+	font   ui.Font
+	height float32
 }
 
 // setLineStyles styles the lines of styles, the last given for a line
@@ -124,13 +120,13 @@ func (v *view) styledView(s LineStyle) *view {
 	if height <= 0 {
 		height = v.lineHeight / v.font.Size
 	}
-	key := lineStyleKey{f, height, s.FirstIndent, s.WrapIndent}
+	key := lineStyleKey{f, height}
 	if v.styleViews == nil {
 		v.styleViews = map[lineStyleKey]*view{}
 	}
 	child := v.styleViews[key]
 	if child == nil {
-		child = &view{firstIndent: s.FirstIndent, continuationIndent: s.WrapIndent}
+		child = &view{}
 		v.styleViews[key] = child
 	}
 	child.styleGen = v.styleGen

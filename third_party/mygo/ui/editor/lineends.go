@@ -266,28 +266,3 @@ func writeText(t rope.Text, e lineEnds, w io.Writer) (int64, error) {
 	})
 	return n, err
 }
-
-// rawSlice restores the physical line endings in a selection whose offsets
-// refer to the buffer's LF-normalized representation.
-func (s Snapshot) rawSlice(start, end int) string {
-	text := s.t.Slice(start, end)
-	if s.ends.crlf == 0 && s.ends.cr == 0 {
-		return text
-	}
-	breaks := strings.Count(text, "\n")
-	if breaks == 0 {
-		return text
-	}
-	line := s.t.LineOf(start)
-	codes := s.ends.codes.Slice(line, line+breaks)
-	var out strings.Builder
-	out.Grow(len(text))
-	for i := range len(codes) {
-		var body string
-		body, text, _ = strings.Cut(text, "\n")
-		out.WriteString(body)
-		out.WriteString(ending(codes[i]))
-	}
-	out.WriteString(text)
-	return out.String()
-}

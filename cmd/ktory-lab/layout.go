@@ -1,19 +1,28 @@
 package main
 
 import (
+	"math"
 	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 	ktory "ktory-lab"
+)
+
+const (
+	paperFontSize float32 = 19
+	beatLine      float32 = 34
+	beatSpacing   float32 = 10
+	rhythmLine    float32 = 20
+	choiceIndent  float32 = 40
+	paperGap      float32 = 20
 )
 
 type ink struct{ fill, text ui.Color }
 type palette struct {
-	dark                                    bool
-	paper, text, speaker, muted, rule, tint ui.Color
-	tags                                    [5]ink
+	dark                                               bool
+	paper, text, speaker, muted, rule, tint, selection ui.Color
+	tags                                               [5]ink
 }
 
 func colors(dark bool) palette {
@@ -21,256 +30,379 @@ func colors(dark bool) palette {
 	var tagColors [5][2]string
 	if dark {
 		p.paper, p.text, p.speaker = ui.Hex("#1C1B19"), ui.Hex("#E6E1D8"), ui.Hex("#A39B8E")
-		p.muted, p.rule, p.tint = ui.Hex("#948D81"), ui.Hex("#393630"), ui.Hex("#322E28")
+		p.tint, p.selection = ui.Hex("#322E28"), ui.Hex("#A6BCDA").Alpha(.27)
 		tagColors = [5][2]string{{"#353D36", "#BDCEB6"}, {"#2F3945", "#B6C8E1"}, {"#45382A", "#DBC19E"}, {"#413749", "#D5BDE0"}, {"#3E3936", "#C5BAB1"}}
 	} else {
 		p.paper, p.text, p.speaker = ui.Hex("#F7F4EE"), ui.Hex("#2B2925"), ui.Hex("#6B645A")
-		p.muted, p.rule, p.tint = ui.Hex("#80776B"), ui.Hex("#E3DDD2"), ui.Hex("#EBE5D9")
+		p.tint, p.selection = ui.Hex("#EBE5D9"), ui.Hex("#718CAC").Alpha(.23)
 		tagColors = [5][2]string{{"#E2E9DC", "#455B43"}, {"#E1E9F1", "#3B5674"}, {"#F0E4D0", "#735431"}, {"#EBE2EF", "#624B73"}, {"#EAE4DF", "#665950"}}
 	}
+	p.muted, p.rule = p.speaker.Alpha(.78), p.text.Alpha(.12)
 	for i, pair := range tagColors {
 		p.tags[i] = ink{ui.Hex(pair[0]), ui.Hex(pair[1])}
 	}
 	return p
 }
 
-func (p palette) jump() ui.Color { return p.tags[ktory.Flow].text.Alpha(.8) }
-
 func scriptFont(language string) ui.Font {
 	family := "Noto Serif SC, Source Han Serif SC, Source Han Serif, Yu Mincho, SimSun, Songti SC, serif"
 	if strings.HasPrefix(strings.ToLower(language), "ja") {
 		family = "Noto Serif JP, Source Han Serif JP, Source Han Serif, Yu Mincho, SimSun, serif"
 	}
-	return ui.Font{Family: family, Lang: language, Size: 18, Weight: 400}
+	return ui.Font{Family: family, Lang: language, Size: paperFontSize, Weight: 400, LineHeight: beatLine / paperFontSize}
 }
 
-func (a *lab) layout(c *ui.Context, width float32, current int) {
-	progress := a.mode.value(a.now)
-	chips := progress > 0 || a.performance
-	editingLayout := width != a.layoutWidth || a.version != a.layoutVersion || chips != a.layoutChips
-	if editingLayout {
-		a.font = scriptFont(a.script.Language)
-		a.editor.Font = a.font
-		a.setProjection(c, width, chips)
-		a.layoutWidth, a.layoutVersion, a.layoutChips = width, a.version, chips
+type textSpec struct {
+	text  string
+	font  ui.Font
+	width float32
+	align ui.Align
+}
+
+type shapedText struct {
+	layout        *ui.TextLayout
+	lines         []ui.TextLine
+	width, height float32
+}
+
+type paperText struct {
+	shapedText
+	value      string
+	x, y, room float32
+	font       ui.Font
+	color      ui.Color
+	field      ktory.Field
+	// origin is the offset of the display substring inside its source cell.
+	// suffix is the byte position where an expanded inline tag cell starts.
+	origin, suffix int
+	hasSuffix      bool
+	inlineObjects  bool
+	atomic         bool
+	sourceLen      int
+}
+
+type paperChip struct {
+	label  shapedText
+	box    ui.Rect
+	ink    ink
+	field  ktory.Field
+	offset int
+}
+
+type paperRowLayout struct {
+	id, owner              int
+	kind                   ktory.Kind
+	x, right, body, height float32
+	texts                  []paperText
+	chips                  []paperChip
+	rule, section, stop    bool
+	raw                    bool
+}
+
+type paperPreedit struct {
+	Text       string
+	Start, End int
+	Caret      int
+}
+
+// italic is how option text is set (spec §4). CJK serif faces have no italic,
+// so the platform text engine slants the upright glyphs.
+func italic(font ui.Font) ui.Font {
+	font.Italic = true
+	return font
+}
+
+func styled(font ui.Font, size, line float32, weight int) ui.Font {
+	font.Size, font.LineHeight, font.Weight = size, line/size, weight
+	return font
+}
+
+func (p *paper) shape(value string, font ui.Font, width float32, align ui.Align) shapedText {
+	spec := textSpec{value, font, width, align}
+	if layout, ok := p.layouts[spec]; ok {
+		return layout
 	}
-	moving := a.mode.active(a.now)
-	collapse := 1 - progress
-	if c.Preferences().ReduceMotion {
-		// Expanding text needs its room before fading in, and collapsing
-		// text retains its room until it has faded away.
-		collapse = 0
-		if !chips {
-			collapse = 1
-		}
+	layout := ui.ShapeRichTextWith([]ui.Span{{Text: value}}, font, ui.TextShape{Width: width, Align: align})
+	w, h := layout.Size()
+	shape := shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
+	if len(p.layouts) > 2500 {
+		clear(p.layouts)
 	}
-	if len(a.focusMotion) != len(a.script.Lines) {
-		a.focusMotion = make([]transition, len(a.script.Lines))
-	}
-	owner := current
-	if attached := a.script.Lines[current].Owner; attached >= 0 {
-		owner = attached
-	}
-	a.presentation = a.presentation[:0]
-	for i, line := range a.script.Lines {
-		s := editor.LinePresentation{Line: i}
-		switch {
-		case line.IsBeat() || line.Kind == ktory.Option:
-			s.SpaceAfter = 10
-			if i+1 < len(a.script.Lines) && a.script.Lines[i+1].Owner == i && chips {
-				s.SpaceAfter = 10 * (1 - progress)
-			}
-		case line.Owner >= 0 && (i+1 == len(a.script.Lines) || a.script.Lines[i+1].Owner != line.Owner):
-			parent := a.script.Lines[line.Owner]
-			if parent.IsBeat() || parent.Kind == ktory.Option {
-				s.SpaceAfter = 10
-			}
-		}
-		if line.HiddenInWriting() {
-			s.Collapse, s.Fade = collapse, 1-progress
-		}
-		if line.Kind == ktory.Blank && i != current {
-			s.Collapse = 1
-		}
-		dim := float32(0)
-		if a.focus && i != owner && line.Owner != owner {
-			dim = .65
-		}
-		fade := &a.focusMotion[i]
-		fade.move(dim, a.now, focusDuration)
-		s.Fade = 1 - (1-s.Fade)*(1-fade.value(a.now))
-		moving = moving || fade.active(a.now)
-		if s.SpaceAfter > 0 || s.Collapse > 0 || s.Fade > 0 {
-			a.presentation = append(a.presentation, s)
-		}
-	}
-	a.editor.SetLinePresentation(a.presentation)
-	if a.pinned && (a.mode.active(a.now) || a.pinFinal) {
-		a.editor.HoldCaretY(a.pinY)
-		a.pinFinal = a.mode.active(a.now)
-	}
-	if moving {
-		c.AnimationFrame()
+	p.layouts[spec] = shape
+	return shape
+}
+
+func (p *paper) text(value string, font ui.Font, width, x, y float32, align ui.Align, color ui.Color, field ktory.Field) paperText {
+	return paperText{
+		shapedText: p.shape(value, font, width, align), value: value,
+		x: x, y: y, room: width, font: font, color: color, field: field, sourceLen: len(value),
 	}
 }
 
-func (a *lab) setProjection(c *ui.Context, width float32, chips bool) {
-	const gap, branch = float32(20), float32(20)
-	var replacements []editor.Replacement
-	var styles []editor.LineStyle
-	replace := func(r editor.Replacement) {
-		if r.End > r.Start {
-			replacements = append(replacements, r)
+func (t paperText) index(pos ktory.Position) (int, bool) {
+	switch {
+	case t.hasSuffix && pos.Field == ktory.TagField:
+		return t.suffix + min(max(pos.Offset, 0), len(t.value)-t.suffix), true
+	case pos.Field != t.field:
+		return 0, false
+	case t.atomic:
+		if pos.Offset == 0 && t.sourceLen > 0 {
+			return 0, true
+		}
+		return len(t.value), true
+	default:
+		end := len(t.value)
+		if t.hasSuffix {
+			end = t.suffix
+		}
+		return min(end, max(0, pos.Offset-t.origin)), true
+	}
+}
+
+func (t paperText) bound(byteOffset int, affinity ui.TextAffinity) (ui.Rect, float32) {
+	offset := ui.UTF16Len(t.value[:min(max(0, byteOffset), len(t.value))])
+	rect := t.layout.CaretAt(t.visualCaret(offset, affinity))
+	if t.field == ktory.SpeakerField && t.value == "" {
+		rect.X = t.room
+	}
+	h := t.font.Size * 25 / 19
+	for _, line := range t.lines {
+		if math.Abs(float64(line.Rect.Y-rect.Y)) < .1 {
+			return ui.Rect{X: t.x + rect.X, Y: t.y + line.Baseline - h*.78, W: 2, H: h},
+				t.y + line.Rect.Y + line.Rect.H/2
 		}
 	}
-	hide := func(start, end int) {
-		replace(editor.Replacement{Start: start, End: end})
+	return ui.Rect{X: t.x + rect.X, Y: t.y + rect.Y, W: 2, H: h}, t.y + rect.Y + rect.H/2
+}
+
+func (t paperText) visualCaret(offset int, affinity ui.TextAffinity) ui.TextCaretPosition {
+	if t.inlineObjects && offset == ui.UTF16Len(t.value) {
+		// At a soft boundary between prose and decoration, keep the
+		// editable body's endpoint with the prose.
+		affinity = ui.TextUpstream
 	}
-	for index, line := range a.script.Lines {
-		// Keep enough of the right-hand column to write in nested branches.
-		column := min(width*.22+gap+branch*float32(line.Depth), width*.65)
-		style := editor.LineStyle{Line: index, WrapIndent: column}
-		switch line.Kind {
-		case ktory.Dialogue, ktory.Narration, ktory.Option, ktory.Command:
-			label, size, weight := "", float32(18), 600
-			switch line.Kind {
-			case ktory.Dialogue:
-				label = a.script.DisplayName(line.Speaker)
-			case ktory.Option:
-				label, size, weight = "选项", 14, 500
-			case ktory.Command:
-				label, size, weight = "#", 15, 500
+	return ui.TextCaretPosition{Index: offset, Affinity: affinity}
+}
+
+func (t paperText) position(id int, point ui.Point) (ktory.Position, ui.TextAffinity) {
+	field := t.field
+	hit := t.layout.PositionAt(ui.Point{X: point.X - t.x, Y: point.Y - t.y})
+	offset := ui.UTF16ByteOffset(t.value, hit.Index)
+	switch {
+	case t.atomic:
+		if offset > 0 {
+			offset = t.sourceLen
+		}
+	case t.hasSuffix && offset > t.suffix:
+		field, offset = ktory.TagField, offset-t.suffix
+	default:
+		offset += t.origin
+	}
+	return ktory.Position{Block: id, Field: field, Offset: offset}, hit.Affinity
+}
+
+func lineSlice(e *ktory.Editor, start, end int) string {
+	if start < 0 || end < start || end > len(e.Text) {
+		return ""
+	}
+	return e.Text[start:end]
+}
+
+func (p *paper) ellipsize(value string, font ui.Font, width float32) string {
+	if p.shape(value, font, 0, ui.Start).width <= width {
+		return value
+	}
+	var offsets []int
+	for i := range value {
+		offsets = append(offsets, i)
+	}
+	keep := sort.Search(len(offsets), func(i int) bool {
+		return p.shape(value[:offsets[i]]+"…", font, 0, ui.Start).width > width
+	})
+	keep = max(0, min(keep-1, len(offsets)-1))
+	return value[:offsets[keep]] + "…"
+}
+
+func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int) paperRowLayout {
+	line := block.Line
+	owner := block.ID
+	if id, ok := owners[line.Owner]; ok && !block.Draft && !block.Rule {
+		owner = id
+	}
+	row := paperRowLayout{id: block.ID, owner: owner, kind: block.Kind, right: p.left + p.width}
+	width := p.width
+	depth := float32(block.Depth) * choiceIndent
+	if e.Mode == ktory.Performance {
+		// In the source view beats need their indentation as geometry while
+		// raw cells already include those same source characters.
+		depth = float32(line.Indent) * 9
+	}
+	row.x = p.left + min(depth, max(0, width*.78-paperGap-72))
+	row.body = row.x + width*.22 + paperGap
+	room := max(1, row.right-row.body)
+	if block.Rule {
+		row.rule, row.height = true, 17
+		return row
+	}
+	if block.Draft || line.IsBeat() {
+		return p.beat(e, block, row)
+	}
+	pal := p.palette
+	if e.Mode == ktory.Writing {
+		if opt, ok := block.Cell(ktory.OptionField); ok {
+			label := p.text(opt.Text, italic(styled(p.font, 19, 34, 400)), room, row.body, 0, ui.Start, pal.text, ktory.OptionField)
+			row.texts, row.height = []paperText{label}, max(beatLine, label.height)
+			return row
+		}
+		row.stop = true
+		switch block.Kind {
+		case ktory.Section:
+			font := styled(p.font, 14, 25, 500)
+			name := p.ellipsize(lineSlice(e, line.BodyStart, line.BodyEnd), font, max(1, width-88))
+			label := p.text(name, font, 0, 0, 28, ui.Start, pal.muted, ktory.StopField)
+			label.x = p.left + (width-label.width)/2
+			row.texts, row.height, row.section = []paperText{label}, 28+25+14, true
+			row.x = p.left
+		case ktory.Command:
+			names := make([]string, 0, len(line.Tags))
+			for _, tag := range line.Tags {
+				names = append(names, tag.Name)
 			}
-			start := line.BodyStart
-			replace(editor.Replacement{
-				Start: line.Start, End: start, Width: column, Label: label, CaretAtEnd: true,
-				Content: a.prefix(line.Start, label, size, weight, gap),
-			})
-			if line.Kind == ktory.Option {
-				hide(line.BodyEnd, line.End)
+			label := strings.Join(names, " · ")
+			if label == "" {
+				label = lineSlice(e, line.BodyStart, line.BodyEnd)
+			}
+			p.addHash(&row, rhythmLine)
+			font := styled(p.font, 12, 20, 400)
+			label = p.ellipsize(label, font, room)
+			row.texts = append(row.texts, p.text(label, font, 0, row.body, 0, ui.Start, pal.speaker.Alpha(.60), ktory.StopField))
+			row.height = rhythmLine
+		case ktory.Jump:
+			label := p.text("→ "+lineSlice(e, line.BodyStart, line.BodyEnd),
+				styled(p.font, 15, 27, 400), room, row.body, 0, ui.Start, pal.muted, ktory.StopField)
+			row.texts, row.height = []paperText{label}, max(float32(27), label.height)
+		default:
+			row.height = rhythmLine
+		}
+		return row
+	}
+
+	cell, _ := block.Cell(ktory.RawField)
+	active := e.Cursor.Block == block.ID
+	row.raw = active
+	if !active {
+		switch block.Kind {
+		case ktory.Command, ktory.Attachment:
+			if len(line.Tags) > 0 {
+				if block.Kind == ktory.Command {
+					p.addHash(&row, rhythmLine)
+				}
+				p.addChips(&row, e, line.Tags, nil, cell.Start, ktory.RawField)
+				return row
 			}
 		case ktory.Translation, ktory.OptionTranslation:
-			size := float32(14)
-			style.Font.Size, style.LineHeight = size, 1.65
-			code := strings.ToUpper(line.Language)
-			codeWidth, _ := c.MeasureText(0, ui.Span{Text: code, Size: 10, Weight: 600})
-			badge := codeWidth + 18
-			style.WrapIndent += badge
-			replace(editor.Replacement{
-				Start: line.Start, End: line.BodyStart, Width: column + badge, Label: code, CaretAtEnd: true,
-				Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-					e.Row().AlignItems(ui.Center).PaddingLeft(column).Children(func() {
-						ui.Text(c, code).FontSize(10).FontWeight(600).TextColor(a.palette.muted).
-							Padding(2, 4).Radius(4).Background(a.palette.tint)
-					})
-				},
-			})
-			hide(line.BodyEnd, line.End)
-		case ktory.Header, ktory.SpeakerDeclaration:
-			style.Font.Size, style.LineHeight = 13, 1.65
-			style.FirstIndent = column
-			hide(line.Start, line.ContentStart)
-		case ktory.Section:
-			style.Font.Size, style.LineHeight = 14, 2.2
-			name := a.source[line.BodyStart:line.BodyEnd]
-			nameWidth, _ := c.MeasureText(0, ui.Span{Text: "—  " + name + "  —", Font: a.font.Family, Size: 14})
-			style.FirstIndent = max(0, (width-nameWidth)/2)
-			style.WrapIndent = style.FirstIndent
-			replace(editor.Replacement{Start: line.Start, End: line.BodyStart, Text: "—  ", Color: a.palette.muted})
-			replace(editor.Replacement{Start: line.BodyEnd, End: line.End, Text: "  —", Color: a.palette.muted})
-		case ktory.Jump:
-			style.Font.Size, style.LineHeight = 15, 1.75
-			style.FirstIndent = column
-			replace(editor.Replacement{Start: line.Start, End: line.BodyStart, Text: "→  ", Color: a.palette.jump()})
-		case ktory.Attachment:
-			style.FirstIndent = column
-			hide(line.Start, line.ContentStart)
-		default:
-			style.FirstIndent = column
+			code := line.Language
+			font := styled(p.font, 11, 21, 600)
+			badge := p.shape(code, font, 0, ui.Start)
+			badgeW := badge.width + 12
+			row.chips = []paperChip{{label: badge, box: ui.Rect{X: row.body, Y: 2, W: badgeW, H: 20},
+				ink: ink{pal.tint, pal.muted}, field: ktory.RawField, offset: max(0, line.BodyStart-cell.Start)}}
+			label := p.text(lineSlice(e, line.BodyStart, line.BodyEnd),
+				styled(p.font, 14, 24, 400), max(1, room-badgeW-9), row.body+badgeW+9, 0, ui.Start, pal.muted, ktory.RawField)
+			label.origin = max(0, line.BodyStart-cell.Start)
+			row.texts, row.height = []paperText{label}, max(float32(24), label.height)
+			return row
 		}
-		if len(line.Tags) > 0 {
-			if line.IsBeat() && !chips {
-				hide(line.BodyEnd, line.End)
-			} else {
-				last := line.BodyStart
-				if line.IsBeat() {
-					last = line.BodyEnd
-				}
-				for _, tag := range line.Tags {
-					hide(last, tag.Start)
-					replacements = a.appendTag(c, replacements, tag, width-column, line.IsBeat())
-					last = tag.End
-				}
-				hide(last, line.End)
+	}
+
+	font, color := styled(p.font, 15, 27, 400), pal.text
+	if block.Kind == ktory.Header || block.Kind == ktory.SpeakerDeclaration {
+		font, color = styled(p.font, 13, 23, 400), pal.muted
+	}
+	if block.Kind == ktory.Blank {
+		font = styled(p.font, 15, 16, 400)
+	}
+	// The bytes in a raw cell include its indentation already.
+	row.x = p.left
+	row.body = row.x + width*.22 + paperGap
+	label := p.text(cell.Text, font, max(1, row.right-row.body), row.body, 0, ui.Start, color, ktory.RawField)
+	row.texts, row.height = []paperText{label}, max(font.Size*font.LineHeight, label.height)
+	return row
+}
+
+func (p *paper) addHash(row *paperRowLayout, height float32) {
+	hash := p.text("#", styled(p.font, 12, height, 500), p.width*.22, row.x, 0, ui.End,
+		p.palette.speaker.Alpha(.48), ktory.StopField)
+	row.texts = append(row.texts, hash)
+}
+
+func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) paperRowLayout {
+	room := max(1, row.right-row.body)
+	speaker, _ := block.Cell(ktory.SpeakerField)
+	body, _ := block.Cell(ktory.BodyField)
+	typing := e.SpeakerTyping && e.Cursor.Block == block.ID && e.Cursor.Field == ktory.SpeakerField
+	name := p.text(speaker.Text, styled(p.font, 19, 34, 600), p.width*.22, row.x, 0, ui.End,
+		p.palette.speaker, ktory.SpeakerField)
+	name.atomic, name.sourceLen = !typing, max(0, speaker.End-speaker.Start)
+	row.texts = append(row.texts, name)
+	label := p.text(body.Text, p.font, room, row.body, 0, ui.Start, p.palette.text, ktory.BodyField)
+	row.height = max(beatLine, name.height, label.height)
+	if e.Mode == ktory.Performance {
+		if tags, ok := block.Cell(ktory.TagField); ok {
+			if e.Cursor.Block == block.ID && e.Cursor.Field == ktory.TagField {
+				label = p.text(body.Text+tags.Text, p.font, room, row.body, 0, ui.Start, p.palette.text, ktory.BodyField)
+				label.suffix, label.hasSuffix = len(body.Text), true
+				row.raw = true
+			} else if len(block.Line.Tags) > 0 {
+				p.addChips(&row, e, block.Line.Tags, &label, tags.Start, ktory.TagField)
+				return row
 			}
 		}
-		styles = append(styles, style)
 	}
-	a.editor.SetLineStyles(styles)
-	a.editor.SetReplacements(replacements)
+	row.texts = append(row.texts, label)
+	row.height = max(row.height, label.height)
+	return row
 }
 
-func (a *lab) prefix(lineStart int, label string, size float32, weight int, gap float32) func(*ui.Context, ui.Element, editor.Replacement) {
-	return func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-		if label == "" {
-			return
+func (p *paper) addChips(row *paperRowLayout, e *ktory.Editor, tags []ktory.Tag, body *paperText, start int, field ktory.Field) {
+	room := max(1, row.right-row.body)
+	font := styled(p.font, 12, 19, 400)
+	shapeFont := styled(p.font, 15, 25, 400)
+	var spans []ui.Span
+	var chips []paperChip
+	if body != nil {
+		shapeFont = body.font
+		spans = append(spans, ui.Span{Text: body.value}, ui.Span{Text: " "})
+	}
+	for i, tag := range tags {
+		if i > 0 {
+			spans = append(spans, ui.Span{Text: " "})
 		}
-		color := a.palette.speaker
-		if lineStart == a.autoStart && a.now.Before(a.autoHintUntil) {
-			color = color.Alpha(.48)
+		raw := lineSlice(e, tag.Start, tag.End)
+		label := p.shape(raw, font, max(1, room-14), ui.Start)
+		w := min(room, label.width+14)
+		h := max(float32(20), label.height+2)
+		spans = append(spans, ui.Span{Text: "\uFFFC", ObjectWidth: w, ObjectHeight: h - 5, ObjectDescent: 5})
+		chips = append(chips, paperChip{label: label, ink: p.palette.tags[tag.Category], field: field, offset: max(0, tag.Start-start)})
+	}
+	layout := ui.ShapeRichText(spans, shapeFont, room)
+	w, h := layout.Size()
+	for i, object := range layout.Objects() {
+		if i < len(chips) {
+			box := object.Rect
+			box.X += row.body
+			chips[i].box = box
 		}
-		e.Row().AlignItems(ui.Center).Justify(ui.End).PaddingRight(gap).Children(func() {
-			ui.Text(c, label).Font(a.font.Family).Lang(a.font.Lang).FontSize(size).FontWeight(weight).
-				TextColor(color).MaxLines(1).MinWidth(0)
-		})
 	}
-}
-
-func (a *lab) appendTag(c *ui.Context, dst []editor.Replacement, tag ktory.Tag, room float32, inline bool) []editor.Replacement {
-	const padding = 18
-	measure := func(text string) float32 {
-		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: 12})
-		return w + padding
-	}
-	text := a.source[tag.Start:tag.End]
-	if width := measure(text); width <= room {
-		return append(dst, a.tagPiece(tag.Start, tag.End, tag.Category, width, inline))
-	}
-
-	// At very narrow widths keep all of a long tag visible, breaking it
-	// at UTF-8 boundaries with the same chip color on each row.
-	cuts := make([]int, 0, len(text)+1)
-	for index := range text {
-		cuts = append(cuts, index)
-	}
-	cuts = append(cuts, len(text))
-	for i := 0; i+1 < len(cuts); {
-		firstTooWide := i + 1 + sort.Search(len(cuts)-i-1, func(j int) bool {
-			return measure(text[cuts[i]:cuts[i+1+j]]) > room
-		})
-		end := max(i+1, firstTooWide-1)
-		startByte, endByte := cuts[i], cuts[end]
-		width := min(room, measure(text[startByte:endByte]))
-		dst = append(dst, a.tagPiece(tag.Start+startByte, tag.Start+endByte, tag.Category, width, inline))
-		i = end
-	}
-	return dst
-}
-
-func (a *lab) tagPiece(start, end int, category ktory.TagCategory, width float32, inline bool) editor.Replacement {
-	text := a.source[start:end]
-	size := float32(12)
-	ink := a.palette.tags[category]
-	return editor.Replacement{Start: start, End: end, Width: width, Label: text,
-		Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-			e.Row().AlignItems(ui.Center).Padding(0, 3)
-			if inline {
-				e.Opacity(a.mode.value(a.now) * (1 - a.focusMotion[a.lineAt(start)].value(a.now)))
-			}
-			e.Children(func() {
-				ui.Text(c, text).FontSize(size).TextColor(ink.text).Background(ink.fill).
-					Radius(5).Padding(2, 6).MaxLines(1).MinWidth(0)
-			})
-		},
+	row.chips = chips
+	if body != nil {
+		// Keep the body's coordinate system for taps and selection while
+		// the retained inline objects supply the placement of its tags.
+		body.shapedText = shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
+		body.inlineObjects = true
+		row.texts = append(row.texts, *body)
+		row.height = max(row.height, h)
+	} else {
+		row.height = max(float32(25), h)
 	}
 }

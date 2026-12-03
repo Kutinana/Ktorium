@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"math"
 	"os"
 	"path/filepath"
@@ -28,259 +27,254 @@ func openTestLab(t *testing.T, source string, width int) (*lab, *ui.Tester) {
 	return a, tt
 }
 
-func expectTextAndCaret(t *testing.T, a *lab, want string, caret int) {
+func positionAt(t *testing.T, a *lab, line int, field ktory.Field, off int) ktory.Position {
 	t.Helper()
-	if got := a.doc.Buffer.String(); got != want {
+	for _, block := range a.doc.Editor.Blocks {
+		if block.LineIndex == line {
+			if cell, ok := block.Cell(field); ok {
+				if off < 0 {
+					off = cell.End - cell.Start
+				}
+				return ktory.Position{Block: block.ID, Field: field, Offset: off}
+			}
+		}
+	}
+	t.Fatalf("no field %v on line %d", field, line)
+	return ktory.Position{}
+}
+
+func place(t *testing.T, a *lab, tt *ui.Tester, line int, field ktory.Field, off int) {
+	t.Helper()
+	a.doc.Editor.SetCursor(positionAt(t, a, line, field, off), false)
+	tt.Frame()
+}
+
+func requireSource(t *testing.T, a *lab, want string) {
+	t.Helper()
+	if got := a.doc.Editor.Text; got != want {
 		t.Fatalf("source = %q, want %q", got, want)
 	}
-	if got := a.editor.Selection(); got.Anchor != caret || got.Head != caret {
-		t.Fatalf("selection = %+v, want caret at %d", got, caret)
-	}
 }
 
-func TestLabKeyboardEditsRawScript(t *testing.T) {
-	const declarations = "@speaker yue: zh=月岛\n@speaker shiro: zh=白夜\n"
-	const before = declarations + "yue: 甲\nshiro: 乙 .wait(seconds=1)\n  @ja: 二番目"
-	a, tt := openTestLab(t, before, 1040)
-	end := strings.Index(before, " .wait")
-	a.editor.Select(end, end)
-	tt.Frame()
-
+func TestLabRealKeyboardCreatesAndEditsBeat(t *testing.T) {
+	const source = "@speaker yue: zh=月岛\n: 海潮\n#.wait(2)"
+	a, tt := openTestLab(t, source, 1040)
+	place(t, a, tt, 1, ktory.BodyField, len("海"))
 	tt.Key(0, ui.KeyEnter)
-	expectTextAndCaret(t, a, before+"\nyue: ", len(before+"\nyue: "))
+	requireSource(t, a, "@speaker yue: zh=月岛\n: 海\n: 潮\n#.wait(2)")
+	if a.doc.Editor.Cursor.Field != ktory.SpeakerField {
+		t.Fatal("Enter did not enter the new speaker cell")
+	}
+	tt.Type("yu")
 	tt.Key(0, ui.KeyTab)
-	expectTextAndCaret(t, a, before+"\nshiro: ", len(before+"\nshiro: "))
-	tt.Key(ui.Shift, ui.KeyTab)
-	expectTextAndCaret(t, a, before+"\nyue: ", len(before+"\nyue: "))
-	tt.Key(ui.Shift, ui.KeyEnter)
-	expectTextAndCaret(t, a, before+"\nyue: \n: ", len(before+"\nyue: \n: "))
-	tt.Key(0, ui.KeyBackspace)
-	expectTextAndCaret(t, a, before+"\nyue: ", len(before+"\nyue: "))
-	tt.Key(0, ui.KeyBackspace)
-	expectTextAndCaret(t, a, before, end)
-
-	tt.Key(0, ui.KeyEnter)
-	tt.Type("新台词")
+	tt.Type("风")
+	requireSource(t, a, "@speaker yue: zh=月岛\n: 海\nyue: 风潮\n#.wait(2)")
 	tt.Key(ui.Ctrl, ui.KeyS)
 	got, err := os.ReadFile(a.doc.Path)
-	if err != nil || string(got) != before+"\nyue: 新台词" || a.doc.Dirty() {
+	if err != nil || string(got) != a.doc.Editor.Text || a.doc.Dirty() {
 		t.Fatalf("Ctrl+S saved %q, dirty %v, error %v", got, a.doc.Dirty(), err)
 	}
-}
-
-func TestLabUndoAndRedoSeparateAutofillFromTyping(t *testing.T) {
-	const before = "yue: 甲\nshiro: 乙"
-	const filled = before + "\nyue: "
-	a, tt := openTestLab(t, before, 1040)
-	a.editor.Select(len(before), len(before))
-	tt.Frame()
-	tt.Key(0, ui.KeyEnter)
-	tt.Type("丙")
-	expectTextAndCaret(t, a, filled+"丙", len(filled+"丙"))
 	tt.Key(ui.Ctrl, ui.KeyZ)
-	expectTextAndCaret(t, a, filled, len(filled))
-	tt.Key(ui.Ctrl, ui.KeyZ)
-	expectTextAndCaret(t, a, before, len(before))
-	tt.Key(ui.Ctrl, ui.KeyY)
-	expectTextAndCaret(t, a, filled, len(filled))
+	requireSource(t, a, "@speaker yue: zh=月岛\n: 海\nyue: 潮\n#.wait(2)")
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyZ)
-	expectTextAndCaret(t, a, filled+"丙", len(filled+"丙"))
+	requireSource(t, a, string(got))
 }
 
-func TestLabArrowsSkipHiddenSourceAndSpeakerClickGoesToBody(t *testing.T) {
-	const source = "@speaker yue: zh=月岛\n@speaker shiro: zh=白夜\nyue: 甲 .voice(sound)\n  @ja: 一番目\n#.wait(2)\nshiro: 乙"
+func TestLabProtectedClipboardAndMarkers(t *testing.T) {
+	const source = "yue: 甲 .voice(sound)\r  @ja: 一番目\n#.wait(2)\r\nshiro: 乙"
 	a, tt := openTestLab(t, source, 1040)
-	firstEnd := strings.Index(source, " .voice")
-	secondStart := strings.Index(source, "乙")
-	a.editor.Select(firstEnd, firstEnd)
-	tt.Frame()
-	tt.Key(0, ui.KeyRight)
-	expectTextAndCaret(t, a, source, secondStart)
-	caret, active := tt.TextCaret()
-	if !active {
-		t.Fatal("editor has no input caret")
-	}
-	tt.ClickAt(caret.X-30, caret.Y+caret.H/2)
-	expectTextAndCaret(t, a, source, secondStart)
-	tt.Key(0, ui.KeyLeft)
-	expectTextAndCaret(t, a, source, firstEnd)
-}
+	place(t, a, tt, 2, ktory.StopField, 0)
+	tt.Type("看不见")
+	tt.Key(0, ui.KeyBackspace)
+	tt.Key(0, ui.KeyDelete)
+	tt.SetClipboard(": 新行")
+	tt.Key(ui.Ctrl, ui.KeyV)
+	requireSource(t, a, source)
 
-func TestLabClipboardUsesSource(t *testing.T) {
-	const source = "@speaker yue: zh=月岛\r\nyue: 甲 .voice(sound)\r  @ja: 一番目\nshiro: 乙"
-	const normalized = "@speaker yue: zh=月岛\nyue: 甲 .voice(sound)\n  @ja: 一番目\nshiro: 乙"
-	a, tt := openTestLab(t, source, 1040)
-	start := strings.Index(normalized, "甲")
-	end := strings.Index(normalized, "一番目")
-	a.editor.Select(start, end)
+	place(t, a, tt, 0, ktory.BodyField, 0)
+	a.doc.Editor.SetCursor(positionAt(t, a, 3, ktory.BodyField, -1), true)
 	tt.Frame()
 	tt.Key(ui.Ctrl, ui.KeyC)
-	if got := tt.Clipboard(); got != "甲 .voice(sound)\r  @ja: " {
-		t.Fatalf("copy of a partial selection = %q", got)
-	}
-
-	tt.Key(ui.Ctrl, ui.KeyA)
-	tt.Key(ui.Ctrl, ui.KeyC)
-	if got := tt.Clipboard(); got != source {
-		t.Fatalf("copy = %q, want original %q", got, source)
+	if got, want := tt.Clipboard(), "甲 .voice(sound)\r  @ja: 一番目\n#.wait(2)\r\nshiro: 乙"; got != want {
+		t.Fatalf("copied %q, want %q", got, want)
 	}
 	tt.Key(ui.Ctrl, ui.KeyX)
-	expectTextAndCaret(t, a, "", 0)
-	if got := tt.Clipboard(); got != source {
-		t.Fatalf("cut = %q, want original %q", got, source)
+	if got := a.doc.Editor.Text; !strings.Contains(got, " .voice(sound)\r  @ja: 一番目\n#.wait(2)") ||
+		strings.Contains(got, "甲") || strings.Contains(got, "乙") {
+		t.Fatalf("cut produced %q", got)
 	}
-	tt.Key(ui.Ctrl, ui.KeyV)
-	expectTextAndCaret(t, a, normalized, len(normalized))
-	var saved bytes.Buffer
-	if _, err := a.doc.Buffer.WriteTo(&saved); err != nil || saved.String() != source {
-		t.Fatalf("pasting into the emptied buffer serialized %q, error %v", saved.String(), err)
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	requireSource(t, a, source)
+}
+
+func TestLabRealKeyboardUsesTypingInterval(t *testing.T) {
+	a, tt := openTestLab(t, ": 海", 1040)
+	place(t, a, tt, 0, ktory.BodyField, -1)
+	tt.Type("风")
+	tt.Advance(100 * time.Millisecond)
+	tt.Type("吹")
+	tt.Advance(500 * time.Millisecond)
+	tt.Type("来")
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	requireSource(t, a, ": 海风吹")
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	requireSource(t, a, ": 海")
+}
+
+func TestLabRealPointerClicksAndCrossBeatDrag(t *testing.T) {
+	const source = "yue: alpha beta\n  @ja: 訳文\n#.wait(2)\n: gamma"
+	a, tt := openTestLab(t, source, 1040)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.KeyT)
+	point := func(line int, field ktory.Field, off int) (float32, float32) {
+		t.Helper()
+		r, ok := a.paper.caret(positionAt(t, a, line, field, off))
+		if !ok {
+			t.Fatalf("no paper geometry at line %d field %v", line, field)
+		}
+		return r.X, toolbarHeight + r.Y + r.H/2
 	}
+	x, y := point(0, ktory.SpeakerField, -1)
+	tt.ClickAt(x-2, y)
+	if a.doc.Editor.Cursor.Field != ktory.SpeakerField {
+		t.Fatal("speaker column click entered another field")
+	}
+	x, y = point(0, ktory.BodyField, 2)
+	tt.ClickAt(x, y)
+	tt.ClickAt(x, y)
+	if got := a.doc.Editor.Copy(); got != "alpha" {
+		t.Fatalf("double click copied %q", got)
+	}
+	tt.ClickAt(x, y)
+	if got := a.doc.Editor.Copy(); got != "alpha beta" {
+		t.Fatalf("triple click copied %q", got)
+	}
+	x, y = point(2, ktory.StopField, 0)
+	tt.ClickAt(x, y)
+	if a.doc.Editor.Cursor.Field != ktory.StopField {
+		t.Fatal("rhythm marker click did not stop on the marker")
+	}
+	x, y = point(0, ktory.BodyField, 0)
+	endX, endY := point(3, ktory.BodyField, -1)
+	tt.Press(x, y)
+	tt.Move(endX, endY)
+	tt.Release(endX, endY)
+	tt.Key(ui.Ctrl, ui.KeyX)
+	if got := tt.Clipboard(); got != "alpha beta\n  @ja: 訳文\n#.wait(2)\n: gamma" {
+		t.Fatalf("drag and cut copied %q", got)
+	}
+	requireSource(t, a, "yue: \n  @ja: 訳文\n#.wait(2)\n")
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	requireSource(t, a, source)
 }
 
 func TestLabCompositionOwnsSpecialKeys(t *testing.T) {
-	const source = "yue: "
+	const source = "@speaker yue: zh=月岛\nyue: "
 	a, tt := openTestLab(t, source, 1040)
-	tt.Compose("かんじ", 3)
-	if !a.editor.Composing() {
-		t.Fatal("editor did not mark the composition")
+	place(t, a, tt, 1, ktory.SpeakerField, -1)
+	if a.client.InputScope() != ui.InputScopeAlphanumericHalfWidth {
+		t.Fatal("speaker did not advertise half-width alphanumeric input")
 	}
-	for _, key := range []ui.Key{ui.KeyEnter, ui.KeyTab, ui.KeyBackspace, ui.KeyEscape} {
+	tt.Compose("yu", 2)
+	if len(a.doc.Editor.Candidates) != 1 || a.doc.Editor.Candidates[0].ID != "yue" {
+		t.Fatal("speaker preedit did not filter candidates")
+	}
+	for _, key := range []ui.Key{ui.KeyEnter, ui.KeyTab, ui.KeyBackspace, ui.KeyDelete, ui.KeyEscape, ui.KeyDown} {
 		tt.Key(0, key)
-		if !a.editor.Composing() || a.doc.Buffer.String() != source+"かんじ" {
-			t.Fatalf("key %v changed the active composition to %q", key, a.doc.Buffer.String())
+		if a.client.marked == nil {
+			t.Fatalf("key %v ended the composition", key)
 		}
+		requireSource(t, a, source)
 	}
+	tt.Compose("", 0)
+	if a.client.marked != nil {
+		t.Fatal("empty preedit did not cancel")
+	}
+	tt.Key(0, ui.KeyTab)
+	if a.client.InputScope() != ui.InputScopeDefault {
+		t.Fatal("body did not restore normal input scope")
+	}
+	tt.Compose("かんじ😀", 4)
+	r, ok := a.client.MarkedRange()
+	if !ok || r.End-r.Start != 5 {
+		t.Fatalf("marked range = %+v, active = %v", r, ok)
+	}
+	requireSource(t, a, source)
 	tt.Type("漢字")
-	if a.editor.Composing() {
+	requireSource(t, a, source+"漢字")
+	if a.client.marked != nil {
 		t.Fatal("committing text left the composition active")
 	}
-	expectTextAndCaret(t, a, source+"漢字", len(source+"漢字"))
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	requireSource(t, a, source)
 }
 
-func TestLabWrappedRowsAlignAtBodyColumn(t *testing.T) {
-	const prefix = "yue: "
-	source := prefix + strings.Repeat("正文", 70)
-	a, _ := openTestLab(t, source, 420)
-	first, ok := a.editor.Rect(len(prefix))
-	if !ok {
-		t.Fatal("missing body start rectangle")
-	}
-	leftmost := float32(1000)
-	for offset := len(prefix); offset <= len(source); offset += len("正") {
-		if rect, ok := a.editor.Rect(offset); ok && rect.Y > first.Y {
-			leftmost = min(leftmost, rect.X)
-		}
-	}
-	if leftmost < first.X-1 || leftmost > first.X+1 {
-		t.Fatalf("wrapped rows start at x=%g, first body row starts at x=%g", leftmost, first.X)
-	}
-}
-
-func presentationFade(a *lab, line int) float32 {
-	for _, style := range a.presentation {
-		if style.Line == line {
-			return style.Fade
-		}
-	}
-	return 0
-}
-
-func TestLabViewSwitchAnimatesAroundCaret(t *testing.T) {
-	const group = "yue: 甲\n  @ja: 訳\n"
-	const prefix = "@speaker yue: zh=月岛\n"
-	const target = "yue: 目标\n  @ja: 目標\n"
-	for _, tc := range []struct {
-		name    string
-		reduced bool
-	}{
-		{name: "full motion"},
-		{name: "reduced motion", reduced: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			before := prefix + strings.Repeat(group, 20)
-			a, tt := openTestLab(t, before+target+strings.Repeat(group, 20), 1040)
-			tt.SetPreferences(ui.Preferences{ReduceMotion: tc.reduced})
-			offset := len(before + "yue: ")
-			line := a.lineAt(offset)
-			attachmentHeight := func() float64 {
-				return a.editor.LineTop(line+2) - a.editor.LineTop(line+1)
-			}
-			a.editor.Select(offset, offset)
-			a.editor.SetScrollY(a.editor.LineTop(line) - 200)
-			tt.Frame()
-			initial, ok := a.editor.Rect(offset)
-			if !ok || attachmentHeight() != 0 {
-				t.Fatalf("initial writing geometry: caret visible %v, translation height %g", ok, attachmentHeight())
-			}
-			assertPinned := func() {
-				t.Helper()
-				got, ok := a.editor.Rect(offset)
-				if !ok || math.Abs(float64(got.Y-initial.Y)) > 1 {
-					t.Fatalf("switch moved stationary caret y=%g to %g", initial.Y, got.Y)
-				}
-			}
-
-			tt.Key(ui.Ctrl, ui.Key2)
-			startHeight := attachmentHeight()
-			assertPinned()
-			tt.Advance(110 * time.Millisecond)
-			tt.Frame()
-			midHeight, midFade := attachmentHeight(), presentationFade(a, line+1)
-			assertPinned()
-			tt.Advance(110 * time.Millisecond)
-			tt.Frame()
-			fullHeight := attachmentHeight()
-			assertPinned()
-			if fullHeight <= 0 || presentationFade(a, line+1) != 0 {
-				t.Fatalf("performance view did not fully expand at 220 ms: height %g, fade %g", fullHeight, presentationFade(a, line+1))
-			}
-			if tc.reduced {
-				if startHeight != fullHeight || midHeight != fullHeight {
-					t.Fatalf("reduced motion animated height from %g through %g to %g", startHeight, midHeight, fullHeight)
-				}
-			} else if startHeight != 0 || midHeight <= 0 || midHeight >= fullHeight {
-				t.Fatalf("height did not animate progressively from %g through %g to %g", startHeight, midHeight, fullHeight)
-			}
-			const fadeAtHalf = 0.05392 // 1 - cubic-bezier(.2,.8,.2,1)(.5)
-			if math.Abs(float64(midFade)-fadeAtHalf) > .005 {
-				t.Fatalf("fade at 110 ms = %g, want approximately %g", midFade, fadeAtHalf)
-			}
-
-			tt.Key(ui.Ctrl, ui.Key1)
-			tt.Advance(220 * time.Millisecond)
-			tt.Frame()
-			assertPinned()
-			if attachmentHeight() != 0 || a.performance {
-				t.Fatalf("writing view did not collapse translation, height %g", attachmentHeight())
-			}
-		})
-	}
-}
-
-func TestLabFocusFadesOtherBeats(t *testing.T) {
-	const source = "yue: 台词\n  @ja: 台詞\nshiro: 回答"
+func TestLabPerformanceKeepsVerbatimEdits(t *testing.T) {
+	const source = "// head  \r\n   #.wait(2)\r\n\r\n: 一"
 	a, tt := openTestLab(t, source, 1040)
 	tt.Key(ui.Ctrl, ui.Key2)
-	tt.Advance(220 * time.Millisecond)
-	tt.Key(ui.Ctrl, ui.KeyF)
-	tt.Advance(75 * time.Millisecond)
-	tt.Frame()
-	if got := presentationFade(a, 2); got <= 0 || got >= .65 {
-		t.Fatalf("other beat did not animate its opacity at 75 ms: fade %g", got)
+	if a.doc.Editor.Mode != ktory.Performance {
+		t.Fatal("Ctrl+2 did not change mode")
 	}
-	tt.Advance(75 * time.Millisecond)
-	tt.Frame()
-	if got := presentationFade(a, 2); got != .65 || presentationFade(a, 0) != 0 || presentationFade(a, 1) != 0 {
-		t.Fatalf("focus fade at 150 ms = %g, want .65 for the other beat only", got)
+	place(t, a, tt, 1, ktory.RawField, -1)
+	tt.Key(0, ui.KeyEnter)
+	tt.Type(" :原文")
+	const changed = "// head  \r\n   #.wait(2)\r\n    :原文\r\n\r\n: 一"
+	requireSource(t, a, changed)
+	tt.Key(ui.Ctrl, ui.Key1)
+	tt.Key(ui.Ctrl, ui.Key2)
+	requireSource(t, a, changed)
+	tt.Key(ui.Ctrl, ui.Key1)
+	requireSource(t, a, changed)
+}
+
+func TestLabWrapAndPreeditGeometry(t *testing.T) {
+	const body = "远处，一点微光从雾里浮出来。"
+	source := "yue: " + strings.Repeat(body, 3) + "\n: 下一拍"
+	a, tt := openTestLab(t, source, 496)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.KeyT)
+	place(t, a, tt, 0, ktory.BodyField, 0)
+	pos := a.doc.Editor.Cursor
+	first, ok := a.paper.caret(pos)
+	if !ok {
+		t.Fatal("no initial body caret geometry")
 	}
 	tt.Key(0, ui.KeyDown)
-	if a.lineAt(a.editor.Cursor()) == 1 {
-		// The translation belongs to the first beat and stays bright too.
-		tt.Key(0, ui.KeyDown)
+	second, ok := a.paper.caret(a.doc.Editor.Cursor)
+	if !ok || second.Y <= first.Y || math.Abs(float64(second.X-first.X)) > 1 {
+		t.Fatalf("wrapped caret %+v should start at body X of %+v", second, first)
 	}
-	tt.Advance(150 * time.Millisecond)
-	tt.Frame()
-	if got := presentationFade(a, 0); got != .65 || presentationFade(a, 1) != .65 || presentationFade(a, 2) != 0 {
-		t.Fatalf("changing beats did not fade the old beat and its translation together: fade %g", got)
+	following := positionAt(t, a, 1, ktory.BodyField, 0)
+	border, ok := a.paper.caret(following)
+	if !ok {
+		t.Fatal("no following beat geometry")
 	}
+	tt.Compose(strings.Repeat(body, 4), 35)
+	preedit, ok := a.paper.preeditCaret(len(string([]rune(strings.Repeat(body, 4))[:35])))
+	after, _ := a.paper.caret(following)
+	if !ok || preedit.Y <= second.Y || after.Y != border.Y {
+		t.Fatalf("preedit %+v, following beat before %+v after %+v", preedit, border, after)
+	}
+	requireSource(t, a, source)
+}
+
+func TestLabModePreservesCaretAnchor(t *testing.T) {
+	source := "@speaker yue: zh=月岛\n" + strings.Repeat("yue: 白浪\n  @ja: 波しぶき\n", 15)
+	a, tt := openTestLab(t, source, 920)
+	place(t, a, tt, 13, ktory.BodyField, 0)
+	before, ok := a.paper.caret(a.doc.Editor.Cursor)
+	if !ok {
+		t.Fatal("no writing caret")
+	}
+	tt.Key(ui.Ctrl, ui.Key2)
+	for range 24 {
+		tt.Advance(time.Second / 60)
+		rect, visible := a.paper.caret(a.doc.Editor.Cursor)
+		if !visible || math.Abs(float64(rect.Y-before.Y)) > 2 {
+			t.Fatalf("mode switch displaced caret from %+v to %+v", before, rect)
+		}
+	}
+	tt.Key(ui.Ctrl, ui.Key1)
+	requireSource(t, a, source)
 }

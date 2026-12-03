@@ -27,19 +27,18 @@ type view struct {
 	hlGen    int         // counts the highlighters the view had
 	readOnly bool
 
-	font                            ui.Font
-	style                           text.Style
-	lineHeight                      float32
-	ascent                          float32
-	descent                         float32
-	charWidth                       float32 // the advance of "0", for columns
-	textGen                         uint64  // the text system's generation the widths are of
-	tabSize                         int
-	wrap                            bool
-	wrapWidth                       float32
-	firstIndent, continuationIndent float32
-	scale                           float32
-	theme                           *Theme
+	font       ui.Font
+	style      text.Style
+	lineHeight float32
+	ascent     float32
+	descent    float32
+	charWidth  float32 // the advance of "0", for columns
+	textGen    uint64  // the text system's generation the widths are of
+	tabSize    int
+	wrap       bool
+	wrapWidth  float32
+	scale      float32
+	theme      *Theme
 	// sys is the text system of the window the editor draws in, which
 	// build sets of the context each frame: a Tester's window shapes
 	// apart from the others' shared system (#1722). A view styled before
@@ -83,10 +82,9 @@ type view struct {
 	rowsRepls            uint64
 	blocksStale          bool
 
-	preeditEdit bool
-	lines       lineCache
-	shaped      shapeCache
-	widths      charWidths
+	lines  lineCache
+	shaped shapeCache
+	widths charWidths
 	// measured are the widths of the widest lines laid out, which the
 	// content scrolls sideways through.
 	measured lineWidths
@@ -539,10 +537,8 @@ func (v *view) sync(moved func(cs []change)) bool {
 		return true
 	}
 	old := v.text
-	if !ok || !v.keepPreeditLayouts(changes, text, version) {
-		v.lines.m = nil
-	}
 	v.text, v.version = text, version
+	v.lines.m = nil
 	// The highlighter hears of the edits before a line of the text is
 	// laid out, as moving the caret into view does between frames.
 	v.followHighlighter()
@@ -1121,7 +1117,7 @@ func (v *view) ellipsizeTrailing(l *lineLayout) {
 	// Measure their real faces before the normal face pass below shortens l.
 	faces := v.facesOf(l, nil)
 	breaks := v.wrapBreaks(prefix, faces, len(prefix) <= fitBytes)
-	start, indent := 0, v.firstIndent
+	start, indent := 0, float32(0)
 	if len(breaks) > 0 {
 		start = breaks[len(breaks)-1]
 		indent = v.wrapIndent(prefix)
@@ -1177,7 +1173,7 @@ func (v *view) layoutRows(l *lineLayout) {
 		if i < len(breaks) {
 			to = breaks[i]
 		}
-		row := rowLayout{from: from, to: to, indent: v.firstIndent}
+		row := rowLayout{from: from, to: to}
 		if i > 0 {
 			row.indent = indent
 		}
@@ -1269,11 +1265,11 @@ func (v *view) wrapBreaks(s string, faces []faceRun, fit bool) []int {
 	if !v.wrap || v.wrapWidth <= 0 {
 		return nil
 	}
-	if len(faces) == 0 && v.widths.mono > 0 && v.firstIndent+float32(len(s))*v.widths.mono <= v.wrapWidth && (!fit || isASCII(s)) {
+	if len(faces) == 0 && v.widths.mono > 0 && float32(len(s))*v.widths.mono <= v.wrapWidth && (!fit || isASCII(s)) {
 		return nil
 	}
 	var breaks []int
-	indent := v.firstIndent
+	indent := float32(0)
 	for start := 0; ; {
 		end := v.rowEnd(s, faces, start, indent)
 		if fit {
@@ -1391,9 +1387,6 @@ func lastBreak(s string, start, end int) int {
 // wrapIndent is how far rows after the first are indented: as far as the
 // line, but no more than half the wrap width.
 func (v *view) wrapIndent(s string) float32 {
-	if v.continuationIndent > 0 {
-		return v.continuationIndent
-	}
 	n := len(s) - len(strings.TrimLeft(s, " "))
 	w := v.widths.width(s[:n])
 	return min(w, v.wrapWidth/2)

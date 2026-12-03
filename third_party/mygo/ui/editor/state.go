@@ -73,17 +73,6 @@ type State struct {
 	// over the character after them, as Vim's normal mode has,
 	// underlines, as its pending operators do, or none to hide them.
 	CursorShape CursorShape
-	// SoftCaret fades the bar caret over its visible and hidden phases.
-	SoftCaret bool
-	// TypewriterScroll eases the caret to 45% of the viewport when text
-	// is typed. Navigating and scrolling do not trigger it.
-	TypewriterScroll bool
-	// TypewriterOffset adjusts the 45% guide, in DIPs, for surrounding
-	// interface chrome that should count toward the window's height.
-	TypewriterOffset float32
-	// SmoothWheel eases discrete vertical wheel notches. Precise scroll
-	// and momentum deltas continue to follow the device directly.
-	SmoothWheel bool
 	// FitContent makes the editor as high as its lines, to show in a
 	// scroll view or a list, rather than scrolling them itself. The
 	// containers around it scroll it: its find bar and go to line bring
@@ -290,7 +279,6 @@ func (st *State) options() options {
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, scrollbar: st.Scrollbar,
 		autoClose: !st.NoAutoClose, folding: !st.NoFolding, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
-		softCaret: st.SoftCaret, typewriterScroll: st.TypewriterScroll, typewriterOffset: st.TypewriterOffset, smoothWheel: st.SmoothWheel,
 		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, gutterMarks: st.GutterMarks,
 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
@@ -341,16 +329,6 @@ func (st *State) Select(start, end int) { st.SetSelections(Selection{Anchor: sta
 // Cursor returns the offset of the newest caret.
 func (st *State) Cursor() int { return st.Selection().Head }
 
-// Composing reports whether a native input method owns marked text.
-func (st *State) Composing() bool { return st.ed.markedActive }
-
-// NotifyTyping applies typing feedback to a keystroke handled by the app
-// after its edit and selection have been applied.
-func (st *State) NotifyTyping() {
-	st.ensure()
-	st.ed.noteTyping()
-}
-
 // CursorPos returns the line and column of the newest caret.
 func (st *State) CursorPos() Pos {
 	st.ensure()
@@ -391,7 +369,6 @@ func (st *State) GoTo(p Pos) {
 // it drops a pending reveal of the selections.
 func (st *State) ScrollTo(line int) {
 	st.ensure()
-	st.ed.cancelScrollMotion()
 	st.ed.reveal = revealNone
 	st.ed.setScroll(st.ed.view.heights.top(line))
 }
@@ -403,7 +380,6 @@ func (st *State) ScrollY() float64 { return st.ed.scrollY }
 
 func (st *State) SetScrollY(y float64) {
 	st.ensure()
-	st.ed.cancelScrollMotion()
 	st.ed.reveal = revealNone
 	st.ed.setScroll(y)
 }

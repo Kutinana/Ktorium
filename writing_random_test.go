@@ -1,0 +1,564 @@
+package ktory
+
+import (
+	"fmt"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+)
+
+const writingSequenceCount = 2500
+
+type protectedFragment struct {
+	kind Kind
+	raw  string
+}
+
+// Parse independently from the editor's visible cells. The protected portions
+// of option lines are retained even though their default-language quotes are
+// editable. On dialogue lines the exact tag chain is retained, including any
+// spaces between tags and padding after the last tag.
+func protectedFragments(text string) []protectedFragment {
+	script := Parse(text)
+	defaultOptions := make(map[int]int)
+	for i, line := range script.Lines {
+		if !strings.EqualFold(line.Language, script.Language) {
+			continue
+		}
+		if line.Kind == Option {
+			defaultOptions[i] = i
+		} else if line.Kind == OptionTranslation {
+			if _, found := defaultOptions[line.Owner]; !found {
+				defaultOptions[line.Owner] = i
+			}
+		}
+	}
+	var fragments []protectedFragment
+	for i, line := range script.Lines {
+		switch line.Kind {
+		case Header, SpeakerDeclaration, Command, Translation, Attachment, Section, Jump:
+			fragments = append(fragments, protectedFragment{line.Kind, text[line.Start:line.End]})
+		case Option, OptionTranslation:
+			owner := line.Owner
+			if line.Kind == Option {
+				owner = i
+			}
+			raw := text[line.Start:line.End]
+			if chosen, found := defaultOptions[owner]; found && chosen == i {
+				raw = text[line.Start:line.BodyStart] + text[line.BodyEnd:line.End]
+			}
+			fragments = append(fragments, protectedFragment{line.Kind, raw})
+		case Dialogue, Narration:
+			if len(line.Tags) > 0 {
+				fragments = append(fragments, protectedFragment{Attachment, text[line.Tags[0].Start:line.End]})
+			}
+		}
+	}
+	return fragments
+}
+
+func changedFragment(want, got []protectedFragment) string {
+	for i := range min(len(want), len(got)) {
+		if want[i] != got[i] {
+			return fmt.Sprintf("protected fragment %d changed: want %q (kind %d), got %q (kind %d)",
+				i, want[i].raw, want[i].kind, got[i].raw, got[i].kind)
+		}
+	}
+	if len(got) > len(want) {
+		return fmt.Sprintf("unexpected protected fragment %d: %q", len(want), got[len(want)].raw)
+	}
+	if len(got) < len(want) {
+		return fmt.Sprintf("missing protected fragment %d: %q", len(got), want[len(got)].raw)
+	}
+	return ""
+}
+
+type writingKey struct {
+	label            string
+	key              Key
+	shift, ctrl, alt bool
+	burst            bool
+}
+
+var writingKeys = []writingKey{
+	{label: "Backspace", key: Backspace},
+	{label: "Delete", key: Delete},
+	{label: "Backspace burst", key: Backspace, burst: true},
+	{label: "Delete burst", key: Delete, burst: true},
+	{label: "Left", key: Left},
+	{label: "Right", key: Right},
+	{label: "Up", key: Up},
+	{label: "Down", key: Down},
+	{label: "Home", key: Home},
+	{label: "End", key: End},
+	{label: "Ctrl+Left", key: Left, ctrl: true},
+	{label: "Ctrl+Right", key: Right, ctrl: true},
+	{label: "Ctrl+Home", key: Home, ctrl: true},
+	{label: "Ctrl+End", key: End, ctrl: true},
+	{label: "Shift+Left", key: Left, shift: true},
+	{label: "Shift+Right", key: Right, shift: true},
+	{label: "Shift+Up", key: Up, shift: true},
+	{label: "Shift+Down", key: Down, shift: true},
+	{label: "Shift+Home", key: Home, shift: true},
+	{label: "Shift+End", key: End, shift: true},
+	{label: "Ctrl+Shift+Home", key: Home, ctrl: true, shift: true},
+	{label: "Ctrl+Shift+End", key: End, ctrl: true, shift: true},
+	{label: "Enter", key: Enter},
+	{label: "Shift+Enter", key: Enter, shift: true},
+	{label: "Tab", key: Tab},
+	{label: "Shift+Tab", key: Tab, shift: true},
+	{label: "Alt+Down", key: Down, alt: true},
+	{label: "Esc", key: Escape},
+}
+
+type writingAction uint8
+
+const (
+	pressWritingKey writingAction = iota
+	clickWriting
+	extendWriting
+	clickStop
+	clickOption
+	typeWriting
+	pasteWriting
+	cutWriting
+	copyWriting
+	switchWriting
+)
+
+type writingOperation struct {
+	action writingAction
+	a, b   int
+	at     time.Time
+}
+
+var writingText = []string{
+	"字", "潮風", "A", " e\u0301", "👩‍🚀", "月岛", "クトリ", "yu", ":", "：", " ", string('"'), "\\",
+}
+
+var writingPaste = []string{"剪贴板", "複数文字", "𠮷祥", " sea ", "🕯️"}
+
+func (op writingOperation) String() string {
+	switch op.action {
+	case pressWritingKey:
+		return writingKeys[op.a%len(writingKeys)].label
+	case clickWriting:
+		return fmt.Sprintf("click cell #%d byte-choice #%d", op.a, op.b)
+	case extendWriting:
+		return fmt.Sprintf("extend selection to cell #%d byte-choice #%d", op.a, op.b)
+	case clickStop:
+		return fmt.Sprintf("click stop #%d", op.a)
+	case clickOption:
+		return fmt.Sprintf("click option text #%d byte-choice #%d", op.a, op.b)
+	case typeWriting:
+		return fmt.Sprintf("type %q", writingText[op.a%len(writingText)])
+	case pasteWriting:
+		return fmt.Sprintf("paste %q", writingPaste[op.a%len(writingPaste)])
+	case cutWriting:
+		return "Cut"
+	case copyWriting:
+		return "Copy"
+	case switchWriting:
+		return fmt.Sprintf("Writing → Performance, click cell #%d, click offset-choice #%d → Writing", op.a, op.b)
+	}
+	panic("unknown writing operation")
+}
+
+func offsetChoice(e *Editor, cell Cell, b int) int {
+	if cell.Start < 0 || cell.End > len(e.Text) || cell.Start == cell.End || !cell.Editable {
+		return 0
+	}
+	if cell.Field == SpeakerField && !e.SpeakerTyping {
+		return b % 2 * (cell.End - cell.Start)
+	}
+	var offsets []int
+	for i := range e.Text[cell.Start:cell.End] {
+		offsets = append(offsets, i)
+	}
+	offsets = append(offsets, cell.End-cell.Start)
+	return offsets[b%len(offsets)]
+}
+
+func randomClick(e *Editor, a, b int, only Field, filter, extend bool) {
+	type target struct {
+		block int
+		cell  Cell
+	}
+	var targets []target
+	for _, block := range e.Blocks {
+		for _, cell := range block.Fields {
+			if !filter || cell.Field == only {
+				targets = append(targets, target{block.ID, cell})
+			}
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	picked := targets[a%len(targets)]
+	e.SetCursor(Position{Block: picked.block, Field: picked.cell.Field, Offset: offsetChoice(e, picked.cell, b)}, extend)
+}
+
+func (op writingOperation) perform(e *Editor) {
+	switch op.action {
+	case pressWritingKey:
+		key := writingKeys[op.a%len(writingKeys)]
+		e.Handle(KeyInput{Key: key.key, Shift: key.shift, Ctrl: key.ctrl, Alt: key.alt, At: op.at})
+	case clickWriting, extendWriting:
+		randomClick(e, op.a, op.b, BodyField, false, op.action == extendWriting)
+	case clickStop:
+		randomClick(e, op.a, op.b, StopField, true, false)
+	case clickOption:
+		randomClick(e, op.a, op.b, OptionField, true, false)
+	case typeWriting:
+		e.Type(writingText[op.a%len(writingText)], op.at)
+	case pasteWriting:
+		e.Paste(writingPaste[op.a%len(writingPaste)])
+	case cutWriting:
+		e.Cut()
+	case copyWriting:
+		e.Copy()
+	case switchWriting:
+		e.SetMode(Performance)
+		randomClick(e, op.a, op.b, RawField, false, false)
+		e.SetMode(Writing)
+	}
+}
+
+// Expand repeated key presses before replay so the minimizer can shorten a
+// failing burst all the way down to the offending individual keystrokes.
+func expandWritingBursts(ops []writingOperation) []writingOperation {
+	expanded := make([]writingOperation, 0, len(ops))
+	for _, op := range ops {
+		keyIndex := op.a % len(writingKeys)
+		if op.action != pressWritingKey || !writingKeys[keyIndex].burst {
+			expanded = append(expanded, op)
+			continue
+		}
+		repeats := op.b%50 + 2
+		op.a = keyIndex - 2
+		for range repeats {
+			expanded = append(expanded, op)
+		}
+	}
+	return expanded
+}
+
+func replayWriting(original string, protected []protectedFragment, ops []writingOperation) (failure string, index int) {
+	index = -1
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			failure = fmt.Sprintf("panic: %v", recovered)
+		}
+	}()
+	editor := NewEditor(original)
+	previous := original
+	for i, op := range ops {
+		index = i
+		op.perform(editor)
+		if editor.Text != previous {
+			if op.action == switchWriting {
+				return "changing views or moving the caret in Performance edited the source", index
+			}
+			if op.action == copyWriting {
+				return "copy edited the source", index
+			}
+			if !utf8.ValidString(editor.Text) {
+				return "writing produced invalid UTF-8", index
+			}
+			if failure := changedFragment(protected, protectedFragments(editor.Text)); failure != "" {
+				return failure, index
+			}
+			previous = editor.Text
+		}
+	}
+	for count := 0; editor.Undo(); count++ {
+		if count > max(1, len(ops))*120 {
+			return "undo never exhausted the history", index
+		}
+	}
+	if editor.Text != original {
+		offset := 0
+		for offset < min(len(editor.Text), len(original)) && editor.Text[offset] == original[offset] {
+			offset++
+		}
+		return fmt.Sprintf("undo differs from original at byte %d: got %q, want %q",
+			offset, editor.Text[offset:min(len(editor.Text), offset+40)], original[offset:min(len(original), offset+40)]), index
+	}
+	return "", index
+}
+
+// Shorten a failing prefix, then remove contiguous chunks of diminishing size
+// until every individual operation is needed to reproduce the failure.
+func minimizeWritingFailure(original string, protected []protectedFragment, ops []writingOperation, failingIndex int, message string) []writingOperation {
+	if failingIndex >= 0 {
+		ops = ops[:failingIndex+1]
+	}
+	for size := len(ops) / 2; size > 0; size /= 2 {
+		for i := 0; i+size <= len(ops); {
+			candidate := slices.Concat(ops[:i], ops[i+size:])
+			failure, _ := replayWriting(original, protected, candidate)
+			if failure == message {
+				ops = candidate
+				i = 0
+			} else {
+				i++
+			}
+		}
+	}
+	return ops
+}
+
+func loadWritingSample(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("samples", name+".ktr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestRandomWritingProtection(t *testing.T) {
+	const seed = 169331
+	for _, name := range []string{"lab", "scarborough"} {
+		t.Run(name, func(t *testing.T) {
+			source := loadWritingSample(t, name)
+			protected := protectedFragments(source)
+			if len(protected) < 10 {
+				t.Fatalf("sample has only %d protected fragments", len(protected))
+			}
+			random := rand.New(rand.NewSource(seed))
+			for sequence := range writingSequenceCount {
+				length := 16 + random.Intn(49)
+				ops := make([]writingOperation, length)
+				at := time.Unix(1, 0)
+				for i := range ops {
+					at = at.Add(time.Duration(1+random.Intn(750)) * time.Millisecond)
+					op := writingOperation{action: writingAction(random.Intn(int(switchWriting) + 1)), a: random.Intn(997), b: random.Intn(997), at: at}
+					// Prefer repeated editing and adjacent moves while still
+					// including room to jump, select, and change viewpoints.
+					if random.Intn(3) == 0 {
+						op.action = pressWritingKey
+					}
+					ops[i] = op
+				}
+				// Explicit paths alongside the random mix: target a stop
+				// before typing/paste, and delete or cut across two hits.
+				switch sequence % 6 {
+				case 0:
+					ops[0].action, ops[1].action = clickStop, typeWriting
+				case 1:
+					ops[0].action, ops[1].action = clickStop, pasteWriting
+				case 2:
+					ops[0].action, ops[1].action = clickStop, pressWritingKey
+					ops[1].a %= 4 // A Backspace/Delete key or burst.
+				case 3, 4:
+					ops[0].action, ops[1].action = clickWriting, extendWriting
+					ops[2].action = cutWriting
+					if sequence%6 == 4 {
+						ops[2].action, ops[2].a = pressWritingKey, 1
+					}
+				case 5:
+					ops[0].action, ops[1].action = clickOption, typeWriting
+				}
+				ops = expandWritingBursts(ops)
+				failure, index := replayWriting(source, protected, ops)
+				if failure != "" {
+					short := minimizeWritingFailure(source, protected, ops, index, failure)
+					var steps []string
+					for i, op := range short {
+						steps = append(steps, fmt.Sprintf("  %d. %s (t=%s)", i+1, op, op.at.Sub(time.Unix(1, 0))))
+					}
+					t.Fatalf("sequence %d, seed %d: %s\nMinimized reproduction (%d steps):\n%s",
+						sequence, seed, failure, len(short), strings.Join(steps, "\n"))
+				}
+			}
+			t.Logf("%d random writing sequences passed", writingSequenceCount)
+		})
+	}
+}
+
+func TestStopMarkerRejectsWritingEdits(t *testing.T) {
+	source := loadWritingSample(t, "lab")
+	editor := NewEditor(source)
+	stops := map[Kind]int{}
+	for _, block := range editor.Blocks {
+		if _, ok := block.Cell(StopField); !ok {
+			continue
+		}
+		stops[block.Kind]++
+		position := Position{Block: block.ID, Field: StopField}
+		for _, action := range []func(){
+			func() { editor.Handle(KeyInput{Key: Backspace}) },
+			func() { editor.Handle(KeyInput{Key: Delete}) },
+			func() { editor.Type("正文", time.Unix(1, 0)) },
+			func() { editor.Paste("#.voice(something)\n@ja: 台詞") },
+		} {
+			editor.SetCursor(position, false)
+			action()
+			if editor.Text != source {
+				t.Fatalf("editing stop marker at original offset %d changed the source", block.Line.Start)
+			}
+		}
+	}
+	if stops[Command] < 2 || stops[Section] == 0 || stops[Jump] == 0 {
+		t.Fatalf("expected command, section, and jump stops, exercised %v", stops)
+	}
+}
+
+func TestTerminalCommandSurvivesFiftyDeletesAndBackspaces(t *testing.T) {
+	source := loadWritingSample(t, "lab")
+	protected := protectedFragments(source)
+	if !strings.Contains(protected[len(protected)-1].raw, "#.stopBgm(") {
+		t.Fatal("terminal command fixture changed")
+	}
+	for _, key := range []struct {
+		name string
+		key  Key
+	}{
+		{"Delete before terminal command", Delete},
+		{"Backspace after terminal command", Backspace},
+	} {
+		t.Run(key.name, func(t *testing.T) {
+			editor := NewEditor(source)
+			var marker Block
+			previousBody := Position{Block: -1}
+			for _, block := range editor.Blocks {
+				if block.Kind == Command && !block.Rule && strings.Contains(source[block.Line.Start:block.Line.End], "#.stopBgm(") {
+					marker = block
+					break
+				}
+				for _, field := range block.Fields {
+					if field.Field == BodyField {
+						previousBody = Position{Block: block.ID, Field: BodyField, Offset: field.End - field.Start}
+					}
+				}
+			}
+			if marker.Kind != Command || previousBody.Block < 0 {
+				t.Fatal("terminal command or preceding body missing")
+			}
+			editor.SetCursor(previousBody, false)
+			if key.key == Backspace {
+				editor.SetCursor(Position{Block: marker.ID, Field: StopField}, false)
+				editor.Handle(KeyInput{Key: Enter})
+				editor.Handle(KeyInput{Key: Tab})
+				editor.Type("后", time.Unix(1, 0))
+				if strings.LastIndex(editor.Text, "后") <= strings.Index(editor.Text, "#.stopBgm(") {
+					t.Fatal("expected new body text after the terminal command")
+				}
+				editor.Handle(KeyInput{Key: Home})
+				editor.Handle(KeyInput{Key: Backspace})
+				if editor.Cursor.Field != SpeakerField {
+					t.Fatal("expected empty speaker field after the terminal command")
+				}
+			}
+			for range 50 {
+				editor.Handle(KeyInput{Key: key.key})
+			}
+			if err := changedFragment(protected, protectedFragments(editor.Text)); err != "" {
+				t.Fatal(err)
+			}
+			for editor.Undo() {
+			}
+			if editor.Text != source {
+				t.Fatal("undo did not restore the original sample bytes")
+			}
+		})
+	}
+}
+
+func TestWritingCopyAndCutAcrossProtectedRows(t *testing.T) {
+	const prefix = "// keep the header\r\n"
+	const copied = "山  .voice(sound)\t\r\n  @ja: 山\r\n  .wait(1)\r\n#.wait(2)\r\n光: 海"
+	const original = prefix + ":  " + copied + "边\r\n"
+	const cutSource = prefix + ":    .voice(sound)\t\r\n  @ja: 山\r\n  .wait(1)\r\n#.wait(2)\r\n: 边\r\n"
+
+	editor := NewEditor(original)
+	var bodies []Block
+	for _, block := range editor.Blocks {
+		if _, ok := block.Cell(BodyField); ok {
+			bodies = append(bodies, block)
+		}
+	}
+	if len(bodies) != 2 {
+		t.Fatalf("want two beats, got %d", len(bodies))
+	}
+	editor.SetCursor(Position{Block: bodies[0].ID, Field: BodyField}, false)
+	editor.SetCursor(Position{Block: bodies[1].ID, Field: BodyField, Offset: len("海")}, true)
+	if text := editor.Copy(); text != copied || editor.Text != original {
+		t.Fatalf("copy returned %q with source %q; want %q and unchanged source", text, editor.Text, copied)
+	}
+	if text := editor.Cut(); text != copied || editor.Text != cutSource {
+		t.Fatalf("cut returned %q with source %q; want %q with source %q", text, editor.Text, copied, cutSource)
+	}
+	if !editor.Undo() || editor.Text != original || editor.Undo() {
+		t.Fatal("one undo must restore the exact original bytes")
+	}
+}
+
+func TestWritingProtectsNewRawPaste(t *testing.T) {
+	const source = ": 旧\r\n#.wait(1)\r\n: 尾"
+	const pasted = "#.bg(stage)\r\n: 新 .voice(take)\r\n  @ja: 新\r\n  .wait(2)"
+	editor := NewEditor(source)
+	for _, block := range editor.Blocks {
+		if cell, ok := block.Cell(BodyField); ok {
+			editor.SetCursor(Position{Block: block.ID, Field: BodyField, Offset: cell.End - cell.Start}, false)
+			break
+		}
+	}
+	editor.Paste(pasted)
+	withPaste := editor.Text
+	if !strings.Contains(withPaste, pasted) {
+		t.Fatalf("paste changed the clipboard bytes: %q", withPaste)
+	}
+	protected := protectedFragments(withPaste)
+	for _, raw := range []string{"#.bg(stage)", ".voice(take)", "  @ja: 新", "  .wait(2)", "#.wait(1)"} {
+		if !slices.ContainsFunc(protected, func(part protectedFragment) bool { return part.raw == raw }) {
+			t.Fatalf("missing protected fragment %q in %q", raw, withPaste)
+		}
+	}
+	editor.SelectAll()
+	editor.Handle(KeyInput{Key: Delete})
+	if err := changedFragment(protected, protectedFragments(editor.Text)); err != "" {
+		t.Fatal(err)
+	}
+	if editor.Text == withPaste {
+		t.Fatal("delete did not remove visible text")
+	}
+	for editor.Undo() {
+	}
+	if editor.Text != source {
+		t.Fatalf("undo did not restore %q; got %q", source, editor.Text)
+	}
+}
+
+func TestWritingSelectionCannotSplitQuotedOptionEscape(t *testing.T) {
+	const source = "#choice\n  * [@zh: \"请\\\\他\"]\n    [@ja: \"別の言語\"]\n    : 分支\n"
+	editor := NewEditor(source)
+	var option, body Position
+	for _, block := range editor.Blocks {
+		if _, ok := block.Cell(OptionField); ok {
+			option = Position{Block: block.ID, Field: OptionField, Offset: len("请") + 1}
+		}
+		if cell, ok := block.Cell(BodyField); ok {
+			body = Position{Block: block.ID, Field: BodyField, Offset: cell.End - cell.Start}
+		}
+	}
+	if option.Block == 0 || body.Block == 0 {
+		t.Fatal("option or branch body missing")
+	}
+	editor.SetCursor(option, false)
+	editor.SetCursor(body, true)
+	editor.Handle(KeyInput{Key: Delete})
+	if err := changedFragment(protectedFragments(source), protectedFragments(editor.Text)); err != "" {
+		t.Fatal(err)
+	}
+	if strings.Contains(editor.Text, "分支") {
+		t.Fatalf("delete left the visible selection intact: %q", editor.Text)
+	}
+}

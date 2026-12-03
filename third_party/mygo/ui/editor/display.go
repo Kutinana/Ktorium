@@ -71,8 +71,7 @@ type heights struct {
 	scratch []block
 	// styles are the heights of the rows of styled lines, by line, where
 	// they are not lh (LineStyle).
-	styles       []heightEntry
-	presentation []LinePresentation
+	styles []heightEntry
 }
 
 // wrapRows keeps how many rows beyond the first each line wraps into.
@@ -267,7 +266,7 @@ func (h *heights) hiddenSpan(line int) lineSpan {
 // update makes the entries again after the hidden lines or the blocks
 // changed, and the first time, as the zero heights has made none.
 func (h *heights) update() {
-	if h.wraps.on && (len(h.hidden) > 0 || len(h.styles) > 0 || len(h.presentation) > 0) && h.wrapsSeen != h.wraps.version {
+	if h.wraps.on && (len(h.hidden) > 0 || len(h.styles) > 0) && h.wrapsSeen != h.wraps.version {
 		h.dirty = true
 	}
 	if !h.dirty && h.prefix != nil {
@@ -291,14 +290,8 @@ func (h *heights) update() {
 			h.entries = append(h.entries, heightEntry{s.line, (s.extra - h.lh) * float32(h.wraps.rows(s.line))})
 		}
 	}
-	for _, s := range h.presentation {
-		if s.Line < h.n && !h.isHidden(s.Line) && (s.Collapse > 0 || s.SpaceAfter > 0) {
-			rows := h.rowHeight(s.Line) * float32(h.wraps.rows(s.Line))
-			extra := s.SpaceAfter - s.Collapse*(rows+s.SpaceAfter)
-			h.entries = append(h.entries, heightEntry{s.Line, extra})
-		}
-	}
-	if len(h.styles) > 0 || len(h.presentation) > 0 {
+	// A styled line's rows add theirs, after the blocks of the lines.
+	if len(h.styles) > 0 {
 		slices.SortFunc(h.entries, func(a, b heightEntry) int { return a.line - b.line })
 	}
 	h.prefix = slices.Grow(h.prefix[:0], len(h.entries)+1)[:len(h.entries)+1]
@@ -452,8 +445,7 @@ func (h *heights) geometry(line int) lineGeometry {
 	g.hidden = h.isHidden(line)
 	g.below = g.rows
 	if !g.hidden {
-		s := h.linePresentation(line)
-		g.below += float64(h.rowHeight(line)*float32(h.wraps.rows(line))+s.SpaceAfter) * float64(1-s.Collapse)
+		g.below += float64(h.rowHeight(line)) * float64(h.wraps.rows(line))
 	}
 	g.bottom = g.below
 	for _, b := range below {

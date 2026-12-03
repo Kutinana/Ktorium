@@ -18,17 +18,6 @@ const scrollbarWidth = 10
 
 // input takes the editor's input as it comes.
 func (ed *editor) input(ev ui.InputEvent) bool {
-	if ev.Kind == ui.InputKeyDown && ed.markedActive {
-		switch ev.Key {
-		case ui.KeyEnter, ui.KeyTab, ui.KeyBackspace, ui.KeyEscape:
-			// Native filtering gets these keys first. If one still arrives
-			// here, keep it out of both the editor and app shortcuts.
-			return true
-		}
-	}
-	if ev.Kind == ui.InputPointerDown {
-		ed.cancelScrollMotion()
-	}
 	// The key after the first of a chord is the chord's, as VS Code's
 	// keybindings resolve chords before an extension's type command.
 	// A key of no name, as the modifier the second key is held with, is not it.
@@ -124,16 +113,7 @@ func (ed *editor) key(ev ui.InputEvent) bool {
 	if ed.o.readOnly && commandEdits(b.Command) {
 		return false
 	}
-	version := ed.view.version
 	did := ed.run(b.Command)
-	if did && ed.view.version != version {
-		switch b.Command {
-		case Newline, Tab:
-			ed.noteTyping()
-		default:
-			ed.cancelTypewriter()
-		}
-	}
 	switch b.Command {
 	case Cancel, Tab, Backtab, GoToDefinition:
 		// Leave Escape, Tab and F12 to the window when they did nothing.
@@ -456,7 +436,6 @@ func (ed *editor) pointerMove(ev ui.InputEvent) bool {
 
 func (ed *editor) wheel(ev ui.InputEvent) bool {
 	ed.hover.close()
-	ed.cancelTypewriter()
 	// Shift turns the wheel sideways, as it does scroll containers, which
 	// do so only for the input their handlers leave.
 	if ev.Mods&ui.Shift != 0 && ev.DX == 0 {
@@ -464,14 +443,9 @@ func (ed *editor) wheel(ev ui.InputEvent) bool {
 	}
 	moved := false
 	if ev.DY != 0 && !ed.o.fitContent {
-		if ed.o.smoothWheel && !ev.Precise && !ev.Momentum && !ed.gesture.active && ed.o.sharedScroll == nil {
-			moved = ed.glideWheel(float64(ev.DY), ev.Time)
-		} else {
-			ed.cancelScrollMotion()
-			before := ed.scrollY
-			ed.setScrollShared(ed.scrollY + float64(ev.DY))
-			moved = ed.scrollY != before
-		}
+		before := ed.scrollY
+		ed.setScrollShared(ed.scrollY + float64(ev.DY))
+		moved = ed.scrollY != before
 	}
 	if ev.DX != 0 && !ed.view.wrap {
 		before := ed.scrollX
@@ -772,9 +746,6 @@ func (ed *editor) replaceText(r *ui.TextInputRange, s string) {
 		b.endGroup()
 	}
 	ed.complete.close()
-	if s != "" {
-		ed.noteTyping()
-	}
 	ed.afterTyping(s)
 }
 
@@ -786,13 +757,10 @@ func (ed *editor) setMarkedText(r *ui.TextInputRange, s string, selected ui.Text
 	if ed.o.readOnly {
 		return
 	}
-	ed.cancelTypewriter()
 	ts := ed.targets(r)
 	// Selected counts UTF-16 units of s.
 	sa, sz := utf16ByteOffset(s, selected.Start), utf16ByteOffset(s, selected.End)
-	ed.view.preeditEdit = true
 	ed.replaceRanges(ts, s, editCompose, sa, sz)
-	ed.view.preeditEdit = false
 	if b := ed.buf(); b != nil && s == "" {
 		b.dropCompose(ed)
 	}
@@ -867,13 +835,9 @@ func (ed *editor) replaceRanges(ts []ui.TextInputRange, s string, kind editKind,
 }
 
 func (ed *editor) UnmarkText() {
-	wasMarked := ed.markedActive
 	ed.markedActive, ed.marked = false, nil
 	if b := ed.buf(); b != nil {
 		b.endGroup()
-	}
-	if wasMarked {
-		ed.noteTyping()
 	}
 }
 

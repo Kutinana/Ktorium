@@ -3,15 +3,14 @@ package ktory
 import (
 	"os"
 	"path/filepath"
-
-	"github.com/egoist/mygo/ui/editor"
 )
 
-// Document owns the editor's raw source buffer. The application performs
-// saves and edits on the window thread.
+// Document owns a script editor and its last successfully saved bytes. The
+// window thread owns edits and saves.
 type Document struct {
 	Path   string
-	Buffer *editor.Buffer
+	Editor *Editor
+	saved  string
 }
 
 func OpenDocument(path string) (*Document, error) {
@@ -23,11 +22,12 @@ func OpenDocument(path string) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Document{Path: path, Buffer: editor.NewBuffer(string(text))}, nil
+	raw := string(text)
+	return &Document{Path: path, Editor: NewEditor(raw), saved: raw}, nil
 }
 
 func (d *Document) Dirty() bool {
-	return d.Buffer.Modified()
+	return d.Editor.Text != d.saved
 }
 
 func (d *Document) Save() error {
@@ -51,8 +51,7 @@ func (d *Document) Save() error {
 	defer os.Remove(file.Name())
 	defer file.Close()
 
-	// WriteTo restores each original line ending from the source buffer.
-	if _, err := d.Buffer.WriteTo(file); err != nil {
+	if _, err := file.WriteString(d.Editor.Text); err != nil {
 		return err
 	}
 	if err := file.Chmod(info.Mode().Perm()); err != nil {
@@ -64,6 +63,6 @@ func (d *Document) Save() error {
 	if err := os.Rename(file.Name(), path); err != nil {
 		return err
 	}
-	d.Buffer.MarkSaved()
+	d.saved = d.Editor.Text
 	return nil
 }

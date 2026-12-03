@@ -140,9 +140,6 @@ type Language struct {
 // A highlighter can also know the structure of the text, as a parser's
 // does: it may implement SyntaxSelector, Folder, BracketMatcher and
 // Indenter, which editors then use rather than tokens and indentation.
-// If it implements StablePreedit() bool and returns true, a single-line
-// input-method preedit can keep the layout of other lines: their tokens
-// must remain valid while the marked text on that line changes.
 type Highlighter interface {
 	// Edit follows an edit of the text: old and new are the text before
 	// and after it, and changes what it replaced, in order.

@@ -23,44 +23,40 @@ const (
 type options struct {
 	// diffSide is the side of a diff viewer the editor shows, which
 	// names it.
-	diffSide         int8
-	readOnly         bool
-	font             ui.Font
-	lineHeight       float32
-	tabSize          int
-	indent           IndentStyle
-	wrap             bool
-	wrapColumn       int
-	lineNumbers      LineNumbers
-	whitespace       Whitespace
-	wrapGuides       []int
-	indentGuides     bool
-	scrollPastEnd    bool
-	scrollMargin     int
-	autoClose        bool
-	folding          bool
-	activeLine       bool
-	cursorShape      CursorShape
-	softCaret        bool
-	typewriterScroll bool
-	typewriterOffset float32
-	smoothWheel      bool
-	fitContent       bool
-	placeholder      string
-	label            string
-	theme            *Theme
-	bindings         []Binding
-	gutterMarks      []GutterMark
-	backgrounds      []LineBackground
-	textBgs          []TextBackground
-	diffBase         *Buffer
-	onCompletion     func(CompletionRequest)
-	onHover          func(HoverRequest)
-	onDefinition     func(int)
-	onGutterClick    func(int)
-	contextMenu      func(m *ui.Menu)
-	onInput          func(ui.InputEvent) bool
-	noInputMethod    bool
+	diffSide      int8
+	readOnly      bool
+	font          ui.Font
+	lineHeight    float32
+	tabSize       int
+	indent        IndentStyle
+	wrap          bool
+	wrapColumn    int
+	lineNumbers   LineNumbers
+	whitespace    Whitespace
+	wrapGuides    []int
+	indentGuides  bool
+	scrollPastEnd bool
+	scrollMargin  int
+	autoClose     bool
+	folding       bool
+	activeLine    bool
+	cursorShape   CursorShape
+	fitContent    bool
+	placeholder   string
+	label         string
+	theme         *Theme
+	bindings      []Binding
+	gutterMarks   []GutterMark
+	backgrounds   []LineBackground
+	textBgs       []TextBackground
+	diffBase      *Buffer
+	onCompletion  func(CompletionRequest)
+	onHover       func(HoverRequest)
+	onDefinition  func(int)
+	onGutterClick func(int)
+	contextMenu   func(m *ui.Menu)
+	onInput       func(ui.InputEvent) bool
+	noInputMethod bool
 	// The parts' render functions, nil for the editor's own.
 	renderFindBar     func(*ui.Context, ui.Element, *FindBar)
 	renderGoToLine    func(*ui.Context, ui.Element, *GoToLineBar)
@@ -226,30 +222,22 @@ type editor struct {
 	// as its content; builtY is the part the last build built the blocks
 	// of (buildRange). builds counts its builds, and paintedBuild is the
 	// build its last paint followed.
-	shownY            [2]float64
-	pad               float64
-	builtY            [2]float64
-	builds            int
-	paintedBuild      int
-	focused           bool // the editor and its window have the keyboard
-	blinkStart        time.Time
-	caretAlpha        float32
-	typedAt           time.Time
-	typingAgain       bool
-	scrollMotion      scrollMotion
-	typewriterPending bool
-	services          ui.Services
-	chord             *Binding
-	pointer           ui.Point
-	pointerIn         bool
-	hoverLine         int
+	shownY       [2]float64
+	pad          float64
+	builtY       [2]float64
+	builds       int
+	paintedBuild int
+	focused      bool // the editor and its window have the keyboard
+	blinkStart   time.Time
+	services     ui.Services
+	chord        *Binding
+	pointer      ui.Point
+	pointerIn    bool
+	hoverLine    int
 	// blinkAgain starts the caret's blink at the next frame, shown first,
 	// after the carets moved: the app may move them between frames, long
 	// after the last frame's time.
 	blinkAgain bool
-	holdCaret  bool
-	caretY     float64
-	textInsets horizontalInsets
 	// region is the part of the editor under the pointer, which its
 	// cursor and the scroll bars' highlight show.
 	region region
@@ -528,8 +516,6 @@ func mapSel(s sel, cs []change) sel {
 // as it shows another: its carets, folds, marks and what the app gave
 // it of the old text.
 func (ed *editor) resetForBuffer() {
-	ed.cancelScrollMotion()
-	ed.typedAt, ed.typingAgain = time.Time{}, false
 	ed.snippet = nil
 	ed.sels = []sel{{goal: -1, id: ed.nextID}}
 	ed.nextID++
@@ -560,7 +546,6 @@ func (ed *editor) setSels(sels []sel, reveal reveal) {
 		ed.snippet = nil
 	}
 	if !slices.Equal(sels, ed.sels) {
-		ed.cancelTypewriter()
 		ed.dropSuggestion()
 		ed.selUndo = append(ed.selUndo, slices.Clone(ed.sels))
 		if len(ed.selUndo) > 1024 {
@@ -624,19 +609,6 @@ func (ed *editor) hiddenLines() []lineSpan {
 	if r := ed.view.replacedLines(); len(r) > 0 {
 		hidden = mergeSpans(append(hidden, r...))
 	}
-	start := len(hidden)
-	for _, s := range ed.view.heights.presentation {
-		if s.Collapse == 1 {
-			if len(hidden) > start && hidden[len(hidden)-1].to == s.Line-1 {
-				hidden[len(hidden)-1].to = s.Line
-			} else {
-				hidden = append(hidden, lineSpan{s.Line, s.Line})
-			}
-		}
-	}
-	if len(hidden) > start {
-		hidden = mergeSpans(hidden)
-	}
 	ed.hiddenScratch = hidden
 	return hidden
 }
@@ -691,21 +663,8 @@ func (ed *editor) offsetAt(x float32, y float64) int {
 	default:
 		ri = min(int((y-g.rows)/float64(l.rowHeight)), len(l.rows)-1)
 	}
-	row := &l.rows[ri]
-	for _, sg := range l.segs {
-		if sg.kind != segReplace || sg.disp < row.from || sg.disp >= row.to {
-			continue
-		}
-		repl := l.reps[sg.rep]
-		if repl.Content != nil && repl.CaretAtEnd {
-			left := v.xOf(l, row, sg.disp)
-			if x >= left && x <= left+l.owner.objectWidth(&repl) {
-				return repl.End
-			}
-		}
-	}
-	d := v.dispAt(l, row, x)
-	return v.afterLeadingLabel(line, l.start+l.fromDisp(d))
+	d := v.dispAt(l, &l.rows[ri], x)
+	return l.start + l.fromDisp(d)
 }
 
 // overTrailingInlay reports whether a content point is on rendered trailing
@@ -810,7 +769,7 @@ func (ed *editor) verticalMove(off int, goal float32, rows int) (int, float32) {
 				if prev < 0 {
 					// Clamp to the first shown row or stand-in, not a
 					// hidden prefix, including one ending within a line.
-					return v.afterLeadingLabel(line, ed.overReplacements(0, first)), goal
+					return ed.overReplacements(0, first), goal
 				}
 				line, l = prev, v.line(prev)
 				ri = len(l.rows) - 1
@@ -819,7 +778,7 @@ func (ed *editor) verticalMove(off int, goal float32, rows int) (int, float32) {
 		}
 	}
 	dd := v.dispAt(l, &l.rows[ri], goal)
-	return v.afterLeadingLabel(line, l.start+l.fromDisp(dd)), goal
+	return l.start + l.fromDisp(dd), goal
 }
 
 // scrollMax returns how far the content scrolls down.
@@ -835,11 +794,7 @@ func (ed *editor) scrollMax() float64 {
 // moves drops a pending reveal: the newer scroll stands. One that does
 // not, as the wheel's at either end, leaves it.
 func (ed *editor) setScroll(y float64) {
-	ed.setScrollWithTop(y, min(0, ed.scrollY))
-}
-
-func (ed *editor) setScrollWithTop(y, topLimit float64) {
-	y = max(topLimit, min(y, ed.scrollMax()))
+	y = max(0, min(y, ed.scrollMax()))
 	if y != ed.scrollY {
 		ed.reveal = revealNone
 	}
@@ -877,7 +832,7 @@ func (ed *editor) restoreScroll() {
 	if ed.anchorRows {
 		top = ed.rowTop(line)
 	}
-	ed.scrollY = max(min(0, ed.scrollY), min(top+ed.anchorOff, ed.scrollMax()))
+	ed.scrollY = max(0, min(top+ed.anchorOff, ed.scrollMax()))
 }
 
 // doReveal scrolls the newest caret into view.

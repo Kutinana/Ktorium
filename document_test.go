@@ -7,8 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui/editor"
+	"time"
 )
 
 func TestSaveUneditedSamples(t *testing.T) {
@@ -25,7 +24,7 @@ func TestSaveUneditedSamples(t *testing.T) {
 
 			want := sha256.Sum256(before)
 			serialized := sha256.New()
-			if _, err := doc.Buffer.WriteTo(serialized); err != nil {
+			if _, err := serialized.Write([]byte(doc.Editor.Text)); err != nil {
 				t.Fatal(err)
 			}
 			if got := serialized.Sum(nil); !bytes.Equal(got, want[:]) {
@@ -48,8 +47,9 @@ func TestSaveUneditedSamples(t *testing.T) {
 func TestSaveEditedSourcePreservesUntouchedBytes(t *testing.T) {
 	const before = "\xef\xbb\xbf// 头部  \r\n\r小明: 原文  \n: 旁白\t"
 	doc := openTestDocument(t, "mixed.ktr", before)
-	start := strings.Index(doc.Buffer.String(), "原文")
-	doc.Buffer.Edit(editor.Edit{Start: start, End: start + len("原文"), Text: "新文"})
+	e := doc.Editor
+	gotoField(t, e, 2, BodyField, 0)
+	e.ReplaceWithinCell(0, len("原文"), "新文", time.Time{})
 	if !doc.Dirty() {
 		t.Fatal("editing didn't mark the document dirty")
 	}
@@ -66,10 +66,10 @@ func TestSaveEditedSourcePreservesUntouchedBytes(t *testing.T) {
 	if want := strings.Replace(before, "原文", "新文", 1); string(got) != want {
 		t.Fatalf("saved text = %q, want %q", got, want)
 	}
-	if !doc.Buffer.Undo() || !doc.Dirty() {
+	if !doc.Editor.Undo() || !doc.Dirty() {
 		t.Fatal("undo after save should restore the original text and mark it dirty")
 	}
-	if !doc.Buffer.Redo() || doc.Dirty() {
+	if !doc.Editor.Redo() || doc.Dirty() {
 		t.Fatal("redo to the saved state should make the document clean")
 	}
 }

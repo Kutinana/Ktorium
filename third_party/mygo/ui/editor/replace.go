@@ -33,25 +33,9 @@ type Replacement struct {
 	// it, as a check box's, rather than the text's, the wheel still
 	// scrolling. Give a button KeepFocus to keep the typing in the editor.
 	Interactive bool
-	// CaretAtEnd sends a click anywhere in this element to the end of
-	// its range, for labels that stand before editable text.
-	CaretAtEnd bool
 	// Label names Content's element for assistive technology, as "Done"
 	// for a check box drawn in place of "[x]".
 	Label string
-}
-
-// afterLeadingLabel keeps caret motion out of the source of a label
-// that stands before a line's editable text.
-func (v *view) afterLeadingLabel(line, off int) int {
-	start := v.text.LineStart(line)
-	if off < start || len(v.repls) == 0 {
-		return off
-	}
-	if r, ok := v.replacementAt(start); ok && r.CaretAtEnd && off < r.End {
-		return r.End
-	}
-	return off
 }
 
 // sameLayout reports whether a and b lay their lines out alike, as their
@@ -370,8 +354,6 @@ type placed struct {
 	blockIndex int // the index in view.blocks when block is true
 	block      bool
 	rect       ui.Rect
-	clipHeight float32
-	opacity    float32
 }
 
 // placeReplacements appends to dst the elements of the replacements in
@@ -397,16 +379,8 @@ func (ed *editor) placeReplacements(y0, y1 float64, dst []placed) []placed {
 		d := l.toDisp(r.Start-l.start, false)
 		ri := l.rowOf(d, false)
 		x := v.xOf(l, &l.rows[ri], d)
-		g := h.geometry(line)
-		y := g.rows + float64(ri)*float64(l.rowHeight)
-		s := h.linePresentation(line)
-		visible := l.rowHeight
-		if s.Collapse > 0 {
-			visible = min(visible, float32(g.below-y))
-		}
-		if visible > 0 && s.Fade < 1 {
-			dst = append(dst, placed{start: r.Start, rect: ui.Rect{X: x, Y: float32(y), W: l.owner.objectWidth(r), H: l.rowHeight}, clipHeight: visible, opacity: 1 - s.Fade})
-		}
+		y := ed.rowTop(line) + float64(ri)*float64(l.rowHeight)
+		dst = append(dst, placed{start: r.Start, rect: ui.Rect{X: x, Y: float32(y), W: l.owner.objectWidth(r), H: l.rowHeight}})
 	}
 	return dst
 }
@@ -443,18 +417,9 @@ func (ed *editor) buildElements(c *ui.Context) {
 			}
 			e := ui.Box(c).Key("replacement "+strconv.Itoa(p.start)).Absolute().
 				Left(ed.textX-ed.gutterW+p.rect.X-ed.scrollX).Top(float32(float64(p.rect.Y)-ed.scrollY)).
-				Size(p.rect.W, p.clipHeight).Opacity(p.opacity)
-			content := func(e ui.Element) {
-				ed.describeElement(e, r.Label, r.Interactive)
-				r.Content(c, e, r)
-			}
-			if p.clipHeight < p.rect.H {
-				e.Clip().PassThrough().Children(func() {
-					content(ui.Box(c).Absolute().Left(0).Top(0).Size(p.rect.W, p.rect.H))
-				})
-			} else {
-				content(e)
-			}
+				Size(p.rect.W, p.rect.H)
+			ed.describeElement(e, r.Label, r.Interactive)
+			r.Content(c, e, r)
 		}
 	})
 }

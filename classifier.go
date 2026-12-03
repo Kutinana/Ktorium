@@ -100,12 +100,12 @@ func Parse(text string) Script {
 	section := ""
 	for start := 0; ; {
 		end, next := len(text), len(text)
-		breakAt := strings.IndexByte(text[start:], '\n')
+		breakAt := strings.IndexAny(text[start:], "\r\n")
 		if breakAt >= 0 {
 			end = start + breakAt
 			next = end + 1
-			if end > start && text[end-1] == '\r' {
-				end--
+			if text[end] == '\r' && next < len(text) && text[next] == '\n' {
+				next++
 			}
 		}
 

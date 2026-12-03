@@ -1,0 +1,257 @@
+package main
+
+import (
+	"runtime"
+	"time"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/go-text/typesetting/segmenter"
+	ktory "ktory-lab"
+)
+
+func (a *lab) observeInput(ev ui.InputEvent) {
+	if ev.Kind == ui.InputText || ev.Kind == ui.InputCompose {
+		a.textEventTime = ev.Time
+	}
+}
+
+func (a *lab) input(ev ui.InputEvent) bool {
+	e := a.doc.Editor
+	switch ev.Kind {
+	case ui.InputScroll:
+		a.paper.inputScroll(ev)
+		return true
+	case ui.InputPointerDown:
+		if ev.Button != 0 {
+			return false
+		}
+		if a.client.marked != nil {
+			return true
+		}
+		if candidate, ok := a.paper.candidateAt(ev.X, ev.Y); ok {
+			a.paper.verticalSet = false
+			e.AcceptCandidate(candidate)
+			a.paper.userAction(ev.Time, true)
+			return true
+		}
+		if pos, ok := a.paper.hit(ev.X, ev.Y); ok {
+			a.paper.verticalSet = false
+			a.dragging = true
+			e.SetCursor(pos, ev.Mods&ui.Shift != 0)
+			if ev.Clicks >= 2 {
+				a.selectClick(ev.Clicks)
+			}
+			a.paper.userAction(ev.Time, false)
+		}
+		return true
+	case ui.InputPointerMove:
+		if !a.dragging {
+			return false
+		}
+		a.paper.dragging = true
+		if pos, ok := a.paper.hit(ev.X, ev.Y); ok {
+			e.SetCursor(pos, true)
+			a.paper.userAction(ev.Time, false)
+		}
+		return true
+	case ui.InputPointerUp:
+		a.dragging, a.paper.dragging = false, false
+		return ev.Button == 0
+	case ui.InputCommand:
+		if a.client.marked != nil {
+			return true
+		}
+		return a.command(ev.Text, ev.Time)
+	case ui.InputSelect:
+		if a.client.marked == nil {
+			value, _ := a.client.cellText()
+			runes := []rune(value)
+			start := max(0, min(ev.Start, len(runes)))
+			end := max(start, min(ev.End, len(runes)))
+			a.client.SetTextSelection(ui.TextInputRange{
+				Start: ui.UTF16Len(string(runes[:start])), End: ui.UTF16Len(string(runes[:end])),
+			})
+		}
+		return true
+	case ui.InputKeyDown:
+		return a.key(ev)
+	}
+	return false
+}
+
+func (a *lab) command(command string, now time.Time) bool {
+	e := a.doc.Editor
+	typing := false
+	switch command {
+	case "copy":
+		if text := e.Copy(); text != "" {
+			a.ui.WriteClipboard(text)
+		}
+		return true
+	case "cut":
+		if text := e.Cut(); text != "" {
+			a.ui.WriteClipboard(text)
+		}
+		typing = true
+	case "paste", "pasteAndMatchStyle":
+		if text := a.ui.ReadClipboard(); text != "" {
+			e.Paste(text)
+			typing = true
+		}
+	case "undo":
+		e.Undo()
+	case "redo":
+		e.Redo()
+	case "selectAll":
+		e.SelectAll()
+	case "delete":
+		e.Handle(ktory.KeyInput{Key: ktory.Delete, At: now})
+		typing = true
+	default:
+		return false
+	}
+	a.paper.userAction(now, typing)
+	a.paper.verticalSet = false
+	return true
+}
+
+func (a *lab) key(ev ui.InputEvent) bool {
+	e := a.doc.Editor
+	if a.client.marked != nil {
+		switch ev.Key {
+		case ui.KeyEnter, ui.KeyTab, ui.KeyBackspace, ui.KeyDelete, ui.KeyEscape,
+			ui.KeyLeft, ui.KeyRight, ui.KeyUp, ui.KeyDown, ui.KeyHome, ui.KeyEnd:
+			return true
+		}
+		return false
+	}
+	mods := ev.Mods
+	if runtime.GOOS == "darwin" && mods&ui.Super != 0 {
+		mods = (mods &^ ui.Super) | ui.Ctrl
+	}
+	switch mods {
+	case ui.Ctrl | ui.Shift:
+		switch ev.Key {
+		case ui.KeyF:
+			a.focus = !a.focus
+			return true
+		case ui.KeyZ:
+			return a.command("redo", ev.Time)
+		}
+	case ui.Ctrl:
+		switch ev.Key {
+		case ui.KeyS:
+			a.saveError = ""
+			if err := a.doc.Save(); err != nil {
+				a.saveError = "保存失败 · " + err.Error()
+			}
+			return true
+		case ui.Key1:
+			a.setMode(ktory.Writing)
+			return true
+		case ui.Key2:
+			a.setMode(ktory.Performance)
+			return true
+		case ui.KeyT:
+			a.typewriter = !a.typewriter
+			a.paper.userAction(ev.Time, false)
+			return true
+		case ui.KeyZ:
+			return a.command("undo", ev.Time)
+		case ui.KeyY:
+			return a.command("redo", ev.Time)
+		case ui.KeyC:
+			return a.command("copy", ev.Time)
+		case ui.KeyX:
+			return a.command("cut", ev.Time)
+		case ui.KeyV:
+			return a.command("paste", ev.Time)
+		case ui.KeyA:
+			return a.command("selectAll", ev.Time)
+		}
+	}
+	input := ktory.KeyInput{
+		Shift: mods&ui.Shift != 0, Ctrl: mods&ui.Ctrl != 0,
+		Alt: mods&ui.Alt != 0, At: ev.Time,
+	}
+	if mods & ^(ui.Shift|ui.Ctrl|ui.Alt) != 0 {
+		return false
+	}
+	switch ev.Key {
+	case ui.KeyEnter:
+		input.Key = ktory.Enter
+	case ui.KeyTab:
+		input.Key = ktory.Tab
+	case ui.KeyBackspace:
+		input.Key = ktory.Backspace
+	case ui.KeyDelete:
+		input.Key = ktory.Delete
+	case ui.KeyLeft:
+		input.Key = ktory.Left
+	case ui.KeyRight:
+		input.Key = ktory.Right
+	case ui.KeyUp:
+		input.Key = ktory.Up
+	case ui.KeyDown:
+		input.Key = ktory.Down
+	case ui.KeyHome:
+		input.Key = ktory.Home
+	case ui.KeyEnd:
+		input.Key = ktory.End
+	case ui.KeyEscape:
+		input.Key = ktory.Escape
+	default:
+		return false
+	}
+	if input.Key == ktory.Up || input.Key == ktory.Down {
+		direction := 1
+		if input.Key == ktory.Up {
+			direction = -1
+		}
+		if pos, ok := a.paper.vertical(e.Cursor, direction); ok {
+			input.Vertical = &pos
+		}
+	} else {
+		a.paper.verticalSet = false
+	}
+	before := e.Text
+	handled := e.Handle(input)
+	if handled {
+		a.paper.userAction(ev.Time, before != e.Text || input.Key == ktory.Enter)
+	}
+	return handled
+}
+
+func (a *lab) selectClick(clicks int) {
+	e := a.doc.Editor
+	cell, ok := a.currentCell()
+	if !ok || !cell.Editable {
+		return
+	}
+	start, end := 0, cell.End-cell.Start
+	if clicks == 2 && (cell.Field != ktory.SpeakerField || e.SpeakerTyping) {
+		offset := min(e.Cursor.Offset, len(cell.Text))
+		var split segmenter.Segmenter
+		if split.InitWithString(cell.Text) != nil {
+			return
+		}
+		start, end = offset, offset
+		words := split.WordIterator()
+		for words.Next() {
+			word := words.Word()
+			if word.OffsetInBytes <= offset && offset <= word.OffsetInBytes+word.LengthInBytes {
+				start, end = word.OffsetInBytes, word.OffsetInBytes+word.LengthInBytes
+				break
+			}
+		}
+		if start == end && offset < len(cell.Text) {
+			_, size := utf8.DecodeRuneInString(cell.Text[offset:])
+			end += size
+		}
+	}
+	lo, hi := e.Cursor, e.Cursor
+	lo.Offset, hi.Offset = start, end
+	e.SetCursor(lo, false)
+	e.SetCursor(hi, true)
+}

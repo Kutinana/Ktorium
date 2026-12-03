@@ -3,143 +3,447 @@ package ktory
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
-// Inline | marks the raw byte offset of the caret.
-func markedCaret(t *testing.T, marked string) (string, int) {
+func gotoField(t *testing.T, e *Editor, line int, field Field, offset int) {
 	t.Helper()
-	before, after, ok := strings.Cut(marked, "|")
-	if !ok {
-		t.Fatal("missing caret marker")
-	}
-	return before + after, len(before)
-}
-
-func checkKeyEdit(t *testing.T, marked, want string, input KeyInput) KeyEdit {
-	t.Helper()
-	text, cursor := markedCaret(t, marked)
-	input.Anchor, input.Cursor = cursor, cursor
-	edit, ok := EditKey(text, Parse(text), input)
-	if !ok {
-		t.Fatalf("key %v not handled", input.Key)
-	}
-	if edit.Start >= 0 {
-		text = text[:edit.Start] + edit.Text + text[edit.End:]
-	}
-	wantText, wantCursor := markedCaret(t, want)
-	if text != wantText || edit.Cursor != wantCursor {
-		t.Fatalf("key %v got %q at offset %d, want %q at offset %d", input.Key, text, edit.Cursor, wantText, wantCursor)
-	}
-	return edit
-}
-
-func TestEnterAlternatesSpeakersAfterAttachments(t *testing.T) {
-	edit := checkKeyEdit(t,
-		"  yue：第一拍\r\n  shiro：第二拍| .wait(seconds=1)\r\n    @ja: 二番目\r\n    .voice(sound)\r\n\r\n=== End ===",
-		"  yue：第一拍\r\n  shiro：第二拍 .wait(seconds=1)\r\n    @ja: 二番目\r\n    .voice(sound)\r\n  yue：|\r\n\r\n=== End ===",
-		KeyInput{Key: Enter, AutoStart: -1},
-	)
-	if edit.AutoStart != edit.Cursor-len("  yue：") {
-		t.Errorf("invalid auto-filled beat start %d, caret %d", edit.AutoStart, edit.Cursor)
-	}
-}
-
-func TestEnterUsesLastSpeakerWhenEarlierBeatHasNoSpeaker(t *testing.T) {
-	for _, head := range []string{"", ": 旁白\n"} {
-		checkKeyEdit(t, head+"yue: 正文|", head+"yue: 正文\nyue: |", KeyInput{Key: Enter, AutoStart: -1})
-	}
-}
-
-func TestTabCyclesDeclaredSpeakersOnlyForEmptyAutoBeat(t *testing.T) {
-	declarations := "@speaker yue: zh=月岛\n@speaker shiro: zh=白夜\n@speaker keeper: zh=守灯人\n"
-	for _, test := range []struct {
-		from, to string
-		shift    bool
-	}{
-		{from: "yue", to: "shiro"},
-		{from: "keeper", to: "yue"},
-		{from: "yue", to: "keeper", shift: true},
-		{from: "shiro", to: "yue", shift: true},
-		{from: "unknown", to: "yue"},
-		{from: "unknown", to: "keeper", shift: true},
-	} {
-		checkKeyEdit(t, declarations+"  "+test.from+": |", declarations+"  "+test.to+": |",
-			KeyInput{Key: Tab, Shift: test.shift, AutoStart: len(declarations)})
-	}
-	for _, test := range []struct {
-		marked    string
-		autoStart int
-	}{
-		{marked: declarations + "yue: |", autoStart: -1},
-		{marked: declarations + "yue: 内容|", autoStart: len(declarations)},
-	} {
-		text, cursor := markedCaret(t, test.marked)
-		if _, ok := EditKey(text, Parse(text), KeyInput{Key: Tab, Anchor: cursor, Cursor: cursor, AutoStart: test.autoStart}); ok {
-			t.Errorf("Tab handled outside an empty auto beat in %q", text)
-		}
-	}
-}
-
-func TestShiftEnterMakesNarrationAfterCurrentBeat(t *testing.T) {
-	checkKeyEdit(t,
-		"    shiro: 第二|拍\n      @ja: 二番目\n    -> Watch\n",
-		"    shiro: 第二拍\n      @ja: 二番目\n    : |\n    -> Watch\n",
-		KeyInput{Key: Enter, Shift: true, AutoStart: -1},
-	)
-}
-
-func TestBackspaceDeletesEmptyBeatAndReturnsToPreviousBodyEnd(t *testing.T) {
-	for _, test := range []struct{ from, to string }{
-		{"yue: 第一拍 .voice(sound)\n  @ja: 一番目\n\nshiro: |\n=> End", "yue: 第一拍| .voice(sound)\n  @ja: 一番目\n\n=> End"},
-		{"yue: 第一拍\r\n: |", "yue: 第一拍|"},
-		{"yue: |\n  @en: owned line\nshiro: 第二拍", "shiro: |第二拍"},
-		{"\ufeffyue: |\nshiro: 第二拍", "\ufeffshiro: |第二拍"},
-	} {
-		checkKeyEdit(t, test.from, test.to, KeyInput{Key: Backspace, AutoStart: -1})
-	}
-}
-
-func TestBackspaceAtBodyStartPreservesSpeakerPrefix(t *testing.T) {
-	const dialogue = "yue: |台词"
-	for _, writing := range []bool{false, true} {
-		checkKeyEdit(t, dialogue, dialogue, KeyInput{Key: Backspace, Writing: writing, AutoStart: -1})
-	}
-}
-
-func TestArrowsSkipHiddenSourceInWriting(t *testing.T) {
-	const beginning = "@defaultLang: zh\nyue: "
-	const between = " .voice(sound)\n  @ja: 台詞\n#.wait(2)\n\nshiro: "
-	const firstStart = beginning + "|台词" + between + "回答"
-	const firstEnd = beginning + "台词|" + between + "回答"
-	const secondStart = beginning + "台词" + between + "|回答"
-	for _, test := range []struct {
-		key      Key
-		from, to string
-	}{
-		{Left, firstStart, firstStart},
-		{Left, secondStart, firstEnd},
-		{Right, firstEnd, secondStart},
-	} {
-		checkKeyEdit(t, test.from, test.to, KeyInput{Key: test.key, Writing: true, AutoStart: -1})
-	}
-}
-
-func TestArrowsSkipSpeakerPrefixInPerformance(t *testing.T) {
-	const firstEnd = "yue: 台词 .voice(sound)|\nshiro: 回答"
-	const secondStart = "yue: 台词 .voice(sound)\nshiro: |回答"
-	checkKeyEdit(t, firstEnd, secondStart, KeyInput{Key: Right, AutoStart: -1})
-	checkKeyEdit(t, secondStart, firstEnd, KeyInput{Key: Left, AutoStart: -1})
-}
-
-func TestIMELeavesCompositionKeysToNativeEditor(t *testing.T) {
-	text := "@speaker a: zh=甲\na: "
-	for _, key := range []Key{Enter, Tab, Backspace, Left, Right} {
-		for _, shift := range []bool{false, true} {
-			input := KeyInput{Key: key, Shift: shift, Writing: true, Composing: true,
-				Anchor: len(text), Cursor: len(text), AutoStart: strings.LastIndex(text, "\n") + 1}
-			if _, handled := EditKey(text, Parse(text), input); handled {
-				t.Errorf("composition key %v with shift %v was intercepted", key, shift)
+	for _, block := range e.Blocks {
+		if block.LineIndex == line && !block.Draft && !block.Rule {
+			if _, ok := block.Cell(field); ok {
+				e.SetCursor(Position{Block: block.ID, Field: field, Offset: offset}, false)
+				return
 			}
 		}
 	}
+	t.Fatalf("no field %v on line %d", field, line)
+}
+
+func activeBlock(t *testing.T, e *Editor) Block {
+	t.Helper()
+	block, ok := e.block(e.Cursor.Block)
+	if !ok {
+		t.Fatalf("cursor %+v has no block", e.Cursor)
+	}
+	return block
+}
+
+func key(e *Editor, value Key) {
+	e.Handle(KeyInput{Key: value})
+}
+
+func typed(e *Editor, text string) {
+	e.Type(text, time.Time{})
+}
+
+func wantText(t *testing.T, e *Editor, want string) {
+	t.Helper()
+	if e.Text != want {
+		t.Fatalf("source = %q, want %q", e.Text, want)
+	}
+}
+
+func TestEnterOnBeat(t *testing.T) {
+	const text = "a: 甲乙 .voice(聲)\r\n  @ja: 訳\r\n  .wait(1)\r\n#.next\r\nb: 終"
+	tests := []struct {
+		name       string
+		offset     int
+		shift      bool
+		draft      bool
+		want       string
+		afterInput string
+	}{
+		{"middle", len("甲"), false, false, "a: 甲 .voice(聲)\r\n  @ja: 訳\r\n  .wait(1)\r\n: 乙\r\n#.next\r\nb: 終", ""},
+		{"end", len("甲乙"), false, true, text, "a: 甲乙 .voice(聲)\r\n  @ja: 訳\r\n  .wait(1)\r\n: 新\r\n#.next\r\nb: 終"},
+		{"start", 0, true, true, text, ": 新\r\n" + text},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			e := NewEditor(text)
+			gotoField(t, e, 0, BodyField, test.offset)
+			e.Handle(KeyInput{Key: Enter, Shift: test.shift})
+			wantText(t, e, test.want)
+			if block := activeBlock(t, e); block.Draft != test.draft || e.Cursor.Field != SpeakerField {
+				t.Fatalf("unexpected new beat %+v and cursor %+v", block, e.Cursor)
+			}
+			if test.draft {
+				if e.Undo() {
+					t.Fatal("empty draft entered undo history")
+				}
+				key(e, Tab)
+				typed(e, "新")
+				wantText(t, e, test.afterInput)
+			}
+			if !e.Undo() {
+				t.Fatal("edit missing from undo history")
+			}
+			wantText(t, e, text)
+		})
+	}
+}
+
+func TestDraftAndStops(t *testing.T) {
+	const text = "\ufeffa: 字\n\n#.next\r\n=== Watch ===\n  -> End\n  : 続"
+	for _, test := range []struct {
+		name      string
+		line      int
+		shift     bool
+		insertion string
+		anchor    string
+	}{
+		{"after rhythm", 2, false, ": 新\r\n", "=== Watch ==="},
+		{"before rhythm", 2, true, ": 新\n", "#.next"},
+		{"after section", 3, false, "  : 新\n", "  -> End"},
+		{"after jump", 4, false, "  : 新\n", "  : 続"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := NewEditor(text)
+			gotoField(t, e, test.line, StopField, 0)
+			typed(e, "ignored")
+			e.Paste("ignored")
+			key(e, Delete)
+			key(e, Backspace)
+			wantText(t, e, text)
+			e.Handle(KeyInput{Key: Enter, Shift: test.shift})
+			wantText(t, e, text)
+			key(e, Tab)
+			typed(e, "新")
+			wantText(t, e, strings.Replace(text, test.anchor, test.insertion+test.anchor, 1))
+		})
+	}
+	e := NewEditor("\ufeffa: 字\n\nb: 次")
+	gotoField(t, e, 0, BodyField, 0)
+	key(e, Enter)
+	key(e, Left)
+	wantText(t, e, "\ufeffa: 字\n\nb: 次")
+	gotoField(t, e, 0, BodyField, 0)
+	key(e, Enter)
+	key(e, Tab)
+	typed(e, "新")
+	wantText(t, e, "\ufeff: 新\n\na: 字\n\nb: 次")
+}
+
+func TestSpeakerNavigationAndEditing(t *testing.T) {
+	const declarations = "@speaker yue: zh=月岛 | ja=月島\n@speaker yuan: zh=远\n"
+	const text = declarations + "yue： 你好\n: 旁白"
+	e := NewEditor(text)
+	gotoField(t, e, 2, BodyField, 0)
+	key(e, Left)
+	if e.Cursor.Field != SpeakerField || e.Cursor.Offset != len("yue") {
+		t.Fatalf("enter speaker via left: %+v", e.Cursor)
+	}
+	key(e, Left)
+	if e.Cursor.Offset != 0 {
+		t.Fatalf("did not move across the atomic speaker: %+v", e.Cursor)
+	}
+	key(e, Right)
+	key(e, Right)
+	if e.Cursor.Field != BodyField || e.Cursor.Offset != 0 {
+		t.Fatalf("right did not cross to body: %+v", e.Cursor)
+	}
+	e.Handle(KeyInput{Key: Tab, Shift: true})
+	if e.Cursor.Field != SpeakerField || e.Candidate >= 0 {
+		t.Fatalf("passing into speaker opened suggestions: %+v", e.Cursor)
+	}
+	typed(e, " y ")
+	wantText(t, e, declarations+"y： 你好\n: 旁白")
+	if !e.SpeakerTyping || len(e.Candidates) != 2 {
+		t.Fatalf("expected typing and two candidates: %+v", e.Candidates)
+	}
+	key(e, Down)
+	key(e, Tab)
+	wantText(t, e, declarations+"yuan： 你好\n: 旁白")
+	if e.Cursor.Field != BodyField || e.Cursor.Offset != 0 {
+		t.Fatal("candidate did not place caret in body")
+	}
+	e.Undo()
+	wantText(t, e, declarations+"y： 你好\n: 旁白")
+
+	gotoField(t, e, 2, SpeakerField, 0)
+	key(e, Delete)
+	wantText(t, e, declarations+"： 你好\n: 旁白")
+	gotoField(t, e, 3, SpeakerField, 0)
+	typed(e, "月島：")
+	wantText(t, e, declarations+"： 你好\nyue: 旁白")
+	gotoField(t, e, 3, SpeakerField, 0)
+	typed(e, "yu:")
+	wantText(t, e, declarations+"： 你好\nyu: 旁白")
+	gotoField(t, e, 3, SpeakerField, 0)
+	typed(e, "月岛")
+	key(e, Escape)
+	key(e, Enter)
+	wantText(t, e, declarations+"： 你好\nyue: 旁白")
+
+	gotoField(t, e, 3, SpeakerField, 0)
+	e.Handle(KeyInput{Key: Down, Alt: true})
+	if len(e.Candidates) != 2 {
+		t.Fatalf("alt+down candidates %+v", e.Candidates)
+	}
+	key(e, Escape)
+	if e.Candidate != -1 {
+		t.Fatal("Escape did not close the list")
+	}
+}
+
+func TestBothMergeDirectionsAndBarriers(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		source  string
+		line    int
+		want    string
+		forward bool
+	}{
+		{"backwards", "a: 前\n: 后", 1, "a: 前后", false},
+		{"forwards", "a: 前\n: 后", 0, "a: 前后", true},
+		{"left annotations stay", "a: 前 .bg(x)\n  @ja: 前\n: 后", 2, "a: 前后 .bg(x)\n  @ja: 前\n", false},
+		{"right annotations protect", "a: 前\n: 后 .voice(a)", 1, "a: 前\n: 后 .voice(a)", false},
+		{"right translations protect", "a: 前\n: 后\n  @ja: 後", 0, "a: 前\n: 后\n  @ja: 後", true},
+		{"speaker protects forward", "a: 前\nb: 后", 0, "a: 前\nb: 后", true},
+		{"command", "a: 前\n#.next\n: 后", 2, "a: 前\n#.next\n: 后", false},
+		{"jump", "a: 前\n-> End\n: 后", 0, "a: 前\n-> End\n: 后", true},
+		{"section", "a: 前\n=== Part ===\n: 后", 2, "a: 前\n=== Part ===\n: 后", false},
+		{"option separator", "#choice\n  * [@zh: \"A\"]\n    a: 前\n  * [@zh: \"B\"]\n    : 后", 2, "#choice\n  * [@zh: \"A\"]\n    a: 前\n  * [@zh: \"B\"]\n    : 后", true},
+		{"first speaker start", ": 后", 0, ": 后", false},
+		{"last body end", "a: 前", 0, "a: 前", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := NewEditor(test.source)
+			if test.forward {
+				gotoField(t, e, test.line, BodyField, len("前"))
+				key(e, Delete)
+			} else {
+				gotoField(t, e, test.line, SpeakerField, 0)
+				key(e, Backspace)
+			}
+			wantText(t, e, test.want)
+			if e.Text != test.source {
+				if e.Cursor.Field != BodyField || e.Cursor.Offset != len("前") {
+					t.Fatalf("no caret at seam: %+v", e.Cursor)
+				}
+				if !e.Undo() {
+					t.Fatal("merge missing undo step")
+				}
+				wantText(t, e, test.source)
+			}
+		})
+	}
+	e := NewEditor(": 前\n")
+	gotoField(t, e, 0, BodyField, len("前"))
+	key(e, Enter)
+	key(e, Backspace)
+	wantText(t, e, ": 前\n")
+	if e.Cursor.Field != BodyField || e.Cursor.Offset != len("前") {
+		t.Fatalf("draft did not return to previous body: %+v", e.Cursor)
+	}
+}
+
+func TestLeaveErasedBeat(t *testing.T) {
+	for _, test := range []struct{ a, b string }{
+		{": 甲\n: 乙", ": 乙"},
+		{": 甲\n  @ja: 訳\n: 乙", ": \n  @ja: 訳\n: 乙"},
+		{": 甲 .voice(x)\n: 乙", ":  .voice(x)\n: 乙"},
+	} {
+		e := NewEditor(test.a)
+		gotoField(t, e, 0, BodyField, 0)
+		key(e, Delete)
+		key(e, Down)
+		wantText(t, e, test.b)
+		if !e.Undo() {
+			t.Fatal("deletion missing undo step")
+		}
+		wantText(t, e, test.a)
+	}
+}
+
+func TestChoiceBranchAndDefaultLanguage(t *testing.T) {
+	const text = "@defaultLang: ja\n#choice\n  * [@zh: \"甲\"]\n    [@ja: \"一\"]\n    : 前後\n  + [@ja: \"二\"]\n    : 次\n=== Out ===\n: 終"
+	e := NewEditor(text)
+	gotoField(t, e, 2, OptionField, 0)
+	key(e, Backspace)
+	wantText(t, e, text)
+	typed(e, "新")
+	wantText(t, e, strings.Replace(text, "\"一\"", "\"新一\"", 1))
+	key(e, End)
+	key(e, Enter)
+	if block := activeBlock(t, e); !block.Draft || block.LineIndex != 4 || block.Depth != 1 {
+		t.Fatalf("wrong branch beginning: %+v", block)
+	}
+	key(e, Tab)
+	typed(e, "入")
+	wantText(t, e, strings.Replace(strings.Replace(text, "\"一\"", "\"新一\"", 1), "    : 前後", "    : 入\n    : 前後", 1))
+
+	for _, command := range []KeyInput{{Key: Enter}, {Key: Tab, Shift: true}} {
+		e = NewEditor(text)
+		gotoField(t, e, 6, BodyField, len("次"))
+		key(e, Enter)
+		e.Handle(command)
+		block := activeBlock(t, e)
+		if !block.Draft || block.Depth != 0 || block.LineIndex != 7 {
+			t.Fatalf("did not exit choice: %+v", block)
+		}
+		key(e, Tab)
+		typed(e, "外")
+		wantText(t, e, strings.Replace(text, "=== Out", ": 外\n=== Out", 1))
+	}
+	e = NewEditor(text)
+	gotoField(t, e, 4, BodyField, len("前"))
+	key(e, Enter)
+	wantText(t, e, strings.Replace(text, "    : 前後", "    : 前\n    : 後", 1))
+}
+
+func TestCompositionAndPerformanceRawEditing(t *testing.T) {
+	const text = "// Header\r\n: 台詞 .voice(x)\r\n  @ja: 文\r\n  -> End\r\n"
+	e := NewEditor(text)
+	for _, command := range []Key{Enter, Tab, Backspace, Delete, Escape, Up, Down, Left, Right} {
+		position := e.Cursor
+		if e.Handle(KeyInput{Key: command, Composing: true}) || e.Cursor != position {
+			t.Fatalf("composition command %v reached editor", command)
+		}
+	}
+	e.SetMode(Performance)
+	gotoField(t, e, 3, RawField, len("  -> End"))
+	key(e, Enter)
+	typed(e, " : text")
+	want := strings.Replace(text, "  -> End\r\n", "  -> End\r\n   : text\r\n", 1)
+	wantText(t, e, want)
+	e.SetMode(Writing)
+	e.SetMode(Performance)
+	wantText(t, e, want)
+	gotoField(t, e, 1, BodyField, len("台詞"))
+	key(e, Right)
+	if e.Cursor.Field != TagField {
+		t.Fatalf("Right did not enter inline tags: %+v", e.Cursor)
+	}
+}
+
+func TestTypingHistoryGroupsByTimeAndField(t *testing.T) {
+	e := NewEditor(": ")
+	then := time.Unix(1, 0)
+	e.Type("甲", then)
+	e.Type("乙", then.Add(499*time.Millisecond))
+	e.Type("丙", then.Add(999*time.Millisecond))
+	e.Undo()
+	wantText(t, e, ": 甲乙")
+	e.Undo()
+	wantText(t, e, ": ")
+	e.Redo()
+	wantText(t, e, ": 甲乙")
+	e.Redo()
+	wantText(t, e, ": 甲乙丙")
+}
+
+func TestOptionEscapePairIsAtomic(t *testing.T) {
+	e := NewEditor("#choice\n  * [@zh: \"甲\"]\n    [@ja: \"一\"]")
+	gotoField(t, e, 1, OptionField, 0)
+	typed(e, "\"\\")
+	wantText(t, e, "#choice\n  * [@zh: \"\\\"\\\\甲\"]\n    [@ja: \"一\"]")
+	key(e, Left)
+	key(e, Delete)
+	wantText(t, e, "#choice\n  * [@zh: \"\\\"甲\"]\n    [@ja: \"一\"]")
+	key(e, Backspace)
+	wantText(t, e, "#choice\n  * [@zh: \"甲\"]\n    [@ja: \"一\"]")
+}
+
+func TestSplitPreservesBlankSpacingAndMergeRemovesTheNewGap(t *testing.T) {
+	const text = "a: 甲乙\r\n\r\n: 丙"
+	e := NewEditor(text)
+	gotoField(t, e, 0, BodyField, len("甲"))
+	key(e, Enter)
+	wantText(t, e, "a: 甲\r\n\r\n: 乙\r\n\r\n: 丙")
+	key(e, Backspace)
+	wantText(t, e, text)
+}
+
+func TestWordCountUsesDefaultOptionLanguage(t *testing.T) {
+	e := NewEditor("@defaultLang: ja\n#choice\n* [@en: \"A long option\"]\n  [@ja: \"はい\"]\n  : あのね")
+	if got := e.WordCount(); got != 5 {
+		t.Fatalf("word count = %d, want 5", got)
+	}
+	gotoField(t, e, 2, OptionField, 0)
+}
+
+func TestReplaceSelectionKeepsActiveBeatAndPartialSpeaker(t *testing.T) {
+	e := NewEditor(": 前\n: 后")
+	e.ReplaceWithinCell(0, len("前"), "替", time.Time{})
+	wantText(t, e, ": 替\n: 后")
+	e.Undo()
+	wantText(t, e, ": 前\n: 后")
+
+	e = NewEditor(": 内容")
+	gotoField(t, e, 0, SpeakerField, 0)
+	typed(e, "abcd")
+	e.ReplaceWithinCell(1, 2, "X", time.Time{})
+	wantText(t, e, "aXcd: 内容")
+}
+
+func TestDraftBeforeBOMKeepsExistingBeatIdentity(t *testing.T) {
+	e := NewEditor("\ufeffa: 字")
+	first := e.Cursor.Block
+	key(e, Enter)
+	key(e, Tab)
+	typed(e, "新")
+	wantText(t, e, "\ufeff: 新\na: 字")
+	if old, ok := e.block(first); !ok || old.LineIndex != 1 {
+		t.Fatalf("old beat did not keep its identity: %+v", old)
+	}
+}
+
+func TestUnsafeDeletionMovesCaretWithoutReclassifyingVisibleText(t *testing.T) {
+	e := NewEditor(": .bg(x)z")
+	gotoField(t, e, 0, BodyField, len(".bg(x)z"))
+	key(e, Backspace)
+	wantText(t, e, ": .bg(x)z")
+	if e.Cursor.Offset != len(".bg(x)") {
+		t.Fatalf("rejected body deletion left caret at %d", e.Cursor.Offset)
+	}
+	e = NewEditor(": 内容")
+	gotoField(t, e, 0, SpeakerField, 0)
+	typed(e, "x#who")
+	gotoField(t, e, 0, SpeakerField, 1)
+	key(e, Backspace)
+	wantText(t, e, "x#who: 内容")
+	if e.Cursor.Offset != 0 {
+		t.Fatalf("rejected speaker deletion left caret at %d", e.Cursor.Offset)
+	}
+}
+
+func TestOrphanOptionsStillProtectNonDefaultLanguage(t *testing.T) {
+	const raw = "* [@ja: \"保持\"]\n+ [@ja: \"保持\"]\n  [@zh: \"可改\"]"
+	e := NewEditor(raw)
+	gotoField(t, e, 0, StopField, 0)
+	typed(e, "ignored")
+	key(e, Delete)
+	wantText(t, e, raw)
+	gotoField(t, e, 1, OptionField, 0)
+	typed(e, "新")
+	wantText(t, e, "* [@ja: \"保持\"]\n+ [@ja: \"保持\"]\n  [@zh: \"新可改\"]")
+}
+
+func TestNestedChoiceExitsOneIndentLevel(t *testing.T) {
+	const raw = "#choice\n  * [@zh: \"外一\"]\n    : 外拍\n    #choice\n      * [@zh: \"内一\"]\n        : 一二\n      + [@zh: \"内二\"]\n        : 三\n  + [@zh: \"外二\"]\n    : 四\n=== End ==="
+	e := NewEditor(raw)
+	rules := map[int]int{}
+	for _, block := range e.Blocks {
+		if block.Rule {
+			rules[block.Depth]++
+		}
+	}
+	if rules[1] != 3 || rules[2] != 3 {
+		t.Fatalf("unexpected choice rules by depth: %+v", rules)
+	}
+
+	gotoField(t, e, 5, BodyField, len("一"))
+	key(e, Enter)
+	wantText(t, e, strings.Replace(raw, "        : 一二", "        : 一\n        : 二", 1))
+	e.Undo()
+	gotoField(t, e, 7, BodyField, len("三"))
+	key(e, Enter)
+	key(e, Enter)
+	block := activeBlock(t, e)
+	if !block.Draft || block.Depth != 1 || block.LineIndex != 8 {
+		t.Fatalf("draft exited the wrong choice depth: %+v", block)
+	}
+	key(e, Tab)
+	typed(e, "内组后")
+	wantText(t, e, strings.Replace(raw, "  + [@zh: \"外二\"]", "    : 内组后\n  + [@zh: \"外二\"]", 1))
 }

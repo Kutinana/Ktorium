@@ -1,8 +1,13 @@
 package ktory
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type Key uint8
@@ -11,258 +16,891 @@ const (
 	Enter Key = iota + 1
 	Tab
 	Backspace
+	Delete
 	Left
 	Right
+	Up
+	Down
+	Home
+	End
+	Escape
 )
 
-// KeyInput uses byte offsets into the original script. AutoStart is the start
-// of the beat whose speaker was automatically filled, or -1.
 type KeyInput struct {
-	Key                       Key
-	Shift, Composing, Writing bool
-	Anchor, Cursor, AutoStart int
+	Key                         Key
+	Shift, Ctrl, Alt, Composing bool
+	Vertical                    *Position
+	At                          time.Time
 }
 
-// KeyEdit is a single undoable replacement followed by a caret position.
-// Start == -1 signifies a caret movement without a document change.
-type KeyEdit struct {
-	Start, End        int
-	Text              string
-	Cursor, AutoStart int
+// Editor projects the original source into addressable fields. In writing
+// mode every edit is built from an editable cell, a whole, unannotated beat,
+// or an insertion between lines. Read-only rows never have editable ranges.
+type Editor struct {
+	Text          string
+	Script        Script
+	Mode          Mode
+	Blocks        []Block
+	Cursor        Position
+	Anchor        Position
+	Candidates    []Speaker
+	Candidate     int
+	SpeakerTyping bool
+
+	ids        []int
+	nextID     int
+	separators map[int]int
+	blockIndex map[int]int
+	slots      []Position
+	structure  structure
+	draft      *draftBeat
+	emptyBeat  int
+	typing     typingRun
+	past       []editorState
+	future     []editorState
 }
 
-// EditKey handles script-specific keys. A false result leaves the event to
-// the native editor, including ordinary movement within the visible body.
-func EditKey(text string, script Script, input KeyInput) (KeyEdit, bool) {
-	lines := script.Lines
-	if input.Composing || len(lines) == 0 {
-		return KeyEdit{}, false
+type editorState struct {
+	text       string
+	ids        []int
+	separators map[int]int
+	cursor     Position
+	anchor     Position
+	emptyBeat  int
+}
+
+type typingRun struct {
+	block int
+	field Field
+	at    time.Time
+	key   Key
+}
+
+type sourceEdit struct {
+	start, end int
+	text       string
+	// Insertions before existing lines preserve those lines' identities.
+	beforeLine bool
+	dropID     int
+	newID      int
+	newStart   int
+}
+
+func NewEditor(text string) *Editor {
+	e := &Editor{Text: text, Candidate: -1, separators: make(map[int]int), blockIndex: make(map[int]int)}
+	e.reparse(nil)
+	if first := e.firstBody(); first.Block != 0 {
+		e.Cursor, e.Anchor = first, first
 	}
-	if input.Key == Left || input.Key == Right {
-		return moveCaret(lines, input)
+	return e
+}
+
+func (e *Editor) firstBody() Position {
+	for _, position := range e.slots {
+		if position.Field == BodyField || position.Field == OptionField || position.Field == RawField {
+			return position
+		}
 	}
-	if input.Anchor != input.Cursor {
-		return KeyEdit{}, false
+	if len(e.slots) > 0 {
+		return e.slots[0]
 	}
-	index := lineAt(lines, input.Cursor)
-	line := lines[index]
-	switch input.Key {
-	case Enter:
-		if input.Shift {
-			if line.Owner >= 0 && lines[line.Owner].IsBeat() {
-				index = line.Owner
+	return Position{}
+}
+
+func (e *Editor) allocateID() int {
+	e.nextID++
+	return e.nextID
+}
+
+func (e *Editor) reparse(lineIDs map[int]int) {
+	e.Script = Parse(e.Text)
+	e.ids = make([]int, len(e.Script.Lines))
+	for i, line := range e.Script.Lines {
+		id := lineIDs[line.Start]
+		if id == 0 {
+			id = e.allocateID()
+		}
+		e.ids[i] = id
+	}
+	e.structure = buildStructure(e.Text, e.Script)
+	e.project()
+}
+
+func (e *Editor) block(id int) (Block, bool) {
+	index, ok := e.blockIndex[id]
+	if !ok {
+		return Block{}, false
+	}
+	return e.Blocks[index], true
+}
+
+func (e *Editor) positionCell(p Position) (Cell, bool) {
+	block, ok := e.block(p.Block)
+	if !ok {
+		return Cell{}, false
+	}
+	return block.Cell(p.Field)
+}
+
+func (e *Editor) normalize(p Position) Position {
+	cell, ok := e.positionCell(p)
+	if !ok {
+		if block, exists := e.block(p.Block); exists && len(block.Fields) > 0 {
+			return Position{Block: p.Block, Field: block.Fields[0].Field}
+		}
+		return e.firstBody()
+	}
+	p.Offset = min(max(p.Offset, 0), cell.End-cell.Start)
+	if !cell.Editable {
+		p.Offset = 0
+	} else if p.Field == SpeakerField && (!e.SpeakerTyping || p.Block != e.Cursor.Block) {
+		if p.Offset > 0 {
+			p.Offset = cell.End - cell.Start
+		}
+	} else {
+		for p.Offset > 0 && p.Offset < cell.End-cell.Start && !utf8.RuneStart(e.Text[cell.Start+p.Offset]) {
+			p.Offset--
+		}
+		if p.Field == OptionField {
+			p.Offset = escapeBoundary(e.Text[cell.Start:cell.End], p.Offset, false)
+		}
+	}
+	return p
+}
+
+func (e *Editor) SetCursor(p Position, extend bool) {
+	p = e.normalize(p)
+	old := e.Cursor
+	if old.Field == SpeakerField && (p.Field != SpeakerField || p.Block != old.Block) {
+		e.finishSpeaker("")
+	}
+	if p.Block != old.Block {
+		e.leaveBeat(old.Block)
+	}
+	e.typing = typingRun{}
+	e.place(p, extend)
+}
+
+func (e *Editor) place(p Position, extend bool) {
+	e.Cursor = e.normalize(p)
+	if !extend {
+		e.Anchor = e.Cursor
+	} else {
+		e.Anchor = e.normalize(e.Anchor)
+	}
+	e.project()
+}
+
+// SetMode changes the projection without cleaning up or modifying source text.
+func (e *Editor) SetMode(mode Mode) {
+	if mode == e.Mode {
+		return
+	}
+	oldBlock, _ := e.block(e.Cursor.Block)
+	oldField := e.Cursor.Field
+	oldCell, _ := oldBlock.Cell(oldField)
+	source := oldCell.Start + e.Cursor.Offset
+	e.Mode = mode
+	e.draft, e.emptyBeat = nil, 0
+	e.typing, e.SpeakerTyping = typingRun{}, false
+	e.closeCandidates()
+	e.project()
+
+	if cell, ok := e.positionCell(e.Cursor); ok {
+		e.place(Position{Block: e.Cursor.Block, Field: oldField, Offset: source - cell.Start}, false)
+		return
+	}
+	if mode == Writing && oldBlock.Line.Owner >= 0 {
+		owner := e.ids[oldBlock.Line.Owner]
+		if _, ok := e.positionCell(Position{Block: owner, Field: BodyField}); ok {
+			e.place(Position{Block: owner, Field: BodyField}, false)
+			return
+		}
+	}
+	if mode == Writing {
+		for marker, option := range e.structure.options {
+			if option.textLine == oldBlock.LineIndex {
+				e.place(Position{Block: e.ids[marker], Field: OptionField, Offset: source - option.textStart}, false)
+				return
 			}
-			return insertBeat(text, lines, index, ""), true
-		}
-		if line.Kind == Dialogue && input.Cursor == line.BodyEnd {
-			speaker := line.Speaker
-			if previous := previousBeat(lines, index); previous >= 0 && lines[previous].Kind == Dialogue {
-				speaker = lines[previous].Speaker
-			}
-			return insertBeat(text, lines, index, speaker), true
-		}
-	case Tab:
-		if line.Kind == Dialogue && line.Start == input.AutoStart && bodyEmpty(text, line) && len(script.Speakers) != 0 {
-			return cycleSpeaker(script.Speakers, line, input.Shift), true
-		}
-	case Backspace:
-		if !input.Shift && line.IsBeat() {
-			if bodyEmpty(text, line) {
-				return deleteBeat(text, lines, index), true
-			}
-			if input.Cursor <= line.BodyStart {
-				return KeyEdit{Start: -1, Cursor: line.BodyStart, AutoStart: input.AutoStart}, true
-			}
 		}
 	}
-	return KeyEdit{}, false
-}
-
-func lineAt(lines []Line, position int) int {
-	return max(0, sort.Search(len(lines), func(i int) bool { return lines[i].Start > position })-1)
-}
-
-func previousBeat(lines []Line, index int) int {
-	for i := index - 1; i >= 0; i-- {
-		if lines[i].IsBeat() {
-			return i
-		}
+	if mode == Performance && oldField == OptionField && oldBlock.OptionLine >= 0 {
+		i := oldBlock.OptionLine
+		e.place(Position{Block: e.ids[i], Field: RawField, Offset: source - e.Script.Lines[i].Start}, false)
+		return
 	}
-	return -1
+	e.place(e.nearest(oldBlock.LineIndex), false)
 }
 
-func lastBeatLine(lines []Line, index int) int {
-	last := index
-	for i := index + 1; i < len(lines); i++ {
-		line := lines[i]
-		if line.Kind == Blank {
+func (e *Editor) nearest(lineIndex int) Position {
+	var before, after Position
+	for _, block := range e.Blocks {
+		if len(block.Fields) == 0 {
 			continue
 		}
-		if line.Owner != index || (line.Kind != Translation && line.Kind != Attachment) {
-			break
+		cell := block.Fields[0]
+		if body, ok := block.Cell(BodyField); ok {
+			cell = body
 		}
-		last = i
+		pos := Position{Block: block.ID, Field: cell.Field}
+		if block.LineIndex == lineIndex {
+			return pos
+		}
+		if block.LineIndex < lineIndex {
+			before = pos
+		} else if after.Block == 0 {
+			after = pos
+		}
 	}
-	return last
+	if before.Block != 0 {
+		return before
+	}
+	return after
 }
 
-func bodyEmpty(text string, line Line) bool {
-	return strings.TrimSpace(text[line.BodyStart:line.BodyEnd]) == ""
+func (e *Editor) state() editorState {
+	cursor, anchor := e.Cursor, e.Anchor
+	if e.draft != nil && e.draft.id == cursor.Block {
+		cursor, anchor = e.draftUndoTarget(), e.draftUndoTarget()
+	}
+	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat}
 }
 
-func insertBeat(text string, lines []Line, index int, speaker string) KeyEdit {
-	line := lines[index]
-	lastIndex := lastBeatLine(lines, index)
-	last := lines[lastIndex]
-	separator := ": "
-	if line.IsBeat() {
-		separator = text[line.ContentStart+len(line.Speaker) : line.BodyStart]
+func (e *Editor) record(key Key, at time.Time, group bool) {
+	if !group || at.IsZero() || e.typing.at.IsZero() ||
+		e.typing.block != e.Cursor.Block || e.typing.field != e.Cursor.Field ||
+		e.typing.key != key || at.Before(e.typing.at) || at.Sub(e.typing.at) >= 500*time.Millisecond {
+		e.past = append(e.past, e.state())
 	}
-	eol := text[last.End:last.Next]
-	if eol == "" {
-		// An insertion at EOF should use the nearest line's terminator.
-		if lastIndex > 0 {
-			before := lines[lastIndex-1]
-			eol = text[before.End:before.Next]
-		}
-		if eol == "" {
-			eol = "\n"
-		}
-	}
-	indent := text[line.Start:line.ContentStart]
-	indent = strings.TrimPrefix(indent, "\ufeff")
-	insert := eol + indent + speaker + separator
-	autoStart := -1
-	if speaker != "" {
-		autoStart = last.End + len(eol)
-	}
-	return KeyEdit{Start: last.End, End: last.End, Text: insert, Cursor: last.End + len(insert), AutoStart: autoStart}
-}
-
-func cycleSpeaker(speakers []Speaker, line Line, reverse bool) KeyEdit {
-	step, next := 1, 0
-	if reverse {
-		step, next = -1, len(speakers)-1
-	}
-	for i, speaker := range speakers {
-		if speaker.ID == line.Speaker {
-			next = (i + step + len(speakers)) % len(speakers)
-			break
-		}
-	}
-	id := speakers[next].ID
-	if id == line.Speaker {
-		return KeyEdit{Start: -1, Cursor: line.BodyStart, AutoStart: line.Start}
-	}
-	return KeyEdit{
-		Start: line.ContentStart, End: line.ContentStart + len(line.Speaker), Text: id,
-		Cursor: line.BodyStart + len(id) - len(line.Speaker), AutoStart: line.Start,
+	e.future = nil
+	e.typing = typingRun{}
+	if group {
+		e.typing = typingRun{e.Cursor.Block, e.Cursor.Field, at, key}
 	}
 }
 
-func deleteBeat(text string, lines []Line, index int) KeyEdit {
-	line := lines[index]
-	lastIndex := lastBeatLine(lines, index)
-	last := lines[lastIndex]
+func (e *Editor) restore(state editorState) {
+	e.Text, e.ids, e.separators = state.text, state.ids, maps.Clone(state.separators)
+	e.Cursor, e.Anchor, e.emptyBeat = state.cursor, state.anchor, state.emptyBeat
+	e.draft, e.typing, e.SpeakerTyping = nil, typingRun{}, false
+	e.closeCandidates()
+	e.Script = Parse(e.Text)
+	e.structure = buildStructure(e.Text, e.Script)
+	e.project()
+	e.Cursor, e.Anchor = e.normalize(e.Cursor), e.normalize(e.Anchor)
+}
+
+func (e *Editor) Undo() bool {
+	if len(e.past) == 0 {
+		return false
+	}
+	i := len(e.past) - 1
+	e.future = append(e.future, e.state())
+	state := e.past[i]
+	e.past = e.past[:i]
+	e.restore(state)
+	return true
+}
+
+func (e *Editor) Redo() bool {
+	if len(e.future) == 0 {
+		return false
+	}
+	i := len(e.future) - 1
+	e.past = append(e.past, e.state())
+	state := e.future[i]
+	e.future = e.future[:i]
+	e.restore(state)
+	return true
+}
+
+func (e *Editor) apply(edits ...sourceEdit) {
+	if len(edits) == 0 {
+		return
+	}
+	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
+	starts := make(map[int]int, len(e.ids))
+	for i, line := range e.Script.Lines {
+		starts[line.Start] = e.ids[i]
+	}
+	for _, edit := range edits {
+		shift := len(edit.text) - (edit.end - edit.start)
+		afterBOM := edit.start == len("\ufeff") && strings.HasPrefix(e.Text, "\ufeff")
+		moved := make(map[int]int, len(starts)+1)
+		for start, id := range starts {
+			switch {
+			case id == edit.dropID || edit.start < start && start < edit.end,
+				start == edit.start && start < edit.end && edit.dropID != 0:
+				delete(e.separators, id)
+			case afterBOM && start == 0 && edit.beforeLine:
+				moved[edit.start+shift] = id
+			case afterBOM && start == edit.end && edit.dropID != 0 && start+shift == edit.start:
+				moved[0] = id
+			case start > edit.start || start == edit.start && edit.beforeLine:
+				moved[start+shift] = id
+			default:
+				moved[start] = id
+			}
+		}
+		if edit.newID != 0 {
+			moved[edit.newStart] = edit.newID
+		}
+		starts = moved
+		e.Text = e.Text[:edit.start] + edit.text + e.Text[edit.end:]
+	}
+	e.reparse(starts)
+}
+
+func (e *Editor) closeCandidates() {
+	e.Candidates = nil
+	e.Candidate = -1
+}
+
+func (e *Editor) candidates(prefix string, all bool) {
+	e.closeCandidates()
+	prefix = strings.ToLower(prefix)
+	for _, speaker := range e.Script.Speakers {
+		match := all || strings.HasPrefix(strings.ToLower(speaker.ID), prefix)
+		for _, name := range speaker.Names {
+			if strings.HasPrefix(strings.ToLower(name), prefix) {
+				match = true
+			}
+		}
+		if match {
+			e.Candidates = append(e.Candidates, speaker)
+		}
+	}
+	if len(e.Candidates) > 0 {
+		e.Candidate = 0
+	}
+}
+
+func (e *Editor) SetComposing(text string) {
+	if e.Cursor.Field != SpeakerField {
+		return
+	}
+	if text == "" {
+		e.closeCandidates()
+		return
+	}
+	if e.SpeakerTyping {
+		if cell, ok := e.positionCell(e.Cursor); ok {
+			start, end := e.Cursor.Offset, e.Cursor.Offset
+			if e.Anchor.Block == e.Cursor.Block && e.Anchor.Field == SpeakerField {
+				start, end = min(start, e.Anchor.Offset), max(end, e.Anchor.Offset)
+			}
+			text = cell.Text[:start] + text + cell.Text[end:]
+		}
+	}
+	e.candidates(text, false)
+}
+
+func (e *Editor) AcceptCandidate(index int) {
+	if e.Cursor.Field == SpeakerField && index >= 0 && index < len(e.Candidates) {
+		e.finishSpeaker(e.Candidates[index].ID)
+		e.SetCursor(Position{Block: e.Cursor.Block, Field: BodyField}, false)
+	}
+}
+
+func (e *Editor) exactSpeaker(input string) string {
+	for _, speaker := range e.Script.Speakers {
+		if input == speaker.ID {
+			return speaker.ID
+		}
+	}
+	for _, speaker := range e.Script.Speakers {
+		for _, name := range speaker.Names {
+			if input != "" && input == name {
+				return speaker.ID
+			}
+		}
+	}
+	return input
+}
+
+func (e *Editor) finishSpeaker(explicit string) {
+	e.closeCandidates()
+	cell, exists := e.positionCell(e.Cursor)
+	if !exists || e.Cursor.Field != SpeakerField {
+		e.SpeakerTyping = false
+		return
+	}
+	raw := e.Text[cell.Start:cell.End]
+	id := explicit
+	if explicit == "" && e.SpeakerTyping {
+		id = e.exactSpeaker(raw)
+	}
+	if id != "" && id != raw {
+		block, _ := e.block(e.Cursor.Block)
+		if block.Draft {
+			e.commitDraft(id, "", true, time.Time{})
+		} else if e.validSpeaker(id) {
+			if explicit != "" || e.typing.block != e.Cursor.Block || e.typing.field != SpeakerField {
+				e.record(0, time.Time{}, false)
+			}
+			e.apply(sourceEdit{start: cell.Start, end: cell.End, text: id})
+			e.Cursor.Offset = len(id)
+			e.Anchor = e.Cursor
+		}
+	}
+	e.SpeakerTyping = false
+	e.project()
+}
+
+func (e *Editor) validSpeaker(id string) bool {
+	probe := id + ":"
+	line := classifyLine(probe, 0, len(probe), len(probe))
+	return line.IsBeat() && line.Speaker == id
+}
+
+func (e *Editor) leaveBeat(id int) {
+	if e.draft != nil && e.draft.id == id {
+		e.draft = nil
+		e.project()
+	}
+	if e.emptyBeat != id || id == 0 {
+		return
+	}
+	e.emptyBeat = 0
+	block, exists := e.block(id)
+	if !exists || !block.Line.IsBeat() || e.structure.protected[block.LineIndex] {
+		return
+	}
+	speaker, _ := block.Cell(SpeakerField)
+	body, _ := block.Cell(BodyField)
+	if speaker.End == speaker.Start && body.End == body.Start {
+		e.apply(e.removeBeat(block))
+	}
+}
+
+func (e *Editor) markEmpty(blockID int) {
+	block, ok := e.block(blockID)
+	if !ok || !block.Line.IsBeat() || block.Draft || e.structure.protected[block.LineIndex] {
+		return
+	}
+	speaker, _ := block.Cell(SpeakerField)
+	body, _ := block.Cell(BodyField)
+	if speaker.End == speaker.Start && body.End == body.Start {
+		e.emptyBeat = blockID
+	} else if e.emptyBeat == blockID {
+		e.emptyBeat = 0
+	}
+}
+
+func (e *Editor) orderedSelection() (start, end Position) {
+	start, end = e.Anchor, e.Cursor
+	a, b := e.slotIndex(start), e.slotIndex(end)
+	if a > b || a == b && start.Offset > end.Offset {
+		return end, start
+	}
+	return start, end
+}
+
+func (e *Editor) slotIndex(p Position) int {
+	return slices.IndexFunc(e.slots, func(slot Position) bool {
+		return slot.Block == p.Block && slot.Field == p.Field
+	})
+}
+
+func (e *Editor) atEnd(p Position) Position {
+	cell, ok := e.positionCell(p)
+	if ok && cell.Editable {
+		p.Offset = cell.End - cell.Start
+	}
+	return p
+}
+
+func (e *Editor) SelectAll() {
+	if len(e.slots) == 0 {
+		return
+	}
+	e.SetCursor(e.slots[0], false)
+	e.SetCursor(e.atEnd(e.slots[len(e.slots)-1]), true)
+}
+
+func (e *Editor) Copy() string {
+	if e.Anchor == e.Cursor {
+		return ""
+	}
+	a, b := e.orderedSelection()
+	head, first := e.positionCell(a)
+	tail, last := e.positionCell(b)
+	if !first || !last {
+		return ""
+	}
+	start, end := head.Start+a.Offset, tail.Start+b.Offset
+	if b.Field == StopField {
+		end = tail.End
+	}
+	if start > end {
+		return ""
+	}
+	return e.Text[start:end]
+}
+
+func (e *Editor) Cut() string {
+	text := e.Copy()
+	if e.Anchor != e.Cursor {
+		e.eraseSelection()
+	}
+	return text
+}
+
+func (e *Editor) removeBeat(block Block) sourceEdit {
+	line := block.Line
 	start := line.Start
-	switch {
-	case start == 0 && strings.HasPrefix(text, "\ufeff"):
-		start = len("\ufeff")
-	case index > 0 && last.End == len(text):
-		start = lines[index-1].End
+	if start == 0 && strings.HasPrefix(e.Text, "\ufeff") {
+		start += len("\ufeff")
 	}
-	cursor := start
-	if previous := previousBeat(lines, index); previous >= 0 {
-		cursor = lines[previous].BodyEnd
+	if line.End == len(e.Text) && block.LineIndex > 0 {
+		prev := e.Script.Lines[block.LineIndex-1]
+		// Remove an adjacent beat separator only when its previous line is
+		// another beat. All protected lines keep their terminators.
+		if prev.IsBeat() && len(prev.Tags) == 0 {
+			start = prev.End
+		}
+	}
+	return sourceEdit{start: start, end: line.Next, dropID: block.ID}
+}
+
+func (e *Editor) eraseSelection() bool {
+	return e.eraseSelectionKeepingStart(false)
+}
+
+func (e *Editor) eraseSelectionKeepingStart(keepStart bool) bool {
+	if e.Anchor == e.Cursor {
+		return false
+	}
+	start, end := e.orderedSelection()
+	first, last := e.slotIndex(start), e.slotIndex(end)
+	if first < 0 || last < 0 {
+		return false
+	}
+	if e.Mode == Performance && first != last {
+		a, _ := e.positionCell(start)
+		b, _ := e.positionCell(end)
+		head, tail := a.Start+start.Offset, b.Start+end.Offset
+		if head < tail {
+			e.record(0, time.Time{}, false)
+			e.apply(sourceEdit{start: head, end: tail})
+		}
+		e.SetCursor(start, false)
+		return true
+	}
+	var edits []sourceEdit
+	erased := make(map[int]Block)
+	for _, pos := range e.slots[first : last+1] {
+		cell, _ := e.positionCell(pos)
+		if !cell.Editable {
+			continue
+		}
+		from, to := cell.Start, cell.End
+		if pos.Block == start.Block && pos.Field == start.Field {
+			from += start.Offset
+		}
+		if pos.Block == end.Block && pos.Field == end.Field {
+			to = cell.Start + end.Offset
+		}
+		if from == to {
+			continue
+		}
+		block, _ := e.block(pos.Block)
+		if pos.Field == BodyField && e.Mode == Writing && !e.validBodyEdit(block, from, to, "") {
+			continue
+		}
+		if pos.Field == SpeakerField {
+			remaining := e.Text[cell.Start:from] + e.Text[to:cell.End]
+			if !e.validSpeaker(remaining) {
+				continue
+			}
+		}
+		erased[pos.Block] = block
+		edits = append(edits, sourceEdit{start: from, end: to})
+	}
+
+	if len(edits) == 0 {
+		e.SetCursor(start, false)
+		return true
+	}
+
+	e.record(0, time.Time{}, false)
+	for _, block := range erased {
+		e.keepSeparator(block)
+	}
+	keepTyping := e.SpeakerTyping && start.Block == end.Block && start.Field == SpeakerField && end.Field == SpeakerField
+	e.SpeakerTyping = keepTyping
+	e.closeCandidates()
+	e.apply(edits...)
+
+	// Only touched, originally nonempty beats can disappear. Checking both
+	// editable fields after the field edits keeps all protected spans intact.
+	var remove []sourceEdit
+	for id := range erased {
+		if id == start.Block && (keepStart || start.Block == end.Block) {
+			continue
+		}
+		block, ok := e.block(id)
+		if !ok || !erased[id].Line.IsBeat() || !block.Line.IsBeat() || e.structure.protected[block.LineIndex] {
+			continue
+		}
+		speaker, _ := block.Cell(SpeakerField)
+		body, _ := block.Cell(BodyField)
+		if speaker.Start == speaker.End && body.Start == body.End {
+			edit := e.removeBeat(block)
+			// A batch of removals owns its own terminating newline, never
+			// overlaps another removal at EOF.
+			edit.start = block.Line.Start
+			if edit.start == 0 && strings.HasPrefix(e.Text, "\ufeff") {
+				edit.start = len("\ufeff")
+			}
+			remove = append(remove, edit)
+		}
+	}
+	startLine := 0
+	if block, ok := e.block(start.Block); ok {
+		startLine = block.LineIndex
+	}
+	e.apply(remove...)
+	if _, ok := e.positionCell(start); !ok {
+		start = e.nearest(startLine)
+	}
+	e.emptyBeat = 0
+	e.place(start, false)
+	e.markEmpty(e.Cursor.Block)
+	if keepTyping {
+		if cell, ok := e.positionCell(e.Cursor); ok {
+			e.candidates(e.Text[cell.Start:cell.End], false)
+		}
+	}
+	return true
+}
+
+func (e *Editor) keepSeparator(block Block) {
+	if !block.Line.IsBeat() || block.Draft {
+		return
+	}
+	start, _ := e.bodyBounds(block.LineIndex)
+	colon := block.Line.ContentStart + len(block.Line.Speaker)
+	_, size := utf8.DecodeRuneInString(e.Text[colon:block.Line.End])
+	e.separators[block.ID] = max(0, start-colon-size)
+}
+
+func (e *Editor) defaultSeparator() string {
+	counts := make(map[string]int)
+	var choices []string
+	for i, line := range e.Script.Lines {
+		if !line.IsBeat() {
+			continue
+		}
+		start, _ := e.bodyBounds(i)
+		separator := e.Text[line.ContentStart+len(line.Speaker) : start]
+		if counts[separator] == 0 {
+			choices = append(choices, separator)
+		}
+		counts[separator]++
+	}
+	best := ": "
+	for _, separator := range choices {
+		if counts[separator] > counts[best] {
+			best = separator
+		}
+	}
+	return best
+}
+
+func (e *Editor) ReplaceWithinCell(start, end int, text string, at time.Time) {
+	cell, ok := e.positionCell(e.Cursor)
+	if !ok || !cell.Editable {
+		return
+	}
+	if start == end && start == e.Cursor.Offset {
+		e.Type(text, at)
+		return
+	}
+	if e.Cursor.Field == SpeakerField && !e.SpeakerTyping && cell.Start != cell.End {
+		e.Type(text, at)
+		return
+	}
+	startPos, endPos := e.Cursor, e.Cursor
+	startPos.Offset, endPos.Offset = start, end
+	e.Anchor, e.Cursor = e.normalize(startPos), e.normalize(endPos)
+	if text == "" {
+		e.eraseSelection()
+		return
+	}
+	e.Type(text, at)
+}
+
+func (e *Editor) Type(text string, at time.Time) {
+	e.insertText(text, at, false)
+}
+
+func (e *Editor) Paste(text string) {
+	e.insertText(text, time.Time{}, true)
+}
+
+func (e *Editor) insertText(text string, at time.Time, paste bool) {
+	if text == "" {
+		return
+	}
+	if e.Cursor.Block == 0 && len(e.slots) == 0 && e.Mode == Writing {
+		e.makeDraft(len(e.Script.Lines), "", 0, -1)
+	}
+	first, last := e.orderedSelection()
+	if first.Block != last.Block || first.Field != last.Field {
+		before := e.state()
+		count := len(e.past)
+		e.eraseSelectionKeepingStart(true)
+		e.insertText(text, at, paste)
+		if e.Text != before.text {
+			e.past = append(e.past[:count], before)
+			e.future, e.typing = nil, typingRun{}
+		}
+		return
+	}
+	cell, ok := e.positionCell(e.Cursor)
+	if !ok || !cell.Editable {
+		return
+	}
+	block, _ := e.block(e.Cursor.Block)
+	if paste && e.Mode == Writing && sourcePaste(text) &&
+		(e.Cursor.Field == BodyField || strings.ContainsAny(text, "\r\n")) {
+		e.pasteSource(block, text, first.Offset, last.Offset)
+		return
+	}
+	if e.Cursor.Field == SpeakerField {
+		e.typeSpeaker(block, cell, text, at, first.Offset, last.Offset)
+		return
+	}
+	if e.Cursor.Field != RawField && e.Cursor.Field != TagField {
+		text = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(text)
+	}
+	if e.Cursor.Field == OptionField && e.Script.Lines[block.OptionLine].Language != "" {
+		text = strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(text)
+	}
+	if block.Draft {
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		e.commitDraft("", text, paste, at)
+		return
+	}
+	start, end := cell.Start+first.Offset, cell.Start+last.Offset
+	if e.Mode == Writing && e.Cursor.Field == BodyField && !e.validBodyEdit(block, start, end, text) {
+		return
+	}
+	if text == e.Text[start:end] {
+		e.place(last, false)
+		return
+	}
+	e.record(0, at, !paste && first == last)
+	e.keepSeparator(block)
+	cursor := first
+	e.apply(sourceEdit{start: start, end: end, text: text})
+	if strings.ContainsAny(text, "\r\n") || !e.hasPosition(cursor) {
+		e.place(e.positionAt(start+len(text), cursor.Field), false)
 	} else {
-		for i := lastIndex + 1; i < len(lines); i++ {
-			if lines[i].IsBeat() {
-				cursor = lines[i].BodyStart - (last.Next - start)
-				break
-			}
-		}
+		cursor.Offset += len(text)
+		e.place(cursor, false)
 	}
-	return KeyEdit{Start: start, End: last.Next, Cursor: cursor, AutoStart: -1}
+	e.markEmpty(block.ID)
 }
 
-func visibleBounds(line Line, writing bool) (start, end int) {
+func sourcePaste(text string) bool {
+	if strings.ContainsAny(text, "\r\n") {
+		return true
+	}
+	line := classifyLine(text, 0, len(text), len(text))
 	switch line.Kind {
-	case Dialogue, Narration:
-		if !writing {
-			return line.BodyStart, line.End
-		}
-		return line.BodyStart, line.BodyEnd
-	case Option, Jump, Section, Translation, OptionTranslation, Command, Attachment:
-		return line.BodyStart, line.BodyEnd
-	case Blank:
-		return line.End, line.End
-	default:
-		return line.Start, line.End
+	case Header, SpeakerDeclaration, Translation, Command, Option, OptionTranslation, Jump, Section:
+		return true
+	case Attachment:
+		return len(line.Tags) > 0
 	}
+	return false
 }
 
-func moveCaret(lines []Line, input KeyInput) (KeyEdit, bool) {
-	cursor := input.Cursor
-	step := 1
-	if input.Key == Left {
-		step = -1
+func (e *Editor) validBodyEdit(block Block, start, end int, value string) bool {
+	line := block.Line
+	raw := e.Text[line.Start:start] + value + e.Text[end:line.End]
+	next := classifyLine(raw, 0, len(raw), len(raw))
+	oldTags := line.Tags
+	if !next.IsBeat() || len(next.Tags) != len(oldTags) {
+		return false
 	}
-	collapse := !input.Shift && input.Anchor != cursor
-	if collapse {
-		if step < 0 {
-			cursor = min(cursor, input.Anchor)
-		} else {
-			cursor = max(cursor, input.Anchor)
+	if len(oldTags) == 0 {
+		return true
+	}
+	oldStart := oldTags[0].Start
+	newStart := next.Tags[0].Start
+	return raw[newStart:] == e.Text[oldStart:line.End]
+}
+
+func (e *Editor) hasPosition(position Position) bool {
+	_, ok := e.positionCell(position)
+	return ok
+}
+
+func (e *Editor) positionAt(absolute int, preferred Field) Position {
+	line := max(0, sort.Search(len(e.Script.Lines), func(i int) bool { return e.Script.Lines[i].Start > absolute })-1)
+	block, ok := e.block(e.ids[line])
+	if !ok {
+		return e.nearest(line)
+	}
+	if cell, exists := block.Cell(preferred); exists && cell.Start <= absolute && absolute <= cell.End {
+		return Position{Block: block.ID, Field: preferred, Offset: absolute - cell.Start}
+	}
+	for _, cell := range block.Fields {
+		if absolute <= cell.End {
+			return e.normalize(Position{Block: block.ID, Field: cell.Field, Offset: absolute - cell.Start})
 		}
 	}
-	index := lineAt(lines, cursor)
-	line := lines[index]
-	start, end := visibleBounds(line, input.Writing)
-	visible := func(line Line) bool { return !input.Writing || !line.HiddenInWriting() }
-	move := func(position int) (KeyEdit, bool) {
-		return KeyEdit{Start: -1, Cursor: position, AutoStart: input.AutoStart}, true
+	if len(block.Fields) > 0 {
+		return e.atEnd(Position{Block: block.ID, Field: block.Fields[len(block.Fields)-1].Field})
 	}
-	if visible(line) {
-		if collapse && start <= cursor && cursor <= end {
-			return move(cursor)
+	return e.nearest(line)
+}
+
+func (e *Editor) typeSpeaker(block Block, cell Cell, text string, at time.Time, from, to int) {
+	var after string
+	enter := false
+	if i := strings.IndexAny(text, ":："); i >= 0 {
+		_, size := utf8.DecodeRuneInString(text[i:])
+		text, after, enter = text[:i], text[i+size:], true
+	}
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
 		}
-		if step < 0 && cursor > start {
-			if cursor > end {
-				return move(end)
+		return r
+	}, text)
+	if text != "" {
+		raw := e.Text[cell.Start:cell.End]
+		size := len(text)
+		if e.SpeakerTyping {
+			text = raw[:from] + text + raw[to:]
+			size += from
+		}
+		if e.validSpeaker(text) {
+			e.SpeakerTyping = true
+			if block.Draft {
+				e.commitDraft(text, "", false, at)
+			} else if raw != text {
+				e.record(0, at, true)
+				e.keepSeparator(block)
+				e.apply(sourceEdit{start: cell.Start, end: cell.End, text: text})
+				e.place(Position{Block: block.ID, Field: SpeakerField, Offset: size}, false)
 			}
-			return KeyEdit{}, false
-		}
-		if step > 0 && cursor < end {
-			if cursor < start {
-				return move(start)
-			}
-			return KeyEdit{}, false
+			e.markEmpty(block.ID)
+			e.candidates(text, false)
 		}
 	}
-	for i := index + step; 0 <= i && i < len(lines); i += step {
-		// A blank line only has height when it contains the caret.
-		if visible(lines[i]) && lines[i].Kind != Blank {
-			start, end := visibleBounds(lines[i], input.Writing)
-			if step < 0 {
-				return move(end)
-			}
-			return move(start)
+	if enter {
+		e.finishSpeaker("")
+		e.SetCursor(Position{Block: e.Cursor.Block, Field: BodyField}, false)
+		if after != "" {
+			e.Type(after, at)
 		}
 	}
-	if visible(line) {
-		if step < 0 {
-			return move(start)
-		}
-		return move(end)
-	}
-	for i := index - step; 0 <= i && i < len(lines); i -= step {
-		if visible(lines[i]) && lines[i].Kind != Blank {
-			start, end := visibleBounds(lines[i], input.Writing)
-			if step < 0 {
-				return move(start)
-			}
-			return move(end)
-		}
-	}
-	return KeyEdit{}, false
 }
