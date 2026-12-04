@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,8 +56,8 @@ func TestPreviewPanePreservesHistoryOnEditsAndErrors(t *testing.T) {
 	apply("invalid")
 	tt.Frame()
 	tt.Advance(time.Second)
-	if pane.message != "第 9 行：标签括号未关闭" || pane.notice.layout == nil || pane.historyDim.Value != .4 {
-		t.Fatalf("error state = %q, dim = %g", pane.message, pane.historyDim.Value)
+	if pane.errorBar.fullMessage() != "第 9 行，第 1 列：标签括号未关闭" || pane.errorBar.summary.layout == nil || pane.historyDim.Value != .4 {
+		t.Fatalf("error state = %q, dim = %g", pane.errorBar.fullMessage(), pane.historyDim.Value)
 	}
 	if pane.rows[0] != stable || pane.rows[1] != current || pane.hint.layout != nil {
 		t.Fatal("error discarded the accepted history or offered to continue reading")
@@ -65,8 +66,75 @@ func TestPreviewPanePreservesHistoryOnEditsAndErrors(t *testing.T) {
 	apply("那是船吧？")
 	tt.Frame()
 	tt.Advance(time.Second)
-	if pane.message != "" || pane.historyDim.Value != 1 || pane.rows[1] != current {
+	if pane.errorBar.active || pane.historyDim.Value != 1 || pane.rows[1] != current {
 		t.Fatal("recovery failed to restore the previous successful history")
+	}
+}
+
+func TestPreviewErrorBarAtBottomAndCopy(t *testing.T) {
+	a, tt := openTestLab(t, ": 外面的拍", 1040)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	p := &a.preview
+	b := &p.errorBar
+	originX := a.editorWidth + dividerWidth
+	reply := coreReply{OK: true, CurrentIndex: 0, Locale: "zh",
+		Items: []coreItem{{Kind: "line", Text: "外面的拍"}}}
+	p.apply(reply)
+	issue := coreError{Line: 12, Column: 5, Message: strings.Repeat("找不到跳转目标。\n", 50)}
+	p.apply(coreReply{Error: &issue})
+	tt.Frame()
+	bar := b.rect(p.width, p.height)
+	if !b.active || b.expanded || bar.H != 32 || bar.Y+bar.H != p.height ||
+		p.historyY != previewBarHeight || p.historyBottom != bar.Y ||
+		len(b.summary.layout.Lines()) != 1 || b.summary.box.W > p.columnWidth-18 {
+		t.Fatalf("collapsed error bar = %+v, history = %g–%g", bar, p.historyY, p.historyBottom)
+	}
+
+	tt.ClickAt(originX+p.left, bar.Y+12)
+	bar = b.rect(p.width, p.height)
+	if !b.expanded || bar.H != p.height*.4 || p.historyBottom != bar.Y {
+		t.Fatalf("expanded error bar = %+v, history bottom = %g", bar, p.historyBottom)
+	}
+	row := p.rows[p.current]
+	mid := p.historyY + row.y + row.height/2 - p.scrollY()
+	if math.Abs(float64(mid-bar.Y*.6)) > .01 {
+		t.Fatalf("current row center = %g, want %g", mid, bar.Y*.6)
+	}
+	tt.Scroll(originX+p.left+30, bar.Y+50, 0, 100)
+	if b.scroll == 0 || p.manual {
+		t.Fatal("scrolling the expanded error did not stay inside the error bar")
+	}
+	tt.ClickAt(originX+b.copyBox.X+8, bar.Y+b.copyBox.Y+8)
+	want := "第 12 行，第 5 列：" + issue.Message
+	if tt.Clipboard() != want || !b.expanded || b.copiedUntil.Sub(tt.Now()) != 1500*time.Millisecond {
+		t.Fatal("copy did not put the full error on the clipboard and show feedback")
+	}
+	tt.Advance(1500 * time.Millisecond)
+	if !b.copiedUntil.IsZero() {
+		t.Fatal("copy feedback remained past 1.5 seconds")
+	}
+
+	tt.ClickAt(originX+p.left, bar.Y+12)
+	if b.expanded || b.scroll != 0 || b.rect(p.width, p.height).H != 32 {
+		t.Fatal("second click did not collapse the error bar")
+	}
+	tt.ClickAt(originX+p.left, p.historyBottom+12)
+	tt.SetPreferences(ui.Preferences{})
+	p.apply(reply)
+	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	if h := b.rect(p.width, p.height).H; h <= 0 || h >= bar.H || b.opacity.Value <= 0 || b.opacity.Value >= 1 {
+		t.Fatal("error bar did not shrink and fade after recovery")
+	}
+	tt.Advance(time.Second)
+	if b.active || b.expanded || b.opacity.Value != 0 || b.rect(p.width, p.height).H != 0 || p.historyBottom != p.height {
+		t.Fatal("a successful reply did not hide the error bar and restore the history viewport")
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	p.apply(coreReply{Error: &issue})
+	tt.Frame()
+	if !b.active || b.expanded || b.rect(p.width, p.height).H != 32 {
+		t.Fatal("a new error did not start collapsed")
 	}
 }
 

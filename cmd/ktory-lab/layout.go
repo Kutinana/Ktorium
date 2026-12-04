@@ -19,8 +19,9 @@ const (
 	rhythmLine    float32 = 20
 	choiceIndent  float32 = 32
 	choiceInset   float32 = 14
-	choicePad     float32 = 12
+	choicePad     float32 = 16
 	choiceGap     float32 = 14
+	choiceMargin  float32 = 18
 	paperGap      float32 = 20
 )
 
@@ -113,6 +114,7 @@ type paperRowLayout struct {
 	indent, spacing, trailing float32
 	choice                    ktory.ChoiceMarker
 	choiceID                  int
+	choiceOutside             float32
 	texts                     []paperText
 	chips                     []paperChip
 	rule, section, stop       bool

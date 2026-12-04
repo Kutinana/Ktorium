@@ -10,7 +10,7 @@ import (
 )
 
 func TestPaperChoiceLayoutAndRhythmStop(t *testing.T) {
-	const source = "#.stopBgm(fade=3).wait(seconds=3).next\n: 外面的拍\n#choice\n  * [@zh: \"第一项\"]\n    : 分支一\n    : 分支二\n  * [@zh: \"第二项\"]\n    -> Watch\n=== Watch ==="
+	const source = "#.stopBgm(fade=3).wait(seconds=3).next\n: 外面的拍\n#choice\n  * [@zh: \"第一项\"]\n    : 分支一\n    : 分支二\n  * [@zh: \"第二项\"]\n    -> Watch\n#.next\n=== Watch ==="
 	a, tester := openTestLab(t, source, 1040)
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	outer := a.paper.byID[positionAt(t, a, 1, ktory.BodyField, 0).Block]
@@ -36,9 +36,13 @@ func TestPaperChoiceLayoutAndRhythmStop(t *testing.T) {
 	lastBranch := a.paper.byID[positionAt(t, a, 5, ktory.BodyField, 0).Block]
 	otherOption := a.paper.byID[positionAt(t, a, 6, ktory.OptionField, 0).Block]
 	jump := a.paper.byID[positionAt(t, a, 7, ktory.StopField, 0).Block]
+	after := a.paper.byID[positionAt(t, a, 8, ktory.StopField, 0).Block]
 	box := choice.rect()
-	if box.X != option.x-14 || box.X+box.W != outer.right+14 || option.y-box.Y != 12 || box.Y+box.H-jump.y-jump.height != 12 {
+	if box.X != option.x-14 || box.X+box.W != outer.right+14 || option.y-box.Y != 16 || box.Y+box.H-jump.y-jump.height != 16 {
 		t.Fatalf("choice block geometry: %+v", box)
+	}
+	if above, below := box.Y-(outer.y+outer.height), after.y-(box.Y+box.H); above != 10+18 || below != 18 {
+		t.Fatalf("choice outer spacing above/below = %.1f/%.1f, want 28/18", above, below)
 	}
 	if first, second := otherOption.y, lastBranch.y+lastBranch.height; first-second != 14 {
 		t.Fatalf("space between options = %.1f, want 14", first-second)
@@ -62,6 +66,14 @@ func TestPaperChoiceLayoutAndRhythmStop(t *testing.T) {
 	}
 	if next, ok := a.paper.vertical(ktory.Position{Block: option.id, Field: ktory.OptionField}, 1); !ok || next != branchPos {
 		t.Fatalf("return from option to branch: %+v, want %+v", next, branchPos)
+	}
+	a.doc.Editor.SetCursor(ktory.Position{Block: jump.id, Field: ktory.StopField}, false)
+	tester.Frame()
+	tester.Key(0, ui.KeyDown)
+	markerPosition := ktory.Position{Block: after.id, Field: ktory.StopField}
+	_, mid, _ := a.paper.documentGeometry(markerPosition)
+	if a.doc.Editor.Cursor != markerPosition || abs(mid-a.paper.scrollY()-a.paper.viewportHeight/2) > .01 {
+		t.Fatal("Down across choice padding did not reach and center the rhythm marker")
 	}
 	tester.SetSize(1200, 640)
 	tester.Key(ui.Ctrl, ui.KeyBackslash)

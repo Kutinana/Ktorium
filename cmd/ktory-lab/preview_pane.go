@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -19,9 +18,10 @@ const (
 )
 
 type previewAction struct {
-	locale     string
-	choiceLine int
-	advance    bool
+	locale               string
+	choiceLine           int
+	advance, toggleError bool
+	copyError            bool
 }
 
 type previewText struct {
@@ -46,32 +46,32 @@ type previewRow struct {
 }
 
 type previewPane struct {
-	request               coreRequest
-	waiting               bool
-	rows, leaving         []*previewRow
-	pending               *previewRow
-	current               int
-	locale                string
-	languages             []string
-	ended, limitHit       bool
-	message               string
-	historyDim            motion.Spring
-	lastFrame, wheelUntil time.Time
-	scroll                motion.Viewport
-	wheel                 motion.Wheel
-	edge                  motion.Spring
-	limit                 float64
-	manual, reduced       bool
-	reflow, transition    bool
-	pointerDown           previewAction
-	palette               palette
-	width, height         float32
-	left, columnWidth     float32
-	historyY              float32
-	title, notice         previewText
-	hint, footer          previewText
-	languageHits          []previewLanguage
-	choiceFill            float32
+	request                 coreRequest
+	waiting                 bool
+	rows, leaving           []*previewRow
+	pending                 *previewRow
+	current                 int
+	locale                  string
+	languages               []string
+	ended, limitHit         bool
+	errorBar                previewErrorBar
+	historyDim              motion.Spring
+	lastFrame, wheelUntil   time.Time
+	scroll                  motion.Viewport
+	wheel                   motion.Wheel
+	edge                    motion.Spring
+	limit                   float64
+	manual, reduced         bool
+	reflow, transition      bool
+	pointerDown             previewAction
+	palette                 palette
+	width, height           float32
+	left, columnWidth       float32
+	historyY, historyBottom float32
+	title                   previewText
+	hint, footer            previewText
+	languageHits            []previewLanguage
+	choiceFill              float32
 }
 
 func (p *previewPane) follow(request coreRequest) {
@@ -100,17 +100,14 @@ func (p *previewPane) apply(reply coreReply) {
 	p.waiting = false
 	p.transition = true
 	if !reply.OK {
-		message := "试读失败"
+		issue := coreError{Message: "试读失败"}
 		if reply.Error != nil && reply.Error.Message != "" {
-			message = reply.Error.Message
-			if reply.Error.Line > 0 {
-				message = fmt.Sprintf("第 %d 行：%s", reply.Error.Line, message)
-			}
+			issue = *reply.Error
 		}
-		p.unavailable(message)
+		p.showError(issue)
 		return
 	}
-	p.message = ""
+	p.errorBar.dismiss()
 	p.current = reply.CurrentIndex
 	if p.request.ExtraSteps > 0 && len(reply.Items) > 0 {
 		p.current = len(reply.Items) - 1
@@ -144,9 +141,13 @@ func (p *previewPane) apply(reply coreReply) {
 }
 
 func (p *previewPane) unavailable(message string) {
+	p.showError(coreError{Message: message})
+}
+
+func (p *previewPane) showError(issue coreError) {
 	p.waiting = false
 	p.reflow, p.transition = true, true
-	p.message = message
+	p.errorBar.set(issue)
 }
 
 func (p *previewPane) canAdvance() bool {
@@ -154,7 +155,7 @@ func (p *previewPane) canAdvance() bool {
 }
 
 func (p *previewPane) showHint() bool {
-	return p.message == "" && !p.ended && !p.limitHit && p.pending == nil &&
+	return !p.errorBar.active && !p.ended && !p.limitHit && p.pending == nil &&
 		p.current >= 0 && p.current < len(p.rows)
 }
 
@@ -176,7 +177,7 @@ func previewSingleLine(value string, font ui.Font, width, x, y float32) previewT
 	if text.box.W <= width {
 		return text
 	}
-	// Trim enough of the label to avoid a second row in the toolbar.
+	// Trim the label to fit on one row.
 	lo, hi := 0, len(runes)
 	for lo < hi {
 		mid := (lo + hi) / 2
@@ -225,13 +226,7 @@ func (p *previewPane) layoutToolbar() {
 		title += " · " + section
 	}
 	p.title = previewSingleLine(title, font, right-p.left, p.left, 10)
-
 	p.historyY = previewBarHeight
-	p.notice = previewText{}
-	if p.message != "" {
-		p.notice = previewSingleLine(p.message, font, p.columnWidth, p.left, previewBarHeight+4)
-		p.historyY += p.notice.box.H + 12
-	}
 }
 
 func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
@@ -273,9 +268,8 @@ func (p *previewPane) layoutHistory() {
 	}
 	y := float32(0)
 	if len(p.rows) != 0 {
-		// Reserve enough space for the first row as well as the last row
-		// to center at 60% of the pane's full height.
-		y = max(0, p.height*.6-p.historyY-p.rows[0].height/2)
+		// Reserve space for the first row to reach the reading position.
+		y = max(0, p.historyBottom*.6-p.historyY-p.rows[0].height/2)
 	}
 	labelFont := styled(scriptFont("zh"), 12, 16, 400)
 	for i, row := range p.rows {
@@ -296,7 +290,7 @@ func (p *previewPane) layoutHistory() {
 		p.footer.box.X = p.left + (p.columnWidth-p.footer.box.W)/2
 		y = p.footer.box.Y + p.footer.box.H + previewSpacing
 	}
-	p.limit = max(0, float64(p.historyY+y-p.height))
+	p.limit = max(0, float64(p.historyY+y-p.historyBottom))
 	if len(p.rows) != 0 {
 		last := p.rows[len(p.rows)-1]
 		p.limit = max(p.limit, p.offsetFor(last))
@@ -304,7 +298,7 @@ func (p *previewPane) layoutHistory() {
 }
 
 func (p *previewPane) offsetFor(row *previewRow) float64 {
-	return float64(p.historyY + row.y + row.height/2 - p.height*.6)
+	return float64(p.historyY + row.y + row.height/2 - p.historyBottom*.6)
 }
 
 func (p *previewPane) render(c *ui.Context, width, height float32) {
@@ -322,19 +316,27 @@ func (p *previewPane) render(c *ui.Context, width, height float32) {
 	if dark {
 		p.choiceFill = .05
 	}
-	if p.reflow || width != p.width || height != p.height {
+	reflow := p.reflow || width != p.width || height != p.height
+	if reflow {
 		p.width, p.height = width, height
 		p.columnWidth = max(1, min(previewMaxWidth, width-2*previewSide))
 		p.left = (width - p.columnWidth) / 2
 		p.layoutToolbar()
-		p.layoutHistory()
+		if p.errorBar.active {
+			p.errorBar.layout(p.left, p.columnWidth)
+		}
 		p.reflow = false
 	}
 	if p.transition {
 		dt = min(dt, time.Second/60)
 		p.transition = false
 	}
-	moving := p.animateRows(dt)
+	moving := p.errorBar.animate(c, height, dt, p.reduced)
+	if bottom := p.errorBar.rect(width, height).Y; bottom != p.historyBottom || reflow {
+		p.historyBottom = bottom
+		p.layoutHistory()
+	}
+	moving = p.animateRows(dt) || moving
 	moving = p.animateScroll(c, now, dt) || moving
 	if moving {
 		c.AnimationFrame()
@@ -343,7 +345,7 @@ func (p *previewPane) render(c *ui.Context, width, height float32) {
 
 func (p *previewPane) animateRows(dt time.Duration) bool {
 	dim := 1.0
-	if p.message != "" {
+	if p.errorBar.active {
 		dim = .4
 	}
 	moving := step(&p.historyDim, dim, dt, previewFade, true, p.reduced)
@@ -405,7 +407,7 @@ func (p *previewPane) animateScroll(c *ui.Context, now time.Time, dt time.Durati
 }
 
 func (p *previewPane) scrollBy(delta float64, wheel bool) {
-	band := motion.Band(float64(max(0, p.height-p.historyY)))
+	band := motion.Band(float64(max(0, p.historyBottom-p.historyY)))
 	if edge := p.edge.Value; edge*delta < 0 {
 		pulled := motion.Pull(edge, delta, band, wheel)
 		p.edge.Snap(pulled)
@@ -442,8 +444,8 @@ func (p *previewPane) draw(out *ui.Painter, viewport ui.Rect) {
 				out.Fill(ui.Rect{X: x, Y: viewport.Y + 17, W: 2, H: 2}, p.palette.speaker.Alpha(.45), 1)
 			}
 		}
-		paintPreviewText(out, p.notice, viewport.X, viewport.Y, p.palette.speaker)
-		history := ui.Rect{X: viewport.X, Y: viewport.Y + p.historyY, W: viewport.W, H: viewport.H - p.historyY}
+		p.errorBar.draw(out, viewport, p.palette.dark)
+		history := ui.Rect{X: viewport.X, Y: viewport.Y + p.historyY, W: viewport.W, H: p.historyBottom - p.historyY}
 		if history.W <= 0 || history.H <= 0 {
 			return
 		}
@@ -498,12 +500,21 @@ func (p *previewPane) clickAction(x, y float32) previewAction {
 	if x < 0 || x >= p.width || y < 0 || y >= p.height {
 		return previewAction{}
 	}
+	if y >= p.historyBottom {
+		if !p.errorBar.active {
+			return previewAction{}
+		}
+		if p.errorBar.expanded && contains(p.errorBar.copyBox, x, y-p.historyBottom) {
+			return previewAction{copyError: true}
+		}
+		return previewAction{toggleError: true}
+	}
 	for _, language := range p.languageHits {
 		if contains(language.hit, x, y) {
 			return previewAction{locale: language.locale}
 		}
 	}
-	if y >= p.historyY && p.pending != nil && !p.waiting && p.message == "" && x >= p.left && x < p.left+p.columnWidth {
+	if y >= p.historyY && p.pending != nil && !p.waiting && !p.errorBar.active && x >= p.left && x < p.left+p.columnWidth {
 		row := p.pending
 		y -= p.historyY + row.y + float32(row.rise.Value) - p.scrollY()
 		for i, label := range row.options {
@@ -518,6 +529,12 @@ func (p *previewPane) clickAction(x, y float32) previewAction {
 func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 	switch ev.Kind {
 	case ui.InputScroll:
+		if ev.Y >= p.historyBottom {
+			if p.errorBar.active && p.errorBar.expanded {
+				p.errorBar.scrollBy(ev.DY, p.height-p.historyBottom)
+			}
+			return previewAction{}, true
+		}
 		if ev.DY != 0 && len(p.rows) != 0 {
 			p.manual = true
 			p.transition = true
@@ -542,6 +559,15 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 			pressed := p.pointerDown
 			p.pointerDown = previewAction{}
 			if !ev.Canceled && action == pressed {
+				if action.toggleError {
+					p.errorBar.expanded = !p.errorBar.expanded
+					p.errorBar.scroll = 0
+					p.transition = true
+					return previewAction{}, true
+				}
+				if action.copyError {
+					p.errorBar.copiedUntil = ev.Time.Add(previewCopiedFor)
+				}
 				return action, true
 			}
 			return previewAction{}, true
@@ -555,7 +581,7 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 			return previewAction{advance: p.canAdvance()}, true
 		case ev.Key >= ui.Key1 && ev.Key <= ui.Key9:
 			index := int(ev.Key - ui.Key1)
-			if p.pending != nil && !p.waiting && p.message == "" && index < len(p.pending.item.Options) {
+			if p.pending != nil && !p.waiting && !p.errorBar.active && index < len(p.pending.item.Options) {
 				if option := p.pending.item.Options[index]; option.CanSelect {
 					return previewAction{choiceLine: option.LineNumber}, true
 				}

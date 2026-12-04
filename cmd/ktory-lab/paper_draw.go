@@ -214,8 +214,9 @@ func offsetRect(r ui.Rect, x, y float32) ui.Rect {
 
 func (c paperChoice) rect() ui.Rect {
 	left := c.top.x - choiceInset
-	return ui.Rect{X: left, Y: c.top.y, W: c.top.right + choiceInset - left,
-		H: max(0, c.bottom.y+float32(c.bottom.heightSpring.Value)-c.top.y)}
+	top := c.top.y + float32(c.top.heightSpring.Value)*c.top.choiceOutside/c.top.height
+	bottom := c.bottom.y + float32(c.bottom.heightSpring.Value)*choicePad/c.bottom.height
+	return ui.Rect{X: left, Y: top, W: c.top.right + choiceInset - left, H: max(0, bottom-top)}
 }
 
 func (c paperChoice) opacity() float32 {

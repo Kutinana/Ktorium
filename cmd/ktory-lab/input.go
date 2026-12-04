@@ -34,7 +34,9 @@ func (a *lab) previewInput(ev ui.InputEvent) bool {
 		return true
 	}
 	action, handled := a.preview.input(ev)
-	if action != (previewAction{}) {
+	if action.copyError {
+		a.ui.WriteClipboard(a.preview.errorBar.fullMessage())
+	} else if action != (previewAction{}) {
 		a.applyPreviewAction(action, ev.Time)
 	}
 	return handled

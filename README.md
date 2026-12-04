@@ -1,6 +1,6 @@
 # Ktory 剧本编辑器手感样机 · MyGo 第三版
 
-左侧是最大宽度 680 px 的自绘稿纸，右侧是跟随光标的原生试读区。选项组使用整块圆角浅色背景，分支拍使用小字号。节的范围线按原文缩进标出归属，节末的空草稿拍可以退回根层级。
+左侧是最大宽度 680 px 的自绘稿纸，右侧是跟随光标的原生试读区。选项组使用整块圆角浅色背景，上下各有 16 px 内边距，与前后文各额外留出 18 px，分支拍使用小字号。节的范围线按原文缩进标出归属，节末的空草稿拍可以退回根层级。
 
 MyGo 固定为 `github.com/egoist/mygo v0.11.1`，通过 `go.mod` 的 `replace` 使用本地副本。稿纸和试读区共享底层 `ui` 的绘制、文字排版和帧时钟。构建用 Go 1.27.3，Windows x64 和 macOS 均使用 `CGO_ENABLED=0`。 [MyGo v0.11.1](https://github.com/egoist/mygo/releases/tag/v0.11.1)
 
@@ -29,7 +29,9 @@ sh ./run.sh samples/scarborough.ktr
 
 ## 试读核心
 
-MyGo 版通过标准输入输出与 `ktory-core-host` 子进程按行交换 JSON，Avalonia 版在本进程调用同一份 C# 试读逻辑。MyGo 版先在本程序同目录找 `ktory-core-host`，再找 `<本程序目录>/../../core-host/dist/ktory-core-host`。Windows 上两个路径都使用 `.exe` 后缀。缺少核心时，试读区显示一行说明，稿纸仍可编辑。 [试读协议](PROTOCOL.md)
+MyGo 版通过标准输入输出与 `ktory-core-host` 子进程按行交换 JSON，Avalonia 版在本进程调用同一份 C# 试读逻辑。MyGo 版先在本程序同目录找 `ktory-core-host`，再找 `<本程序目录>/../../core-host/dist/ktory-core-host`。Windows 上两个路径都使用 `.exe` 后缀。缺少核心时，试读区底部显示说明，稿纸仍可编辑。 [试读协议](PROTOCOL.md)
+
+剧本报错时，试读历史保留并淡化，底部错误栏显示行号和摘要。点击可展开或收起，长消息可在错误栏内滚动。点击「复制」可将行号、列号和完整消息复制到剪贴板，按钮显示「已复制」1.5 秒。错误修复后，错误栏自动收起，历史恢复原来的高度。
 
 在 macOS 交叉编译 Windows 发布产物，或从仓库根目录运行检查。
 

@@ -292,6 +292,13 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 		}
 	}
 	for order, next := range layouts {
+		switch {
+		case next.choice == ktory.ChoiceStart && order > 0:
+			next.choiceOutside = choiceMargin + layouts[order-1].spacing
+		case next.choice == ktory.ChoiceEnd && order+1 < len(layouts):
+			next.choiceOutside = choiceMargin + layouts[order+1].spacing
+		}
+		next.height += next.choiceOutside
 		if order+1 < len(layouts) {
 			after := layouts[order+1]
 			if spacing := beatOwners[next.owner]; spacing > 0 && after.owner != next.owner &&
