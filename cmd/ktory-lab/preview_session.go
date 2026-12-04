@@ -16,18 +16,25 @@ type previewSession struct {
 	started  bool
 	observed bool
 	base     coreRequest
+	replay   *coreRequest
+	lineID   int
 	anchor   previewAnchor
 	due      time.Time
 	editing  bool
 
-	locale     string
-	choicePath []int
-	extraSteps int
+	locale, secondaryLocale string
+	choicePath              []int
+	extraSteps              int
 }
 
 type previewAnchor struct {
 	cursor               ktory.Position
 	line, depth, section int
+}
+
+func previewAnchorAt(e *ktory.Editor) previewAnchor {
+	block, _ := e.CursorBlock()
+	return previewAnchor{e.Cursor, block.LineIndex, block.Depth, block.Line.SectionStart}
 }
 
 func (a *lab) syncPreview(c *ui.Context, visible bool) {
@@ -45,15 +52,15 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	}
 
 	e := a.doc.Editor
-	block, _ := e.CursorBlock()
-	anchor := previewAnchor{e.Cursor, block.LineIndex, block.Depth, block.Line.SectionStart}
+	anchor := previewAnchorAt(e)
 	if !s.observed || e.Text != s.base.Text || anchor != s.anchor {
 		next := coreRequestAt(e)
 		edited := s.observed && s.base.Text != next.Text
 		targetChanged := !samePreviewTarget(s.base, next)
 		moved := targetChanged && (!edited || e.Cursor.Block != s.anchor.cursor.Block)
-		continued := s.extraSteps != 0 || len(s.choicePath) != 0
+		continued := s.replay != nil || s.extraSteps != 0 || len(s.choicePath) != 0
 		s.base, s.anchor = next, anchor
+		s.replay = nil
 		s.choicePath, s.extraSteps = nil, 0
 		switch {
 		case !s.observed || moved:
@@ -80,6 +87,12 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	if s.client != nil {
 		if reply, ok := s.client.poll(); ok {
 			a.preview.apply(reply)
+			if reply.OK {
+				s.lineID = 0
+				if item, ok := a.preview.currentItem(); ok {
+					s.lineID = e.SourceLineID(previewItemLine(item) - 1)
+				}
+			}
 		}
 	}
 }
@@ -93,8 +106,15 @@ func (a *lab) submitPreview() {
 	s := &a.previewSession
 	s.due = time.Time{}
 	req := s.base
+	if s.replay != nil {
+		req = *s.replay
+	}
 	if s.locale != "" {
 		req.Locale = new(s.locale)
+	}
+	req.SecondaryLocale = nil
+	if s.secondaryLocale != "" {
+		req.SecondaryLocale = new(s.secondaryLocale)
 	}
 	req.ExtraSteps = s.extraSteps
 	if len(s.choicePath) != 0 {
@@ -122,6 +142,18 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	switch {
 	case action.locale != "":
 		s.locale = action.locale
+		if s.secondaryLocale == s.locale {
+			s.secondaryLocale = ""
+		}
+	case action.changeSecondary:
+		main := s.locale
+		if main == "" {
+			main = a.preview.activeLocale()
+		}
+		if action.secondaryLocale != "" && action.secondaryLocale == main {
+			return
+		}
+		s.secondaryLocale = action.secondaryLocale
 	case action.choiceLine > 0:
 		s.choicePath = append(s.choicePath, action.choiceLine)
 		s.extraSteps++

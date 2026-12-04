@@ -73,3 +73,64 @@ func TestPreviewSessionFollowsDraftExitWithTheSameCursorPosition(t *testing.T) {
 		t.Fatalf("request after exiting the section = %+v", got)
 	}
 }
+
+func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
+	a, tt := openTestLab(t, ": 主语言\n: 下一拍", 1080)
+	client := &coreClient{wake: make(chan struct{}, 1)}
+	a.previewSession = previewSession{client: client, started: true}
+	place(t, a, tt, 1, ktory.BodyField, 0)
+	first := client.latest()
+	if first == nil || first.TargetLine != 2 || first.Locale != nil || first.SecondaryLocale != nil {
+		t.Fatalf("initial request = %+v", first)
+	}
+	p := &a.preview
+	p.apply(coreReply{OK: true, Locale: "zh", Languages: []string{"zh", "ja", "en"}, CurrentIndex: -1})
+	tt.Frame()
+	if len(p.languageHits) != 3 || len(p.secondaryHits) != 4 || p.secondaryLabel.layout == nil || p.secondaryHits[0].locale != "" {
+		t.Fatalf("expected both language groups, with none first in the secondary group: %v / %v", p.languageHits, p.secondaryHits)
+	}
+	mainEnd, secondaryEnd := p.languageHits[2].label.box, p.secondaryHits[3].label.box
+	if p.secondaryLabel.box.X-mainEnd.X-mainEnd.W != 12 || secondaryEnd.X+secondaryEnd.W != p.left+p.columnWidth {
+		t.Fatal("language groups were not spaced 12 px apart and aligned with the content column")
+	}
+	click := func(secondary bool, locale string) {
+		t.Helper()
+		hits := p.languageHits
+		if secondary {
+			hits = p.secondaryHits
+		}
+		for _, language := range hits {
+			if language.locale == locale {
+				x := a.editorWidth + dividerWidth + language.label.box.X + language.label.box.W/2
+				tt.ClickAt(x, 18)
+				return
+			}
+		}
+		t.Fatalf("missing toolbar locale %q (secondary = %v)", locale, secondary)
+	}
+	click(true, "zh")
+	if got := client.latest(); got != first {
+		t.Fatalf("disabled secondary language sent a request: %+v", got)
+	}
+	click(true, "ja")
+	if got := client.latest(); got.Locale != nil || !sameOptionalString(got.SecondaryLocale, new("ja")) || !samePreviewTarget(*got, *first) {
+		t.Fatalf("setting Japanese as secondary gave request %+v", got)
+	}
+	click(false, "ja")
+	primary := client.latest()
+	if !sameOptionalString(primary.Locale, new("ja")) || primary.SecondaryLocale != nil || !samePreviewTarget(*primary, *first) {
+		t.Fatalf("switching primary to Japanese failed to clear secondary: %+v", primary)
+	}
+	click(true, "ja")
+	if got := client.latest(); got != primary {
+		t.Fatalf("new primary remained enabled in the secondary group: %+v", got)
+	}
+	click(true, "zh")
+	if got := client.latest(); !sameOptionalString(got.SecondaryLocale, new("zh")) || !samePreviewTarget(*got, *first) {
+		t.Fatalf("former primary could not be chosen as secondary: %+v", got)
+	}
+	click(true, "")
+	if got := client.latest(); got.SecondaryLocale != nil || !samePreviewTarget(*got, *first) {
+		t.Fatalf("switching secondary to none gave request %+v", got)
+	}
+}

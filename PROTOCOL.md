@@ -10,7 +10,7 @@
 ## 请求
 
 ```json
-{"id": 7, "text": "…完整原文…", "entryBlock": "Watch", "targetLine": 59, "choicePath": [48], "locale": "zh", "extraSteps": 0}
+{"id": 7, "text": "…完整原文…", "entryBlock": "Watch", "targetLine": 59, "choicePath": [48], "locale": "zh", "secondaryLocale": "ja", "extraSteps": 0}
 ```
 
 | 字段 | 类型 | 说明 |
@@ -20,7 +20,8 @@
 | `entryBlock` | 字符串或 null | 光标所在的节名（历史从这一节开始显示）；null 表示光标在根层级。执行本身总是从根开始，见推进规则。 |
 | `targetLine` | 整数 | 目标行号（从 1 起）。自动推进到出现的那一拍行号 ≥ 它为止。 |
 | `choicePath` | 整数数组 | 要选的选项的行号（`*`／`+` 那一行）。遇到选择时，若有选项的行号在这个数组里就选它。 |
-| `locale` | 字符串或 null | 试读语言（如 `zh`、`ja`、`en`）；null 用剧本默认语言。 |
+| `locale` | 字符串或 null | 试读主语言（如 `zh`、`ja`、`en`）；null 用剧本默认语言。 |
+| `secondaryLocale` | 字符串或 null | 试读副语言；null 表示不显示副语言。与主语言相同时按 null 处理。传给 Core 的副语言参数（`KtorySequencer.Start` 的 secondary locale），由 Core 解析。 |
 | `extraSteps` | 整数 | 到达目标之后再往后推进几拍（作者在试读区点击“继续”的次数）。 |
 
 ## 推进规则
@@ -52,13 +53,14 @@
       {"lineNumber": 48, "text": "说不用了", "chosen": true, "canSelect": true}
     ]},
     {"kind": "line", "lineNumber": 56, "speakerId": null, "speakerName": null, "text": "远处，一点微光从雾里浮了出来。"},
-    {"kind": "line", "lineNumber": 59, "speakerId": "yue", "speakerName": "月岛", "text": "……那是船吗？"}
+    {"kind": "line", "lineNumber": 59, "speakerId": "yue", "speakerName": "月岛", "text": "……那是船吗？", "secondaryText": "……あれ、船？"}
   ],
   "currentIndex": 2,
   "ended": false,
   "stepLimitHit": false,
   "languages": ["zh", "ja", "en"],
   "locale": "zh",
+  "secondaryLocale": "ja",
   "error": null
 }
 ```
@@ -71,7 +73,9 @@
 | `ended` | 剧本是否已结束。 |
 | `stepLimitHit` | 是否因为 2000 步上限而停下。 |
 | `languages` | 剧本里出现的语言代码，默认语言在前，其余按首次出现顺序。 |
-| `locale` | 实际使用的试读语言。 |
+| `locale` | 实际使用的试读主语言。 |
+| `secondaryLocale` | 实际使用的副语言；没有副语言时为 null。 |
+| `secondaryText` | `line` 和 `options` 里的每一项都有：按副语言取的文字（Core 的 `LocalizedTextOutput` 副语言部分）；没有副语言、或这一句没有该语言的译文时为 null（不回退成主语言文字）。 |
 | `error` | `ok` 为 false 时为 `{"line": 12, "column": 5, "message": "…"}`（Core 给出的行列与信息；没有行号时为 0）；`items` 此时为空数组，宿主保留上一份成功的结果。 |
 
 请求本身不是合法 JSON 时，回复 `{"id": null, "ok": false, "error": {"line": 0, "column": 0, "message": "…"}}`，进程继续等下一条。

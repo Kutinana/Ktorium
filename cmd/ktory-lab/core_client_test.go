@@ -174,6 +174,45 @@ func TestCoreProcessDrainsLongJSONLines(t *testing.T) {
 	}
 }
 
+func TestCoreProcessRoundTripsSecondaryLanguage(t *testing.T) {
+	client, dir := testCoreClient(t, "languages")
+	request := coreRequest{TargetLine: 10}
+	for i, locale := range []*string{nil, new("ja"), nil} {
+		request.SecondaryLocale = locale
+		if !client.submit(request) {
+			t.Fatalf("secondary language change %d was deduplicated", i)
+		}
+		reply := waitCoreReply(t, client)
+		if !reply.OK || !sameOptionalString(reply.SecondaryLocale, locale) {
+			t.Fatalf("secondary locale not returned: %+v", reply)
+		}
+		var lineText, optionText *string
+		if locale != nil {
+			lineText, optionText = new("台詞です。"), new("乗せる")
+		}
+		options := reply.Items[1].Options
+		if !sameOptionalString(reply.Items[0].SecondaryText, lineText) ||
+			!sameOptionalString(options[0].SecondaryText, optionText) || options[1].SecondaryText != nil {
+			t.Fatalf("unexpected secondary translations: %+v", reply.Items)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "requests"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		var wire map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(line), &wire); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, string(wire["secondaryLocale"]))
+	}
+	if !slices.Equal(got, []string{"null", `"ja"`, "null"}) {
+		t.Fatalf("secondaryLocale values sent on the wire = %v", got)
+	}
+}
+
 func TestCoreCoalescesWhileOpeningTransport(t *testing.T) {
 	dir := t.TempDir()
 	open := fakeCoreProcess(t, dir, "reply")
@@ -284,6 +323,21 @@ func TestFakeCoreProcess(t *testing.T) {
 				reply = coreReply{ID: &req.ID, CurrentIndex: -1,
 					Error: &coreError{Line: 9, Column: 1, Message: "标签括号未关闭"}}
 			}
+		}
+		if mode == "languages" && reply.OK {
+			if req.Locale != nil {
+				reply.Locale = *req.Locale
+			}
+			choice := coreItem{Kind: "choice", LineNumber: req.TargetLine + 1, Options: []coreOption{
+				{LineNumber: req.TargetLine + 2, Text: "请他上来", Chosen: true, CanSelect: true},
+				{LineNumber: req.TargetLine + 3, Text: "说不用了", CanSelect: true},
+			}}
+			if req.SecondaryLocale != nil && *req.SecondaryLocale == "ja" && reply.Locale != "ja" {
+				reply.SecondaryLocale = req.SecondaryLocale
+				reply.Items[0].SecondaryText = new("台詞です。")
+				choice.Options[0].SecondaryText = new("乗せる")
+			}
+			reply.Items = append(reply.Items, choice)
 		}
 		if err := output.Encode(reply); err != nil {
 			os.Exit(17)

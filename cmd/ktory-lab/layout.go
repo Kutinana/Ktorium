@@ -168,7 +168,7 @@ func (t paperText) index(pos ktory.Position) (int, bool) {
 	case pos.Field != t.field:
 		return 0, false
 	case t.atomic:
-		if pos.Offset == 0 && t.sourceLen > 0 {
+		if pos.Offset <= t.origin && t.sourceLen > 0 {
 			return 0, true
 		}
 		return len(t.value), true
@@ -215,6 +215,7 @@ func (t paperText) position(id int, point ui.Point) (ktory.Position, ui.TextAffi
 		if offset > 0 {
 			offset = t.sourceLen
 		}
+		offset += t.origin
 	case t.hasSuffix && offset > t.suffix:
 		field, offset = ktory.TagField, offset-t.suffix
 	default:
@@ -302,7 +303,7 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 			if label == "" {
 				label = lineSlice(e, line.BodyStart, line.BodyEnd)
 			}
-			p.addHash(&row, rhythmLine)
+			p.addMarker(&row, "#", rhythmLine)
 			font := styled(p.font, 12, 20, 400)
 			label = p.ellipsize(label, font, room)
 			row.texts = append(row.texts, p.text(label, font, 0, row.body, 0, ui.Start, pal.speaker.Alpha(.60), ktory.StopField))
@@ -325,22 +326,45 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		case ktory.Command, ktory.Attachment:
 			if len(line.Tags) > 0 {
 				if block.Kind == ktory.Command {
-					p.addHash(&row, rhythmLine)
+					p.addMarker(&row, "#", rhythmLine)
 				}
 				p.addChips(&row, e, line.Tags, nil, cell.Start, ktory.RawField)
 				return row
 			}
+		case ktory.Option:
+			p.addMarker(&row, lineSlice(e, line.ContentStart, line.ContentStart+1), beatLine)
+			value := ""
+			if block.OptionLine >= 0 {
+				textLine := e.Script.Lines[block.OptionLine]
+				value = lineSlice(e, textLine.BodyStart, textLine.BodyEnd)
+			}
+			font := italic(styled(p.font, paperFontSize, beatLine, 400))
+			label := p.text(value, font, room, row.body, 0, ui.Start, pal.text, ktory.RawField)
+			label.origin = line.BodyStart - cell.Start
+			label.atomic = block.OptionLine != block.LineIndex
+			label.sourceLen = line.BodyEnd - line.BodyStart
+			row.height = max(beatLine, label.height)
+			if len(line.Tags) > 0 {
+				p.addChips(&row, e, line.Tags, &label, cell.Start, ktory.RawField)
+			} else {
+				row.texts = append(row.texts, label)
+			}
+			return row
 		case ktory.Translation, ktory.OptionTranslation:
 			code := line.Language
 			font := styled(p.font, 11, 21, 600)
+			textFont, height := styled(p.font, 14, 24, 400), float32(24)
+			if block.Kind == ktory.OptionTranslation {
+				textFont, height = italic(styled(p.font, branchSize, branchLine, 400)), branchLine
+			}
 			badge := p.shape(code, font, 0, ui.Start)
 			badgeW := badge.width + 12
-			row.chips = []paperChip{{label: badge, box: ui.Rect{X: row.body, Y: 2, W: badgeW, H: 20},
+			row.chips = []paperChip{{label: badge, box: ui.Rect{X: row.body, Y: (height - 20) / 2, W: badgeW, H: 20},
 				ink: ink{pal.tint, pal.muted}, field: ktory.RawField, offset: max(0, line.BodyStart-cell.Start)}}
 			label := p.text(lineSlice(e, line.BodyStart, line.BodyEnd),
-				styled(p.font, 14, 24, 400), max(1, room-badgeW-9), row.body+badgeW+9, 0, ui.Start, pal.muted, ktory.RawField)
+				textFont, max(1, room-badgeW-9), row.body+badgeW+9, 0, ui.Start, pal.muted, ktory.RawField)
 			label.origin = max(0, line.BodyStart-cell.Start)
-			row.texts, row.height = []paperText{label}, max(float32(24), label.height)
+			row.texts, row.height = []paperText{label}, max(height, label.height)
 			return row
 		}
 	}
@@ -360,10 +384,10 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 	return row
 }
 
-func (p *paper) addHash(row *paperRowLayout, height float32) {
-	hash := p.text("#", styled(p.font, 12, height, 500), p.width*.22, row.x, 0, ui.End,
+func (p *paper) addMarker(row *paperRowLayout, marker string, height float32) {
+	label := p.text(marker, styled(p.font, 12, height, 500), p.width*.22, row.x, 0, ui.End,
 		p.palette.speaker.Alpha(.48), ktory.StopField)
-	row.texts = append(row.texts, hash)
+	row.texts = append(row.texts, label)
 }
 
 func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) paperRowLayout {

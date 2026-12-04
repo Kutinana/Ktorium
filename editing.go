@@ -139,6 +139,20 @@ func (e *Editor) CursorBlock() (Block, bool) {
 	return e.block(e.Cursor.Block)
 }
 
+// SourceLineID identifies a zero-based source line across edits and views.
+// Zero means the source line does not exist.
+func (e *Editor) SourceLineID(index int) int {
+	if index < 0 || index >= len(e.ids) {
+		return 0
+	}
+	return e.ids[index]
+}
+
+// SourceLineIndex returns the current index of a source line, or -1 if removed.
+func (e *Editor) SourceLineIndex(id int) int {
+	return slices.Index(e.ids, id)
+}
+
 // ChoicePath returns the zero-based source indexes of the options containing
 // block, outermost first. An option block also includes its own index.
 func (e *Editor) ChoicePath(block Block) []int {

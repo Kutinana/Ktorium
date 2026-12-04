@@ -86,19 +86,18 @@ func (a *lab) view(c *ui.Context) {
 	if runtime.GOOS == "darwin" {
 		a.windowShortcuts(c, ui.Super)
 	}
+	a.syncPreview(c, a.splitShown)
 	pal := colors(c.Theme().Dark)
 	ui.Row(c).Fill().Background(pal.paper).Clip().Children(func() {
 		ui.Column(c).Size(a.editorWidth, height).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
 			a.editorView(c, a.editorWidth, height, pal)
 		})
-		a.syncPreview(c, a.splitShown)
 		if paneWidth := width - a.editorWidth; paneWidth > dividerWidth {
 			ui.Box(c).Size(dividerWidth, height).Shrink(0).Background(pal.text.Alpha(.10))
 			paneWidth -= dividerWidth
 			surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label("试读").
 				Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
-			a.preview.render(c, paneWidth, height)
-			surface.Draw(a.preview.draw)
+			a.preview.render(c, surface, paneWidth, height, a.splitShown)
 		}
 		if a.splitShown && a.editorWidth <= width-dividerGrip {
 			ui.Box(c).Absolute().Left(a.editorWidth-dividerInset).Top(0).Size(dividerGrip, height).
@@ -143,7 +142,7 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 		Role(ui.RoleTextField).Label("剧本").
 		HandleTextInput(&a.client).HandleInput(a.input).ObserveInput(a.observeInput).AutoFocus().FocusRing(false).Bind(&a.paperRef)
 	active := (surface.Focused() || a.previousFrame.IsZero()) && c.WindowActive() && !c.WindowHidden()
-	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit())
+	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewPosition())
 	surface.Draw(a.paper.draw)
 
 	ui.Row(c).Width(contentWidth).Height(statusHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).

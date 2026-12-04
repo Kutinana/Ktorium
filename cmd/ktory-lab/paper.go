@@ -48,6 +48,7 @@ type paper struct {
 	byID                                       map[int]*paperRow
 	choices                                    []paperChoice
 	sectionRules                               map[int]*sectionRule
+	previewMarker                              paperPreviewMarker
 	layoutKey                                  paperLayoutKey
 	ready                                      bool
 	left, width, viewportWidth, viewportHeight float32
@@ -142,7 +143,7 @@ func (p *paper) scrollY() float32 {
 	return float32(p.viewport.Value + p.edge.Value)
 }
 
-func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, focus, typewriter, focused bool, preedit paperPreedit) {
+func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, focus, typewriter, focused bool, preedit paperPreedit, preview ktory.Position) {
 	now := c.Now()
 	dt := now.Sub(p.lastFrame)
 	lastFrame := p.lastFrame
@@ -185,6 +186,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	p.focusMode, p.typewriter = focus, typewriter
 	moving, structural := p.placeRows(e, focus, typewriter, dt)
 	moving = p.updateSectionRules(e, dt) || moving
+	moving = p.updatePreviewMarker(preview, dt) || moving
 	p.compose(e.Cursor, preedit)
 	geom, lineMid, haveCaret := p.documentGeometry(e.Cursor)
 	if p.composed != nil {
@@ -282,10 +284,11 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 			}
 		}
 	}
-	list := make([]*paperRow, 0, len(e.Blocks))
-	layouts := make([]paperRowLayout, len(e.Blocks))
+	blocks := e.PaperBlocks()
+	list := make([]*paperRow, 0, len(blocks))
+	layouts := make([]paperRowLayout, len(blocks))
 	beatOwners := make(map[int]float32)
-	for i, block := range e.Blocks {
+	for i, block := range blocks {
 		layouts[i] = p.block(e, block, owners, sectionIndent[block.Line.SectionStart])
 		if block.Line.IsBeat() || block.Draft {
 			beatOwners[block.ID] = layouts[i].spacing

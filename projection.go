@@ -298,6 +298,9 @@ func (e *Editor) project() {
 		case e.Mode == Performance:
 			block.Depth = 0
 			block.Fields = []Cell{e.cell(RawField, line.Start, line.End)}
+			if line.Kind == Option {
+				block.OptionLine = e.structure.options[i].textLine
+			}
 		case isChoice(e.Text, line):
 			for _, g := range e.structure.groups {
 				if g.start == i {
@@ -332,6 +335,39 @@ func (e *Editor) project() {
 	if e.Mode == Writing {
 		addBoundaries(len(e.Script.Lines))
 	}
+}
+
+// PaperBlocks adds the performance view's choice padding without adding
+// positions to the editable source projection.
+func (e *Editor) PaperBlocks() []Block {
+	if e.Mode == Writing || len(e.structure.groups) == 0 {
+		return e.Blocks
+	}
+	starts := make(map[int]Block)
+	ends := make(map[int][]Block)
+	for i := len(e.structure.groups) - 1; i >= 0; i-- {
+		group := e.structure.groups[i]
+		if len(group.options) == 0 {
+			continue
+		}
+		end := group.end
+		for e.Script.Lines[end-1].Kind == Blank {
+			end--
+		}
+		anchor := e.Script.Lines[group.options[0]]
+		id := e.ids[group.start]
+		starts[group.start+1] = Block{ID: -id * 2, Line: anchor, Rule: true, Choice: ChoiceStart, ChoiceID: id}
+		ends[end] = append(ends[end], Block{ID: -id*2 - 1, Line: anchor, Rule: true, Choice: ChoiceEnd, ChoiceID: id})
+	}
+	blocks := make([]Block, 0, len(e.Blocks)+2*len(starts))
+	for _, block := range e.Blocks {
+		blocks = append(blocks, ends[block.LineIndex]...)
+		if boundary, ok := starts[block.LineIndex]; ok {
+			blocks = append(blocks, boundary)
+		}
+		blocks = append(blocks, block)
+	}
+	return append(blocks, ends[len(e.Script.Lines)]...)
 }
 
 // WordCount counts only visible story text and the default-language options.

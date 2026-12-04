@@ -246,8 +246,10 @@ func classifyLine(text string, start, end, next int) Line {
 		}
 	case strings.HasPrefix(content, "*"), strings.HasPrefix(content, "+"):
 		line.Kind = Option
-		line.BodyStart = skipSpace(text, line.ContentStart+1, end)
-		if language, bodyStart, bodyEnd, ok := optionText(text, line.BodyStart, end); ok {
+		afterMarker := line.ContentStart + 1
+		line.BodyEnd, line.Tags = trailingTags(text, afterMarker, end)
+		line.BodyStart = skipSpace(text, afterMarker, line.BodyEnd)
+		if language, bodyStart, bodyEnd, ok := optionText(text, line.BodyStart, line.BodyEnd); ok {
 			line.Language, line.BodyStart, line.BodyEnd = language, bodyStart, bodyEnd
 		}
 	case strings.HasPrefix(content, "[@"):

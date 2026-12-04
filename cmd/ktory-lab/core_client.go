@@ -63,6 +63,9 @@ func (c *coreClient) submit(req coreRequest) bool {
 		locale := *req.Locale
 		req.Locale = &locale
 	}
+	if req.SecondaryLocale != nil {
+		req.SecondaryLocale = new(*req.SecondaryLocale)
+	}
 	c.desired = &req
 	c.mu.Unlock()
 	select {

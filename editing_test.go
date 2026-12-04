@@ -420,6 +420,16 @@ func TestOrphanOptionsStillProtectNonDefaultLanguage(t *testing.T) {
 	wantText(t, e, "* [@ja: \"保持\"]\n+ [@ja: \"保持\"]\n  [@zh: \"新可改\"]")
 }
 
+func TestWritingOptionKeepsTrailingTagsProtected(t *testing.T) {
+	const source = "#choice\n  * [@zh: \"甲\"] .voice(sound)\n    [@ja: \"一番\"]"
+	e := NewEditor(source)
+	gotoField(t, e, 1, OptionField, 0)
+	key(e, Delete)
+	key(e, Delete)
+	typed(e, "乙")
+	wantText(t, e, "#choice\n  * [@zh: \"乙\"] .voice(sound)\n    [@ja: \"一番\"]")
+}
+
 func TestNestedChoiceExitsOneIndentLevel(t *testing.T) {
 	const raw = "#choice\n  * [@zh: \"外一\"]\n    : 外拍\n    #choice\n      * [@zh: \"内一\"]\n        : 一二\n      + [@zh: \"内二\"]\n        : 三\n  + [@zh: \"外二\"]\n    : 四\n=== End ==="
 	e := NewEditor(raw)

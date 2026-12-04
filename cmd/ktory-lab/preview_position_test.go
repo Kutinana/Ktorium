@@ -1,0 +1,193 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
+)
+
+func TestPreviewPositionMapsVisibleAndCollapsedRows(t *testing.T) {
+	const source = "yue: Alpha\n  @ja: A\n  .wait(1)\n#choice\n  * [@zh: \"First\"]\n    [@ja: \"One\"]\n    : Branch\n  + [@zh: \"Second\"]\n    : Other\n: End"
+	a, tt := openTestLab(t, source, 1080)
+	e := a.doc.Editor
+	items := []struct {
+		name            string
+		item            coreItem
+		writingLine     int
+		writingField    ktory.Field
+		performanceLine int
+		performanceText string
+	}{
+		{"dialogue", coreItem{Kind: "line", LineNumber: 1}, 0, ktory.BodyField, 0, ""},
+		{"hidden translation", coreItem{Kind: "line", LineNumber: 2}, 0, ktory.BodyField, 1, "A"},
+		{"hidden attachment", coreItem{Kind: "line", LineNumber: 3}, 0, ktory.BodyField, 2, ".wait"},
+		{"hidden choice opener", coreItem{Kind: "line", LineNumber: 4}, 4, ktory.OptionField, 3, "choice"},
+		{"hidden option translation", coreItem{Kind: "line", LineNumber: 6}, 4, ktory.OptionField, 5, "One"},
+		{"chosen", coreItem{Kind: "choice", LineNumber: 4, Options: []coreOption{{LineNumber: 5}, {LineNumber: 8, Chosen: true}}}, 7, ktory.OptionField, 7, "Second"},
+		{"pending", coreItem{Kind: "choice", LineNumber: 4, Pending: true, Options: []coreOption{{LineNumber: 5}, {LineNumber: 8}}}, 4, ktory.OptionField, 4, "First"},
+	}
+	for _, mode := range []ktory.Mode{ktory.Writing, ktory.Performance} {
+		e.SetMode(mode)
+		tt.Frame()
+		for _, tc := range items {
+			line, field, offset := tc.writingLine, tc.writingField, 0
+			if mode == ktory.Performance {
+				line, field = tc.performanceLine, ktory.BodyField
+				if tc.performanceText != "" {
+					field = ktory.RawField
+					offset = strings.Index(strings.Split(source, "\n")[line], tc.performanceText)
+					if tc.name == "hidden attachment" {
+						// BodyStart for an attachment points to its tag name.
+						offset = e.Script.Lines[line].BodyStart - e.Script.Lines[line].Start
+					}
+				}
+			}
+			want := positionAt(t, a, line, field, offset)
+			if got := manuscriptPosition(e, previewItemLine(tc.item)-1); got != want {
+				t.Errorf("mode %v, %s: position = %+v, want %+v", mode, tc.name, got, want)
+			}
+		}
+	}
+	if got := manuscriptPosition(e, len(e.Script.Lines)); got.Block != 0 {
+		t.Errorf("out-of-range position = %+v", got)
+	}
+}
+
+func attachPositionTestClient(a *lab, tt *ui.Tester) *coreClient {
+	client := &coreClient{wake: make(chan struct{}, 1)}
+	a.previewSession = previewSession{client: client, started: true}
+	tt.Frame()
+	return client
+}
+
+func showPositionTestReply(t *testing.T, client *coreClient, tt *ui.Tester, current int, items ...coreItem) {
+	t.Helper()
+	req := client.latest()
+	if req == nil {
+		t.Fatal("no preview request to answer")
+	}
+	client.publish(coreReply{ID: &req.ID, OK: true, Locale: "zh", Items: items, CurrentIndex: current}, nil)
+	tt.Frame()
+}
+
+func TestPreviewMarkerSlidesFadesAndCanBeClicked(t *testing.T) {
+	a, tt := openTestLab(t, ": Alpha\n: "+strings.Repeat("后续", 80), 1080)
+	client := attachPositionTestClient(a, tt)
+	alpha := coreItem{Kind: "line", LineNumber: 1, Text: "Alpha"}
+	beta := coreItem{Kind: "line", LineNumber: 2, Text: "后续"}
+	m := &a.paper.previewMarker
+	if m.alpha.Value != 0 || a.previewPosition().Block != 0 {
+		t.Fatal("empty preview drew a marker")
+	}
+	showPositionTestReply(t, client, tt, 0, alpha)
+	tt.Advance(20 * time.Millisecond)
+	if m.alpha.Value <= 0 || m.alpha.Value >= .70 {
+		t.Fatalf("marker did not fade in: %+v", m.alpha)
+	}
+	tt.Advance(300 * time.Millisecond)
+	firstY := m.y.Value
+	a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+	showPositionTestReply(t, client, tt, 0, alpha, beta)
+	want := positionAt(t, a, 1, ktory.BodyField, 0)
+	row := a.paper.byID[want.Block]
+	body := row.texts[1]
+	line := body.lines[0].Rect
+	if m.y.Target != float64(row.y+body.y+line.Y+line.H/2) || len(body.lines) < 2 {
+		t.Fatalf("marker target = %v, row = %+v", m.y.Target, row.paperRowLayout)
+	}
+	tt.Advance(20 * time.Millisecond)
+	if m.y.Value <= firstY || m.y.Value >= m.y.Target {
+		t.Fatalf("marker did not slide: %+v", m.y)
+	}
+	tt.Advance(300 * time.Millisecond)
+	r := a.paper.previewMarkerRect()
+	if r.X != a.paper.left-30 || r.W != 6 || r.H != 8 {
+		t.Fatalf("marker geometry = %+v", r)
+	}
+	tt.ClickAt(r.X+r.W/2, toolbarHeight+r.Y+r.H/2)
+	if a.doc.Editor.Cursor != want || a.preview.current != 1 {
+		t.Fatalf("marker click cursor = %+v, preview index = %v", a.doc.Editor.Cursor, a.preview.current)
+	}
+	if req := client.latest(); req == nil || req.TargetLine != 2 || req.ExtraSteps != 0 {
+		t.Fatalf("jump request = %+v", req)
+	}
+	showPositionTestReply(t, client, tt, 1, alpha, beta)
+	if item, ok := a.preview.currentItem(); !ok || item.LineNumber != beta.LineNumber {
+		t.Fatalf("jump changed the current item: %+v", item)
+	}
+	showPositionTestReply(t, client, tt, 0, coreItem{Kind: "line", LineNumber: 99})
+	tt.Advance(20 * time.Millisecond)
+	if m.alpha.Value <= 0 || m.alpha.Value >= .70 || m.alpha.Target != 0 {
+		t.Fatalf("unmapped marker did not fade out: %+v", m.alpha)
+	}
+}
+
+func TestJumpKeepsPendingChoiceAndUsesLastResultWhenClosed(t *testing.T) {
+	const source = ": Start\n#choice\n  * [@zh: \"First\"]\n    : A\n  + [@zh: \"Second\"]\n    : B\n: End"
+	a, tt := openTestLab(t, source, 1080)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	client := attachPositionTestClient(a, tt)
+	start := coreItem{Kind: "line", LineNumber: 1, Text: "Start"}
+	choice := coreItem{Kind: "choice", LineNumber: 2, Pending: true, Options: []coreOption{{LineNumber: 3}, {LineNumber: 5}}}
+	showPositionTestReply(t, client, tt, 0, start)
+	a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+	showPositionTestReply(t, client, tt, 0, start, choice)
+	req := client.latest()
+	a.paper.manual = tt.Now()
+	tt.Key(ui.Ctrl, ui.KeyJ)
+	want := positionAt(t, a, 2, ktory.OptionField, 0)
+	if a.doc.Editor.Cursor != want || a.doc.Editor.Anchor != want || a.preview.pending == nil || a.preview.current != 1 {
+		t.Fatalf("pending jump cursor = %+v, pending = %v, current = %d", a.doc.Editor.Cursor, a.preview.pending != nil, a.preview.current)
+	}
+	if client.latest() != req || req.TargetLine != 1 || req.ExtraSteps != 1 {
+		t.Fatalf("jump replaced the pending playback request: %+v", client.latest())
+	}
+	if !a.paper.manual.IsZero() || a.paper.previewMarker.y.Value-a.paper.viewport.Value != float64(a.paper.viewportHeight/2) {
+		t.Fatal("jump did not center the destination after manual scrolling")
+	}
+	tt.Key(ui.Ctrl, ui.KeyBackslash)
+	place(t, a, tt, 0, ktory.BodyField, -1)
+	tt.Key(0, ui.KeyEnter)
+	tt.Key(0, ui.KeyTab)
+	tt.Type("Inserted")
+	if got := positionAt(t, a, 3, ktory.OptionField, 0); got != want {
+		t.Fatalf("test insertion did not shift the option by one line: %+v", got)
+	}
+	tt.Key(ui.Ctrl, ui.KeyJ)
+	if a.splitShown || a.doc.Editor.Cursor != want || a.preview.current != 1 {
+		t.Fatalf("jump with closed preview cursor = %+v, shown = %v, current = %d", a.doc.Editor.Cursor, a.splitShown, a.preview.current)
+	}
+}
+
+func TestJumpToSelectedChoiceFromPreviewFocusInPerformance(t *testing.T) {
+	const opener = ": Start\n"
+	const choiceSource = "#choice\n  * [@zh: \"First\"]\n    : A\n  + [@zh: \"Second\"]\n    : B\n: End"
+	padding := strings.Repeat(": Before\n", 40)
+	a, tt := openTestLab(t, opener+padding+choiceSource, 1080)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.Key2)
+	tt.Key(ui.Ctrl, ui.KeyT)
+	client := attachPositionTestClient(a, tt)
+	start := coreItem{Kind: "line", LineNumber: 1, Text: "Start"}
+	choice := coreItem{Kind: "choice", LineNumber: 42, Options: []coreOption{{LineNumber: 43}, {LineNumber: 45, Chosen: true}}}
+	showPositionTestReply(t, client, tt, 0, start)
+	// An actual preview click gives the pane keyboard focus and continues.
+	tt.ClickAt(a.editorWidth+60, previewBarHeight+20)
+	if !a.previewFocused {
+		t.Fatal("preview did not take keyboard focus")
+	}
+	showPositionTestReply(t, client, tt, 0, start, choice)
+	tt.Key(ui.Ctrl, ui.KeyJ)
+	const rawPrefix = `  + [@zh: "`
+	want := positionAt(t, a, 44, ktory.RawField, len(rawPrefix))
+	caret, ok := a.paper.caret(want)
+	if a.doc.Editor.Cursor != want || a.previewFocused || !ok || caret.Y < 8 || caret.Y+caret.H > a.paper.viewportHeight-8 {
+		t.Fatalf("jump cursor = %+v, preview focused = %v, caret = %+v", a.doc.Editor.Cursor, a.previewFocused, caret)
+	}
+	if current, ok := a.preview.currentItem(); !ok || previewItemLine(current) != 45 {
+		t.Fatalf("jump changed the selected option: %+v", current)
+	}
+}

@@ -12,8 +12,7 @@ import (
 func previewTester(pane *previewPane) *ui.Tester {
 	return ui.NewTesterWith(func(c *ui.Context) {
 		width, height := c.Size()
-		pane.render(c, width, height)
-		ui.Box(c).Fill().Draw(pane.draw)
+		pane.render(c, ui.Box(c).Fill(), width, height, true)
 	}, 700, 640, ui.TesterOptions{Now: time.Unix(1, 0)})
 }
 
@@ -233,4 +232,92 @@ func TestPreviewPaneAdvanceChoiceAndLanguage(t *testing.T) {
 		}
 	}
 	t.Fatal("Japanese locale was missing from the toolbar")
+}
+
+func TestPreviewSecondaryTextUsesReplyTranslations(t *testing.T) {
+	var pane previewPane
+	tt := previewTester(&pane)
+	reply := coreReply{OK: true, CurrentIndex: 2, Locale: "zh", SecondaryLocale: new("ja"), Items: []coreItem{
+		{Kind: "line", Text: "有译文", SpeakerName: new("月岛"), SecondaryText: new("翻訳あり")},
+		{Kind: "line", Text: "没有译文"},
+		{Kind: "choice", Options: []coreOption{
+			{Text: "请他上来", SecondaryText: new("乗せる")},
+			{Text: "说不用了"},
+		}},
+	}}
+	pane.apply(reply)
+	tt.Frame()
+	translated, untranslated := pane.rows[0], pane.rows[1]
+	if translated.name.layout == nil || translated.secondary.layout == nil ||
+		translated.secondary.box.Y != translated.line.box.Y+translated.line.box.H ||
+		translated.height != translated.secondary.box.Y+translated.secondary.box.H {
+		t.Fatalf("secondary dialogue was not laid out directly below the primary dialogue: %+v", translated)
+	}
+	if untranslated.secondary.layout != nil || untranslated.height != untranslated.line.box.H {
+		t.Fatal("an absent secondary translation used vertical space")
+	}
+	choice := pane.rows[2]
+	first, second := choice.options[0], choice.options[1]
+	if first.secondary.layout == nil || second.secondary.layout != nil ||
+		first.secondary.box.Y != first.box.Y+first.box.H || second.box.Y != first.secondary.box.Y+first.secondary.box.H+6 {
+		t.Fatalf("unexpected secondary option layout: %+v", choice.options)
+	}
+	// Each Core reply owns its own decoded strings. Equal translations keep the same rows.
+	reply.Items[0].SecondaryText = new("翻訳あり")
+	reply.Items[2].Options = append([]coreOption(nil), reply.Items[2].Options...)
+	reply.Items[2].Options[0].SecondaryText = new("乗せる")
+	pane.apply(reply)
+	if pane.rows[0] != translated || pane.rows[2] != choice {
+		t.Fatal("equivalent secondary strings replaced stable history")
+	}
+	reply.Items[2].Options = append([]coreOption(nil), reply.Items[2].Options...)
+	reply.Items[2].Options[0].SecondaryText = new("船に乗せる")
+	pane.apply(reply)
+	if pane.rows[0] != translated || pane.rows[2] == choice {
+		t.Fatal("a changed secondary option failed to replace the changed row only")
+	}
+}
+
+func TestPendingChoiceHoverFollowsPointer(t *testing.T) {
+	var pane previewPane
+	tt := previewTester(&pane)
+	pane.apply(coreReply{OK: true, CurrentIndex: 0, Locale: "zh", SecondaryLocale: new("ja"), Items: []coreItem{
+		{Kind: "choice", Pending: true, Options: []coreOption{
+			{LineNumber: 5, Text: "不可选"},
+			{LineNumber: 7, Text: "请他上来", CanSelect: true, SecondaryText: new("乗せる")},
+		}},
+	}})
+	tt.Frame()
+	tt.Advance(time.Second)
+	row := pane.pending
+	x := pane.left + 30
+	y := pane.historyY + row.y - pane.scrollY()
+	tt.Move(x, y+row.options[0].box.Y+2)
+	if tt.Cursor() == ui.CursorPointer || row.options[0].hover.Target != 0 {
+		t.Fatal("non-selectable option highlighted or changed the pointer")
+	}
+	option := &row.options[1]
+	optionY := y + option.secondary.box.Y + 2
+	tt.Move(x, optionY)
+	tt.Advance(20 * time.Millisecond)
+	if tt.Cursor() != ui.CursorPointer || option.hover.Target != 1 || option.hover.Value <= 0 || option.hover.Value >= 1 {
+		t.Fatalf("hover did not begin fading in over the secondary option: %+v, cursor %v", option.hover, tt.Cursor())
+	}
+	if action := pane.clickAction(x, optionY); action.choiceLine != 7 {
+		t.Fatalf("secondary option did not share the primary hit target: %+v", action)
+	}
+	tt.Advance(time.Second)
+	if option.hover.Value != 1 {
+		t.Fatalf("hover did not settle to full brightness: %+v", option.hover)
+	}
+	tt.Move(-1, optionY)
+	tt.Advance(20 * time.Millisecond)
+	if tt.Cursor() == ui.CursorPointer || option.hover.Target != 0 || option.hover.Value <= 0 || option.hover.Value >= 1 {
+		t.Fatalf("leaving the pane did not start fading out: %+v, cursor %v", option.hover, tt.Cursor())
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Move(x, optionY)
+	if option.hover.Value != 1 || tt.Cursor() != ui.CursorPointer {
+		t.Fatal("hover did not snap into place with reduced motion")
+	}
 }

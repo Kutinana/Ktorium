@@ -237,6 +237,7 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 			}
 		}
 		p.drawSectionRules(out, viewport)
+		p.drawPreviewMarker(out, viewport)
 		// Selection is behind the manuscript's letters and inline tags.
 		opacity := float32(motion.EaseOut(p.lastFrame.Sub(p.selectionStart), motion.SelectionFade))
 		if p.dragging || p.reduced {

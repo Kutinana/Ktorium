@@ -26,6 +26,7 @@ func (a *lab) windowShortcuts(c *ui.Context, mods ui.Modifiers) {
 	c.OnWindowShortcut(mods, ui.Key1, func() { a.setMode(ktory.Writing) })
 	c.OnWindowShortcut(mods, ui.Key2, func() { a.setMode(ktory.Performance) })
 	c.OnWindowShortcut(mods, ui.KeyBackslash, func() { a.previewClosed = !a.previewClosed })
+	c.OnWindowShortcut(mods, ui.KeyJ, func() { a.jumpToPreview(c.Now()) })
 }
 
 func (a *lab) previewInput(ev ui.InputEvent) bool {
@@ -74,6 +75,10 @@ func (a *lab) input(ev ui.InputEvent) bool {
 	case ui.InputPointerDown:
 		if ev.Button != 0 {
 			return false
+		}
+		if a.paper.previewMarkerHit(ev.X, ev.Y) {
+			a.jumpToPreview(ev.Time)
+			return true
 		}
 		if a.previewFocused || a.client.marked != nil {
 			return true

@@ -7,42 +7,46 @@ import (
 )
 
 type coreRequest struct {
-	ID         uint64  `json:"id"`
-	Text       string  `json:"text"`
-	EntryBlock *string `json:"entryBlock"`
-	TargetLine int     `json:"targetLine"`
-	ChoicePath []int   `json:"choicePath"`
-	Locale     *string `json:"locale"`
-	ExtraSteps int     `json:"extraSteps"`
+	ID              uint64  `json:"id"`
+	Text            string  `json:"text"`
+	EntryBlock      *string `json:"entryBlock"`
+	TargetLine      int     `json:"targetLine"`
+	ChoicePath      []int   `json:"choicePath"`
+	Locale          *string `json:"locale"`
+	SecondaryLocale *string `json:"secondaryLocale"`
+	ExtraSteps      int     `json:"extraSteps"`
 }
 
 type coreReply struct {
-	ID           *uint64    `json:"id"`
-	OK           bool       `json:"ok"`
-	Items        []coreItem `json:"items"`
-	CurrentIndex int        `json:"currentIndex"`
-	Ended        bool       `json:"ended"`
-	StepLimitHit bool       `json:"stepLimitHit"`
-	Languages    []string   `json:"languages"`
-	Locale       string     `json:"locale"`
-	Error        *coreError `json:"error"`
+	ID              *uint64    `json:"id"`
+	OK              bool       `json:"ok"`
+	Items           []coreItem `json:"items"`
+	CurrentIndex    int        `json:"currentIndex"`
+	Ended           bool       `json:"ended"`
+	StepLimitHit    bool       `json:"stepLimitHit"`
+	Languages       []string   `json:"languages"`
+	Locale          string     `json:"locale"`
+	SecondaryLocale *string    `json:"secondaryLocale"`
+	Error           *coreError `json:"error"`
 }
 
 type coreItem struct {
-	Kind        string       `json:"kind"`
-	LineNumber  int          `json:"lineNumber"`
-	SpeakerID   *string      `json:"speakerId"`
-	SpeakerName *string      `json:"speakerName"`
-	Text        string       `json:"text"`
-	Pending     bool         `json:"pending"`
-	Options     []coreOption `json:"options"`
+	Kind          string       `json:"kind"`
+	LineNumber    int          `json:"lineNumber"`
+	SpeakerID     *string      `json:"speakerId"`
+	SpeakerName   *string      `json:"speakerName"`
+	Text          string       `json:"text"`
+	SecondaryText *string      `json:"secondaryText"`
+	Pending       bool         `json:"pending"`
+	Options       []coreOption `json:"options"`
 }
 
 type coreOption struct {
-	LineNumber int    `json:"lineNumber"`
-	Text       string `json:"text"`
-	Chosen     bool   `json:"chosen"`
-	CanSelect  bool   `json:"canSelect"`
+	LineNumber    int     `json:"lineNumber"`
+	Text          string  `json:"text"`
+	SecondaryText *string `json:"secondaryText"`
+	Chosen        bool    `json:"chosen"`
+	CanSelect     bool    `json:"canSelect"`
 }
 
 type coreError struct {
@@ -58,13 +62,17 @@ func sameOptionalString(a, b *string) bool {
 func sameCoreRequest(a, b coreRequest) bool {
 	return a.TargetLine == b.TargetLine && a.ExtraSteps == b.ExtraSteps &&
 		sameOptionalString(a.EntryBlock, b.EntryBlock) && sameOptionalString(a.Locale, b.Locale) &&
+		sameOptionalString(a.SecondaryLocale, b.SecondaryLocale) &&
 		a.Text == b.Text && slices.Equal(a.ChoicePath, b.ChoicePath)
 }
 
 func sameCoreItem(a, b coreItem) bool {
 	return a.Kind == b.Kind && a.LineNumber == b.LineNumber && a.Text == b.Text && a.Pending == b.Pending &&
 		sameOptionalString(a.SpeakerID, b.SpeakerID) && sameOptionalString(a.SpeakerName, b.SpeakerName) &&
-		slices.Equal(a.Options, b.Options)
+		sameOptionalString(a.SecondaryText, b.SecondaryText) && slices.EqualFunc(a.Options, b.Options, func(a, b coreOption) bool {
+		return a.LineNumber == b.LineNumber && a.Text == b.Text && a.Chosen == b.Chosen &&
+			a.CanSelect == b.CanSelect && sameOptionalString(a.SecondaryText, b.SecondaryText)
+	})
 }
 
 func coreRequestAt(editor *ktory.Editor) coreRequest {
