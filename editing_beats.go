@@ -7,9 +7,8 @@ import (
 )
 
 type draftBeat struct {
-	id, at, atLine, depth, option, columns int
-	prefix, suffix, indent, separator      string
-	section                                string
+	id, at, atLine, depth, option, columns, sectionStart int
+	prefix, suffix, indent, separator, section           string
 }
 
 func (e *Editor) lineIndent(index int) string {
@@ -40,16 +39,24 @@ func (e *Editor) blankSpacing(index int) bool {
 func (e *Editor) makeDraft(atLine int, indent string, depth, option int) *draftBeat {
 	lines := e.Script.Lines
 	eol := e.eol(atLine - 1)
-	d := &draftBeat{id: e.allocateID(), atLine: atLine, depth: depth, option: option, indent: indent, separator: e.defaultSeparator()}
-	for _, r := range indent {
-		if r == '\t' {
-			d.columns += 2 - d.columns%2
-		} else {
-			d.columns++
-		}
+	var id int
+	if e.draft != nil {
+		id = e.draft.id
+	} else {
+		id = e.allocateID()
 	}
-	if atLine > 0 {
-		d.section = lines[atLine-1].Section
+	d := &draftBeat{id: id, atLine: atLine, depth: depth, option: option, indent: indent,
+		separator: e.defaultSeparator(), columns: indentColumns(indent), sectionStart: -1}
+	for i := atLine - 1; i >= 0; i-- {
+		line := lines[i]
+		if skippedSectionLine(line, e.Text[line.ContentStart:line.End]) {
+			continue
+		}
+		if start := line.SectionStart; start >= 0 && d.columns > lines[start].Indent {
+			d.sectionStart = start
+			d.section = lines[start].Section
+		}
+		break
 	}
 	if atLine < len(lines) {
 		d.at = lines[atLine].Start
@@ -181,6 +188,19 @@ func (e *Editor) exitChoice() {
 	e.makeDraft(group.end, e.lineIndent(group.start), group.depth-1, e.structure.optionAt[group.start])
 }
 
+func (e *Editor) exitDraftScope() bool {
+	d := e.draft
+	if e.atBranchEnd(d) {
+		e.exitChoice()
+	} else if d.option < 0 && d.sectionStart >= 0 && d.atLine >= e.structure.sectionEnd[d.sectionStart] {
+		e.makeDraft(e.structure.sectionEnd[d.sectionStart], e.lineIndent(d.sectionStart), 0, -1)
+	} else {
+		return false
+	}
+	e.closeCandidates()
+	return true
+}
+
 func (e *Editor) draftAfterStop(block Block, before bool) {
 	index := block.LineIndex
 	at := index + 1
@@ -189,12 +209,9 @@ func (e *Editor) draftAfterStop(block Block, before bool) {
 	}
 	indent := e.lineIndent(index)
 	if block.Kind == Section {
-		for i := index + 1; i < len(e.Script.Lines); i++ {
-			line := e.Script.Lines[i]
-			if line.Kind == Section {
-				break
-			}
-			if line.IsBeat() || line.Kind == Command || line.Kind == Jump {
+		indent += "  "
+		for i := index + 1; i < e.structure.sectionEnd[index]; i++ {
+			if e.Script.Lines[i].SectionStart == index {
 				indent = e.lineIndent(i)
 				break
 			}
@@ -292,6 +309,7 @@ func (e *Editor) stopNear(block Block, direction int, speaker bool) Position {
 func (e *Editor) canMerge(left, right Block) bool {
 	if left.Draft || right.Draft || !left.Line.IsBeat() || !right.Line.IsBeat() ||
 		right.LineIndex <= left.LineIndex || right.Line.Speaker != "" ||
+		left.Line.SectionStart != right.Line.SectionStart ||
 		e.structure.protected[right.LineIndex] || e.structure.optionAt[left.LineIndex] != e.structure.optionAt[right.LineIndex] {
 		return false
 	}

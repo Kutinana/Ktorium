@@ -46,10 +46,20 @@ type Block struct {
 	LineIndex  int
 	Depth      int
 	Rule       bool
+	Choice     ChoiceMarker
+	ChoiceID   int
 	Draft      bool
 	OptionLine int
 	Fields     []Cell
 }
+
+type ChoiceMarker uint8
+
+const (
+	ChoiceStart ChoiceMarker = iota + 1
+	ChoiceGap
+	ChoiceEnd
+)
 
 func (b Block) Cell(field Field) (Cell, bool) {
 	for _, cell := range b.Fields {
@@ -75,13 +85,14 @@ type choiceOption struct {
 }
 
 type structure struct {
-	groups    []choiceGroup
-	options   map[int]choiceOption
-	depth     []int
-	groupAt   []int
-	optionAt  []int
-	lastOwned []int
-	protected []bool
+	groups     []choiceGroup
+	options    map[int]choiceOption
+	depth      []int
+	groupAt    []int
+	optionAt   []int
+	lastOwned  []int
+	protected  []bool
+	sectionEnd map[int]int // Exclusive index after the last source line owned by a section.
 }
 
 func isChoice(source string, line Line) bool {
@@ -94,9 +105,13 @@ func buildStructure(source string, sc Script) structure {
 		options: make(map[int]choiceOption), depth: make([]int, len(lines)),
 		groupAt: make([]int, len(lines)), optionAt: make([]int, len(lines)),
 		lastOwned: make([]int, len(lines)), protected: make([]bool, len(lines)),
+		sectionEnd: make(map[int]int),
 	}
 	var stack []int
 	for i, line := range lines {
+		if line.SectionStart >= 0 {
+			s.sectionEnd[line.SectionStart] = i + 1
+		}
 		if line.Kind != Blank {
 			for len(stack) > 0 {
 				g := &s.groups[stack[len(stack)-1]]
@@ -241,26 +256,32 @@ func (e *Editor) project() {
 	addDraft := func() {
 		d := e.draft
 		appendBlock(Block{ID: d.id, Kind: Narration, LineIndex: d.atLine, Depth: d.depth, Draft: true,
-			OptionLine: -1, Line: Line{Section: d.section, Indent: d.columns},
+			OptionLine: -1, Line: Line{Section: d.section, SectionStart: d.sectionStart, Indent: d.columns, Owner: -1},
 			Fields: []Cell{
 				{Field: SpeakerField, Start: d.at, End: d.at, Editable: true},
 				{Field: BodyField, Start: d.at, End: d.at, Editable: true},
 			}})
 	}
-	addRules := func(lineIndex int) {
+	addBoundaries := func(lineIndex int) {
+		draftHere := e.draft != nil && e.draft.atLine == lineIndex
 		for gi := len(e.structure.groups) - 1; gi >= 0; gi-- {
 			g := e.structure.groups[gi]
 			if g.end == lineIndex {
-				appendBlock(Block{ID: -e.ids[g.start]*2 - 1, LineIndex: lineIndex, Depth: g.depth, Rule: true})
+				if draftHere && e.draft.depth >= g.depth {
+					addDraft()
+					draftHere = false
+				}
+				id := e.ids[g.start]
+				appendBlock(Block{ID: -id*2 - 1, LineIndex: lineIndex, Depth: g.depth, Rule: true, Choice: ChoiceEnd, ChoiceID: id})
 			}
+		}
+		if draftHere {
+			addDraft()
 		}
 	}
 	for i, line := range e.Script.Lines {
 		if e.Mode == Writing {
-			addRules(i)
-		}
-		if e.draft != nil && e.draft.atLine == i {
-			addDraft()
+			addBoundaries(i)
 		}
 		block := Block{ID: e.ids[i], Kind: line.Kind, Line: line, LineIndex: i, Depth: e.structure.depth[i], OptionLine: -1}
 		switch {
@@ -280,7 +301,8 @@ func (e *Editor) project() {
 		case isChoice(e.Text, line):
 			for _, g := range e.structure.groups {
 				if g.start == i {
-					appendBlock(Block{ID: -block.ID * 2, Kind: Command, Line: line, LineIndex: i, Depth: g.depth, Rule: true})
+					appendBlock(Block{ID: -block.ID * 2, Kind: Command, Line: line, LineIndex: i, Depth: g.depth,
+						Rule: true, Choice: ChoiceStart, ChoiceID: block.ID})
 					break
 				}
 			}
@@ -290,7 +312,8 @@ func (e *Editor) project() {
 			if option.group >= 0 {
 				g := e.structure.groups[option.group]
 				if len(g.options) > 0 && i != g.options[0] {
-					appendBlock(Block{ID: -block.ID * 2, Kind: Command, Line: line, LineIndex: i, Depth: g.depth, Rule: true})
+					appendBlock(Block{ID: -block.ID * 2, Kind: Command, Line: line, LineIndex: i, Depth: g.depth,
+						Rule: true, Choice: ChoiceGap})
 				}
 			}
 			block.OptionLine = option.textLine
@@ -307,10 +330,7 @@ func (e *Editor) project() {
 		appendBlock(block)
 	}
 	if e.Mode == Writing {
-		addRules(len(e.Script.Lines))
-	}
-	if e.draft != nil && e.draft.atLine == len(e.Script.Lines) {
-		addDraft()
+		addBoundaries(len(e.Script.Lines))
 	}
 }
 

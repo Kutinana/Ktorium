@@ -51,6 +51,7 @@ type Line struct {
 	Owner              int // Line index of the owning beat, option, or declaration, or -1.
 	Speaker, Language  string
 	Section            string
+	SectionStart       int // Declaration line index, or -1 for root and skipped lines.
 	Tags               []Tag
 }
 
@@ -97,7 +98,7 @@ func Parse(text string) Script {
 	speakerIndices := make(map[string]int)
 	lastBeat, attachmentOwner := -1, -1
 	var options []int
-	section := ""
+	section := -1
 	for start := 0; ; {
 		end, next := len(text), len(text)
 		breakAt := strings.IndexAny(text[start:], "\r\n")
@@ -112,6 +113,10 @@ func Parse(text string) Script {
 		line := classifyLine(text, start, end, next)
 		content := text[line.ContentStart:line.End]
 		index := len(script.Lines)
+		scopeLine := !skippedSectionLine(line, content)
+		if scopeLine && section >= 0 && line.Indent <= script.Lines[section].Indent {
+			section = -1
+		}
 
 		if line.Kind != Blank {
 			for len(options) > 0 {
@@ -142,7 +147,8 @@ func Parse(text string) Script {
 				}
 			}
 		case Section:
-			section = text[line.BodyStart:line.BodyEnd]
+			section = index
+			line.Section = text[line.BodyStart:line.BodyEnd]
 		case Option:
 			line.Depth++
 			options = append(options, index)
@@ -178,7 +184,12 @@ func Parse(text string) Script {
 			attachmentOwner = -1
 		}
 
-		line.Section = section
+		if scopeLine {
+			line.SectionStart = section
+			if section >= 0 && section != index {
+				line.Section = script.Lines[section].Section
+			}
+		}
 		if line.IsBeat() || line.Kind == Option {
 			for _, r := range text[line.BodyStart:line.BodyEnd] {
 				if !unicode.IsSpace(r) {
@@ -196,20 +207,14 @@ func Parse(text string) Script {
 }
 
 func classifyLine(text string, start, end, next int) Line {
-	line := Line{Start: start, End: end, Next: next, Owner: -1}
+	line := Line{Start: start, End: end, Next: next, Owner: -1, SectionStart: -1}
 	indentStart := start
 	if start == 0 && strings.HasPrefix(text, "\ufeff") {
 		indentStart += len("\ufeff")
 	}
 	line.ContentStart = skipSpace(text, indentStart, end)
 	line.BodyStart, line.BodyEnd = line.ContentStart, end
-	for _, r := range text[indentStart:line.ContentStart] {
-		if r == '\t' {
-			line.Indent += 2 - line.Indent%2
-		} else {
-			line.Indent++
-		}
-	}
+	line.Indent = indentColumns(text[indentStart:line.ContentStart])
 
 	content := text[line.ContentStart:end]
 	switch {
@@ -282,6 +287,25 @@ func classifyLine(text string, start, end, next int) Line {
 		}
 	}
 	return line
+}
+
+func skippedSectionLine(line Line, content string) bool {
+	return line.Kind == Blank || strings.HasPrefix(content, "//")
+}
+
+func indentColumns(indent string) int {
+	columns := 0
+	for _, r := range indent {
+		switch r {
+		case ' ':
+			columns++
+		case '\t':
+			columns += 2
+		default:
+			return columns
+		}
+	}
+	return columns
 }
 
 func parseSpeaker(text string, line Line) Speaker {

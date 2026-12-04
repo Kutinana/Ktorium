@@ -1,6 +1,7 @@
 package ktory
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -446,4 +447,123 @@ func TestNestedChoiceExitsOneIndentLevel(t *testing.T) {
 	key(e, Tab)
 	typed(e, "内组后")
 	wantText(t, e, strings.Replace(raw, "  + [@zh: \"外二\"]", "    : 内组后\n  + [@zh: \"外二\"]", 1))
+}
+
+func TestSectionOwnershipUsesDeclarationIndent(t *testing.T) {
+	const source = "  === Watch ===\n \t: inside\n\n// ignored by Core\n   : still inside\n  : root\n    : also root\n=== Empty ===\n: root again"
+	e := NewEditor(source)
+	want := []int{0, 0, -1, -1, 0, -1, -1, 7, -1}
+	for i, line := range e.Script.Lines {
+		if line.SectionStart != want[i] {
+			t.Errorf("line %d belongs to section at %d, want %d", i+1, line.SectionStart, want[i])
+		}
+	}
+	for _, mode := range []Mode{Writing, Performance} {
+		e.SetMode(mode)
+		for _, block := range e.Blocks {
+			if block.Line.SectionStart != want[block.LineIndex] {
+				t.Errorf("mode %d, block on line %d has wrong section %+v", mode, block.LineIndex+1, block.Line)
+			}
+		}
+	}
+	e.SetMode(Writing)
+	gotoField(t, e, 7, StopField, 0)
+	key(e, Enter)
+	if draft := activeBlock(t, e); !draft.Draft || draft.Line.Section != "Empty" || draft.Line.Indent != 2 {
+		t.Fatalf("empty section draft has wrong ownership or indent: %+v", draft)
+	}
+	key(e, Tab)
+	typed(e, "entered")
+	wantText(t, e, strings.Replace(source, "=== Empty ===\n", "=== Empty ===\n  : entered\n", 1))
+}
+
+func TestExitSectionDraftAtEnd(t *testing.T) {
+	const source = " \t=== Watch ===\r\n     : inside\r\n       @ja: 訳\r\n\r\n   : root"
+	for _, exit := range []struct {
+		name string
+		key  KeyInput
+	}{
+		{"Enter", KeyInput{Key: Enter}},
+		{"Shift+Tab", KeyInput{Key: Tab, Shift: true}},
+	} {
+		t.Run(exit.name, func(t *testing.T) {
+			e := NewEditor(source)
+			gotoField(t, e, 1, BodyField, len("inside"))
+			key(e, Enter)
+			inside := activeBlock(t, e)
+			if !inside.Draft || inside.Line.Section != "Watch" || inside.LineIndex != 3 {
+				t.Fatalf("draft should follow the translation inside the section: %+v", inside)
+			}
+			e.Handle(exit.key)
+			outside := activeBlock(t, e)
+			if !outside.Draft || outside.ID != inside.ID || outside.Line.SectionStart != -1 || outside.Line.Indent != 3 {
+				t.Fatalf("draft should retain identity and move to root: %+v", outside)
+			}
+			wantText(t, e, source)
+			key(e, Tab)
+			typed(e, "outside")
+			want := strings.Replace(source, "\r\n\r\n", "\r\n \t: outside\r\n\r\n", 1)
+			wantText(t, e, want)
+			reopened := NewEditor(want)
+			gotoField(t, reopened, 3, BodyField, 0)
+			if beat := activeBlock(t, reopened); beat.Line.SectionStart != -1 {
+				t.Fatalf("persisted draft belongs to a section: %+v", beat)
+			}
+			if !e.Undo() {
+				t.Fatal("typing in the draft did not create an undo step")
+			}
+			wantText(t, e, source)
+		})
+	}
+}
+
+func TestDraftExitsOneChoiceOrSectionAtATime(t *testing.T) {
+	const source = "=== Watch ===\n  #choice\n    * [@zh: \"外\"]\n      #choice\n        * [@zh: \"内\"]\n          : inside\n\n: root"
+	e := NewEditor(source)
+	gotoField(t, e, 5, BodyField, len("inside"))
+	key(e, Enter)
+	id := e.Cursor.Block
+	path := []int{2, 4}
+	for depth := 2; depth >= 0; depth-- {
+		draft := activeBlock(t, e)
+		if !draft.Draft || draft.ID != id || draft.Depth != depth || draft.Line.Section != "Watch" {
+			t.Fatalf("draft should be at choice depth %d inside Watch: %+v", depth, draft)
+		}
+		if got := e.ChoicePath(draft); !slices.Equal(got, path[:depth]) {
+			t.Fatalf("choice path = %v, want %v", got, path[:depth])
+		}
+		e.Handle(KeyInput{Key: Tab, Shift: true})
+	}
+	if draft := activeBlock(t, e); !draft.Draft || draft.ID != id || draft.Line.SectionStart != -1 || draft.LineIndex != 6 {
+		t.Fatalf("draft should follow the last section line at root: %+v", draft)
+	}
+	key(e, Tab)
+	typed(e, "outside")
+	wantText(t, e, strings.Replace(source, "\n\n: root", "\n: outside\n\n: root", 1))
+}
+
+func TestNonterminalDraftStaysInSection(t *testing.T) {
+	const source = "=== Watch ===\n  : earlier\n  #.next\n: root"
+	e := NewEditor(source)
+	gotoField(t, e, 1, BodyField, len("earlier"))
+	key(e, Enter)
+	before := activeBlock(t, e)
+	key(e, Enter)
+	e.Handle(KeyInput{Key: Tab, Shift: true})
+	after := activeBlock(t, e)
+	if !after.Draft || after.ID != before.ID || after.LineIndex != 2 || after.Line.Section != "Watch" {
+		t.Fatalf("draft moved before the section end: %+v", after)
+	}
+	wantText(t, e, source)
+}
+
+func TestSectionBoundaryPreventsBeatMerge(t *testing.T) {
+	const source = "=== Watch ===\n  : inside\n: root"
+	e := NewEditor(source)
+	gotoField(t, e, 2, SpeakerField, 0)
+	key(e, Backspace)
+	wantText(t, e, source)
+	gotoField(t, e, 1, BodyField, len("inside"))
+	key(e, Delete)
+	wantText(t, e, source)
 }

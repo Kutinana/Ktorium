@@ -35,9 +35,12 @@ func main() {
 			MinWidth: 420, MinHeight: 300, UseContentSize: true,
 			Content: ui.View(lab.view),
 		})
+		lab.window.OnClosed(lab.closePreview)
 	})
 	mygo.App.OnWindowAllClosed(mygo.App.Quit)
-	if err := mygo.App.Run(); err != nil {
+	err = mygo.App.Run()
+	lab.closePreview()
+	if err != nil {
 		log.Fatal(err)
 	}
 }

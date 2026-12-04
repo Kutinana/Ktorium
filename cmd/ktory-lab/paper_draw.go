@@ -80,7 +80,7 @@ func (p *paper) selectionRects(e *ktory.Editor) []ui.Rect {
 			for _, r := range text.layout.SelectionRects(ui.TextInputRange{
 				Start: ui.UTF16Len(text.value[:start]), End: ui.UTF16Len(text.value[:stop]),
 			}) {
-				r.X += text.x
+				r.X += text.x + row.shiftX()
 				r.Y += row.y + text.y
 				rectangles = append(rectangles, r)
 			}
@@ -91,6 +91,7 @@ func (p *paper) selectionRects(e *ktory.Editor) []ui.Rect {
 				continue
 			}
 			r := chip.box
+			r.X += row.shiftX()
 			r.Y += row.y
 			rectangles = append(rectangles, r)
 		}
@@ -211,12 +212,30 @@ func offsetRect(r ui.Rect, x, y float32) ui.Rect {
 	return r
 }
 
+func (c paperChoice) rect() ui.Rect {
+	left := c.top.x - choiceInset
+	return ui.Rect{X: left, Y: c.top.y, W: c.top.right + choiceInset - left,
+		H: max(0, c.bottom.y+float32(c.bottom.heightSpring.Value)-c.top.y)}
+}
+
+func (c paperChoice) opacity() float32 {
+	return float32(min(c.top.opacity.Value, c.bottom.opacity.Value))
+}
+
 func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 	if viewport.W <= 0 || viewport.H <= 0 {
 		return
 	}
 	out.Clip(viewport, 0, func() {
 		coord := viewport.Y - p.scrollY()
+		fill := p.palette.choiceFill()
+		for _, choice := range p.choices {
+			box := offsetRect(choice.rect(), viewport.X, coord)
+			if alpha := choice.opacity(); alpha > 0 && box.Y+box.H > viewport.Y && box.Y < viewport.Y+viewport.H {
+				out.Fill(box, fill.Alpha(alpha), 10)
+			}
+		}
+		p.drawSectionRules(out, viewport)
 		// Selection is behind the manuscript's letters and inline tags.
 		opacity := float32(motion.EaseOut(p.lastFrame.Sub(p.selectionStart), motion.SelectionFade))
 		if p.dragging || p.reduced {
@@ -227,6 +246,10 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 			out.Fill(box, p.palette.selection.Alpha(opacity), 0)
 		}
 		for _, row := range p.rows {
+			if row.rule {
+				continue
+			}
+			x := viewport.X + row.shiftX()
 			y := coord + row.y
 			height := float32(row.heightSpring.Value)
 			if height <= 0 || y+height < viewport.Y || y > viewport.Y+viewport.H {
@@ -234,24 +257,24 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 			}
 			opacity := float32(row.opacity.Value * row.dim.Value)
 			if row.highlight.Value > 0 {
-				box := ui.Rect{X: viewport.X + row.x, Y: y, W: row.right - row.x, H: height}
+				box := ui.Rect{X: x + row.x, Y: y, W: row.right - row.x, H: height}
 				out.Fill(box, p.palette.speaker.Alpha(.10*opacity*float32(row.highlight.Value)), 3)
 			}
 			paintRow := func() {
 				if row.old != nil {
 					alpha := float32(row.swap.Value)
-					p.drawLayer(out, *row.old, viewport.X, y, opacity*(1-alpha), float32(row.widthSpring.Value), 1)
-					p.drawLayer(out, row.paperRowLayout, viewport.X, y, opacity*alpha, float32(row.widthSpring.Value), 1)
+					p.drawLayer(out, *row.old, x, y, opacity*(1-alpha), float32(row.widthSpring.Value), 1)
+					p.drawLayer(out, row.paperRowLayout, x, y, opacity*alpha, float32(row.widthSpring.Value), 1)
 				} else if row.oldName != nil {
 					alpha := float32(row.nameSwap.Value)
-					p.drawLayer(out, row.paperRowLayout, viewport.X, y, opacity, 0, alpha)
-					p.drawText(out, *row.oldName, viewport.X, y, opacity*(1-alpha))
+					p.drawLayer(out, row.paperRowLayout, x, y, opacity, 0, alpha)
+					p.drawText(out, *row.oldName, x, y, opacity*(1-alpha))
 				} else {
-					p.drawLayer(out, row.paperRowLayout, viewport.X, y, opacity, 0, 1)
+					p.drawLayer(out, row.paperRowLayout, x, y, opacity, 0, 1)
 				}
 			}
 			if height < row.height || row.exiting {
-				out.Clip(ui.Rect{X: viewport.X + row.x, Y: max(y, viewport.Y),
+				out.Clip(ui.Rect{X: x + row.x, Y: max(y, viewport.Y),
 					W: row.right - row.x, H: max(0, min(y+height, viewport.Y+viewport.H)-max(y, viewport.Y))}, 0, paintRow)
 			} else {
 				paintRow()
@@ -262,9 +285,16 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 		}
 		if p.composed != nil {
 			t := *p.composed
+			x := viewport.X + p.composeRow.shiftX()
 			y := coord + p.composeRow.y
-			out.Fill(ui.Rect{X: viewport.X + t.x, Y: y + t.y, W: t.room, H: t.height}, p.palette.paper, 0)
-			p.drawText(out, t, viewport.X, y, 1)
+			background := p.palette.paper
+			for _, choice := range p.choices {
+				if contains(choice.rect(), t.x+p.composeRow.shiftX(), p.composeRow.y+t.y) {
+					background = fill.Alpha(choice.opacity()).Over(background)
+				}
+			}
+			out.Fill(ui.Rect{X: x + t.x, Y: y + t.y, W: t.room, H: t.height}, background, 0)
+			p.drawText(out, t, x, y, 1)
 		}
 		if p.caretVisible {
 			box := ui.Rect{X: viewport.X + float32(p.caretX.Value), Y: coord + float32(p.caretY.Value),
@@ -281,10 +311,6 @@ func (p *paper) drawText(out *ui.Painter, text paperText, x, y, alpha float32) {
 
 func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animatedWidth, nameAlpha float32) {
 	if alpha <= 0 {
-		return
-	}
-	if r.rule {
-		out.Fill(ui.Rect{X: x + r.x, Y: y + 8, W: r.right - r.x, H: 1}, p.palette.rule.Alpha(alpha), 0)
 		return
 	}
 	if r.section && len(r.texts) > 0 {

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -13,12 +14,31 @@ import (
 
 const toolbarHeight, statusHeight float32 = 52, 30
 
+const (
+	previewThreshold float32 = 980
+	editorMinimum    float32 = 520
+	previewMinimum   float32 = 380
+	dividerWidth     float32 = 1
+	dividerGrip      float32 = 8
+	dividerInset             = (dividerGrip - dividerWidth) / 2
+)
+
 type lab struct {
-	doc    *ktory.Document
-	window *mygo.Window
-	paper  paper
-	client textClient
-	ui     ui.Services
+	doc                  *ktory.Document
+	window               *mygo.Window
+	paper                paper
+	client               textClient
+	ui                   ui.Services
+	preview              previewPane
+	previewSession       previewSession
+	paperRef, previewRef ui.Handle
+
+	split                                      motion.Spring
+	previewFraction                            float32
+	windowWidth, editorWidth                   float32
+	dividerGrab                                float32
+	previewClosed, splitShown, dividerDragging bool
+	previewFocused                             bool
 
 	now, previousFrame   time.Time
 	textEventTime        time.Time
@@ -29,7 +49,7 @@ type lab struct {
 }
 
 func newLab(doc *ktory.Document) *lab {
-	a := &lab{doc: doc, typewriter: true}
+	a := &lab{doc: doc, typewriter: true, previewFraction: .44}
 	a.client.lab = a
 	a.switcher[0].Snap(1)
 	return a
@@ -60,45 +80,83 @@ func (a *lab) view(c *ui.Context) {
 		}
 	}
 	width, height := c.Size()
-	contentWidth := max(0, min(920, width-64))
-	viewportHeight := max(0, height-toolbarHeight-statusHeight)
-	color := ui.RGB(43, 41, 37)
-	background := ui.RGB(247, 244, 238)
-	if c.Theme().Dark {
-		color = ui.RGB(230, 225, 216)
-		background = ui.RGB(28, 27, 25)
+	a.layoutSplit(c, width)
+	a.previewFocused = a.splitShown && a.previewRef.Focused(c)
+	a.windowShortcuts(c, ui.Ctrl)
+	if runtime.GOOS == "darwin" {
+		a.windowShortcuts(c, ui.Super)
 	}
-	rule := color.Alpha(.12)
-	ui.Column(c).Fill().AlignItems(ui.Center).Background(background).Children(func() {
-		ui.Row(c).Width(contentWidth).Height(toolbarHeight).Shrink(0).AlignItems(ui.Center).
-			Justify(ui.Center).Gap(8).Children(func() {
-			a.modeButton(c, "写作", ktory.Writing, 0, color)
-			ui.Box(c).Size(1, 13).Background(rule)
-			a.modeButton(c, "演出", ktory.Performance, 1, color)
+	pal := colors(c.Theme().Dark)
+	ui.Row(c).Fill().Background(pal.paper).Clip().Children(func() {
+		ui.Column(c).Size(a.editorWidth, height).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
+			a.editorView(c, a.editorWidth, height, pal)
 		})
+		a.syncPreview(c, a.splitShown)
+		if paneWidth := width - a.editorWidth; paneWidth > dividerWidth {
+			ui.Box(c).Size(dividerWidth, height).Shrink(0).Background(pal.text.Alpha(.10))
+			paneWidth -= dividerWidth
+			surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label("试读").
+				Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
+			a.preview.render(c, paneWidth, height)
+			surface.Draw(a.preview.draw)
+		}
+		if a.splitShown && a.editorWidth <= width-dividerGrip {
+			ui.Box(c).Absolute().Left(a.editorWidth-dividerInset).Top(0).Size(dividerGrip, height).
+				Role(ui.RoleNone).KeepFocus().Cursor(ui.CursorResizeEW).HandleInput(a.dividerInput)
+		}
+	})
+}
 
-		surface := ui.Box(c).Size(width, viewportHeight).Shrink(0).Clip().
-			Role(ui.RoleTextField).Label("剧本").
-			HandleTextInput(&a.client).HandleInput(a.input).ObserveInput(a.observeInput).AutoFocus().FocusRing(false)
-		active := (surface.Focused() || a.previousFrame.IsZero()) && c.WindowActive() && !c.WindowHidden()
-		a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit())
-		surface.Draw(a.paper.draw)
+func (a *lab) layoutSplit(c *ui.Context, width float32) {
+	shown := width >= previewThreshold && !a.previewClosed
+	target := width
+	if shown {
+		target = min(width-previewMinimum-dividerWidth, max(editorMinimum, width*(1-a.previewFraction)-dividerWidth))
+	}
+	changed := a.splitShown != shown
+	if changed && !shown && a.previewRef.Focused(c) {
+		a.paperRef.Focus(c)
+	}
+	dt := min(50*time.Millisecond, max(0, a.now.Sub(a.previousFrame)))
+	if changed {
+		dt = min(dt, time.Second/60)
+	}
+	resized := a.windowWidth != width && !changed && a.split.Value == a.split.Target
+	if step(&a.split, float64(target), dt, motion.Control, false,
+		c.Preferences().ReduceMotion || a.previousFrame.IsZero() || a.dividerDragging || resized) {
+		c.AnimationFrame()
+	}
+	a.windowWidth, a.editorWidth, a.splitShown = width, min(width, float32(a.split.Value)), shown
+}
 
-		ui.Row(c).Width(contentWidth).Height(statusHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-			BorderWidth(1, 0, 0, 0).BorderColor(rule).Children(func() {
-			editor := a.doc.Editor
-			status := fmt.Sprintf("%d 字", editor.WordCount())
-			for _, block := range editor.Blocks {
-				if block.ID == editor.Cursor.Block && block.Line.Section != "" {
-					status = block.Line.Section + " · " + status
-					break
-				}
-			}
-			if a.saveError != "" {
-				status = a.saveError
-			}
-			ui.Text(c, status).FontSize(12).TextColor(color.Alpha(.56)).MinWidth(0).MaxLines(1)
-		})
+func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
+	contentWidth := manuscriptWidth(width)
+	viewportHeight := max(0, height-toolbarHeight-statusHeight)
+	ui.Row(c).Width(contentWidth).Height(toolbarHeight).Shrink(0).AlignItems(ui.Center).
+		Justify(ui.Center).Gap(8).Children(func() {
+		a.modeButton(c, "写作", ktory.Writing, 0, pal.text)
+		ui.Box(c).Size(1, 13).Background(pal.rule)
+		a.modeButton(c, "演出", ktory.Performance, 1, pal.text)
+	})
+
+	surface := ui.Box(c).Size(width, viewportHeight).Shrink(0).Clip().
+		Role(ui.RoleTextField).Label("剧本").
+		HandleTextInput(&a.client).HandleInput(a.input).ObserveInput(a.observeInput).AutoFocus().FocusRing(false).Bind(&a.paperRef)
+	active := (surface.Focused() || a.previousFrame.IsZero()) && c.WindowActive() && !c.WindowHidden()
+	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit())
+	surface.Draw(a.paper.draw)
+
+	ui.Row(c).Width(contentWidth).Height(statusHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+		BorderWidth(1, 0, 0, 0).BorderColor(pal.rule).Children(func() {
+		editor := a.doc.Editor
+		status := fmt.Sprintf("%d 字", editor.WordCount())
+		if block, ok := editor.CursorBlock(); ok && block.Line.Section != "" {
+			status = block.Line.Section + " · " + status
+		}
+		if a.saveError != "" {
+			status = a.saveError
+		}
+		ui.Text(c, status).FontSize(12).TextColor(pal.text.Alpha(.56)).MinWidth(0).MaxLines(1)
 	})
 }
 
@@ -135,10 +193,8 @@ func (a *lab) modeButton(c *ui.Context, label string, mode ktory.Mode, index int
 
 func (a *lab) currentCell() (ktory.Cell, bool) {
 	editor := a.doc.Editor
-	for _, block := range editor.Blocks {
-		if block.ID == editor.Cursor.Block {
-			return block.Cell(editor.Cursor.Field)
-		}
+	if block, ok := editor.CursorBlock(); ok {
+		return block.Cell(editor.Cursor.Field)
 	}
 	return ktory.Cell{}, false
 }

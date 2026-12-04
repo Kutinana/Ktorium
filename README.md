@@ -1,6 +1,8 @@
-# Ktory 剧本编辑器手感样机 · MyGo 第二版
+# Ktory 剧本编辑器手感样机 · MyGo 第三版
 
-原生自绘稿纸。MyGo 固定为 `github.com/egoist/mygo v0.11.1`，通过 `go.mod` 的 `replace` 使用本地副本。稿纸用底层 `ui` 的元素、绘制、文字排版、帧时钟和输入法接口。构建用 Go 1.27.3，Windows x64 和 macOS 均使用 `CGO_ENABLED=0`。 [MyGo v0.11.1](https://github.com/egoist/mygo/releases/tag/v0.11.1)
+左侧是最大宽度 680 px 的自绘稿纸，右侧是跟随光标的原生试读区。选项组使用整块圆角浅色背景，分支拍使用小字号。节的范围线按原文缩进标出归属，节末的空草稿拍可以退回根层级。
+
+MyGo 固定为 `github.com/egoist/mygo v0.11.1`，通过 `go.mod` 的 `replace` 使用本地副本。稿纸和试读区共享底层 `ui` 的绘制、文字排版和帧时钟。构建用 Go 1.27.3，Windows x64 和 macOS 均使用 `CGO_ENABLED=0`。 [MyGo v0.11.1](https://github.com/egoist/mygo/releases/tag/v0.11.1)
 
 ## 构建和启动
 
@@ -21,6 +23,14 @@ sh ./run.sh samples/scarborough.ktr
 
 省略文件路径时打开 `samples/lab.ktr`。`Ctrl+1` 切到写作，`Ctrl+2` 切到演出，`Ctrl+S` 保存，`Ctrl+T` 开关打字机滚动，`Ctrl+Shift+F` 开关专注淡化。已有说话人整栏显示，写作看法里可编辑说话人和正文，并可在只读标记前后插入新拍。
 
+- `Ctrl+\` 收起或展开试读区，也可以拖动分隔线调整宽度。窗口宽度低于 980 px 时自动收起试读区。
+- 在分支末尾或节末尾的空草稿拍按 `Enter` 或 `Shift+Tab` 退出一层。
+- 点击试读区取得焦点并继续读，也可用 `Space` 或 `Enter` 继续。遇到待选选项时，点击选项或按对应数字键。`Esc` 把焦点交回稿纸。保存、切换看法和试读区开关在两个区域都生效。
+
+## 试读核心
+
+MyGo 版通过标准输入输出与 `ktory-core-host` 子进程按行交换 JSON，Avalonia 版在本进程调用同一份 C# 试读逻辑。MyGo 版先在本程序同目录找 `ktory-core-host`，再找 `<本程序目录>/../../core-host/dist/ktory-core-host`。Windows 上两个路径都使用 `.exe` 后缀。缺少核心时，试读区显示一行说明，稿纸仍可编辑。 [试读协议](PROTOCOL.md)
+
 在 macOS 交叉编译 Windows 发布产物，或从仓库根目录运行检查。
 
 ```sh
@@ -34,6 +44,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o dist/ktory-lab.exe ./cmd/kto
 - 两份原样保存测试对比文件的 SHA-256。混合换行、BOM、行尾空白和无末尾换行另有编辑后保存测试。
 - 写作看法下，编辑、剪切和删除只接收当前投影的可编辑栏和可删除拍。随机回归每个样例运行 2,500 段，逐次比较保护内容，段末撤销到底并逐字节比对原文。
 - 无窗口 `ui.Tester` 走实际稿纸事件入口，覆盖快捷键、剪贴板、组字和长行布局。纯 Go 单元测试覆盖弹簧、滚轮、视口滑动和光标呼吸。
+- Go 假核心子进程覆盖试读协议、请求去重、旧回复丢弃和退出重启。目标位置计算测试使用原样例验证选项路径、节起点和退出节后回到根。试读区保留共同历史前缀的排版和动画状态，核心报错时保留上次成功的历史。
 
 ## MyGo 本地改动
 
@@ -55,11 +66,12 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o dist/ktory-lab.exe ./cmd/kto
 - MyGo 的滚动事件提供精确增量和惯性标志，触控板松手以 60 ms 无新精确增量判定，随后按规格的 550 ms 弹簧周期回弹。看法切换时逐帧按展开和收起的实际高度补偿滚动位置，以保持拍的屏幕锚点。打字机滚动与回到视野使用视口滑动公式。
 - 长组字在当前栏临时覆盖画面，跟随候选位置滚动。后续拍的排版与原文在提交前保持稳定。
 - 选项文字显示引号内的原文拼写，反斜杠转义可见，光标与删除把一个转义序列作为整体。这样可保留原始引号边界。
+- 跟随稿纸时，试读区按核心返回的 `currentIndex` 定位。继续读时定位到本次播放的最后一项，让越过稿纸目标后的新拍和待选项进入视野。
+- 本次用 Go 假核心验证子进程交互，并在 macOS 原生窗口验证缺少核心时的界面。真实核心对两份样例的执行及语言切换仍需使用作者构建的 `ktory-core-host` 验收。
 - Windows x64 产物在 macOS 上交叉编译。微软拼音和微软日语输入法的候选窗、原生标题栏和触控板仍需在 Windows 实机验收。
 
-在 macOS 26.7.3 arm64 原生窗口打开了两份样例。下图由 MyGo 窗口内容捕获接口导出，拍摄时分别指定浅色和深色。常规启动跟随系统外观。
+下图是在 macOS 原生窗口打开 `samples/lab.ktr` 后由 MyGo 窗口内容捕获接口导出的写作看法。拍摄时分别指定浅色和深色，右侧显示缺少核心的提示。常规启动跟随系统外观。
 
 | 看法 | 浅色 | 深色 |
 | --- | --- | --- |
 | 写作 | [截图](docs/screenshots/writing-light.png) | [截图](docs/screenshots/writing-dark.png) |
-| 演出 | [截图](docs/screenshots/performance-light.png) | [截图](docs/screenshots/performance-dark.png) |

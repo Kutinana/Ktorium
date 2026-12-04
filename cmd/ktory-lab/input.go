@@ -16,6 +16,53 @@ func (a *lab) observeInput(ev ui.InputEvent) {
 	}
 }
 
+func (a *lab) windowShortcuts(c *ui.Context, mods ui.Modifiers) {
+	c.OnWindowShortcut(mods, ui.KeyS, func() {
+		a.saveError = ""
+		if err := a.doc.Save(); err != nil {
+			a.saveError = "保存失败 · " + err.Error()
+		}
+	})
+	c.OnWindowShortcut(mods, ui.Key1, func() { a.setMode(ktory.Writing) })
+	c.OnWindowShortcut(mods, ui.Key2, func() { a.setMode(ktory.Performance) })
+	c.OnWindowShortcut(mods, ui.KeyBackslash, func() { a.previewClosed = !a.previewClosed })
+}
+
+func (a *lab) previewInput(ev ui.InputEvent) bool {
+	if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape && ev.Mods == 0 {
+		a.paperRef.Focus()
+		return true
+	}
+	action, handled := a.preview.input(ev)
+	if action != (previewAction{}) {
+		a.applyPreviewAction(action, ev.Time)
+	}
+	return handled
+}
+
+func (a *lab) dividerInput(ev ui.InputEvent) bool {
+	switch ev.Kind {
+	case ui.InputPointerDown:
+		if ev.Button == 0 {
+			a.dividerGrab, a.dividerDragging = ev.X-dividerInset, true
+			return true
+		}
+	case ui.InputPointerMove:
+		if a.dividerDragging {
+			width := a.windowWidth
+			editorWidth := a.editorWidth + ev.X - dividerInset - a.dividerGrab
+			editorWidth = min(width-previewMinimum-dividerWidth, max(editorMinimum, editorWidth))
+			a.previewFraction = (width - editorWidth - dividerWidth) / width
+			return true
+		}
+	case ui.InputPointerUp:
+		dragging := a.dividerDragging
+		a.dividerDragging = false
+		return dragging
+	}
+	return false
+}
+
 func (a *lab) input(ev ui.InputEvent) bool {
 	e := a.doc.Editor
 	switch ev.Kind {
@@ -26,7 +73,7 @@ func (a *lab) input(ev ui.InputEvent) bool {
 		if ev.Button != 0 {
 			return false
 		}
-		if a.client.marked != nil {
+		if a.previewFocused || a.client.marked != nil {
 			return true
 		}
 		if candidate, ok := a.paper.candidateAt(ev.X, ev.Y); ok {
@@ -141,18 +188,6 @@ func (a *lab) key(ev ui.InputEvent) bool {
 		}
 	case ui.Ctrl:
 		switch ev.Key {
-		case ui.KeyS:
-			a.saveError = ""
-			if err := a.doc.Save(); err != nil {
-				a.saveError = "保存失败 · " + err.Error()
-			}
-			return true
-		case ui.Key1:
-			a.setMode(ktory.Writing)
-			return true
-		case ui.Key2:
-			a.setMode(ktory.Performance)
-			return true
 		case ui.KeyT:
 			a.typewriter = !a.typewriter
 			a.paper.userAction(ev.Time, false)

@@ -13,10 +13,20 @@ const (
 	paperFontSize float32 = 19
 	beatLine      float32 = 34
 	beatSpacing   float32 = 10
+	branchSize    float32 = 16
+	branchLine    float32 = 28
+	branchSpacing float32 = 6
 	rhythmLine    float32 = 20
-	choiceIndent  float32 = 40
+	choiceIndent  float32 = 32
+	choiceInset   float32 = 14
+	choicePad     float32 = 12
+	choiceGap     float32 = 14
 	paperGap      float32 = 20
 )
+
+func manuscriptWidth(viewport float32) float32 {
+	return max(0, min(680, viewport-72))
+}
 
 type ink struct{ fill, text ui.Color }
 type palette struct {
@@ -42,6 +52,13 @@ func colors(dark bool) palette {
 		p.tags[i] = ink{ui.Hex(pair[0]), ui.Hex(pair[1])}
 	}
 	return p
+}
+
+func (p palette) choiceFill() ui.Color {
+	if p.dark {
+		return p.text.Alpha(.05)
+	}
+	return p.text.Alpha(.04)
 }
 
 func scriptFont(language string) ui.Font {
@@ -90,13 +107,16 @@ type paperChip struct {
 }
 
 type paperRowLayout struct {
-	id, owner              int
-	kind                   ktory.Kind
-	x, right, body, height float32
-	texts                  []paperText
-	chips                  []paperChip
-	rule, section, stop    bool
-	raw                    bool
+	id, owner, sectionID      int
+	kind                      ktory.Kind
+	x, right, body, height    float32
+	indent, spacing, trailing float32
+	choice                    ktory.ChoiceMarker
+	choiceID                  int
+	texts                     []paperText
+	chips                     []paperChip
+	rule, section, stop       bool
+	raw                       bool
 }
 
 type paperPreedit struct {
@@ -223,25 +243,33 @@ func (p *paper) ellipsize(value string, font ui.Font, width float32) string {
 	return value[:offsets[keep]] + "…"
 }
 
-func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int) paperRowLayout {
+func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, sectionIndent int) paperRowLayout {
 	line := block.Line
 	owner := block.ID
 	if id, ok := owners[line.Owner]; ok && !block.Draft && !block.Rule {
 		owner = id
 	}
 	row := paperRowLayout{id: block.ID, owner: owner, kind: block.Kind, right: p.left + p.width}
+	if !block.Rule {
+		row.sectionID = owners[line.SectionStart]
+	}
 	width := p.width
 	depth := float32(block.Depth) * choiceIndent
 	if e.Mode == ktory.Performance {
-		// In the source view beats need their indentation as geometry while
-		// raw cells already include those same source characters.
-		depth = float32(line.Indent) * 9
+		// In the source view beats use indentation relative to their section.
+		// Raw cells draw their original leading whitespace directly.
+		depth = float32(max(0, line.Indent-sectionIndent)) * 9
 	}
+	row.indent = depth
 	row.x = p.left + min(depth, max(0, width*.78-paperGap-72))
 	row.body = row.x + width*.22 + paperGap
 	room := max(1, row.right-row.body)
 	if block.Rule {
-		row.rule, row.height = true, 17
+		row.rule, row.choice, row.choiceID = true, block.Choice, block.ChoiceID
+		row.height = choicePad
+		if block.Choice == ktory.ChoiceGap {
+			row.height = choiceGap
+		}
 		return row
 	}
 	if block.Draft || line.IsBeat() {
@@ -341,12 +369,18 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 	speaker, _ := block.Cell(ktory.SpeakerField)
 	body, _ := block.Cell(ktory.BodyField)
 	typing := e.SpeakerTyping && e.Cursor.Block == block.ID && e.Cursor.Field == ktory.SpeakerField
-	name := p.text(speaker.Text, styled(p.font, 19, 34, 600), p.width*.22, row.x, 0, ui.End,
+	font, lineHeight := p.font, beatLine
+	row.spacing = beatSpacing
+	if e.Mode == ktory.Writing && block.Depth > 0 {
+		font, lineHeight = styled(p.font, branchSize, branchLine, 400), branchLine
+		row.spacing = branchSpacing
+	}
+	name := p.text(speaker.Text, styled(font, font.Size, lineHeight, 600), p.width*.22, row.x, 0, ui.End,
 		p.palette.speaker, ktory.SpeakerField)
 	name.atomic, name.sourceLen = !typing, max(0, speaker.End-speaker.Start)
 	row.texts = append(row.texts, name)
-	label := p.text(body.Text, p.font, room, row.body, 0, ui.Start, p.palette.text, ktory.BodyField)
-	row.height = max(beatLine, name.height, label.height)
+	label := p.text(body.Text, font, room, row.body, 0, ui.Start, p.palette.text, ktory.BodyField)
+	row.height = max(lineHeight, name.height, label.height)
 	if e.Mode == ktory.Performance {
 		if tags, ok := block.Cell(ktory.TagField); ok {
 			if e.Cursor.Block == block.ID && e.Cursor.Field == ktory.TagField {

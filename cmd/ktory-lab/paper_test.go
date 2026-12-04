@@ -10,7 +10,7 @@ import (
 )
 
 func TestPaperChoiceLayoutAndRhythmStop(t *testing.T) {
-	const source = "#.stopBgm(fade=3).wait(seconds=3).next\n: 外面的拍\n#choice\n  * [@zh: \"第一项\"]\n    : 分支\n  * [@zh: \"第二项\"]\n    -> Watch\n=== Watch ==="
+	const source = "#.stopBgm(fade=3).wait(seconds=3).next\n: 外面的拍\n#choice\n  * [@zh: \"第一项\"]\n    : 分支一\n    : 分支二\n  * [@zh: \"第二项\"]\n    -> Watch\n=== Watch ==="
 	a, tester := openTestLab(t, source, 1040)
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	outer := a.paper.byID[positionAt(t, a, 1, ktory.BodyField, 0).Block]
@@ -21,27 +21,102 @@ func TestPaperChoiceLayoutAndRhythmStop(t *testing.T) {
 	for _, spec := range []struct {
 		line  int
 		field ktory.Field
-	}{{3, ktory.OptionField}, {4, ktory.BodyField}, {6, ktory.StopField}} {
+	}{{3, ktory.OptionField}, {4, ktory.BodyField}, {7, ktory.StopField}} {
 		row := a.paper.byID[positionAt(t, a, spec.line, spec.field, 0).Block]
-		if row.x-outer.x != 40 || row.body-outer.body != 40 {
+		if row.x-outer.x != 32 || row.body-outer.body != 32 {
 			t.Fatalf("choice row at source line %d shifted left/right by %.1f/%.1f", spec.line+1, row.x-outer.x, row.body-outer.body)
 		}
 	}
-	rules := 0
-	for _, row := range a.paper.rows {
-		if row.rule {
-			rules++
-			if row.x-outer.x != 40 || row.height != 17 || row.right != outer.right {
-				t.Fatalf("choice rule geometry: %+v", row.paperRowLayout)
-			}
+	if len(a.paper.choices) != 1 {
+		t.Fatalf("got %d choice blocks, want 1", len(a.paper.choices))
+	}
+	choice := a.paper.choices[0]
+	option := a.paper.byID[positionAt(t, a, 3, ktory.OptionField, 0).Block]
+	branch := a.paper.byID[positionAt(t, a, 4, ktory.BodyField, 0).Block]
+	lastBranch := a.paper.byID[positionAt(t, a, 5, ktory.BodyField, 0).Block]
+	otherOption := a.paper.byID[positionAt(t, a, 6, ktory.OptionField, 0).Block]
+	jump := a.paper.byID[positionAt(t, a, 7, ktory.StopField, 0).Block]
+	box := choice.rect()
+	if box.X != option.x-14 || box.X+box.W != outer.right+14 || option.y-box.Y != 12 || box.Y+box.H-jump.y-jump.height != 12 {
+		t.Fatalf("choice block geometry: %+v", box)
+	}
+	if first, second := otherOption.y, lastBranch.y+lastBranch.height; first-second != 14 {
+		t.Fatalf("space between options = %.1f, want 14", first-second)
+	}
+	if option.texts[0].font.Size != 19 || !option.texts[0].font.Italic || branch.height != 28+6 {
+		t.Fatal("option or branch typography does not match the choice block layout")
+	}
+	for _, text := range branch.texts {
+		if text.font.Size != 16 || text.font.LineHeight != 1.75 {
+			t.Fatalf("branch font: %+v", text.font)
 		}
 	}
-	if rules != 3 {
-		t.Fatalf("choice has %d rules, want top, separator and bottom", rules)
+	branchPos := positionAt(t, a, 4, ktory.BodyField, len("分"))
+	caret, _ := a.paper.caret(branchPos)
+	hit, ok := a.paper.hit(caret.X, caret.Y+caret.H/2)
+	if !ok || hit != branchPos || abs(caret.H-25*16.0/19) > .01 {
+		t.Fatalf("caret or hit in the smaller branch: %+v, %+v", caret, hit)
+	}
+	if _, ok := a.paper.vertical(branchPos, -1); !ok || a.paper.verticalX != caret.X {
+		t.Fatal("vertical navigation did not keep the horizontal caret position")
+	}
+	if next, ok := a.paper.vertical(ktory.Position{Block: option.id, Field: ktory.OptionField}, 1); !ok || next != branchPos {
+		t.Fatalf("return from option to branch: %+v, want %+v", next, branchPos)
 	}
 	tester.SetSize(1200, 640)
-	if a.paper.byID[outer.id].x != 140 {
-		t.Fatalf("920 px paper moved to %.1f after resizing; want 140", a.paper.byID[outer.id].x)
+	tester.Key(ui.Ctrl, ui.KeyBackslash)
+	if a.paper.width != 680 || a.paper.byID[outer.id].x != 260 {
+		t.Fatalf("paper after closing preview: width %.1f, x %.1f", a.paper.width, a.paper.byID[outer.id].x)
+	}
+}
+
+func TestLabSplitFocusAndEditorViewport(t *testing.T) {
+	a, tester := openTestLab(t, ": 外面的拍", 1000)
+	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if a.editorWidth != 559 || a.paper.viewportWidth != 559 || a.paper.width != 487 {
+		t.Fatalf("editor viewport %.1f / %.1f, manuscript %.1f", a.editorWidth, a.paper.viewportWidth, a.paper.width)
+	}
+	tester.Press(a.editorWidth-2, 100)
+	tester.Move(150, 100)
+	tester.Release(150, 100)
+	if a.editorWidth != 520 {
+		t.Fatalf("divider drag minimum editor width = %.1f", a.editorWidth)
+	}
+	tester.Press(a.editorWidth+3, 100)
+	tester.Move(900, 100)
+	tester.Release(900, 100)
+	if a.editorWidth != 619 {
+		t.Fatalf("divider drag minimum preview width = %.1f", 1000-a.editorWidth-dividerWidth)
+	}
+	cursor := a.doc.Editor.Cursor
+	tester.ClickAt(830, 230)
+	if a.paper.focused || a.doc.Editor.Cursor != cursor {
+		t.Fatal("clicking preview did not transfer focus while retaining the manuscript cursor")
+	}
+	end, ok := a.paper.caret(positionAt(t, a, 0, ktory.BodyField, -1))
+	if !ok || end.X == 0 {
+		t.Fatal("fixture did not lay out the manuscript caret")
+	}
+	tester.ClickAt(end.X, toolbarHeight+end.Y+end.H/2)
+	if !a.paper.focused || a.doc.Editor.Cursor != cursor {
+		t.Fatal("clicking back into the manuscript did not preserve the manuscript cursor")
+	}
+	tester.ClickAt(830, 230)
+	tester.Key(ui.Ctrl, ui.Key2)
+	if a.doc.Editor.Mode != ktory.Performance {
+		t.Fatal("Ctrl+2 did not change mode with preview focused")
+	}
+	tester.Key(0, ui.KeyEscape)
+	if !a.paper.focused {
+		t.Fatal("Escape did not restore manuscript focus")
+	}
+	tester.SetSize(979, 640)
+	if a.editorWidth != 979 || a.splitShown {
+		t.Fatal("preview did not hide below 980 px")
+	}
+	tester.SetSize(980, 640)
+	if !a.splitShown || a.editorWidth >= 980 {
+		t.Fatal("preview did not return at 980 px")
 	}
 }
 

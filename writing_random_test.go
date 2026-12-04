@@ -114,6 +114,8 @@ var writingKeys = []writingKey{
 	{label: "Shift+Tab", key: Tab, shift: true},
 	{label: "Alt+Down", key: Down, alt: true},
 	{label: "Esc", key: Escape},
+	{label: "Enter burst", key: Enter, burst: true},
+	{label: "Shift+Tab burst", key: Tab, shift: true, burst: true},
 }
 
 type writingAction uint8
@@ -129,6 +131,7 @@ const (
 	cutWriting
 	copyWriting
 	switchWriting
+	clickSectionTail
 )
 
 type writingOperation struct {
@@ -165,6 +168,8 @@ func (op writingOperation) String() string {
 		return "Copy"
 	case switchWriting:
 		return fmt.Sprintf("Writing → Performance, click cell #%d, click offset-choice #%d → Writing", op.a, op.b)
+	case clickSectionTail:
+		return "click the last stop or beat in a named section"
 	}
 	panic("unknown writing operation")
 }
@@ -227,6 +232,21 @@ func (op writingOperation) perform(e *Editor) {
 		e.SetMode(Performance)
 		randomClick(e, op.a, op.b, RawField, false, false)
 		e.SetMode(Writing)
+	case clickSectionTail:
+		for i := len(e.Blocks) - 1; i >= 0; i-- {
+			block := e.Blocks[i]
+			if block.Line.Section == "" {
+				continue
+			}
+			if body, ok := block.Cell(BodyField); ok {
+				e.SetCursor(Position{Block: block.ID, Field: BodyField, Offset: body.End - body.Start}, false)
+				break
+			}
+			if _, ok := block.Cell(StopField); ok {
+				e.SetCursor(Position{Block: block.ID, Field: StopField}, false)
+				break
+			}
+		}
 	}
 }
 
@@ -241,7 +261,10 @@ func expandWritingBursts(ops []writingOperation) []writingOperation {
 			continue
 		}
 		repeats := op.b%50 + 2
-		op.a = keyIndex - 2
+		pressed := writingKeys[keyIndex]
+		op.a = slices.IndexFunc(writingKeys, func(key writingKey) bool {
+			return !key.burst && key.key == pressed.key && key.shift == pressed.shift && key.ctrl == pressed.ctrl && key.alt == pressed.alt
+		})
 		for range repeats {
 			expanded = append(expanded, op)
 		}
@@ -347,9 +370,9 @@ func TestRandomWritingProtection(t *testing.T) {
 					}
 					ops[i] = op
 				}
-				// Explicit paths alongside the random mix: target a stop
-				// before typing/paste, and delete or cut across two hits.
-				switch sequence % 6 {
+				// Exercise stop markers, cross-beat edits, and repeated
+				// scope-exit keys alongside the random mix.
+				switch sequence % 8 {
 				case 0:
 					ops[0].action, ops[1].action = clickStop, typeWriting
 				case 1:
@@ -360,11 +383,23 @@ func TestRandomWritingProtection(t *testing.T) {
 				case 3, 4:
 					ops[0].action, ops[1].action = clickWriting, extendWriting
 					ops[2].action = cutWriting
-					if sequence%6 == 4 {
+					if sequence%8 == 4 {
 						ops[2].action, ops[2].a = pressWritingKey, 1
 					}
 				case 5:
 					ops[0].action, ops[1].action = clickOption, typeWriting
+				case 6, 7:
+					ops[0].action = clickSectionTail
+					ops[1].action, ops[1].a = pressWritingKey, slices.IndexFunc(writingKeys, func(key writingKey) bool {
+						return key.label == "Enter"
+					})
+					label := "Enter burst"
+					if sequence%8 == 7 {
+						label = "Shift+Tab burst"
+					}
+					ops[2].action, ops[2].a = pressWritingKey, slices.IndexFunc(writingKeys, func(key writingKey) bool {
+						return key.label == label
+					})
 				}
 				ops = expandWritingBursts(ops)
 				failure, index := replayWriting(source, protected, ops)

@@ -134,6 +134,35 @@ func (e *Editor) block(id int) (Block, bool) {
 	return e.Blocks[index], true
 }
 
+// CursorBlock returns the projected block containing the editor cursor.
+func (e *Editor) CursorBlock() (Block, bool) {
+	return e.block(e.Cursor.Block)
+}
+
+// ChoicePath returns the zero-based source indexes of the options containing
+// block, outermost first. An option block also includes its own index.
+func (e *Editor) ChoicePath(block Block) []int {
+	option := -1
+	if block.Draft {
+		if e.draft != nil && e.draft.id == block.ID {
+			option = e.draft.option
+		}
+	} else if block.LineIndex >= 0 && block.LineIndex < len(e.structure.optionAt) {
+		option = e.structure.optionAt[block.LineIndex]
+	}
+	var path []int
+	for option >= 0 {
+		choice := e.structure.options[option]
+		if choice.group < 0 {
+			break
+		}
+		path = append(path, option)
+		option = e.structure.optionAt[e.structure.groups[choice.group].start]
+	}
+	slices.Reverse(path)
+	return path
+}
+
 func (e *Editor) positionCell(p Position) (Cell, bool) {
 	block, ok := e.block(p.Block)
 	if !ok {

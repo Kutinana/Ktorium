@@ -58,8 +58,7 @@ func (e *Editor) enterKey(input KeyInput) {
 		}
 		return
 	}
-	if block.Draft && e.atBranchEnd(e.draft) && (input.Key == Enter || input.Key == Tab && input.Shift) {
-		e.exitChoice()
+	if block.Draft && (input.Key == Enter && e.Candidate < 0 || input.Key == Tab && input.Shift) && e.exitDraftScope() {
 		return
 	}
 	if e.Cursor.Field == SpeakerField {

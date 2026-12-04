@@ -15,6 +15,7 @@ type paperRow struct {
 	y                                     float32
 	exiting                               bool
 	heightSpring, opacity, dim, highlight motion.Spring
+	slide                                 motion.Spring
 	// A row can retain the decorative layer after its editable geometry
 	// switches to raw source. Hit testing immediately uses the new layer.
 	old               *paperRowLayout
@@ -23,13 +24,20 @@ type paperRow struct {
 	nameSwap          motion.Spring
 }
 
+func (r *paperRow) shiftX() float32 { return float32(r.slide.Value) }
+
+type paperChoice struct {
+	top, bottom *paperRow
+}
+
 type paperLayoutKey struct {
-	source       string
-	mode         ktory.Mode
-	block, count int
-	cell         ktory.Field
-	typing, dark bool
-	width, left  float32
+	source                              string
+	mode                                ktory.Mode
+	block, count                        int
+	cell                                ktory.Field
+	typing, dark                        bool
+	width, left                         float32
+	draftLine, draftDepth, draftSection int
 }
 
 type paper struct {
@@ -38,6 +46,8 @@ type paper struct {
 	palette                                    palette
 	rows                                       []*paperRow
 	byID                                       map[int]*paperRow
+	choices                                    []paperChoice
+	sectionRules                               map[int]*sectionRule
 	layoutKey                                  paperLayoutKey
 	ready                                      bool
 	left, width, viewportWidth, viewportHeight float32
@@ -145,13 +155,17 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	focusChanged := p.focused != focused
 	p.focused = focused
 	p.viewportWidth, p.viewportHeight = width, height
-	p.width = max(0, min(920, width-64))
+	p.width = manuscriptWidth(width)
 	p.left = (width - p.width) / 2
 	if p.layouts == nil {
 		p.layouts = make(map[textSpec]shapedText)
 	}
 	dark := c.Theme().Dark
-	key := paperLayoutKey{e.Text, e.Mode, e.Cursor.Block, len(e.Blocks), e.Cursor.Field, e.SpeakerTyping, dark, p.width, p.left}
+	key := paperLayoutKey{source: e.Text, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
+		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left}
+	if block, ok := e.CursorBlock(); ok && block.Draft {
+		key.draftLine, key.draftDepth, key.draftSection = block.LineIndex, block.Depth, block.Line.SectionStart
+	}
 	modeChanged := p.ready && key.mode != p.layoutKey.mode
 	if modeChanged {
 		if r, ok := p.caret(p.lastCursor); ok {
@@ -170,6 +184,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	}
 	p.focusMode, p.typewriter = focus, typewriter
 	moving, structural := p.placeRows(e, focus, typewriter, dt)
+	moving = p.updateSectionRules(e, dt) || moving
 	p.compose(e.Cursor, preedit)
 	geom, lineMid, haveCaret := p.documentGeometry(e.Cursor)
 	if p.composed != nil {
@@ -256,21 +271,33 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 			owners[block.LineIndex] = block.ID
 		}
 	}
+	sectionIndent := make(map[int]int)
+	if e.Mode == ktory.Performance {
+		for i, line := range e.Script.Lines {
+			if line.SectionStart < 0 || line.SectionStart == i || line.Kind == ktory.Blank {
+				continue
+			}
+			if indent, ok := sectionIndent[line.SectionStart]; !ok || line.Indent < indent {
+				sectionIndent[line.SectionStart] = line.Indent
+			}
+		}
+	}
 	list := make([]*paperRow, 0, len(e.Blocks))
 	layouts := make([]paperRowLayout, len(e.Blocks))
-	beatOwners := make(map[int]bool)
+	beatOwners := make(map[int]float32)
 	for i, block := range e.Blocks {
-		layouts[i] = p.block(e, block, owners)
+		layouts[i] = p.block(e, block, owners, sectionIndent[block.Line.SectionStart])
 		if block.Line.IsBeat() || block.Draft {
-			beatOwners[block.ID] = true
+			beatOwners[block.ID] = layouts[i].spacing
 		}
 	}
 	for order, next := range layouts {
 		if order+1 < len(layouts) {
 			after := layouts[order+1]
-			if beatOwners[next.owner] && after.owner != next.owner &&
+			if spacing := beatOwners[next.owner]; spacing > 0 && after.owner != next.owner &&
 				(after.kind == ktory.Dialogue || after.kind == ktory.Narration) {
-				next.height += beatSpacing
+				next.height += spacing
+				next.trailing = spacing
 			}
 		}
 		row := p.byID[next.id]
@@ -285,6 +312,9 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 			}
 		} else {
 			last := row.paperRowLayout
+			if !modeChanged && last.indent != next.indent {
+				row.slide.Value += float64(last.x - next.x)
+			}
 			rawChange := last.raw != next.raw
 			if modeChanged || rawChange {
 				// Retain the old adornment, so losing focus or changing
@@ -341,6 +371,18 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 		}
 	}
 	p.rows, p.byID = rows, fresh
+	ends := make(map[int]*paperRow)
+	for _, row := range rows {
+		if row.choice == ktory.ChoiceEnd {
+			ends[row.choiceID] = row
+		}
+	}
+	p.choices = p.choices[:0]
+	for _, row := range rows {
+		if row.choice == ktory.ChoiceStart && ends[row.choiceID] != nil {
+			p.choices = append(p.choices, paperChoice{row, ends[row.choiceID]})
+		}
+	}
 }
 
 func (r paperRowLayout) contentWidth() float32 {
@@ -371,6 +413,7 @@ func (p *paper) placeRows(e *ktory.Editor, focus, typewriter bool, dt time.Durat
 			height, opacity, period = 0, 0, motion.Control
 		}
 		structural = step(&row.heightSpring, height, dt, motion.Layout, false, p.reduced) || structural
+		moving = step(&row.slide, 0, dt, motion.Layout, false, p.reduced) || moving
 		moving = step(&row.opacity, opacity, dt, period, true, p.reduced) || moving
 		if row.exiting && row.heightSpring.Value == 0 && row.opacity.Value == 0 {
 			continue
@@ -453,7 +496,9 @@ func (p *paper) updatePlaceholder(c *ui.Context, e *ktory.Editor, now time.Time,
 		c.After(wait)
 		return false
 	}
-	p.placeholderText = p.text("旁白", styled(p.font, 14, 34, 400), p.width*.22, row.x, row.y, ui.End,
+	name := row.texts[0]
+	p.placeholderText = p.text("旁白", styled(name.font, 14*name.font.Size/paperFontSize, name.font.LineHeight*name.font.Size, 400),
+		name.room, name.x+row.shiftX(), row.y, ui.End,
 		p.palette.speaker.Alpha(.43), ktory.SpeakerField)
 	return step(&p.placeholder, 1, dt, motion.Control, true, p.reduced)
 }
@@ -469,12 +514,13 @@ func (p *paper) documentGeometry(pos ktory.Position) (ui.Rect, float32, bool) {
 		}
 		if offset, ok := item.index(pos); ok {
 			r, mid := item.bound(offset, p.affinityFor(pos))
+			r.X += row.shiftX()
 			r.Y += row.y
 			return r, row.y + mid, true
 		}
 	}
 	if row.stop && pos.Field == ktory.StopField {
-		return ui.Rect{X: row.body, Y: row.y, H: row.height}, row.y + row.height/2, true
+		return ui.Rect{X: row.body + row.shiftX(), Y: row.y, H: row.height}, row.y + row.height/2, true
 	}
 	return ui.Rect{}, 0, false
 }
@@ -543,6 +589,7 @@ func (p *paper) preeditDocument(offset int) (ui.Rect, float32, bool) {
 		return ui.Rect{}, 0, false
 	}
 	r, mid := p.composed.bound(p.composeBase+max(0, min(offset, len(p.composition.Text))), ui.TextDownstream)
+	r.X += p.composeRow.shiftX()
 	r.Y += p.composeRow.y
 	return r, p.composeRow.y + mid, true
 }
@@ -560,7 +607,7 @@ func (p *paper) preeditIndexAt(x, y float32) (int, bool) {
 		return 0, false
 	}
 	t := p.composed
-	local := ui.Point{X: x - t.x, Y: y + p.scrollY() - p.composeRow.y - t.y}
+	local := ui.Point{X: x - t.x - p.composeRow.shiftX(), Y: y + p.scrollY() - p.composeRow.y - t.y}
 	if local.X < 0 || local.X > t.room || local.Y < 0 || local.Y >= t.height {
 		return 0, false
 	}
@@ -602,6 +649,7 @@ func abs(n float32) float32 {
 }
 
 func (p *paper) hitRow(r *paperRow, point ui.Point) (ktory.Position, bool) {
+	point.X -= r.shiftX()
 	if r.stop {
 		return ktory.Position{Block: r.id, Field: ktory.StopField}, true
 	}
@@ -651,7 +699,7 @@ func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, boo
 				if abs(line.Rect.Y-caret.Y) < .1 && j >= 0 && j < len(text.lines) {
 					next := text.lines[j]
 					if !text.inlineObjects || next.Start < ui.UTF16Len(text.value) {
-						return p.hitText(text, row.id, ui.Point{X: x, Y: text.y + next.Rect.Y + next.Rect.H/2}), true
+						return p.hitText(text, row.id, ui.Point{X: x - row.shiftX(), Y: text.y + next.Rect.Y + next.Rect.H/2}), true
 					}
 					break
 				}
@@ -675,11 +723,19 @@ func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, boo
 				pos.Field != ktory.SpeakerField && text.field == ktory.SpeakerField {
 				continue
 			}
-			y := text.y
-			if direction < 0 {
-				y += text.height
+			y := text.y + text.height/2
+			if len(text.lines) > 0 {
+				j := 0
+				if direction < 0 {
+					j = len(text.lines) - 1
+					for j > 0 && text.inlineObjects && text.lines[j].Start >= ui.UTF16Len(text.value) {
+						j--
+					}
+				}
+				line := text.lines[j].Rect
+				y = text.y + line.Y + line.H/2
 			}
-			return p.hitText(text, candidate.id, ui.Point{X: x, Y: y}), true
+			return p.hitText(text, candidate.id, ui.Point{X: x - candidate.shiftX(), Y: y}), true
 		}
 		if pos.Field != ktory.SpeakerField && len(candidate.chips) > 0 {
 			chip := candidate.chips[0]
