@@ -216,7 +216,7 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	}
 	a.paper.viewportTop = toolbarHeight + bars
 	a.paper.topMoving = a.chrome.translationHeight.Value != a.chrome.translationHeight.Target
-	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewPosition())
+	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewTarget())
 	a.paper.revealSearch(c)
 	surface.Draw(a.paper.draw)
 	x, y, over := surface.PointerPosition()

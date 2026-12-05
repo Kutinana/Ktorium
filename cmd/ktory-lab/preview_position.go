@@ -9,16 +9,25 @@ import (
 )
 
 func (a *lab) previewPosition() ktory.Position {
+	return a.previewTarget().Position
+}
+
+type paperPreviewTarget struct {
+	ktory.Position
+	pendingChoice bool
+}
+
+func (a *lab) previewTarget() paperPreviewTarget {
 	p, e := &a.preview, a.doc.Editor
 	item, ok := p.currentItem()
 	if !ok {
-		return ktory.Position{}
+		return paperPreviewTarget{}
 	}
 	index := previewItemLine(item) - 1
 	if p.appliedRequest.Text != e.Text {
 		index = e.SourceLineIndex(a.previewSession.lineID)
 	}
-	return manuscriptPosition(e, index)
+	return paperPreviewTarget{manuscriptPosition(e, index), item.Kind == "choice" && item.Pending}
 }
 
 func (p *previewPane) currentItem() (coreItem, bool) {
@@ -99,6 +108,7 @@ func (a *lab) jumpToPreview(now time.Time) {
 	a.paper.manual = time.Time{}
 	a.paper.wheel.Reset()
 	a.paper.userAction(now, false)
+	a.paper.focusFollowsPreview = false
 
 	e, s := a.doc.Editor, &a.previewSession
 	e.SetCursor(pos, false)
@@ -143,18 +153,17 @@ type paperPreviewMarker struct {
 	y, alpha motion.Spring
 }
 
-func (p *paper) updatePreviewMarker(pos ktory.Position, dt time.Duration) bool {
+func (p *paper) updatePreviewMarker(row *paperRow, field ktory.Field, dt time.Duration) bool {
 	m := &p.previewMarker
-	if pos.Block == 0 || p.byID[pos.Block] == nil {
+	if row == nil {
 		if m.alpha.Target != 0 {
 			dt = min(dt, time.Second/60)
 		}
 		return step(&m.alpha, 0, dt, previewFade, true, p.reduced)
 	}
-	row := p.byID[pos.Block]
 	middle := row.height / 2
 	for _, text := range row.texts {
-		if text.field == pos.Field && len(text.lines) > 0 {
+		if text.field == field && len(text.lines) > 0 {
 			first := text.lines[0].Rect
 			middle = text.y + first.Y + first.H/2
 			break

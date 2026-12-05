@@ -414,6 +414,16 @@ func (e *Editor) project() {
 	}
 }
 
+// ChoiceGroupRange returns the source range [start, end) of an option's group.
+// Both indexes are zero if the line is not an option in a group.
+func (e *Editor) ChoiceGroupRange(optionLine int) (start, end int) {
+	if option, ok := e.structure.options[optionLine]; ok && option.group >= 0 {
+		group := e.structure.groups[option.group]
+		return group.start, group.end
+	}
+	return 0, 0
+}
+
 // PaperBlocks adds the performance view's choice padding without adding
 // positions to the editable source projection.
 func (e *Editor) PaperBlocks() []Block {

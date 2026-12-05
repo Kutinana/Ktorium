@@ -79,6 +79,9 @@ type paper struct {
 	limit                                      float64
 	lastFrame                                  time.Time
 	reduced, focused, focusMode, typewriter    bool
+	focusFollowsPreview                        bool
+	lastPreviewOwner                           int
+	lastPreviewPending                         bool
 
 	viewport               motion.Viewport
 	wheel                  motion.Wheel
@@ -193,7 +196,7 @@ func (p *paper) scrollY() float32 {
 	return float32(p.viewport.Value + p.edge.Value)
 }
 
-func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, focus, typewriter, focused bool, preedit paperPreedit, preview ktory.Position) {
+func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, focus, typewriter, focused bool, preedit paperPreedit, preview paperPreviewTarget) {
 	now := c.Now()
 	dt := now.Sub(p.lastFrame)
 	lastFrame := p.lastFrame
@@ -238,6 +241,10 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	}
 	modeChanged := p.ready && key.mode != p.layoutKey.mode
 	zoomChanged := p.ready && key.zoom != p.layoutKey.zoom
+	cursorChanged := e.Cursor != p.lastCursor
+	// A view can give the same beat's caret a different field or offset.
+	editorChanged := key.source != p.layoutKey.source ||
+		cursorChanged && (!modeChanged || e.Cursor.Block != p.lastCursor.Block)
 	if modeChanged || zoomChanged {
 		p.pointerPlaced = false
 		p.firstClick = ktory.Position{}
@@ -258,10 +265,17 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		dt = min(dt, time.Second/60)
 	}
 	p.focusMode, p.typewriter = focus, typewriter
-	moving, structural := p.placeRows(e, focus, typewriter, dt)
+	previewRow := p.byID[preview.Block]
+	current := p.byID[e.Cursor.Block]
+	focusRow := p.focusRow(current, previewRow, preview.pendingChoice, editorChanged)
+	groupStart, groupEnd := 0, 0
+	if focus && p.focusFollowsPreview && preview.pendingChoice {
+		groupStart, groupEnd = e.ChoiceGroupRange(previewRow.lineIndex)
+	}
+	moving, structural := p.placeRows(current, focusRow, groupStart, groupEnd, focus, typewriter, dt)
 	moving = p.updateFlowShake(e, now) || moving
 	moving = p.updateSectionRules(e, dt) || moving
-	moving = p.updatePreviewMarker(preview, dt) || moving
+	moving = p.updatePreviewMarker(previewRow, preview.Field, dt) || moving
 	p.compose(e.Cursor, preedit)
 	geom, lineMid, haveCaret := p.documentGeometry(e.Cursor)
 	if p.composed != nil {
@@ -276,7 +290,6 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		p.limit = max(p.limit, float64(bottom-height))
 	}
 	caretY := geom.Y + geom.H/2
-	cursorChanged := e.Cursor != p.lastCursor
 	if cursorChanged || e.Anchor != p.lastAnchor || focused && focusChanged {
 		p.lastAction = now
 	}
@@ -534,13 +547,30 @@ func (r paperRowLayout) contentWidth() float32 {
 	return width
 }
 
-func (p *paper) placeRows(e *ktory.Editor, focus, typewriter bool, dt time.Duration) (moving, structural bool) {
+func (p *paper) focusRow(cursor, marker *paperRow, pending, editorChanged bool) *paperRow {
+	owner := 0
+	if marker != nil {
+		owner = marker.owner
+	}
+	switch {
+	case marker == nil || editorChanged:
+		p.focusFollowsPreview = false
+	case owner != p.lastPreviewOwner || pending != p.lastPreviewPending:
+		p.focusFollowsPreview = true
+	}
+	p.lastPreviewOwner, p.lastPreviewPending = owner, pending
+	if p.focusFollowsPreview {
+		return marker
+	}
+	return cursor
+}
+
+func (p *paper) placeRows(current, focusRow *paperRow, groupStart, groupEnd int, focus, typewriter bool, dt time.Duration) (moving, structural bool) {
 	top := float32(0)
 	if typewriter {
 		top = p.viewportHeight / 2
 	}
 	y := top
-	current := p.byID[e.Cursor.Block]
 	rows := p.rows[:0]
 	previousPointerRows, previousSliding := p.pointerRows, p.slidingPointerRows
 	p.pointerRows, p.slidingPointerRows = p.pointerRows[:0], p.slidingPointerRows[:0]
@@ -579,10 +609,15 @@ func (p *paper) placeRows(e *ktory.Editor, focus, typewriter bool, dt time.Durat
 			}
 		}
 		dim := float64(1)
-		if focus && current != nil && row.owner != current.owner {
+		inGroup := row.lineIndex >= groupStart && row.lineIndex < groupEnd
+		if focus && focusRow != nil && row.owner != focusRow.owner && !inGroup {
 			dim = .35
 		}
-		moving = step(&row.dim, dim, dt, motion.Control, true, p.reduced) || moving
+		dimDT := dt
+		if row.dim.Target != dim {
+			dimDT = min(dt, time.Second/60)
+		}
+		moving = step(&row.dim, dim, dimDT, motion.Control, true, p.reduced) || moving
 		highlight, phase := float64(0), motion.Control
 		if row.stop && current == row {
 			highlight, phase = 1, motion.Press
