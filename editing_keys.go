@@ -160,11 +160,14 @@ func (e *Editor) navigate(input KeyInput) {
 		if input.Key == Up {
 			direction = -1
 		}
-		if position.Field != SpeakerField && position.Field != StopField && input.Vertical != nil && e.hasPosition(*input.Vertical) {
+		if position.Field != StopField && input.Vertical != nil && e.hasPosition(*input.Vertical) &&
+			(position.Field != SpeakerField || input.Vertical.Block == position.Block && input.Vertical.Field == SpeakerField) {
 			position = *input.Vertical
 		} else {
 			target := e.stopNear(block, direction, position.Field == SpeakerField)
-			if target.Field == position.Field && (target.Field == BodyField || target.Field == RawField || target.Field == OptionField) {
+			if target == position {
+				target = e.verticalEdge(position, direction)
+			} else if target.Field == position.Field && (target.Field == BodyField || target.Field == RawField || target.Field == OptionField) {
 				target.Offset = position.Offset
 			}
 			position = target
@@ -183,6 +186,19 @@ func (e *Editor) navigate(input KeyInput) {
 	if position != e.Cursor || !input.Shift && e.Anchor != e.Cursor {
 		e.SetCursor(position, input.Shift)
 	}
+}
+
+// Without a visual layout, each editable cell is a single line.
+func (e *Editor) verticalEdge(position Position, direction int) Position {
+	switch position.Field {
+	case BodyField, SpeakerField, TranslationField, RawField, OptionField:
+		if direction < 0 {
+			position.Offset = 0
+		} else {
+			position = e.atEnd(position)
+		}
+	}
+	return position
 }
 
 func (e *Editor) horizontal(position Position, forward, word bool) Position {

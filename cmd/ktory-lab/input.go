@@ -394,8 +394,11 @@ func (a *lab) key(ev ui.InputEvent) bool {
 		if input.Key == ktory.Up {
 			direction = -1
 		}
-		if pos, ok := a.paper.vertical(e.Cursor, direction); ok {
-			input.Vertical = &pos
+		if rows, _ := e.FlowCandidates(); len(rows) == 0 && e.Candidate < 0 &&
+			!(input.Alt && input.Key == ktory.Down && e.Cursor.Field == ktory.SpeakerField) {
+			if pos, ok := a.paper.vertical(e.Cursor, direction); ok {
+				input.Vertical = &pos
+			}
 		}
 	} else {
 		a.paper.verticalSet = false

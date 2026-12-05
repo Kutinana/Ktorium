@@ -271,9 +271,13 @@ func (t paperText) visualCaret(offset int, affinity ui.TextAffinity) ui.TextCare
 }
 
 func (t paperText) position(id int, point ui.Point) (ktory.Position, ui.TextAffinity) {
-	field := t.field
 	hit := t.layout.PositionAt(ui.Point{X: point.X - t.x, Y: point.Y - t.y})
-	offset := t.sourceOffset(hit.Index)
+	return t.sourcePosition(id, hit.Index), hit.Affinity
+}
+
+func (t paperText) sourcePosition(id, index int) ktory.Position {
+	field := t.field
+	offset := t.sourceOffset(index)
 	switch {
 	case t.atomic:
 		if offset > 0 {
@@ -285,7 +289,7 @@ func (t paperText) position(id int, point ui.Point) (ktory.Position, ui.TextAffi
 	default:
 		offset += t.origin
 	}
-	return ktory.Position{Block: id, Field: field, Offset: offset}, hit.Affinity
+	return ktory.Position{Block: id, Field: field, Offset: offset}
 }
 
 func lineSlice(e *ktory.Editor, start, end int) string {

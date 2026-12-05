@@ -67,7 +67,7 @@ macOS 用 `Cmd` 代替 `Ctrl`，用 `Option` 代替 `Alt`。输入法组字时�
 
 汉字名用无声调、无分隔的拼音，包括日文汉字名（`月島` 可用 `yuedao` 或 `yd`），`ü` 可打 `v` 或 `u`（`吕` 可用 `lv` 或 `lu`）。假名支持平文式和训令式，例如 `しろ` 可用 `shiro` 或 `siro`。`ん` 可打 `n` 或 `nn`，促音双写下一个辅音，`ー` 省略。要用日文训读查找汉字名，可声明假名显示名或使用罗马音 id。
 
-拼音表 `data/pinyin.txt` 由 `data/gen_pinyin.py` 从 Unicode Unihan 的 `kMandarin` 生成，取 CJK 基本区及扩展 A 中每字的第一个读音。表随程序嵌入，联想可离线使用。 [Unihan 数据来源](https://www.unicode.org/reports/tr38/#kMandarin) · [Unicode License v3](data/UNICODE-LICENSE.txt)
+拼音表 `data/pinyin.txt` 由 `data/gen_pinyin.py` 合并 Unicode Unihan 的 `kMandarin`、`kHanyuPinyin`、`kXHC1983` 和 `kTGHZ2013`，收录 CJK 基本区及扩展 A 中每字去声调后的读音。`kMandarin` 的首个读音用于同级候选的排序。表随程序嵌入，联想可离线使用。 [Unihan 数据来源](https://www.unicode.org/reports/tr38/#Readings) · [Unicode License v3](data/UNICODE-LICENSE.txt)
 
 ### 成对符号
 

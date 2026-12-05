@@ -28,7 +28,13 @@ func (e *Editor) handleTranslationKey(input KeyInput) bool {
 		for i := index + direction; i >= 0 && i < len(e.slots); i += direction {
 			if next := e.slots[i]; next.Field == TranslationField {
 				e.SetCursor(next, extend)
-				break
+				return true
+			}
+		}
+		if input.Key == Up || input.Key == Down {
+			edge := e.verticalEdge(e.Cursor, direction)
+			if edge != e.Cursor || !extend && e.Anchor != e.Cursor {
+				e.SetCursor(edge, extend)
 			}
 		}
 		return true

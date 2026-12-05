@@ -860,8 +860,11 @@ func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, boo
 		p.verticalX, p.verticalSet = geom.X, true
 	}
 	x := p.verticalX
-	if pos.Field != ktory.SpeakerField && pos.Field != ktory.StopField {
-		for _, text := range row.texts {
+	var currentText *paperText
+	var currentLine ui.TextLine
+	if pos.Field != ktory.StopField {
+		for i := range row.texts {
+			text := &row.texts[i]
 			offset, matches := text.index(pos)
 			if !matches {
 				continue
@@ -869,15 +872,20 @@ func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, boo
 			affinity := p.affinityFor(pos)
 			caret := text.layout.CaretAt(text.visualCaret(text.displayIndex(offset, affinity), affinity))
 			for i, line := range text.lines {
+				if abs(line.Rect.Y-caret.Y) >= .1 {
+					continue
+				}
+				currentText, currentLine = text, line
 				j := i + direction
-				if abs(line.Rect.Y-caret.Y) < .1 && j >= 0 && j < len(text.lines) {
+				if pos.Field != ktory.SpeakerField && j >= 0 && j < len(text.lines) {
 					next := text.lines[j]
 					if !text.inlineObjects || next.Start < ui.UTF16Len(text.value) {
-						return p.hitText(text, row.id, ui.Point{X: x - row.shiftX(), Y: text.y + next.Rect.Y + next.Rect.H/2}), true
+						return p.hitText(*text, row.id, ui.Point{X: x - row.shiftX(), Y: text.y + next.Rect.Y + next.Rect.H/2}), true
 					}
-					break
 				}
+				break
 			}
+			break
 		}
 	}
 	start, end := 0, len(p.rows)
@@ -899,6 +907,9 @@ func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, boo
 				pos.Field != ktory.SpeakerField && text.field == ktory.SpeakerField {
 				continue
 			}
+			if pos.Field == ktory.SpeakerField {
+				return ktory.Position{Block: candidate.id, Field: ktory.SpeakerField}, true
+			}
 			y := text.y + text.height/2
 			if len(text.lines) > 0 {
 				j := 0
@@ -918,5 +929,20 @@ func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, boo
 			return ktory.Position{Block: candidate.id, Field: chip.field, Offset: chip.offset}, true
 		}
 	}
-	return ktory.Position{}, false
+	if currentText == nil || pos.Field == ktory.TagField || pos.Field == ktory.FlowNameField {
+		return ktory.Position{}, false
+	}
+	index, affinity := currentLine.Start, ui.TextDownstream
+	if direction > 0 {
+		index, affinity = currentLine.End, ui.TextUpstream
+	}
+	if currentText.hasSuffix {
+		index = min(index, ui.UTF16Len(currentText.value[:currentText.suffix]))
+	}
+	edge := currentText.sourcePosition(row.id, index)
+	p.affinityPos, p.affinity = edge, affinity
+	offset, _ := currentText.index(edge)
+	bound, _ := currentText.bound(offset, affinity)
+	p.verticalX = bound.X + row.shiftX()
+	return edge, true
 }

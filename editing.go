@@ -621,12 +621,21 @@ func (e *Editor) exactSpeaker(input string, phonetic bool) string {
 	}
 	if phonetic && input != "" {
 		reading := strings.ToLower(input)
+		var alternate string
 		for _, speaker := range e.Script.Speakers {
 			for _, name := range speaker.Names {
-				if speakerReadingRank(strings.ToLower(name), reading, true) == speakerReadingMatch {
+				switch speakerReadingRank(strings.ToLower(name), reading, true) {
+				case speakerReadingMatch:
 					return speaker.ID
+				case speakerAlternateReadingMatch:
+					if alternate == "" {
+						alternate = speaker.ID
+					}
 				}
 			}
+		}
+		if alternate != "" {
+			return alternate
 		}
 	}
 	return input

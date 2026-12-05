@@ -6,18 +6,24 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 )
 
 //go:embed data/pinyin.txt
 var pinyinTable string
 
-var mandarinReadings = sync.OnceValue(func() map[rune][]string {
-	readings := make(map[rune][]string)
+type mandarinSyllable struct {
+	spellings []string
+	common    int
+}
+
+var mandarinReadings = sync.OnceValue(func() map[rune]mandarinSyllable {
+	readings := make(map[rune]mandarinSyllable)
 	for line := range strings.SplitSeq(pinyinTable, "\n") {
 		if strings.HasPrefix(line, "#") {
 			continue
 		}
-		syllable, han, ok := strings.Cut(line, "\t")
+		syllable, han, ok := strings.Cut(strings.TrimSuffix(line, "\r"), "\t")
 		if !ok || syllable == "" {
 			continue
 		}
@@ -25,8 +31,17 @@ var mandarinReadings = sync.OnceValue(func() map[rune][]string {
 		if plain := strings.ReplaceAll(syllable, "v", "u"); plain != syllable {
 			variants = append(variants, plain)
 		}
-		for _, r := range strings.TrimSuffix(han, "\r") {
-			readings[r] = variants
+		primary, alternate, _ := strings.Cut(han, "\t")
+		for _, r := range primary {
+			reading := readings[r]
+			reading.spellings = slices.Insert(reading.spellings, 0, variants...)
+			reading.common = len(variants)
+			readings[r] = reading
+		}
+		for _, r := range alternate {
+			reading := readings[r]
+			reading.spellings = append(reading.spellings, variants...)
+			readings[r] = reading
 		}
 	}
 	return readings
@@ -36,7 +51,9 @@ type speakerMatch int
 
 const (
 	noSpeakerMatch speakerMatch = iota
+	speakerAlternateInitialsMatch
 	speakerInitialsMatch
+	speakerAlternateReadingMatch
 	speakerReadingMatch
 	speakerNameMatch
 	speakerIDMatch
@@ -75,12 +92,21 @@ func rankSpeaker(speaker Speaker, input, folded string) speakerMatch {
 }
 
 func speakerReadingRank(name, input string, exact bool) speakerMatch {
-	pinyin, initials := pinyinPronunciation(name)
-	if pinyin.matches(strings.ReplaceAll(input, "ü", "v"), exact) || kanaPronunciation(name).matches(input, exact) {
+	pinyin, common := pinyinPronunciation(name)
+	query := strings.ReplaceAll(input, "ü", "v")
+	if common.matches(query, exact) || kanaPronunciation(name).matches(input, exact) {
 		return speakerReadingMatch
 	}
-	if !exact && initials != "" && strings.HasPrefix(initials, input) {
-		return speakerInitialsMatch
+	if pinyin.matches(query, exact) {
+		return speakerAlternateReadingMatch
+	}
+	if !exact {
+		if common.matchesInitials(input) {
+			return speakerInitialsMatch
+		}
+		if pinyin.matchesInitials(input) {
+			return speakerAlternateInitialsMatch
+		}
 	}
 	return noSpeakerMatch
 }
@@ -95,7 +121,8 @@ func (reading pronunciation) matches(query string, exact bool) bool {
 	}
 	offsets := []int{0}
 	var next []int
-	for _, syllable := range reading {
+	seen := make([]int, len(query)+1)
+	for i, syllable := range reading {
 		for _, offset := range offsets {
 			remainder := query[offset:]
 			for _, spelling := range syllable {
@@ -104,7 +131,8 @@ func (reading pronunciation) matches(query string, exact bool) bool {
 				}
 				if strings.HasPrefix(remainder, spelling) {
 					end := offset + len(spelling)
-					if !slices.Contains(next, end) {
+					if seen[end] != i+1 {
+						seen[end] = i + 1
 						next = append(next, end)
 					}
 				}
@@ -118,26 +146,48 @@ func (reading pronunciation) matches(query string, exact bool) bool {
 	return slices.Contains(offsets, len(query))
 }
 
-func pinyinPronunciation(name string) (pronunciation, string) {
-	if !strings.ContainsFunc(name, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
-		return nil, ""
+func (reading pronunciation) matchesInitials(query string) bool {
+	if len(reading) == 0 {
+		return false
 	}
-	var reading pronunciation
-	var initials strings.Builder
-	hasReading := false
+	for _, syllable := range reading {
+		if query == "" {
+			return true
+		}
+		_, size := utf8.DecodeRuneInString(query)
+		initial := query[:size]
+		if !slices.ContainsFunc(syllable, func(spelling string) bool { return strings.HasPrefix(spelling, initial) }) {
+			return false
+		}
+		query = query[size:]
+	}
+	return query == ""
+}
+
+func pinyinPronunciation(name string) (pronunciation, pronunciation) {
+	if !strings.ContainsFunc(name, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+		return nil, nil
+	}
+	var reading, common pronunciation
+	hasReading, allCommon := false, true
 	readings := mandarinReadings()
 	for _, r := range name {
 		if syllable, ok := readings[r]; ok {
-			reading = append(reading, syllable)
-			initials.WriteByte(syllable[0][0])
+			reading = append(reading, syllable.spellings)
+			common = append(common, syllable.spellings[:syllable.common])
 			hasReading = true
+			allCommon = allCommon && syllable.common != 0
 		} else if !unicode.IsSpace(r) {
-			reading = append(reading, []string{string(r)})
-			initials.WriteRune(r)
+			literal := []string{string(r)}
+			reading = append(reading, literal)
+			common = append(common, literal)
 		}
 	}
 	if !hasReading {
-		return nil, ""
+		return nil, nil
 	}
-	return reading, initials.String()
+	if !allCommon {
+		common = nil
+	}
+	return reading, common
 }
