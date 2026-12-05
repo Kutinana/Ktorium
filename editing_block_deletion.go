@@ -176,6 +176,13 @@ func (e *Editor) deleteWritingBlock(target BlockDeletionHint) {
 
 func (e *Editor) blockDeletionEdit(start, end int) sourceEdit {
 	lines := e.Script.Lines
+	header := -1
+	if option, ok := e.structure.options[start]; ok && option.group >= 0 {
+		group := e.structure.groups[option.group]
+		if group.options[0] == start {
+			header = group.start
+		}
+	}
 	before, after := start, end
 	for before > 0 && lines[before-1].Kind == Blank {
 		before--
@@ -186,9 +193,15 @@ func (e *Editor) blockDeletionEdit(start, end int) sourceEdit {
 	switch {
 	case after == len(lines):
 		start, end = before, after
+	case header >= 0 && before == header+1:
+		// Keep the next option adjacent to its header when only blanks intervene.
+		start, end = before, after
 	case before < start && end < after:
 		// Keep the first preceding blank verbatim, including its line ending.
 		start, end = before+1, after
+	case header >= 0:
+		// Preserve any intervening comments and remove the trailing blank lines.
+		end = after
 	}
 	byteStart := lines[start].Start
 	if byteStart == 0 && strings.HasPrefix(e.Text, "\ufeff") {

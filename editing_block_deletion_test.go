@@ -42,11 +42,34 @@ func TestWritingBlockDeletionLabOption(t *testing.T) {
 	cursor := e.Cursor
 	previous := e.SourceLineID(index - 4)
 	confirmWritingDeletion(t, e, Backspace, Option, index, next-1)
-	wantText(t, e, source[:strings.Index(source, "  * [@zh: \"请他上来\"]")]+"\n"+source[strings.Index(source, "  * [@zh: \"说不用了\"]"):])
+	wantText(t, e, source[:strings.Index(source, "  * [@zh: \"请他上来\"]")]+source[strings.Index(source, "  * [@zh: \"说不用了\"]"):])
 	if e.Cursor != e.atEnd(Position{Block: previous, Field: BodyField}) {
 		t.Fatalf("Backspace landing = %+v, want the preceding beat's end", e.Cursor)
 	}
 	checkDeletionUndo(t, e, source, cursor)
+}
+
+func TestWritingBlockDeletionFirstOptionBlankLines(t *testing.T) {
+	for _, test := range []struct {
+		name, before, wantBefore string
+		line                     int
+	}{
+		{"adjacent option", "", "", 1},
+		{"blank before option", "\n", "", 2},
+		{"comment before option", "  // keep\n", "  // keep\n", 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			const header = "#choice\n"
+			const remaining = "  * [B]\n    : b"
+			source := header + test.before + "  * [A]\n    : a\n\n" + remaining
+			e := NewEditor(source)
+			gotoField(t, e, test.line, OptionField, 0)
+			cursor := e.Cursor
+			confirmWritingDeletion(t, e, Backspace, Option, test.line, test.line+2)
+			wantText(t, e, header+test.wantBefore+remaining)
+			checkDeletionUndo(t, e, source, cursor)
+		})
+	}
 }
 
 func TestWritingBlockDeletionEmptyOptionAndSingleton(t *testing.T) {
@@ -56,7 +79,7 @@ func TestWritingBlockDeletionEmptyOptionAndSingleton(t *testing.T) {
 	gotoField(t, e, 1, OptionField, 0)
 	cursor := e.Cursor
 	confirmWritingDeletion(t, e, Delete, Option, 1, 4)
-	wantText(t, e, "#choice\n\n  * [留着]\n    : 正文\n: 外面")
+	wantText(t, e, "#choice\n  * [留着]\n    : 正文\n: 外面")
 	if e.Cursor != next {
 		t.Fatalf("Delete landed at %+v, want %+v", e.Cursor, next)
 	}

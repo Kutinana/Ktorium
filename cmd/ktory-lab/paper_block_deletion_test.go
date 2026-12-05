@@ -131,7 +131,7 @@ func TestCoreParsesLabAfterOptionDeletion(t *testing.T) {
 	if editor.Cursor == before || strings.Contains(editor.Text, "请他上来") {
 		t.Fatal("first lab option survived deletion")
 	}
-	moveCoreCursor(t, editor, 45, ktory.BodyField)
+	moveCoreCursor(t, editor, 44, ktory.BodyField)
 	reply := checkedLoopReply(t, client, coreRequestAt(editor))
 	choices := 0
 	for _, item := range reply.Items {

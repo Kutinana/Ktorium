@@ -419,8 +419,9 @@ func (op writingOperation) perform(e *Editor, deletion *randomBlockDeletion) int
 }
 
 type randomBlockDeletion struct {
-	start, end int
-	active     bool
+	start, end        int
+	firstOptionHeader int
+	active            bool
 }
 
 func (op writingOperation) deleteBlock(e *Editor, deletion *randomBlockDeletion) {
@@ -482,11 +483,14 @@ func (op writingOperation) deleteBlock(e *Editor, deletion *randomBlockDeletion)
 func expectedRandomDeletion(e *Editor, index int, section, wholeGroup bool) randomBlockDeletion {
 	lines := e.Script.Lines
 	start, last := index, index
+	firstOptionHeader := -1
 	if !section {
 		if option := e.structure.options[index]; option.group >= 0 {
 			group := e.structure.groups[option.group]
 			if wholeGroup || len(group.options) == 1 {
 				start, last = group.start, group.options[len(group.options)-1]
+			} else if index == group.options[0] {
+				firstOptionHeader = group.start
 			}
 		}
 	}
@@ -515,7 +519,7 @@ func expectedRandomDeletion(e *Editor, index int, section, wholeGroup bool) rand
 		}
 		end = i + 1
 	}
-	return randomBlockDeletion{start, end, true}
+	return randomBlockDeletion{start: start, end: end, firstOptionHeader: firstOptionHeader, active: true}
 }
 
 func (d randomBlockDeletion) check(before, after string, lines []Line) string {
@@ -530,11 +534,15 @@ func (d randomBlockDeletion) check(before, after string, lines []Line) string {
 	for right < len(lines) && lines[right].Kind == Blank {
 		right++
 	}
+	dropHeaderGap := d.firstOptionHeader >= 0 && left == d.firstOptionHeader+1
 	for i, line := range lines {
 		if i >= d.start && i < d.end {
 			continue
 		}
 		if i >= left && i < right && (right == len(lines) || left < d.start && d.end < right && i != left) {
+			continue
+		}
+		if d.firstOptionHeader >= 0 && (i >= d.end && i < right || dropHeaderGap && i >= left && i < d.start) {
 			continue
 		}
 		start := line.Start
