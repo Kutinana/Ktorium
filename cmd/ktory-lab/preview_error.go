@@ -27,6 +27,13 @@ type previewErrorBar struct {
 	copyBox                ui.Rect
 }
 
+func errorInk(dark bool) ui.Color {
+	if dark {
+		return ui.Hex("#E07A6B")
+	}
+	return ui.Hex("#B4473A")
+}
+
 func (b *previewErrorBar) set(issue coreError) {
 	if !b.active || issue != b.issue {
 		b.scroll, b.copiedUntil = 0, time.Time{}
@@ -104,10 +111,7 @@ func (b *previewErrorBar) draw(out *ui.Painter, viewport ui.Rect, dark bool) {
 	if bar.H <= 0 || alpha <= 0 {
 		return
 	}
-	color := ui.Hex("#B4473A")
-	if dark {
-		color = ui.Hex("#E07A6B")
-	}
+	color := errorInk(dark)
 	out.Clip(bar, 0, func() {
 		out.Fill(bar, color.Alpha(.08*alpha), 0)
 		out.Fill(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W, H: 1}, color.Alpha(.25*alpha), 0)

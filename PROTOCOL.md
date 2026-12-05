@@ -53,7 +53,7 @@
       {"lineNumber": 48, "text": "说不用了", "chosen": true, "canSelect": true}
     ]},
     {"kind": "line", "lineNumber": 56, "speakerId": null, "speakerName": null, "text": "远处，一点微光从雾里浮了出来。"},
-    {"kind": "line", "lineNumber": 59, "speakerId": "yue", "speakerName": "月岛", "text": "……那是船吗？", "secondaryText": "……あれ、船？"}
+    {"kind": "line", "lineNumber": 59, "speakerId": "yue", "speakerName": "月岛", "text": "……那是船吗？", "actualLocale": "zh", "secondaryText": "……あれ、船？"}
   ],
   "currentIndex": 2,
   "ended": false,
@@ -75,6 +75,7 @@
 | `languages` | 剧本里出现的语言代码，默认语言在前，其余按首次出现顺序。 |
 | `locale` | 实际使用的试读主语言。 |
 | `secondaryLocale` | 实际使用的副语言；没有副语言时为 null。 |
+| `actualLocale` | `line` 和 `options` 里的每一项都有：`text` 实际取自哪种语言（Core 的 `ActualLanguage`）。这一句没有主语言译文、Core 回退到默认语言时，它和回复的 `locale` 不同；翻译看法用它标出“未译”。 |
 | `secondaryText` | `line` 和 `options` 里的每一项都有：按副语言取的文字（Core 的 `LocalizedTextOutput` 副语言部分）；没有副语言、或这一句没有该语言的译文时为 null（不回退成主语言文字）。 |
 | `error` | `ok` 为 false 时为 `{"line": 12, "column": 5, "message": "…"}`（Core 给出的行列与信息；没有行号时为 0）；`items` 此时为空数组，宿主保留上一份成功的结果。 |
 

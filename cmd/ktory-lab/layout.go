@@ -23,11 +23,19 @@ const (
 	choiceGap     float32 = 14
 	choiceMargin  float32 = 18
 	paperGap      float32 = 20
+	paperMargin   float32 = 76 // Radial button's right edge plus the preview marker offset.
 )
 
 func manuscriptWidth(viewport float32) float32 {
-	return max(0, min(680, viewport-72))
+	return max(0, min(680, viewport-2*paperMargin))
 }
+
+func manuscriptLeft(viewport, width float32) float32 { return (viewport - width) / 2 }
+
+const (
+	originalField ktory.Field = 250 + iota
+	multilineHintField
+)
 
 type ink struct{ fill, text ui.Color }
 type palette struct {
@@ -109,6 +117,7 @@ type paperChip struct {
 
 type paperRowLayout struct {
 	id, owner, sectionID      int
+	lineIndex                 int
 	kind                      ktory.Kind
 	x, right, body, height    float32
 	indent, spacing, trailing float32
@@ -119,6 +128,8 @@ type paperRowLayout struct {
 	chips                     []paperChip
 	rule, section, stop       bool
 	raw                       bool
+	missing                   bool
+	flow                      paperFlow
 }
 
 type paperPreedit struct {
@@ -137,6 +148,17 @@ func italic(font ui.Font) ui.Font {
 func styled(font ui.Font, size, line float32, weight int) ui.Font {
 	font.Size, font.LineHeight, font.Weight = size, line/size, weight
 	return font
+}
+
+func (p *paper) s(px float32) float32 {
+	if p.zoom == 0 {
+		return px
+	}
+	return px * p.zoom
+}
+
+func (p *paper) style(font ui.Font, size, line float32, weight int) ui.Font {
+	return styled(font, p.s(size), p.s(line), weight)
 }
 
 func (p *paper) shape(value string, font ui.Font, width float32, align ui.Align) shapedText {
@@ -252,47 +274,54 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 	if id, ok := owners[line.Owner]; ok && !block.Draft && !block.Rule {
 		owner = id
 	}
-	row := paperRowLayout{id: block.ID, owner: owner, kind: block.Kind, right: p.left + p.width}
+	row := paperRowLayout{id: block.ID, owner: owner, kind: block.Kind, right: p.left + p.width, lineIndex: block.LineIndex}
 	if !block.Rule {
 		row.sectionID = owners[line.SectionStart]
 	}
 	width := p.width
-	depth := float32(block.Depth) * choiceIndent
+	depth := float32(block.Depth) * p.s(choiceIndent)
 	if e.Mode == ktory.Performance {
 		// In the source view beats use indentation relative to their section.
 		// Raw cells draw their original leading whitespace directly.
-		depth = float32(max(0, line.Indent-sectionIndent)) * 9
+		depth = float32(max(0, line.Indent-sectionIndent)) * p.s(9)
 	}
 	row.indent = depth
-	row.x = p.left + min(depth, max(0, width*.78-paperGap-72))
-	row.body = row.x + width*.22 + paperGap
+	row.x = p.left + min(depth, max(0, width*.78-p.s(paperGap+72)))
+	row.body = row.x + width*.22 + p.s(paperGap)
 	room := max(1, row.right-row.body)
 	if block.Rule {
 		row.rule, row.choice, row.choiceID = true, block.Choice, block.ChoiceID
-		row.height = choicePad
+		row.height = p.s(choicePad)
 		if block.Choice == ktory.ChoiceGap {
-			row.height = choiceGap
+			row.height = p.s(choiceGap)
 		}
 		return row
+	}
+	if e.Mode == ktory.TranslationMode && (line.IsBeat() || block.Kind == ktory.Option || block.Kind == ktory.SpeakerDeclaration) {
+		return p.translationRow(e, block, row)
 	}
 	if block.Draft || line.IsBeat() {
 		return p.beat(e, block, row)
 	}
 	pal := p.palette
-	if e.Mode == ktory.Writing {
+	rawActive := e.Cursor.Block == block.ID || p.search.rawPerformance(block.ID)
+	if line.IsTransfer() && (e.Mode != ktory.Performance || !rawActive) {
+		return p.transferRow(e, block, row, room)
+	}
+	if e.Mode != ktory.Performance {
 		if opt, ok := block.Cell(ktory.OptionField); ok {
-			label := p.text(opt.Text, italic(styled(p.font, 19, 34, 400)), room, row.body, 0, ui.Start, pal.text, ktory.OptionField)
-			row.texts, row.height = []paperText{label}, max(beatLine, label.height)
+			label := p.text(opt.Text, italic(p.style(p.font, 19, 34, 400)), room, row.body, 0, ui.Start, pal.text, ktory.OptionField)
+			row.texts, row.height = []paperText{label}, max(p.s(beatLine), label.height)
 			return row
 		}
 		row.stop = true
 		switch block.Kind {
 		case ktory.Section:
-			font := styled(p.font, 14, 25, 500)
-			name := p.ellipsize(lineSlice(e, line.BodyStart, line.BodyEnd), font, max(1, width-88))
-			label := p.text(name, font, 0, 0, 28, ui.Start, pal.muted, ktory.StopField)
+			font := p.style(p.font, 14, 25, 500)
+			name := p.ellipsize(lineSlice(e, line.BodyStart, line.BodyEnd), font, max(1, width-p.s(88)))
+			label := p.text(name, font, 0, 0, p.s(28), ui.Start, pal.muted, ktory.StopField)
 			label.x = p.left + (width-label.width)/2
-			row.texts, row.height, row.section = []paperText{label}, 28+25+14, true
+			row.texts, row.height, row.section = []paperText{label}, p.s(28+25+14), true
 			row.x = p.left
 		case ktory.Command:
 			names := make([]string, 0, len(line.Tags))
@@ -304,22 +333,18 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 				label = lineSlice(e, line.BodyStart, line.BodyEnd)
 			}
 			p.addMarker(&row, "#", rhythmLine)
-			font := styled(p.font, 12, 20, 400)
+			font := p.style(p.font, 12, 20, 400)
 			label = p.ellipsize(label, font, room)
 			row.texts = append(row.texts, p.text(label, font, 0, row.body, 0, ui.Start, pal.speaker.Alpha(.60), ktory.StopField))
-			row.height = rhythmLine
-		case ktory.Jump:
-			label := p.text("→ "+lineSlice(e, line.BodyStart, line.BodyEnd),
-				styled(p.font, 15, 27, 400), room, row.body, 0, ui.Start, pal.muted, ktory.StopField)
-			row.texts, row.height = []paperText{label}, max(float32(27), label.height)
+			row.height = p.s(rhythmLine)
 		default:
-			row.height = rhythmLine
+			row.height = p.s(rhythmLine)
 		}
 		return row
 	}
 
 	cell, _ := block.Cell(ktory.RawField)
-	active := e.Cursor.Block == block.ID
+	active := rawActive
 	row.raw = active
 	if !active {
 		switch block.Kind {
@@ -338,12 +363,12 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 				textLine := e.Script.Lines[block.OptionLine]
 				value = lineSlice(e, textLine.BodyStart, textLine.BodyEnd)
 			}
-			font := italic(styled(p.font, paperFontSize, beatLine, 400))
+			font := italic(p.style(p.font, paperFontSize, beatLine, 400))
 			label := p.text(value, font, room, row.body, 0, ui.Start, pal.text, ktory.RawField)
 			label.origin = line.BodyStart - cell.Start
 			label.atomic = block.OptionLine != block.LineIndex
 			label.sourceLen = line.BodyEnd - line.BodyStart
-			row.height = max(beatLine, label.height)
+			row.height = max(p.s(beatLine), label.height)
 			if len(line.Tags) > 0 {
 				p.addChips(&row, e, line.Tags, &label, cell.Start, ktory.RawField)
 			} else {
@@ -352,40 +377,40 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 			return row
 		case ktory.Translation, ktory.OptionTranslation:
 			code := line.Language
-			font := styled(p.font, 11, 21, 600)
-			textFont, height := styled(p.font, 14, 24, 400), float32(24)
+			font := p.style(p.font, 11, 21, 600)
+			textFont, height := p.style(p.font, 14, 24, 400), p.s(24)
 			if block.Kind == ktory.OptionTranslation {
-				textFont, height = italic(styled(p.font, branchSize, branchLine, 400)), branchLine
+				textFont, height = italic(p.style(p.font, branchSize, branchLine, 400)), p.s(branchLine)
 			}
 			badge := p.shape(code, font, 0, ui.Start)
-			badgeW := badge.width + 12
-			row.chips = []paperChip{{label: badge, box: ui.Rect{X: row.body, Y: (height - 20) / 2, W: badgeW, H: 20},
+			badgeW := badge.width + p.s(12)
+			row.chips = []paperChip{{label: badge, box: ui.Rect{X: row.body, Y: (height - p.s(20)) / 2, W: badgeW, H: p.s(20)},
 				ink: ink{pal.tint, pal.muted}, field: ktory.RawField, offset: max(0, line.BodyStart-cell.Start)}}
 			label := p.text(lineSlice(e, line.BodyStart, line.BodyEnd),
-				textFont, max(1, room-badgeW-9), row.body+badgeW+9, 0, ui.Start, pal.muted, ktory.RawField)
+				textFont, max(1, room-badgeW-p.s(9)), row.body+badgeW+p.s(9), 0, ui.Start, pal.muted, ktory.RawField)
 			label.origin = max(0, line.BodyStart-cell.Start)
 			row.texts, row.height = []paperText{label}, max(height, label.height)
 			return row
 		}
 	}
 
-	font, color := styled(p.font, 15, 27, 400), pal.text
+	font, color := p.style(p.font, 15, 27, 400), pal.text
 	if block.Kind == ktory.Header || block.Kind == ktory.SpeakerDeclaration {
-		font, color = styled(p.font, 13, 23, 400), pal.muted
+		font, color = p.style(p.font, 13, 23, 400), pal.muted
 	}
 	if block.Kind == ktory.Blank {
-		font = styled(p.font, 15, 16, 400)
+		font = p.style(p.font, 15, 16, 400)
 	}
 	// The bytes in a raw cell include its indentation already.
 	row.x = p.left
-	row.body = row.x + width*.22 + paperGap
+	row.body = row.x + width*.22 + p.s(paperGap)
 	label := p.text(cell.Text, font, max(1, row.right-row.body), row.body, 0, ui.Start, color, ktory.RawField)
 	row.texts, row.height = []paperText{label}, max(font.Size*font.LineHeight, label.height)
 	return row
 }
 
 func (p *paper) addMarker(row *paperRowLayout, marker string, height float32) {
-	label := p.text(marker, styled(p.font, 12, height, 500), p.width*.22, row.x, 0, ui.End,
+	label := p.text(marker, p.style(p.font, 12, height, 500), p.width*.22, row.x, 0, ui.End,
 		p.palette.speaker.Alpha(.48), ktory.StopField)
 	row.texts = append(row.texts, label)
 }
@@ -395,11 +420,11 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 	speaker, _ := block.Cell(ktory.SpeakerField)
 	body, _ := block.Cell(ktory.BodyField)
 	typing := e.SpeakerTyping && e.Cursor.Block == block.ID && e.Cursor.Field == ktory.SpeakerField
-	font, lineHeight := p.font, beatLine
-	row.spacing = beatSpacing
+	font, lineHeight := p.style(p.font, paperFontSize, beatLine, 400), p.s(beatLine)
+	row.spacing = p.s(beatSpacing)
 	if e.Mode == ktory.Writing && block.Depth > 0 {
-		font, lineHeight = styled(p.font, branchSize, branchLine, 400), branchLine
-		row.spacing = branchSpacing
+		font, lineHeight = p.style(p.font, branchSize, branchLine, 400), p.s(branchLine)
+		row.spacing = p.s(branchSpacing)
 	}
 	name := p.text(speaker.Text, styled(font, font.Size, lineHeight, 600), p.width*.22, row.x, 0, ui.End,
 		p.palette.speaker, ktory.SpeakerField)
@@ -409,8 +434,8 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 	row.height = max(lineHeight, name.height, label.height)
 	if e.Mode == ktory.Performance {
 		if tags, ok := block.Cell(ktory.TagField); ok {
-			if e.Cursor.Block == block.ID && e.Cursor.Field == ktory.TagField {
-				label = p.text(body.Text+tags.Text, p.font, room, row.body, 0, ui.Start, p.palette.text, ktory.BodyField)
+			if e.Cursor.Block == block.ID && e.Cursor.Field == ktory.TagField || p.search.rawPerformance(block.ID) {
+				label = p.text(body.Text+tags.Text, font, room, row.body, 0, ui.Start, p.palette.text, ktory.BodyField)
 				label.suffix, label.hasSuffix = len(body.Text), true
 				row.raw = true
 			} else if len(block.Line.Tags) > 0 {
@@ -426,8 +451,8 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 
 func (p *paper) addChips(row *paperRowLayout, e *ktory.Editor, tags []ktory.Tag, body *paperText, start int, field ktory.Field) {
 	room := max(1, row.right-row.body)
-	font := styled(p.font, 12, 19, 400)
-	shapeFont := styled(p.font, 15, 25, 400)
+	font := p.style(p.font, 12, 19, 400)
+	shapeFont := p.style(p.font, 15, 25, 400)
 	var spans []ui.Span
 	var chips []paperChip
 	if body != nil {
@@ -439,10 +464,10 @@ func (p *paper) addChips(row *paperRowLayout, e *ktory.Editor, tags []ktory.Tag,
 			spans = append(spans, ui.Span{Text: " "})
 		}
 		raw := lineSlice(e, tag.Start, tag.End)
-		label := p.shape(raw, font, max(1, room-14), ui.Start)
-		w := min(room, label.width+14)
-		h := max(float32(20), label.height+2)
-		spans = append(spans, ui.Span{Text: "\uFFFC", ObjectWidth: w, ObjectHeight: h - 5, ObjectDescent: 5})
+		label := p.shape(raw, font, max(1, room-p.s(14)), ui.Start)
+		w := min(room, label.width+p.s(14))
+		h := max(p.s(20), label.height+p.s(2))
+		spans = append(spans, ui.Span{Text: "\uFFFC", ObjectWidth: w, ObjectHeight: h - p.s(5), ObjectDescent: p.s(5)})
 		chips = append(chips, paperChip{label: label, ink: p.palette.tags[tag.Category], field: field, offset: max(0, tag.Start-start)})
 	}
 	layout := ui.ShapeRichText(spans, shapeFont, room)
@@ -463,6 +488,6 @@ func (p *paper) addChips(row *paperRowLayout, e *ktory.Editor, tags []ktory.Tag,
 		row.texts = append(row.texts, *body)
 		row.height = max(row.height, h)
 	} else {
-		row.height = max(float32(25), h)
+		row.height = max(p.s(25), h)
 	}
 }

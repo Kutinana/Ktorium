@@ -36,6 +36,7 @@ type coreItem struct {
 	SpeakerID     *string      `json:"speakerId"`
 	SpeakerName   *string      `json:"speakerName"`
 	Text          string       `json:"text"`
+	ActualLocale  string       `json:"actualLocale"`
 	SecondaryText *string      `json:"secondaryText"`
 	Pending       bool         `json:"pending"`
 	Options       []coreOption `json:"options"`
@@ -44,6 +45,7 @@ type coreItem struct {
 type coreOption struct {
 	LineNumber    int     `json:"lineNumber"`
 	Text          string  `json:"text"`
+	ActualLocale  string  `json:"actualLocale"`
 	SecondaryText *string `json:"secondaryText"`
 	Chosen        bool    `json:"chosen"`
 	CanSelect     bool    `json:"canSelect"`
@@ -67,10 +69,10 @@ func sameCoreRequest(a, b coreRequest) bool {
 }
 
 func sameCoreItem(a, b coreItem) bool {
-	return a.Kind == b.Kind && a.LineNumber == b.LineNumber && a.Text == b.Text && a.Pending == b.Pending &&
+	return a.Kind == b.Kind && a.LineNumber == b.LineNumber && a.Text == b.Text && a.ActualLocale == b.ActualLocale && a.Pending == b.Pending &&
 		sameOptionalString(a.SpeakerID, b.SpeakerID) && sameOptionalString(a.SpeakerName, b.SpeakerName) &&
 		sameOptionalString(a.SecondaryText, b.SecondaryText) && slices.EqualFunc(a.Options, b.Options, func(a, b coreOption) bool {
-		return a.LineNumber == b.LineNumber && a.Text == b.Text && a.Chosen == b.Chosen &&
+		return a.LineNumber == b.LineNumber && a.Text == b.Text && a.ActualLocale == b.ActualLocale && a.Chosen == b.Chosen &&
 			a.CanSelect == b.CanSelect && sameOptionalString(a.SecondaryText, b.SecondaryText)
 	})
 }
@@ -80,6 +82,18 @@ func coreRequestAt(editor *ktory.Editor) coreRequest {
 	block, ok := editor.CursorBlock()
 	if !ok {
 		return req
+	}
+	if editor.Mode == ktory.TranslationMode && block.Kind == ktory.SpeakerDeclaration {
+		// If there is no previous trial target yet, start at the first story item.
+		for _, candidate := range editor.Blocks {
+			if candidate.Line.IsBeat() || candidate.Kind == ktory.Option {
+				block = candidate
+				break
+			}
+		}
+		if block.Kind == ktory.SpeakerDeclaration {
+			return req
+		}
 	}
 	if block.Line.Section != "" {
 		section := block.Line.Section

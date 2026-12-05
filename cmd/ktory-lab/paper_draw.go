@@ -213,10 +213,14 @@ func offsetRect(r ui.Rect, x, y float32) ui.Rect {
 }
 
 func (c paperChoice) rect() ui.Rect {
-	left := c.top.x - choiceInset
+	return c.scaledRect(choiceInset, choicePad)
+}
+
+func (c paperChoice) scaledRect(inset, pad float32) ui.Rect {
+	left := c.top.x - inset
 	top := c.top.y + float32(c.top.heightSpring.Value)*c.top.choiceOutside/c.top.height
-	bottom := c.bottom.y + float32(c.bottom.heightSpring.Value)*choicePad/c.bottom.height
-	return ui.Rect{X: left, Y: top, W: c.top.right + choiceInset - left, H: max(0, bottom-top)}
+	bottom := c.bottom.y + float32(c.bottom.heightSpring.Value)*pad/c.bottom.height
+	return ui.Rect{X: left, Y: top, W: c.top.right + inset - left, H: max(0, bottom-top)}
 }
 
 func (c paperChoice) opacity() float32 {
@@ -231,13 +235,15 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 		coord := viewport.Y - p.scrollY()
 		fill := p.palette.choiceFill()
 		for _, choice := range p.choices {
-			box := offsetRect(choice.rect(), viewport.X, coord)
+			box := offsetRect(choice.scaledRect(p.s(choiceInset), p.s(choicePad)), viewport.X, coord)
 			if alpha := choice.opacity(); alpha > 0 && box.Y+box.H > viewport.Y && box.Y < viewport.Y+viewport.H {
-				out.Fill(box, fill.Alpha(alpha), 10)
+				out.Fill(box, fill.Alpha(alpha), p.s(10))
 			}
 		}
+		p.drawTranslationCard(out, viewport, coord)
 		p.drawSectionRules(out, viewport)
 		p.drawPreviewMarker(out, viewport)
+		p.drawSearch(out, viewport)
 		// Selection is behind the manuscript's letters and inline tags.
 		opacity := float32(motion.EaseOut(p.lastFrame.Sub(p.selectionStart), motion.SelectionFade))
 		if p.dragging || p.reduced {
@@ -258,6 +264,7 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 				continue
 			}
 			opacity := float32(row.opacity.Value * row.dim.Value)
+			p.drawTranslationMark(out, viewport, row, y, height, opacity)
 			if row.highlight.Value > 0 {
 				box := ui.Rect{X: x + row.x, Y: y, W: row.right - row.x, H: height}
 				out.Fill(box, p.palette.speaker.Alpha(.10*opacity*float32(row.highlight.Value)), 3)
@@ -291,7 +298,7 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 			y := coord + p.composeRow.y
 			background := p.palette.paper
 			for _, choice := range p.choices {
-				if contains(choice.rect(), t.x+p.composeRow.shiftX(), p.composeRow.y+t.y) {
+				if contains(choice.scaledRect(p.s(choiceInset), p.s(choicePad)), t.x+p.composeRow.shiftX(), p.composeRow.y+t.y) {
 					background = fill.Alpha(choice.opacity()).Over(background)
 				}
 			}
@@ -317,11 +324,11 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 	}
 	if r.section && len(r.texts) > 0 {
 		label := r.texts[0]
-		left := x + label.x - 39
-		right := x + label.x + label.width + 11
-		linesY := y + 28 + 12
-		out.Fill(ui.Rect{X: left, Y: linesY, W: 28, H: 1}, p.palette.rule.Alpha(alpha), 0)
-		out.Fill(ui.Rect{X: right, Y: linesY, W: 28, H: 1}, p.palette.rule.Alpha(alpha), 0)
+		left := x + label.x - p.s(39)
+		right := x + label.x + label.width + p.s(11)
+		linesY := y + label.y + p.s(12)
+		out.Fill(ui.Rect{X: left, Y: linesY, W: p.s(28), H: p.s(1)}, p.palette.rule.Alpha(alpha), 0)
+		out.Fill(ui.Rect{X: right, Y: linesY, W: p.s(28), H: p.s(1)}, p.palette.rule.Alpha(alpha), 0)
 	}
 	for _, text := range r.texts {
 		if text.x < r.body {
@@ -333,14 +340,16 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 		}
 	}
 	body := func() {
+		p.drawFlow(out, r.flow, x, y, alpha)
 		for _, text := range r.texts {
 			if text.x >= r.body {
 				p.drawText(out, text, x, y, alpha)
+				p.drawTranslationPlaceholder(out, text, x, y, alpha)
 			}
 		}
 		for _, chip := range r.chips {
 			box := offsetRect(chip.box, x, y)
-			out.Fill(box, chip.ink.fill.Alpha(alpha), 5)
+			out.Fill(box, chip.ink.fill.Alpha(alpha), p.s(5))
 			out.TextLayout(chip.label.layout, box.X+(box.W-chip.label.width)/2,
 				box.Y+(box.H-chip.label.height)/2, chip.ink.text.Alpha(alpha))
 		}

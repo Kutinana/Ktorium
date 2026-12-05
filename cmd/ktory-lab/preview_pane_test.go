@@ -223,15 +223,125 @@ func TestPreviewPaneAdvanceChoiceAndLanguage(t *testing.T) {
 	if action := click(pane.left+20, pane.historyY+row.y+row.options[1].box.Y+2-pane.scrollY()); action.choiceLine != 8 {
 		t.Fatalf("pending option did not respond to pointer: %+v", action)
 	}
-	for _, language := range pane.languageHits {
+	for _, language := range pane.toolbar.segments {
 		if language.locale == "ja" {
-			if action := click(language.label.box.X+2, 18); action.locale != "ja" {
+			if action := click(language.label.box.X+2, previewControlY+14); action.locale != "ja" {
 				t.Fatalf("Japanese label did not respond to pointer: %+v", action)
 			}
 			return
 		}
 	}
 	t.Fatal("Japanese locale was missing from the toolbar")
+}
+
+func TestPreviewToolbarSwitchesByPaneWidthAndLanguageCount(t *testing.T) {
+	var pane previewPane
+	tt := previewTester(&pane)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	reply := coreReply{OK: true, CurrentIndex: -1, Locale: "zh",
+		Languages: []string{"zh", "ja"}}
+	pane.apply(reply)
+	tt.Frame()
+	toolbar := &pane.toolbar
+	if pane.historyY != 72 || len(toolbar.segments) != 2 || toolbar.track.X != pane.left ||
+		toolbar.secondary.hit.X+toolbar.secondary.hit.W != pane.left+pane.columnWidth {
+		t.Fatalf("controls do not align with the content column: %+v", toolbar)
+	}
+	x, y := toolbar.secondary.hit.X+8, previewControlY+14
+	if got := pane.clickAction(x, y); !got.changeSecondary || got.secondaryLocale != "ja" || got.menu != noPreviewMenu {
+		t.Fatalf("two languages should enable comparison directly: %+v", got)
+	}
+	reply.SecondaryLocale = new("ja")
+	pane.apply(reply)
+	tt.Frame()
+	if got := pane.clickAction(toolbar.secondary.hit.X+8, y); got != (previewAction{}) {
+		t.Fatalf("two languages should leave the comparison label inert: %+v", got)
+	}
+	if got := pane.clickAction(toolbar.close.hit.X+8, y); !got.changeSecondary || got.secondaryLocale != "" {
+		t.Fatalf("comparison close control did not clear the locale: %+v", got)
+	}
+	tt.SetSize(475, 640) // 419 px after the two side insets.
+	if len(toolbar.segments) != 0 || toolbar.main.hit.W == 0 {
+		t.Fatal("a narrow column must use the language dropdown")
+	}
+	if got := pane.clickAction(toolbar.main.hit.X+8, y); got.menu != previewMainMenu {
+		t.Fatalf("main dropdown action = %+v", got)
+	}
+	tt.SetSize(700, 640)
+	reply.Languages = []string{"zh", "ja", "en", "zh-Hant"}
+	pane.apply(reply)
+	tt.Frame()
+	if len(toolbar.segments) != 0 || toolbar.main.hit.W == 0 || pane.localeEntries(previewMainMenu)[3].label != "繁體中文" {
+		t.Fatal("four languages must use a menu with full language names")
+	}
+	reply.Languages, reply.SecondaryLocale = []string{"zh"}, nil
+	pane.apply(reply)
+	tt.Frame()
+	if pane.historyY != 36 || toolbar.main.hit.W != 0 || toolbar.secondary.hit.W != 0 || len(toolbar.segments) != 0 {
+		t.Fatal("single-language preview reserved a second toolbar row")
+	}
+}
+
+func TestPreviewTitleDragAreaHandlesDoubleClick(t *testing.T) {
+	clicks := 0
+	pane := previewPane{onTitleDoubleClick: func() { clicks++ }, titleRightInset: 138}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		width, height := c.Size()
+		surface := ui.Box(c).Fill().HandleInput(func(ev ui.InputEvent) bool {
+			_, handled := pane.input(ev)
+			return handled
+		})
+		pane.render(c, surface, width, height, true)
+	}, 700, 640, ui.TesterOptions{Now: time.Unix(1, 0)})
+	tt.ClickAt(16, 18)
+	tt.ClickAt(16, 18)
+	if clicks != 1 {
+		t.Fatalf("double click on title blank triggered %d window actions", clicks)
+	}
+	for _, x := range []float32{pane.left + 5, 600} {
+		tt.ClickAt(x, 18)
+		tt.ClickAt(x, 18)
+	}
+	if clicks != 1 {
+		t.Fatal("clicking the title text or caption controls was treated as a window drag")
+	}
+}
+
+func TestPreviewFallbackBadgeFollowsLastLineAndScalesWithContent(t *testing.T) {
+	var pane previewPane
+	tt := previewTester(&pane)
+	reply := coreReply{OK: true, CurrentIndex: 1, Locale: "en", Languages: []string{"zh", "ja", "en"}, Items: []coreItem{
+		{Kind: "line", Text: "你怎么知道？海上什么都看不见。", ActualLocale: "zh", SecondaryText: new("どうして？")},
+		{Kind: "choice", Options: []coreOption{
+			{Text: "Please let him in", ActualLocale: "en"},
+			{Text: "说不用了", ActualLocale: "zh"},
+		}},
+		{Kind: "line", Text: "Current host has no locale information"},
+	}}
+	pane.apply(reply)
+	tt.Frame()
+	first, choice, legacy := pane.rows[0], pane.rows[1], pane.rows[2]
+	line := first.line.layout.Lines()[0].Rect
+	if first.name.layout != nil || first.badge.bounds.X != line.X+line.W+6 ||
+		first.badge.label.layout == nil || first.badge.bounds.Y+first.badge.bounds.H > first.secondary.box.Y {
+		t.Fatalf("narration badge is not after the primary text: %+v", first.badge)
+	}
+	if choice.options[0].badge.label.layout != nil || choice.options[1].badge.label.layout == nil || legacy.badge.label.layout != nil {
+		t.Fatal("expected a badge only for known fallback languages")
+	}
+	originalHeight, originalBadge := first.height, first.badge.bounds.H
+	originalTrack := pane.toolbar.track
+	pane.zoom = 1.5
+	tt.Frame()
+	if first.height <= originalHeight || first.badge.bounds.H <= originalBadge || pane.toolbar.track != originalTrack {
+		t.Fatal("preview zoom did not scale content without scaling the controls")
+	}
+	reply.Items[0].ActualLocale = "en"
+	pane.apply(reply)
+	tt.Frame()
+	if pane.rows[0] == first || pane.rows[0].badge.label.layout != nil {
+		t.Fatal("a reply changing only the actual locale failed to remove the badge")
+	}
 }
 
 func TestPreviewSecondaryTextUsesReplyTranslations(t *testing.T) {

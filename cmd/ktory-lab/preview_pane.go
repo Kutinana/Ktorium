@@ -20,6 +20,7 @@ const (
 type previewAction struct {
 	locale, secondaryLocale string
 	changeSecondary         bool
+	menu                    previewMenu
 	choiceLine              int
 	advance, toggleError    bool
 	copyError               bool
@@ -30,57 +31,57 @@ type previewText struct {
 	box    ui.Rect
 }
 
-type previewLanguage struct {
-	locale string
-	label  previewText
-	hit    ui.Rect
-}
-
 type previewOption struct {
 	previewText
 	secondary previewText
+	badge     previewBadge
 	hover     motion.Spring
 }
 
 type previewRow struct {
 	item                    coreItem
 	name, line, secondary   previewText
+	badge                   previewBadge
 	options                 []previewOption
 	y, height               float32
 	width                   float32
+	zoom                    float32
 	locale, secondaryLocale string
 	opacity, rise, dim      motion.Spring
 }
 
 type previewPane struct {
-	request, appliedRequest     coreRequest
-	waiting                     bool
-	rows, leaving               []*previewRow
-	pending                     *previewRow
-	current                     int
-	locale                      string
-	secondaryLocale             *string
-	languages                   []string
-	ended, limitHit             bool
-	errorBar                    previewErrorBar
-	historyDim                  motion.Spring
-	lastFrame, wheelUntil       time.Time
-	scroll                      motion.Viewport
-	wheel                       motion.Wheel
-	edge                        motion.Spring
-	limit                       float64
-	manual, reduced             bool
-	reflow, transition          bool
-	pointerDown                 previewAction
-	palette                     palette
-	width, height               float32
-	left, columnWidth           float32
-	historyY, historyBottom     float32
-	title                       previewText
-	secondaryLabel              previewText
-	hint, footer                previewText
-	languageHits, secondaryHits []previewLanguage
-	choiceFill                  float32
+	request, appliedRequest    coreRequest
+	waiting, requested         bool
+	rows, leaving              []*previewRow
+	pending                    *previewRow
+	current                    int
+	locale                     string
+	secondaryLocale            *string
+	languages                  []string
+	ended, limitHit            bool
+	errorBar                   previewErrorBar
+	historyDim                 motion.Spring
+	lastFrame, wheelUntil      time.Time
+	scroll                     motion.Viewport
+	wheel                      motion.Wheel
+	edge                       motion.Spring
+	limit                      float64
+	manual, reduced            bool
+	focused, hintFocused       bool
+	reflow, transition         bool
+	pointerDown                previewAction
+	palette                    palette
+	width, height              float32
+	left, columnWidth          float32
+	zoom, lastZoom             float32
+	titleRightInset, lastInset float32
+	onTitleDoubleClick         func()
+	historyY, historyBottom    float32
+	title                      previewText
+	toolbar                    previewToolbar
+	hint, footer               previewText
+	choiceFill                 float32
 }
 
 func (p *previewPane) follow(request coreRequest) {
@@ -94,8 +95,9 @@ func (p *previewPane) follow(request coreRequest) {
 		p.wheel.Reset()
 		p.edge.Snap(0)
 	}
-	p.reflow = p.reflow || section != previewSection(request.EntryBlock)
-	p.request, p.waiting = request, true
+	p.reflow = p.reflow || section != previewSection(request.EntryBlock) ||
+		!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale)
+	p.request, p.waiting, p.requested = request, true, true
 }
 
 func previewSection(entry *string) string {
@@ -135,7 +137,7 @@ func (p *previewPane) apply(reply coreReply) {
 	p.rows = p.rows[:common]
 	for _, item := range reply.Items[common:] {
 		row := &previewRow{item: item}
-		row.rise.Snap(8)
+		row.rise.Snap(float64(8 * p.contentZoom()))
 		row.dim.Snap(1)
 		if len(p.rows) < p.current {
 			row.dim.Snap(.55)
@@ -169,6 +171,13 @@ func (p *previewPane) showHint() bool {
 		p.current >= 0 && p.current < len(p.rows)
 }
 
+func (p *previewPane) contentZoom() float32 {
+	if p.zoom <= 0 {
+		return 1
+	}
+	return p.zoom
+}
+
 func newPreviewText(value string, font ui.Font, width, x, y float32) previewText {
 	layout := ui.ShapeText(value, font, width)
 	w, h := layout.Size()
@@ -187,6 +196,9 @@ func previewSingleLine(value string, font ui.Font, width, x, y float32) previewT
 	if text.box.W <= width {
 		return text
 	}
+	if newPreviewText("…", font, 0, 0, 0).box.W > width {
+		return previewText{}
+	}
 	// Trim the label to fit on one row.
 	lo, hi := 0, len(runes)
 	for lo < hi {
@@ -200,151 +212,60 @@ func previewSingleLine(value string, font ui.Font, width, x, y float32) previewT
 	return newPreviewText(string(runes[:max(0, lo-1)])+"…", font, 0, x, y)
 }
 
-func previewLanguageName(locale string) string {
-	switch locale {
-	case "":
-		return "无"
-	case "zh":
-		return "中"
-	case "ja":
-		return "日"
-	case "en":
-		return "英"
-	default:
-		return locale
-	}
-}
-
-func (p *previewPane) activeLocale() string {
-	if p.waiting && p.request.Locale != nil {
-		return *p.request.Locale
-	}
-	return p.locale
-}
-
-func (p *previewPane) activeSecondaryLocale() string {
-	locale := p.secondaryLocale
-	if p.waiting {
-		locale = p.request.SecondaryLocale
-	}
-	if locale != nil {
-		return *locale
-	}
-	return ""
-}
-
-const previewLanguageGap float32 = 16
-
-func previewLanguagesWidth(group []previewLanguage) float32 {
-	width := previewLanguageGap * float32(max(0, len(group)-1))
-	for _, language := range group {
-		width += language.label.box.W
-	}
-	return width
-}
-
-func placePreviewLanguages(group []previewLanguage, right, budget float32) ([]previewLanguage, float32) {
-	width := -previewLanguageGap
-	for i, language := range group {
-		next := width + previewLanguageGap + language.label.box.W
-		if next > budget {
-			group = group[:i]
-			break
-		}
-		width = next
-	}
-	left := right - max(0, width)
-	x := left
-	for i := range group {
-		label := &group[i].label.box
-		label.X = x
-		group[i].hit = ui.Rect{X: x - 5, Y: 0, W: label.W + 10, H: previewBarHeight}
-		x += label.W + previewLanguageGap
-	}
-	return group, left
-}
-
-func (p *previewPane) layoutToolbar() {
-	font := styled(scriptFont("zh"), 12, 16, 400)
-	p.languageHits = p.languageHits[:0]
-	p.secondaryHits = p.secondaryHits[:0]
-	p.secondaryLabel = previewText{}
-	right := p.left + p.columnWidth
-	if len(p.languages) > 0 {
-		none := previewLanguage{label: newPreviewText(previewLanguageName(""), font, 0, 0, 10)}
-		p.secondaryHits = append(p.secondaryHits, none)
-		for _, locale := range p.languages {
-			language := previewLanguage{locale: locale, label: newPreviewText(previewLanguageName(locale), font, 0, 0, 10)}
-			p.languageHits = append(p.languageHits, language)
-			p.secondaryHits = append(p.secondaryHits, language)
-		}
-		label := newPreviewText("副", font, 0, 0, 10)
-		const separator, labelGap = 12, 8
-		budget := p.columnWidth - 42
-		groupsBudget := budget - label.box.W - separator - labelGap
-		mainBudget := min(previewLanguagesWidth(p.languageHits), max(groupsBudget/2, groupsBudget-previewLanguagesWidth(p.secondaryHits)))
-		var left float32
-		p.secondaryHits, left = placePreviewLanguages(p.secondaryHits, right, groupsBudget-mainBudget)
-		if len(p.secondaryHits) > 0 {
-			label.box.X = left - labelGap - label.box.W
-			p.secondaryLabel = label
-			right = label.box.X - separator
-		}
-		p.languageHits, left = placePreviewLanguages(p.languageHits, right, right-p.left-42)
-		if len(p.languageHits) > 0 || len(p.secondaryHits) > 0 {
-			right = left - 12
-		}
-	}
-	title := "试读"
-	if section := previewSection(p.request.EntryBlock); section != "" {
-		title += " · " + section
-	}
-	p.title = previewSingleLine(title, font, right-p.left, p.left, 10)
-	p.historyY = previewBarHeight
-}
-
 func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 	secondaryLocale := ""
 	if p.secondaryLocale != nil {
 		secondaryLocale = *p.secondaryLocale
 	}
-	if row.width == p.columnWidth && row.locale == p.locale && row.secondaryLocale == secondaryLocale {
+	zoom := p.contentZoom()
+	if row.width == p.columnWidth && row.locale == p.locale && row.secondaryLocale == secondaryLocale && row.zoom == zoom {
 		return
 	}
 	row.width, row.locale, row.secondaryLocale = p.columnWidth, p.locale, secondaryLocale
+	row.zoom = zoom
 	secondaryFont := scriptFont(secondaryLocale)
 	if row.item.Kind == "choice" {
-		font = italic(styled(font, 15, 24, 400))
-		secondaryFont = italic(styled(secondaryFont, 13, 13*1.7, 400))
+		secondaryFont = italic(styled(secondaryFont, 13*zoom, 13*1.7*zoom, 400))
 		if row.options == nil {
 			row.options = make([]previewOption, len(row.item.Options))
 		}
-		width := max(1, p.columnWidth-42)
-		y := float32(12)
+		width := max(1, p.columnWidth-42*zoom)
+		y := 12 * zoom
 		for i, option := range row.item.Options {
 			if i != 0 {
-				y += 6
+				y += 6 * zoom
 			}
 			label := &row.options[i]
-			label.previewText = newPreviewText(option.Text, font, width, 28, y)
+			optionFont := font
+			untranslated := untranslatedLocale(option.ActualLocale, p.locale)
+			if untranslated {
+				optionFont = scriptFont(option.ActualLocale)
+			}
+			label.previewText, label.badge = previewTextWithBadge(option.Text, italic(styled(optionFont, 15*zoom, 24*zoom, 400)),
+				width, 28*zoom, y, zoom, untranslated)
 			y += label.box.H
 			if option.SecondaryText != nil {
-				label.secondary = newPreviewText(*option.SecondaryText, secondaryFont, width, 28, y)
+				label.secondary = newPreviewText(*option.SecondaryText, secondaryFont, width, 28*zoom, y)
 				y += label.secondary.box.H
 			}
 		}
-		row.height = y + 12
+		row.height = y + 12*zoom
 		return
 	}
 	y := float32(0)
 	if row.item.SpeakerName != nil && *row.item.SpeakerName != "" {
-		row.name = newPreviewText(*row.item.SpeakerName, styled(font, 13, 18, 500), p.columnWidth, 0, 0)
+		row.name = newPreviewText(*row.item.SpeakerName, styled(font, 13*zoom, 18*zoom, 500), p.columnWidth, 0, 0)
 		y = row.name.box.H
 	}
-	row.line = newPreviewText(row.item.Text, styled(font, 17, 17*1.8, 400), p.columnWidth, 0, y)
+	untranslated := untranslatedLocale(row.item.ActualLocale, p.locale)
+	if untranslated {
+		font = scriptFont(row.item.ActualLocale)
+	}
+	row.line, row.badge = previewTextWithBadge(row.item.Text, styled(font, 17*zoom, 17*1.8*zoom, 400),
+		p.columnWidth, 0, y, zoom, untranslated)
 	row.height = y + row.line.box.H
 	if row.item.SecondaryText != nil {
-		row.secondary = newPreviewText(*row.item.SecondaryText, styled(secondaryFont, 14, 14*1.7, 400), p.columnWidth, 0, row.height)
+		row.secondary = newPreviewText(*row.item.SecondaryText, styled(secondaryFont, 14*zoom, 14*1.7*zoom, 400), p.columnWidth, 0, row.height)
 		row.height += row.secondary.box.H
 	}
 }
@@ -360,24 +281,32 @@ func (p *previewPane) layoutHistory() {
 		// Reserve space for the first row to reach the reading position.
 		y = max(0, p.historyBottom*.6-p.historyY-p.rows[0].height/2)
 	}
-	labelFont := styled(scriptFont("zh"), 12, 16, 400)
+	zoom := p.contentZoom()
+	labelFont := styled(scriptFont("zh"), 12*zoom, 16*zoom, 400)
 	for i, row := range p.rows {
 		row.y = y
 		y += row.height
-		if i == p.current && p.showHint() {
-			p.hint = newPreviewText("点击或按空格继续", labelFont, p.columnWidth, p.left, y+5)
-			y += 5 + p.hint.box.H
+		if i == p.current && (p.showHint() || p.pending != nil && !p.errorBar.active) {
+			hint := "点击继续"
+			switch {
+			case p.pending != nil:
+				hint = "点选项或按数字键选择"
+			case p.focused:
+				hint = "点击或按空格继续 · Esc 回到稿纸"
+			}
+			p.hint = newPreviewText(hint, labelFont, p.columnWidth, p.left, y+5*zoom)
+			y += 5*zoom + p.hint.box.H
 		}
-		y += previewSpacing
+		y += previewSpacing * zoom
 	}
 	if p.ended || p.limitHit {
 		label := "— 完 —"
 		if p.limitHit {
 			label = "已达到试读步数上限"
 		}
-		p.footer = newPreviewText(label, labelFont, p.columnWidth, 0, y+8)
+		p.footer = newPreviewText(label, labelFont, p.columnWidth, 0, y+8*zoom)
 		p.footer.box.X = p.left + (p.columnWidth-p.footer.box.W)/2
-		y = p.footer.box.Y + p.footer.box.H + previewSpacing
+		y = p.footer.box.Y + p.footer.box.H + previewSpacing*zoom
 	}
 	p.limit = max(0, float64(p.historyY+y-p.historyBottom))
 	if len(p.rows) != 0 {
@@ -405,9 +334,11 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 	if dark {
 		p.choiceFill = .05
 	}
-	reflow := p.reflow || width != p.width || height != p.height
+	zoom := p.contentZoom()
+	reflow := p.reflow || width != p.width || height != p.height || p.lastInset != p.titleRightInset
 	if reflow {
 		p.width, p.height = width, height
+		p.lastInset = p.titleRightInset
 		p.columnWidth = max(1, min(previewMaxWidth, width-2*previewSide))
 		p.left = (width - p.columnWidth) / 2
 		p.layoutToolbar()
@@ -421,24 +352,46 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 		p.transition = false
 	}
 	moving := p.errorBar.animate(c, height, dt, p.reduced)
-	if bottom := p.errorBar.rect(width, height).Y; bottom != p.historyBottom || reflow {
+	if bottom := p.errorBar.rect(width, height).Y; bottom != p.historyBottom || reflow ||
+		p.lastZoom != zoom || p.hintFocused != p.focused {
 		p.historyBottom = bottom
+		p.lastZoom, p.hintFocused = zoom, p.focused
 		p.layoutHistory()
 	}
 	moving = p.animateRows(dt) || moving
 	moving = p.animateScroll(c, now, dt) || moving
+	x, y, over := surface.PointerPosition()
+	over = over && interactive
 	hovered := 0
-	if interactive && p.pending != nil {
-		if x, y, over := surface.PointerPosition(); over {
-			hovered = p.choiceAt(x, y)
-		}
-		if hovered != 0 {
+	if over {
+		hovered = p.choiceAt(x, y)
+		if hovered != 0 || p.toolbarAction(x, y) != (previewAction{}) {
 			surface.Cursor(ui.CursorPointer)
 		}
 	}
 	moving = p.animateChoiceHover(dt, hovered) || moving
+	moving = p.animateToolbar(dt, x, y, over) || moving
 	if moving {
 		c.AnimationFrame()
+	}
+	if interactive {
+		surface.Children(func() {
+			// Toolbar presses keep the current focus. History presses still focus the pane.
+			ui.Box(c).Key("preview-toolbar").Absolute().Top(0).Left(0).Size(width, p.historyY).Role(ui.RoleNone).KeepFocus()
+			dragHandle := func(id string, x, width float32) {
+				handle := ui.Box(c).Key(id).Absolute().Top(0).Left(x).Size(width, previewBarHeight).
+					Role(ui.RoleNone).KeepFocus().DragWindow()
+				if p.onTitleDoubleClick != nil && handle.WindowDoubleClicked() {
+					p.onTitleDoubleClick()
+				}
+			}
+			dragLimit := max(0, width-p.titleRightInset)
+			titleStart, titleEnd := min(p.left, dragLimit), p.left+p.title.box.W
+			dragHandle("preview-drag-left", 0, titleStart)
+			if titleEnd < dragLimit {
+				dragHandle("preview-drag-right", titleEnd, dragLimit-titleEnd)
+			}
+		})
 	}
 	surface.Draw(p.draw)
 }
@@ -552,9 +505,7 @@ func (p *previewPane) draw(out *ui.Painter, viewport ui.Rect) {
 	out.Fill(viewport, background, 0)
 	out.Clip(viewport, 0, func() {
 		paintPreviewText(out, p.title, viewport.X, viewport.Y, p.palette.speaker)
-		paintPreviewText(out, p.secondaryLabel, viewport.X, viewport.Y, p.palette.speaker.Alpha(.55))
-		p.drawLanguages(out, viewport, p.languageHits, p.activeLocale(), false)
-		p.drawLanguages(out, viewport, p.secondaryHits, p.activeSecondaryLocale(), true)
+		p.drawToolbar(out, viewport)
 		p.errorBar.draw(out, viewport, p.palette.dark)
 		history := ui.Rect{X: viewport.X, Y: viewport.Y + p.historyY, W: viewport.W, H: p.historyBottom - p.historyY}
 		if history.W <= 0 || history.H <= 0 {
@@ -574,23 +525,6 @@ func (p *previewPane) draw(out *ui.Painter, viewport ui.Rect) {
 	})
 }
 
-func (p *previewPane) drawLanguages(out *ui.Painter, viewport ui.Rect, group []previewLanguage, selected string, secondary bool) {
-	for i, language := range group {
-		color := p.palette.speaker.Alpha(.55)
-		switch {
-		case secondary && language.locale == p.activeLocale():
-			color = p.palette.speaker.Alpha(.30)
-		case language.locale == selected:
-			color = p.palette.text
-		}
-		paintPreviewText(out, language.label, viewport.X, viewport.Y, color)
-		if i+1 < len(group) {
-			x := viewport.X + language.label.box.X + language.label.box.W + (previewLanguageGap-2)/2
-			out.Fill(ui.Rect{X: x, Y: viewport.Y + 17, W: 2, H: 2}, p.palette.speaker.Alpha(.45), 1)
-		}
-	}
-}
-
 func paintPreviewText(out *ui.Painter, text previewText, x, y float32, color ui.Color) {
 	if text.layout != nil {
 		out.TextLayout(text.layout, x+text.box.X, y+text.box.Y, color)
@@ -604,7 +538,8 @@ func (p *previewPane) drawRow(out *ui.Painter, row *previewRow, clip ui.Rect, or
 		return
 	}
 	if row.item.Kind == "choice" {
-		out.Fill(ui.Rect{X: x, Y: y, W: p.columnWidth, H: row.height}, p.palette.text.Alpha(p.choiceFill*opacity), 10)
+		zoom := row.zoom
+		out.Fill(ui.Rect{X: x, Y: y, W: p.columnWidth, H: row.height}, p.palette.text.Alpha(p.choiceFill*opacity), 10*zoom)
 		for i, label := range row.options {
 			color := p.palette.text.Alpha(.4 * opacity)
 			switch {
@@ -612,11 +547,12 @@ func (p *previewPane) drawRow(out *ui.Painter, row *previewRow, clip ui.Rect, or
 				color = p.palette.speaker.Alpha(.6*opacity).Mix(p.palette.text.Alpha(opacity), float32(label.hover.Value))
 			case row.item.Options[i].Chosen:
 				color = p.palette.text.Alpha(opacity)
-				dotY := y + label.box.Y + min(label.box.H, 24)/2 - 2
-				out.Fill(ui.Rect{X: x + 15, Y: dotY, W: 4, H: 4}, color, 2)
+				dotY := y + label.box.Y + min(label.box.H, 24*zoom)/2 - 2*zoom
+				out.Fill(ui.Rect{X: x + 15*zoom, Y: dotY, W: 4 * zoom, H: 4 * zoom}, color, 2*zoom)
 			}
 			paintPreviewText(out, label.previewText, x, y, color)
 			paintPreviewText(out, label.secondary, x, y, color)
+			label.badge.draw(out, x, y, float32(color.A)/255, p.palette.dark)
 		}
 		return
 	}
@@ -626,6 +562,7 @@ func (p *previewPane) drawRow(out *ui.Painter, row *previewRow, clip ui.Rect, or
 	}
 	paintPreviewText(out, row.name, x, y, p.palette.speaker.Alpha(opacity))
 	paintPreviewText(out, row.line, x, y, color.Alpha(opacity))
+	row.badge.draw(out, x, y, opacity, p.palette.dark)
 	paintPreviewText(out, row.secondary, x, y, p.palette.speaker.Alpha(.8*opacity))
 }
 
@@ -638,7 +575,7 @@ func (p *previewPane) choiceAt(x, y float32) int {
 	y -= p.historyY + row.y + float32(row.rise.Value) - p.scrollY()
 	for i, label := range row.options {
 		bottom := label.box.Y + label.box.H + label.secondary.box.H
-		if option := row.item.Options[i]; option.CanSelect && y >= label.box.Y-3 && y < bottom+3 {
+		if option := row.item.Options[i]; option.CanSelect && y >= label.box.Y-3*row.zoom && y < bottom+3*row.zoom {
 			return option.LineNumber
 		}
 	}
@@ -658,18 +595,8 @@ func (p *previewPane) clickAction(x, y float32) previewAction {
 		}
 		return previewAction{toggleError: true}
 	}
-	for _, language := range p.languageHits {
-		if contains(language.hit, x, y) {
-			return previewAction{locale: language.locale}
-		}
-	}
-	for _, language := range p.secondaryHits {
-		if contains(language.hit, x, y) {
-			if language.locale == p.activeLocale() {
-				return previewAction{}
-			}
-			return previewAction{changeSecondary: true, secondaryLocale: language.locale}
-		}
+	if y < p.historyY {
+		return p.toolbarAction(x, y)
 	}
 	if choiceLine := p.choiceAt(x, y); choiceLine > 0 {
 		return previewAction{choiceLine: choiceLine}
@@ -701,6 +628,9 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 		return previewAction{}, true
 	case ui.InputPointerDown:
 		if ev.Button == 0 {
+			if ev.Y < previewBarHeight {
+				return previewAction{}, false
+			}
 			p.pointerDown = p.clickAction(ev.X, ev.Y)
 			return previewAction{}, true
 		}

@@ -1,0 +1,280 @@
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
+	"ktory-lab/motion"
+)
+
+func (a *lab) renderEditorBars(c *ui.Context, width float32, pal palette) float32 {
+	var bars float32
+	translation := a.doc.Editor.Mode == ktory.TranslationMode
+	translationTarget := 0.
+	if translation {
+		translationTarget = 42
+	}
+	if step(&a.chrome.translationHeight, translationTarget, a.frameDelta(), motion.Control, false,
+		c.Preferences().ReduceMotion || a.previousFrame.IsZero()) {
+		c.AnimationFrame()
+	}
+	if h := float32(a.chrome.translationHeight.Value); h > 0 {
+		ui.Box(c).Key("translation-bar").Width(width).Height(h).Shrink(0).Clip().Children(func() {
+			if translation {
+				a.renderTranslationBar(c, width, pal)
+			}
+		})
+		bars += h
+	}
+	noticeTarget := 0.
+	if a.files.notice != nil {
+		noticeTarget = 40
+	}
+	if step(&a.chrome.noticeHeight, noticeTarget, a.frameDelta(), motion.Control, false, c.Preferences().ReduceMotion) {
+		c.AnimationFrame()
+	}
+	if h := float32(a.chrome.noticeHeight.Value); h > 0 {
+		a.renderFileNotice(c, width, h, pal)
+		bars += h
+	}
+	if h := a.search.height(c, a.frameDelta()); h > 0 {
+		ui.Box(c).Width(width).Height(h).Shrink(0).Clip().Children(func() {
+			a.searchBar(c, width, pal)
+		})
+		bars += h
+	}
+	return bars
+}
+
+func (a *lab) renderFileNotice(c *ui.Context, width, height float32, pal palette) {
+	n := a.files.notice
+	barWidth := max(float32(0), width-32)
+	row := ui.Row(c).Size(barWidth, height).Shrink(0).Clip()
+	if n == nil {
+		return
+	}
+	fill := untranslatedColor(pal.dark).Alpha(.12)
+	if n.Error {
+		fill = errorInk(pal.dark).Alpha(.10)
+	}
+	row.Children(func() {
+		ui.Row(c).Size(barWidth, 32).Radius(8).Padding(0, 8).Gap(4).Background(fill).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, n.Text).FontSize(13).TextColor(pal.text).MinWidth(0).SingleLine().Grow(1)
+			for _, action := range n.Actions {
+				barButton(c, action.Label, pal, false, action.Run)
+			}
+			if n.Dismissible {
+				barButton(c, "×", pal, false, func() { a.files.notice = nil })
+			}
+		})
+	})
+}
+
+func barButton(c *ui.Context, label string, pal palette, primary bool, action func()) ui.Element {
+	b := ui.ButtonBase(c).Label(label).KeepFocus().Height(30).Padding(0, 8).Radius(8).Shrink(0).
+		Row().AlignItems(ui.Center).Justify(ui.Center)
+	color := pal.text
+	if primary {
+		color = pal.paper
+		b.Background(pal.text)
+	} else if b.Hovered() {
+		b.Background(pal.text.Alpha(.08))
+	}
+	b.OnClick(action)
+	b.Children(func() { ui.Text(c, label).FontSize(13).TextColor(color).SingleLine() })
+	return b
+}
+
+func (a *lab) renderToast(c *ui.Context, height float32, pal palette) {
+	toast := a.files.toast
+	if toast.Text == "" {
+		return
+	}
+	elapsed := max(time.Duration(0), a.now.Sub(toast.At))
+	const duration = 2900 * time.Millisecond
+	if elapsed >= duration {
+		return
+	}
+	opacity, slide := 1., 0.
+	if elapsed < motion.Control && !c.Preferences().ReduceMotion {
+		opacity = motion.EaseOut(elapsed, motion.Control)
+		slide = 6 * (1 - opacity)
+		c.AnimationFrame()
+	} else if elapsed >= duration-motion.Control {
+		opacity = 1 - motion.EaseOut(elapsed-(duration-motion.Control), motion.Control)
+		c.AnimationFrame()
+	} else {
+		c.After(duration - motion.Control - elapsed)
+	}
+	ui.Row(c).Absolute().Top(height - statusHeight - 12 - 30 + float32(slide)).Left(0).Width(a.editorWidth).
+		Height(30).Justify(ui.Center).Role(ui.RoleNone).Children(func() {
+		ui.Row(c).Height(30).MaxWidth(max(0, a.editorWidth-32)).Padding(0, 12).Radius(8).AlignItems(ui.Center).
+			Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).Opacity(float32(opacity)).Children(func() {
+			ui.Text(c, toast.Text).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0)
+		})
+	})
+}
+
+func (a *lab) renderFileConfirmation(c *ui.Context, width, height float32, pal palette) {
+	n := a.files.confirm
+	if n != nil {
+		a.chrome.dialog = n
+	}
+	target, period := 0., motion.Press
+	if n != nil {
+		target, period = 1, motion.Control
+	}
+	if step(&a.chrome.dialogMotion, target, a.frameDelta(), period, true, c.Preferences().ReduceMotion) {
+		c.AnimationFrame()
+	}
+	if a.chrome.dialog == nil || n == nil && a.chrome.dialogMotion.Value == 0 {
+		a.chrome.dialog = nil
+		return
+	}
+	model := a.chrome.dialog
+	alpha := float32(a.chrome.dialogMotion.Value)
+	veil := float32(.20)
+	if pal.dark {
+		veil = .30
+	}
+	ui.Overlay(c, func() {
+		ui.Box(c).Absolute().Left(0).Top(0).Size(width, height).Background(ui.RGBA(0, 0, 0, veil*alpha)).
+			Role(ui.RoleNone).KeepFocus().HandleInput(func(ev ui.InputEvent) bool { return true })
+		scale := .97 + .03*alpha
+		w := min(float32(360), width-20)
+		h := float32(138)
+		ui.Column(c).Key("file-confirmation").Absolute().Left((width-w)/2).Top((height-h)/2).Size(w, h).
+			Scale(scale, scale).Opacity(alpha).Radius(12).Background(popupFill(pal)).
+			Shadow(0, 2, 24, 0, ui.RGBA(0, 0, 0, .14)).Padding(16).Gap(8).
+			Focusable().AutoFocus().FocusRing(false).Label(model.Title).HandleInput(a.overlayKey).Children(func() {
+			ui.Text(c, model.Title).FontSize(15).TextColor(pal.text).MinWidth(0)
+			if model.Detail != "" {
+				ui.Text(c, model.Detail).FontSize(13).TextColor(pal.speaker).MinWidth(0)
+			}
+			ui.Box(c).Grow(1)
+			ui.Row(c).Height(30).Gap(6).Children(func() {
+				if model.Discard {
+					barButton(c, "不保存", pal, false, func() { a.answerFileConfirmation(fileDiscard) })
+				}
+				ui.Box(c).Grow(1)
+				barButton(c, "取消", pal, false, func() { a.answerFileConfirmation(fileCancel) })
+				barButton(c, model.Primary, pal, true, func() { a.answerFileConfirmation(fileProceed) })
+			})
+		})
+	})
+}
+
+func (a *lab) renderTranslationBar(c *ui.Context, width float32, pal palette) {
+	content := manuscriptWidth(width)
+	from, to := a.doc.Editor.TranslationLanguages()
+	progress, total := a.doc.Editor.TranslationProgress()
+	color := pal.speaker
+	ui.Box(c).Size(width, 42).Shrink(0).Children(func() {
+		ui.Row(c).Absolute().Left(manuscriptLeft(width, content)).Top(0).Size(content, 34).
+			Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "从").FontSize(13).TextColor(color)
+			a.translationDropdown(c, false, from, pal)
+			ui.Text(c, "译成").FontSize(13).TextColor(color)
+			a.translationDropdown(c, true, to, pal)
+			if to == "" {
+				return
+			}
+			ui.Box(c).Grow(1)
+			label := fmt.Sprintf("已译 %d / %d", progress, total)
+			if progress == total {
+				label = "全部译完"
+			} else if content < 400 {
+				label = fmt.Sprintf("%d/%d", progress, total)
+			}
+			ui.Text(c, label).FontSize(13).TextColor(color).SingleLine().MinWidth(0)
+			if content >= 400 {
+				button, hint := "下一处未译", "F8"
+				if content < 490 {
+					button, hint = "↓", "下一处未译  F8"
+				}
+				barButton(c, button, pal, false, func() { a.moveUntranslated(false) }).
+					Disabled(progress == total).Tooltip(hint)
+			}
+		})
+	})
+}
+
+func (a *lab) translationDropdown(c *ui.Context, target bool, locale string, pal palette) {
+	label, id := previewLanguageName(locale), "translate-from"
+	if label == "" {
+		label = "选择语言"
+	}
+	if target {
+		id = "translate-to"
+	}
+	b := ui.ButtonBase(c).Label(label).KeepFocus().Height(28).Padding(0, 10).Radius(8).Shrink(0).
+		Background(pal.text.Alpha(.05)).Row().AlignItems(ui.Center)
+	if b.Hovered() {
+		b.Background(pal.text.Alpha(.08))
+	}
+	b.Children(func() {
+		ui.Text(c, label+" ▾").FontSize(13).TextColor(pal.text).SingleLine()
+	})
+	if b.Clicked() {
+		a.openDropdown(id, b.Bounds(), a.translationMenu(id, target))
+	}
+}
+
+func (a *lab) translationMenu(id string, target bool) []menuItem {
+	e := a.doc.Editor
+	from, to := e.TranslationLanguages()
+	items := make([]menuItem, 0, len(e.Script.Languages)+len(commonPreviewLocales)+1)
+	seen := make(map[string]bool)
+	for _, code := range e.Script.Languages {
+		seen[code] = true
+		if !target || code != from {
+			items = append(items, a.translationMenuItem(id, target, code, from, to))
+		}
+	}
+	if target {
+		hasCommon := false
+		for _, code := range commonPreviewLocales {
+			if seen[code] {
+				continue
+			}
+			if !hasCommon && len(items) > 0 {
+				items = append(items, menuItem{separator: true})
+			}
+			hasCommon = true
+			items = append(items, a.translationMenuItem(id, true, code, from, to))
+		}
+	}
+	return items
+}
+
+func (a *lab) translationMenuItem(id string, target bool, code, from, to string) menuItem {
+	current := from
+	if target {
+		current = to
+	}
+	return menuItem{label: previewLanguageName(code), checked: current == code, keepOpen: true, radio: true, action: func() {
+		switch {
+		case target && code == from, !target && code == to:
+			from, to = to, from
+		case target:
+			to = code
+		default:
+			from = code
+		}
+		a.doc.Editor.SetTranslationLanguages(from, to)
+		from, to = a.doc.Editor.TranslationLanguages()
+		a.setTranslationPreview(true, from, to, a.now)
+		a.refreshDropdown(id, a.translationMenu(id, target))
+	}}
+}
+
+func (a *lab) moveUntranslated(backward bool) {
+	if a.doc.Editor.NextUntranslated(backward) {
+		a.paperRef.Focus()
+		a.paper.manual = time.Time{}
+		a.paper.verticalSet = false
+		a.paper.userAction(a.now, false)
+	}
+}

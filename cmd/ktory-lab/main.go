@@ -1,7 +1,10 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -12,30 +15,58 @@ import (
 )
 
 func main() {
-	var path string
-	switch len(os.Args) {
-	case 1:
-		path = defaultScriptPath()
-	case 2:
-		path = os.Args[1]
-	default:
-		fmt.Fprintln(os.Stderr, "用法：ktory-lab [剧本.ktr]")
-		os.Exit(2)
+	options, err := parseLaunchOptions(os.Args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "用法：ktory-lab [--theme=light|dark] [--snapshot] [剧本.ktr]")
+		if !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		return
 	}
 
-	doc, err := ktory.OpenDocument(path)
-	if err != nil {
-		log.Fatal(err)
+	location := ""
+	if !options.snapshot {
+		if dir, err := os.UserConfigDir(); err == nil {
+			location = filepath.Join(dir, "KtoryLab", "state-mygo.json")
+		}
 	}
+	state, err := loadFileState(location)
+	if err != nil {
+		log.Printf("没能读取上次的状态：%v", err)
+	}
+	doc, openError := startupDocument(options.path, state.LastPath, defaultScriptPath())
 	lab := newLab(doc)
+	lab.applyFileState(state, location, options.theme)
 	mygo.App.SetName("Ktory")
+	mygo.App.SetMenu(nil)
+	mygo.Theme.SetSource(lab.appearance)
+	windowStateKey := ""
+	if location != "" {
+		mygo.App.SetWindowStateStore(&lab.files)
+		windowStateKey = "main"
+	}
 	mygo.App.OnReady(func() {
 		lab.window = mygo.NewWindow(mygo.WindowOptions{
-			Title: lab.title(), Width: 1080, Height: 820,
-			MinWidth: 420, MinHeight: 300, UseContentSize: true,
-			Content: ui.View(lab.view),
+			Title: lab.title(), Width: 1120, Height: 820,
+			MinWidth: 760, MinHeight: 520, UseContentSize: true,
+			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 32, TrafficLightPosition: &mygo.Point{X: 14, Y: 14},
+			StateKey: windowStateKey,
+			Content:  ui.View(lab.view),
 		})
+		lab.window.SetWindowButtonsTheme(lab.appearance)
+		lab.files.close = lab.window.Destroy
+		lab.window.OnClose(func(event *mygo.CloseEvent) {
+			if !lab.requestFileClose() {
+				event.PreventDefault()
+			}
+		})
+		lab.window.OnFocus(lab.checkExternalFile)
+		lab.window.OnFileDrop(func(event *mygo.FileDropEvent) { lab.requestFileDrop(event.Paths) })
 		lab.window.OnClosed(lab.closePreview)
+		if openError != nil {
+			lab.showFileToast(openErrorMessage(openError))
+		}
 	})
 	mygo.App.OnWindowAllClosed(mygo.App.Quit)
 	err = mygo.App.Run()
@@ -43,6 +74,54 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+type launchOptions struct {
+	path     string
+	theme    mygo.ThemeSource
+	snapshot bool
+}
+
+func parseLaunchOptions(args []string) (launchOptions, error) {
+	var options launchOptions
+	var theme string
+	flags := flag.NewFlagSet("ktory-lab", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.BoolVar(&options.snapshot, "snapshot", false, "")
+	flags.StringVar(&theme, "theme", "", "")
+	if err := flags.Parse(args); err != nil {
+		return options, err
+	}
+	if flags.NArg() > 1 {
+		return options, errors.New("只能打开一个剧本")
+	}
+	options.path = flags.Arg(0)
+	options.theme = mygo.ThemeSource(theme)
+	if options.theme != "" && options.theme != mygo.ThemeLight && options.theme != mygo.ThemeDark {
+		return options, errors.New("外观只接受 light 或 dark")
+	}
+	return options, nil
+}
+
+func startupDocument(requested, recent, sample string) (*ktory.Document, error) {
+	var explicitError error
+	if requested != "" {
+		if doc, err := ktory.OpenDocument(requested); err == nil {
+			return doc, nil
+		} else {
+			explicitError = err
+		}
+	} else if recent != "" {
+		if doc, err := ktory.OpenDocument(recent); err == nil {
+			return doc, nil
+		}
+	}
+	if doc, err := ktory.OpenDocument(sample); err == nil {
+		return doc, explicitError
+	} else if explicitError == nil {
+		explicitError = err
+	}
+	return ktory.NewDocument(), explicitError
 }
 
 func defaultScriptPath() string {

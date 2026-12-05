@@ -24,6 +24,11 @@ const (
 	Jump
 	Section
 	Attachment
+	Call
+	Return
+	EndJump
+	Break
+	RawContinuation
 )
 
 type TagCategory uint8
@@ -53,15 +58,24 @@ type Line struct {
 	Section            string
 	SectionStart       int // Declaration line index, or -1 for root and skipped lines.
 	Tags               []Tag
+	Multiline          bool
 }
 
 func (line Line) IsBeat() bool {
 	return line.Kind == Dialogue || line.Kind == Narration
 }
 
+func (line Line) IsTransfer() bool {
+	switch line.Kind {
+	case Jump, Call, Return, EndJump, Break:
+		return true
+	}
+	return false
+}
+
 func (line Line) HiddenInWriting() bool {
 	switch line.Kind {
-	case Header, SpeakerDeclaration, Translation, Command, OptionTranslation, Attachment:
+	case Header, SpeakerDeclaration, Translation, Command, OptionTranslation, Attachment, RawContinuation:
 		return true
 	}
 	return false
@@ -73,15 +87,24 @@ type Speaker struct {
 }
 
 type Script struct {
-	Lines     []Line
-	Speakers  []Speaker
-	Language  string
-	WordCount int // Non-space Unicode characters in dialogue, narration, and option text.
+	Lines              []Line
+	Speakers           []Speaker
+	Language           string
+	Languages          []string // Default language first, then the order of first occurrence.
+	HasDefaultLanguage bool
+	WordCount          int // Non-space Unicode characters in dialogue, narration, and option text.
 }
 
 func (script Script) DisplayName(id string) string {
+	return script.displayName(id, script.Language)
+}
+
+func (script Script) displayName(id, language string) string {
 	for _, speaker := range script.Speakers {
 		if speaker.ID == id {
+			if name := speaker.Names[strings.ToLower(language)]; name != "" {
+				return name
+			}
 			if name := speaker.Names[strings.ToLower(script.Language)]; name != "" {
 				return name
 			}
@@ -99,6 +122,8 @@ func Parse(text string) Script {
 	lastBeat, attachmentOwner := -1, -1
 	var options []int
 	section := -1
+	fence, fenceLine := 0, -1
+	var languages []string
 	for start := 0; ; {
 		end, next := len(text), len(text)
 		breakAt := strings.IndexAny(text[start:], "\r\n")
@@ -113,12 +138,20 @@ func Parse(text string) Script {
 		line := classifyLine(text, start, end, next)
 		content := text[line.ContentStart:line.End]
 		index := len(script.Lines)
+		if fence != 0 {
+			line.Kind, line.Owner, line.Tags, line.Language = RawContinuation, fenceLine, nil, ""
+			line.BodyStart, line.BodyEnd = line.ContentStart, line.End
+			fence, _ = rawFence(text[start:end], fence)
+		} else if line.IsBeat() || line.Kind == Translation || line.Kind == Option || line.Kind == OptionTranslation {
+			fence, line.Multiline = rawFence(text[line.BodyStart:line.BodyEnd], 0)
+			fenceLine = index
+		}
 		scopeLine := !skippedSectionLine(line, content)
 		if scopeLine && section >= 0 && line.Indent <= script.Lines[section].Indent {
 			section = -1
 		}
 
-		if line.Kind != Blank {
+		if scopeLine {
 			for len(options) > 0 {
 				parent := script.Lines[options[len(options)-1]]
 				if line.Indent > parent.Indent || line.Kind == OptionTranslation && line.Indent == parent.Indent {
@@ -133,10 +166,15 @@ func Parse(text string) Script {
 		case Header:
 			if language, ok := strings.CutPrefix(content, "@defaultLang:"); ok && strings.TrimSpace(language) != "" {
 				script.Language = strings.TrimSpace(language)
+				script.HasDefaultLanguage = true
 			}
 		case SpeakerDeclaration:
 			speaker := parseSpeaker(text, line)
 			if speaker.ID != "" {
+				_, _, parts := speakerParts(text, line)
+				for _, part := range parts {
+					languages = addLanguage(languages, part.language)
+				}
 				if existing, ok := speakerIndices[speaker.ID]; ok {
 					for language, name := range speaker.Names {
 						script.Speakers[existing].Names[language] = name
@@ -152,6 +190,12 @@ func Parse(text string) Script {
 		case Option:
 			line.Depth++
 			options = append(options, index)
+			labels, _ := inlineOptionLabels(text, line)
+			for _, label := range labels {
+				if label.language != "" {
+					languages = addLanguage(languages, label.language)
+				}
+			}
 		case OptionTranslation:
 			if len(options) > 0 {
 				line.Owner = options[len(options)-1]
@@ -171,6 +215,9 @@ func Parse(text string) Script {
 			} else {
 				line.Kind, line.Tags = Unknown, nil
 			}
+		}
+		if line.Language != "" {
+			languages = addLanguage(languages, line.Language)
 		}
 
 		switch {
@@ -203,6 +250,10 @@ func Parse(text string) Script {
 		}
 		start = next
 	}
+	script.Languages = []string{script.Language}
+	for _, language := range languages {
+		script.Languages = addLanguage(script.Languages, language)
+	}
 	return script
 }
 
@@ -234,9 +285,22 @@ func classifyLine(text string, start, end, next int) Line {
 				Start: line.BodyStart, End: line.BodyStart + len(name), Name: name, Category: tagCategory(name),
 			}}
 		}
-	case strings.HasPrefix(content, "->"), strings.HasPrefix(content, "=>"):
+	case strings.HasPrefix(content, "=>"):
+		line.Kind = Call
+		line.BodyStart = skipSpace(text, line.ContentStart+2, end)
+		line.BodyEnd = trimSpaceEnd(text, line.BodyStart, end)
+	case strings.HasPrefix(content, "->"):
 		line.Kind = Jump
 		line.BodyStart = skipSpace(text, line.ContentStart+2, end)
+		line.BodyEnd = trimSpaceEnd(text, line.BodyStart, end)
+		switch strings.ToLower(text[line.BodyStart:line.BodyEnd]) {
+		case "return":
+			line.Kind = Return
+		case "end":
+			line.Kind = EndJump
+		case "break":
+			line.Kind = Break
+		}
 	case strings.HasPrefix(content, "==="):
 		trimmed := strings.TrimRightFunc(content, unicode.IsSpace)
 		if len(trimmed) >= 6 && strings.HasSuffix(trimmed, "===") {
@@ -247,13 +311,14 @@ func classifyLine(text string, start, end, next int) Line {
 	case strings.HasPrefix(content, "*"), strings.HasPrefix(content, "+"):
 		line.Kind = Option
 		afterMarker := line.ContentStart + 1
-		line.BodyEnd, line.Tags = trailingTags(text, afterMarker, end)
+		line.BodyEnd, line.Tags = trailingTags(text, afterMarker, scriptSyntaxEnd(text, afterMarker, end))
 		line.BodyStart = skipSpace(text, afterMarker, line.BodyEnd)
-		if language, bodyStart, bodyEnd, ok := optionText(text, line.BodyStart, line.BodyEnd); ok {
-			line.Language, line.BodyStart, line.BodyEnd = language, bodyStart, bodyEnd
+		if labels, _ := inlineOptionLabels(text, line); len(labels) != 0 {
+			first := labels[0]
+			line.Language, line.BodyStart, line.BodyEnd = first.language, first.start, first.end
 		}
 	case strings.HasPrefix(content, "[@"):
-		if language, bodyStart, bodyEnd, ok := optionText(text, line.ContentStart, end); ok {
+		if language, bodyStart, bodyEnd, ok := optionText(text, line.ContentStart, scriptSyntaxEnd(text, line.ContentStart, end)); ok {
 			line.Kind = OptionTranslation
 			line.Language, line.BodyStart, line.BodyEnd = language, bodyStart, bodyEnd
 		}
@@ -272,10 +337,11 @@ func classifyLine(text string, start, end, next int) Line {
 		afterColon := line.ContentStart + colon + colonSize
 		switch {
 		case strings.HasPrefix(prefix, "@"):
-			if validLanguage(prefix[1:]) {
+			if language := strings.TrimSpace(prefix[1:]); validLanguage(language) {
 				line.Kind = Translation
-				line.Language = prefix[1:]
-				line.BodyStart = skipSpace(text, afterColon, end)
+				line.Language = language
+				line.BodyEnd, line.Tags = trailingTags(text, afterColon, scriptSyntaxEnd(text, afterColon, end))
+				line.BodyStart = skipSpace(text, afterColon, line.BodyEnd)
 			}
 		case strings.ContainsFunc(prefix, unicode.IsSpace):
 			// An identifier ends at the first colon and has no whitespace.
@@ -292,7 +358,7 @@ func classifyLine(text string, start, end, next int) Line {
 }
 
 func skippedSectionLine(line Line, content string) bool {
-	return line.Kind == Blank || strings.HasPrefix(content, "//")
+	return line.Kind == Blank || line.Kind == RawContinuation || strings.HasPrefix(content, "//")
 }
 
 func indentColumns(indent string) int {
@@ -311,19 +377,13 @@ func indentColumns(indent string) int {
 }
 
 func parseSpeaker(text string, line Line) Speaker {
-	content := text[line.ContentStart+len("@speaker") : line.End]
-	id, declarations, ok := strings.Cut(content, ":")
-	id = strings.TrimSpace(id)
-	if !ok || id == "" || strings.ContainsFunc(id, unicode.IsSpace) {
+	id, _, parts := speakerParts(text, line)
+	if id == "" {
 		return Speaker{}
 	}
 	speaker := Speaker{ID: id, Names: make(map[string]string)}
-	for _, declaration := range strings.Split(declarations, "|") {
-		language, name, ok := strings.Cut(declaration, "=")
-		if ok {
-			language = strings.ToLower(strings.TrimSpace(language))
-			speaker.Names[language] = strings.TrimSpace(name)
-		}
+	for _, part := range parts {
+		speaker.Names[strings.ToLower(part.language)] = text[part.valueStart:part.valueEnd]
 	}
 	return speaker
 }
@@ -353,26 +413,6 @@ func validLanguage(language string) bool {
 		}
 	}
 	return true
-}
-
-func optionText(text string, start, end int) (lang string, bodyStart, bodyEnd int, ok bool) {
-	content := text[start:end]
-	if !strings.HasPrefix(content, "[@") {
-		return
-	}
-	colon := strings.IndexByte(content, ':')
-	if colon < 0 || !validLanguage(content[2:colon]) {
-		return
-	}
-	quote := skipSpace(text, start+colon+1, end)
-	if quote == end || text[quote] != '"' {
-		return
-	}
-	afterQuote := quotedEnd(text, quote, end)
-	if afterQuote == -1 || strings.TrimSpace(text[afterQuote:end]) != "]" {
-		return
-	}
-	return content[2:colon], quote + 1, afterQuote - 1, true
 }
 
 func trailingTags(text string, start, end int) (int, []Tag) {

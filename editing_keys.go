@@ -13,6 +13,9 @@ func (e *Editor) Handle(input KeyInput) bool {
 	if input.Composing {
 		return false
 	}
+	if e.Mode == TranslationMode && e.handleTranslationKey(input) {
+		return true
+	}
 	if input.Key == Escape && e.Candidate >= 0 {
 		e.closeCandidates()
 		return true

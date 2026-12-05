@@ -58,15 +58,23 @@ type Editor struct {
 	typing     typingRun
 	past       []editorState
 	future     []editorState
+
+	translationFrom, translationTo               string
+	translationDefaultFrom, translationDefaultTo string
+	translationSlots                             map[int]translationSlot
+	translationEmpty                             int
+	translationSpaces                            string
 }
 
 type editorState struct {
-	text       string
-	ids        []int
-	separators map[int]int
-	cursor     Position
-	anchor     Position
-	emptyBeat  int
+	text             string
+	ids              []int
+	separators       map[int]int
+	cursor           Position
+	anchor           Position
+	emptyBeat        int
+	mode             Mode
+	translationEmpty int
 }
 
 type typingRun struct {
@@ -87,17 +95,32 @@ type sourceEdit struct {
 }
 
 func NewEditor(text string) *Editor {
-	e := &Editor{Text: text, Candidate: -1, separators: make(map[int]int), blockIndex: make(map[int]int)}
+	e := &Editor{Text: text, Candidate: -1, separators: make(map[int]int), blockIndex: make(map[int]int),
+		translationSlots: make(map[int]translationSlot)}
 	e.reparse(nil)
+	if e.prepareEmptyDraft() {
+		return e
+	}
 	if first := e.firstBody(); first.Block != 0 {
 		e.Cursor, e.Anchor = first, first
 	}
 	return e
 }
 
+func (e *Editor) prepareEmptyDraft() bool {
+	if e.Mode != Writing || e.Text != "" {
+		return false
+	}
+	e.makeDraft(len(e.Script.Lines), "", 0, -1)
+	return true
+}
+
 func (e *Editor) firstBody() Position {
 	for _, position := range e.slots {
 		if position.Field == BodyField || position.Field == OptionField || position.Field == RawField {
+			return position
+		}
+		if position.Field == TranslationField && e.Blocks[e.blockIndex[position.Block]].Kind != SpeakerDeclaration {
 			return position
 		}
 	}
@@ -214,6 +237,12 @@ func (e *Editor) normalize(p Position) Position {
 func (e *Editor) SetCursor(p Position, extend bool) {
 	p = e.normalize(p)
 	old := e.Cursor
+	if e.Mode == TranslationMode {
+		e.translationSpaces = ""
+		if p.Block != old.Block {
+			e.finishTranslation()
+		}
+	}
 	if old.Field == SpeakerField && (p.Field != SpeakerField || p.Block != old.Block) {
 		e.finishSpeaker("")
 	}
@@ -234,21 +263,61 @@ func (e *Editor) place(p Position, extend bool) {
 	e.project()
 }
 
-// SetMode changes the projection without cleaning up or modifying source text.
+// SetMode changes the projection, committing any pending translation cleanup.
 func (e *Editor) SetMode(mode Mode) {
 	if mode == e.Mode {
 		return
+	}
+	oldMode := e.Mode
+	if oldMode == TranslationMode {
+		e.finishTranslation()
+		e.translationDefaultFrom, e.translationDefaultTo = "", ""
 	}
 	oldBlock, _ := e.block(e.Cursor.Block)
 	oldField := e.Cursor.Field
 	oldCell, _ := oldBlock.Cell(oldField)
 	source := oldCell.Start + e.Cursor.Offset
 	e.Mode = mode
+	if mode == TranslationMode {
+		e.translationDefaultFrom, e.translationDefaultTo = e.TranslationLanguages()
+	}
 	e.draft, e.emptyBeat = nil, 0
 	e.typing, e.SpeakerTyping = typingRun{}, false
 	e.closeCandidates()
 	e.project()
+	if e.prepareEmptyDraft() {
+		return
+	}
 
+	if mode == TranslationMode {
+		id := oldBlock.ID
+		owner := oldBlock.Line.Owner
+		for owner >= 0 && owner < len(e.ids) && oldBlock.ID != 0 {
+			if _, ok := e.block(id); ok {
+				break
+			}
+			id = e.ids[owner]
+			owner = e.Script.Lines[owner].Owner
+		}
+		if block, ok := e.block(id); ok {
+			if p := translationPosition(block); p.Block != 0 {
+				e.place(p, false)
+				return
+			}
+		}
+		e.place(e.nearest(oldBlock.LineIndex), false)
+		return
+	}
+	if oldMode == TranslationMode {
+		if block, ok := e.block(oldBlock.ID); ok {
+			for _, field := range []Field{BodyField, OptionField, RawField, StopField} {
+				if _, exists := block.Cell(field); exists {
+					e.place(Position{Block: block.ID, Field: field}, false)
+					return
+				}
+			}
+		}
+	}
 	if cell, ok := e.positionCell(e.Cursor); ok {
 		e.place(Position{Block: e.Cursor.Block, Field: oldField, Offset: source - cell.Start}, false)
 		return
@@ -307,7 +376,7 @@ func (e *Editor) state() editorState {
 	if e.draft != nil && e.draft.id == cursor.Block {
 		cursor, anchor = e.draftUndoTarget(), e.draftUndoTarget()
 	}
-	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat}
+	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty}
 }
 
 func (e *Editor) record(key Key, at time.Time, group bool) {
@@ -326,11 +395,15 @@ func (e *Editor) record(key Key, at time.Time, group bool) {
 func (e *Editor) restore(state editorState) {
 	e.Text, e.ids, e.separators = state.text, state.ids, maps.Clone(state.separators)
 	e.Cursor, e.Anchor, e.emptyBeat = state.cursor, state.anchor, state.emptyBeat
+	e.translationEmpty, e.translationSpaces = state.translationEmpty, ""
 	e.draft, e.typing, e.SpeakerTyping = nil, typingRun{}, false
 	e.closeCandidates()
 	e.Script = Parse(e.Text)
 	e.structure = buildStructure(e.Text, e.Script)
 	e.project()
+	if e.prepareEmptyDraft() {
+		return
+	}
 	e.Cursor, e.Anchor = e.normalize(e.Cursor), e.normalize(e.Anchor)
 }
 
@@ -339,6 +412,9 @@ func (e *Editor) Undo() bool {
 		return false
 	}
 	i := len(e.past) - 1
+	if (e.past[i].mode == TranslationMode) != (e.Mode == TranslationMode) {
+		return false
+	}
 	e.future = append(e.future, e.state())
 	state := e.past[i]
 	e.past = e.past[:i]
@@ -351,6 +427,9 @@ func (e *Editor) Redo() bool {
 		return false
 	}
 	i := len(e.future) - 1
+	if (e.future[i].mode == TranslationMode) != (e.Mode == TranslationMode) {
+		return false
+	}
 	e.past = append(e.past, e.state())
 	state := e.future[i]
 	e.future = e.future[:i]
@@ -567,6 +646,9 @@ func (e *Editor) Copy() string {
 		return ""
 	}
 	a, b := e.orderedSelection()
+	if e.Mode == TranslationMode {
+		return e.copyTranslations(a, b)
+	}
 	head, first := e.positionCell(a)
 	tail, last := e.positionCell(b)
 	if !first || !last {
@@ -614,6 +696,9 @@ func (e *Editor) eraseSelection() bool {
 func (e *Editor) eraseSelectionKeepingStart(keepStart bool) bool {
 	if e.Anchor == e.Cursor {
 		return false
+	}
+	if e.Mode == TranslationMode {
+		return e.eraseTranslations(keepStart)
 	}
 	start, end := e.orderedSelection()
 	first, last := e.slotIndex(start), e.slotIndex(end)
@@ -787,6 +872,10 @@ func (e *Editor) insertText(text string, at time.Time, paste bool) {
 	if text == "" {
 		return
 	}
+	if e.Mode == TranslationMode {
+		e.insertTranslation(text, at, paste)
+		return
+	}
 	if e.Cursor.Block == 0 && len(e.slots) == 0 && e.Mode == Writing {
 		e.makeDraft(len(e.Script.Lines), "", 0, -1)
 	}
@@ -856,7 +945,7 @@ func sourcePaste(text string) bool {
 	}
 	line := classifyLine(text, 0, len(text), len(text))
 	switch line.Kind {
-	case Header, SpeakerDeclaration, Translation, Command, Option, OptionTranslation, Jump, Section:
+	case Header, SpeakerDeclaration, Translation, Command, Option, OptionTranslation, Jump, Call, Return, EndJump, Break, Section:
 		return true
 	case Attachment:
 		return len(line.Tags) > 0
@@ -871,6 +960,13 @@ func (e *Editor) validBodyEdit(block Block, start, end int, value string) bool {
 	oldTags := line.Tags
 	if !next.IsBeat() || len(next.Tags) != len(oldTags) {
 		return false
+	}
+	if e.Mode == Writing {
+		oldOpen, oldFound := rawFence(e.Text[line.BodyStart:line.BodyEnd], 0)
+		newOpen, newFound := rawFence(raw[next.BodyStart:next.BodyEnd], 0)
+		if oldOpen != newOpen || oldFound != newFound {
+			return false
+		}
 	}
 	if len(oldTags) == 0 {
 		return true

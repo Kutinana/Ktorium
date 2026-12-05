@@ -5,6 +5,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/go-text/typesetting/segmenter"
 	ktory "ktory-lab"
@@ -17,19 +18,63 @@ func (a *lab) observeInput(ev ui.InputEvent) {
 }
 
 func (a *lab) windowShortcuts(c *ui.Context, mods ui.Modifiers) {
-	c.OnWindowShortcut(mods, ui.KeyS, func() {
-		a.saveError = ""
-		if err := a.doc.Save(); err != nil {
-			a.saveError = "保存失败 · " + err.Error()
+	bind := func(mods ui.Modifiers, key ui.Key, action func()) {
+		c.OnWindowShortcut(mods, key, func() {
+			if a.client.marked == nil && !a.search.marked && a.files.confirm == nil && !a.files.selecting {
+				if key != ui.KeyComma {
+					a.menu.open = false
+				}
+				action()
+			}
+		})
+	}
+	bind(mods, ui.KeyN, a.requestNew)
+	bind(mods, ui.KeyO, a.requestOpen)
+	bind(mods, ui.KeyS, a.saveFile)
+	bind(mods|ui.Shift, ui.KeyS, a.saveAs)
+	bind(mods, ui.KeyF, a.openSearch)
+	bind(mods, ui.Key1, func() { a.setMode(ktory.Writing) })
+	bind(mods, ui.Key2, func() { a.setMode(ktory.Performance) })
+	bind(mods, ui.Key3, func() { a.setMode(ktory.TranslationMode) })
+	bind(mods, ui.KeyBackslash, a.togglePreview)
+	bind(mods, ui.KeyJ, func() { a.jumpToPreview(a.now) })
+	bind(mods, ui.KeyT, a.toggleTypewriter)
+	bind(mods|ui.Shift, ui.KeyF, func() { a.focus = !a.focus })
+	bind(mods, ui.KeyEqual, func() { a.setZoom(a.zoomPercent + 10) })
+	bind(mods|ui.Shift, ui.KeyEqual, func() { a.setZoom(a.zoomPercent + 10) })
+	bind(mods, ui.KeyMinus, func() { a.setZoom(a.zoomPercent - 10) })
+	bind(mods, ui.Key0, func() { a.setZoom(100) })
+	bind(mods, ui.KeyComma, func() { a.toggleChromeMenu(3) })
+	if mods == ui.Super {
+		bind(mods, ui.KeyQ, mygo.App.Quit)
+		bind(mods, ui.KeyW, func() {
+			if a.window != nil {
+				a.window.Close()
+			}
+		})
+	}
+}
+
+func (a *lab) overlayKey(ev ui.InputEvent) bool {
+	if ev.Kind != ui.InputKeyDown {
+		return false
+	}
+	if a.files.confirm != nil {
+		switch ev.Key {
+		case ui.KeyEnter:
+			a.answerFileConfirmation(fileProceed)
+		case ui.KeyEscape:
+			a.answerFileConfirmation(fileCancel)
 		}
-	})
-	c.OnWindowShortcut(mods, ui.Key1, func() { a.setMode(ktory.Writing) })
-	c.OnWindowShortcut(mods, ui.Key2, func() { a.setMode(ktory.Performance) })
-	c.OnWindowShortcut(mods, ui.KeyBackslash, func() { a.previewClosed = !a.previewClosed })
-	c.OnWindowShortcut(mods, ui.KeyJ, func() { a.jumpToPreview(c.Now()) })
+		return true
+	}
+	return false
 }
 
 func (a *lab) previewInput(ev ui.InputEvent) bool {
+	if a.overlayKey(ev) || a.menuShortcut(ev) || a.searchKey(ev) {
+		return true
+	}
 	if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape && ev.Mods == 0 {
 		a.paperRef.Focus()
 		return true
@@ -67,6 +112,9 @@ func (a *lab) dividerInput(ev ui.InputEvent) bool {
 }
 
 func (a *lab) input(ev ui.InputEvent) bool {
+	if a.overlayKey(ev) || a.menuShortcut(ev) || a.searchKey(ev) {
+		return true
+	}
 	e := a.doc.Editor
 	switch ev.Kind {
 	case ui.InputScroll:
@@ -90,6 +138,11 @@ func (a *lab) input(ev ui.InputEvent) bool {
 			return true
 		}
 		if pos, ok := a.paper.hit(ev.X, ev.Y); ok {
+			if pos.Field == multilineHintField {
+				a.setMode(ktory.Performance)
+				a.goToSourceLine(a.paper.byID[pos.Block].lineIndex)
+				return true
+			}
 			a.paper.verticalSet = false
 			a.dragging = true
 			e.SetCursor(pos, ev.Mods&ui.Shift != 0)
@@ -187,18 +240,11 @@ func (a *lab) key(ev ui.InputEvent) bool {
 	switch mods {
 	case ui.Ctrl | ui.Shift:
 		switch ev.Key {
-		case ui.KeyF:
-			a.focus = !a.focus
-			return true
 		case ui.KeyZ:
 			return a.command("redo", ev.Time)
 		}
 	case ui.Ctrl:
 		switch ev.Key {
-		case ui.KeyT:
-			a.typewriter = !a.typewriter
-			a.paper.userAction(ev.Time, false)
-			return true
 		case ui.KeyZ:
 			return a.command("undo", ev.Time)
 		case ui.KeyY:
@@ -221,6 +267,12 @@ func (a *lab) key(ev ui.InputEvent) bool {
 		return false
 	}
 	switch ev.Key {
+	case ui.KeyF8:
+		if e.Mode == ktory.TranslationMode && (mods == 0 || mods == ui.Shift) {
+			a.moveUntranslated(mods == ui.Shift)
+			return true
+		}
+		return false
 	case ui.KeyEnter:
 		input.Key = ktory.Enter
 	case ui.KeyTab:

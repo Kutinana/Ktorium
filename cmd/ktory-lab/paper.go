@@ -22,6 +22,7 @@ type paperRow struct {
 	swap, widthSpring motion.Spring
 	oldName           *paperText
 	nameSwap          motion.Spring
+	untranslated      motion.Spring
 }
 
 func (r *paperRow) shiftX() float32 { return float32(r.slide.Value) }
@@ -36,7 +37,9 @@ type paperLayoutKey struct {
 	block, count                        int
 	cell                                ktory.Field
 	typing, dark                        bool
-	width, left                         float32
+	width, left, zoom                   float32
+	from, to                            string
+	searchVersion                       int
 	draftLine, draftDepth, draftSection int
 }
 
@@ -50,8 +53,13 @@ type paper struct {
 	sectionRules                               map[int]*sectionRule
 	previewMarker                              paperPreviewMarker
 	layoutKey                                  paperLayoutKey
+	zoom                                       float32
+	search                                     *searchState
+	speakersFirst, speakersLast                *paperRow
 	ready                                      bool
 	left, width, viewportWidth, viewportHeight float32
+	viewportTop, previousTop                   float32
+	topMoving                                  bool
 	limit                                      float64
 	lastFrame                                  time.Time
 	reduced, focused, focusMode, typewriter    bool
@@ -73,6 +81,7 @@ type paper struct {
 	affinityPos                ktory.Position
 	affinity                   ui.TextAffinity
 	lastAction, enteredSpeaker time.Time
+	lastTyping                 time.Time
 	placeholder                motion.Spring
 	placeholderText            paperText
 
@@ -104,6 +113,7 @@ func (p *paper) userAction(at time.Time, typing bool) {
 	p.reveal = true
 	p.pin = false
 	if typing {
+		p.lastTyping = at
 		p.manualTyping = true
 	}
 }
@@ -157,20 +167,25 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	p.focused = focused
 	p.viewportWidth, p.viewportHeight = width, height
 	p.width = manuscriptWidth(width)
-	p.left = (width - p.width) / 2
+	p.left = manuscriptLeft(width, p.width)
 	if p.layouts == nil {
 		p.layouts = make(map[textSpec]shapedText)
 	}
 	dark := c.Theme().Dark
+	from, to := e.TranslationLanguages()
 	key := paperLayoutKey{source: e.Text, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
-		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left}
+		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left, zoom: p.zoom,
+		from: from, to: to, searchVersion: p.search.version()}
 	if block, ok := e.CursorBlock(); ok && block.Draft {
 		key.draftLine, key.draftDepth, key.draftSection = block.LineIndex, block.Depth, block.Line.SectionStart
 	}
 	modeChanged := p.ready && key.mode != p.layoutKey.mode
-	if modeChanged {
+	zoomChanged := p.ready && key.zoom != p.layoutKey.zoom
+	if modeChanged || zoomChanged {
 		if r, ok := p.caret(p.lastCursor); ok {
-			p.pin, p.pinY = true, r.Y+r.H/2
+			p.pin, p.pinY = true, p.previousTop+r.Y+r.H/2
+			p.wheel.Reset()
+			p.edge.Snap(0)
 		}
 	}
 	if !p.ready || p.layoutKey != key {
@@ -221,8 +236,8 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	}
 
 	if haveCaret && p.pin {
-		p.viewport.Snap(min(p.limit, max(0, float64(caretY-p.pinY))))
-		p.pin = structural
+		p.viewport.Snap(min(p.limit, max(0, float64(p.viewportTop+caretY-p.pinY))))
+		p.pin = structural || p.topMoving
 	} else if haveCaret && (cursorChanged || p.reveal || lineMid != p.lastCaretY || !p.ready) && !p.dragging {
 		allowed := p.manual.IsZero() || p.manualTyping && !now.Before(p.manual.Add(motion.ManualGrace))
 		if allowed || !typewriter && p.reveal {
@@ -259,6 +274,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	moving = p.updateSelection(e, now, dt) || moving
 	moving = p.updatePopup(e, now, dt) || moving
 	p.lastCursor, p.lastAnchor = e.Cursor, e.Anchor
+	p.previousTop = p.viewportTop
 	p.ready = true
 	if moving {
 		c.AnimationFrame()
@@ -288,18 +304,25 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 	list := make([]*paperRow, 0, len(blocks))
 	layouts := make([]paperRowLayout, len(blocks))
 	beatOwners := make(map[int]float32)
+	_, target := e.TranslationLanguages()
 	for i, block := range blocks {
 		layouts[i] = p.block(e, block, owners, sectionIndent[block.Line.SectionStart])
 		if block.Line.IsBeat() || block.Draft {
 			beatOwners[block.ID] = layouts[i].spacing
 		}
 	}
+	if e.Mode == ktory.TranslationMode {
+		p.prepareTranslationLayouts(layouts)
+		if target == "" {
+			layouts = append([]paperRowLayout{p.translationIntro()}, layouts...)
+		}
+	}
 	for order, next := range layouts {
 		switch {
 		case next.choice == ktory.ChoiceStart && order > 0:
-			next.choiceOutside = choiceMargin + layouts[order-1].spacing
+			next.choiceOutside = p.s(choiceMargin) + layouts[order-1].spacing
 		case next.choice == ktory.ChoiceEnd && order+1 < len(layouts):
-			next.choiceOutside = choiceMargin + layouts[order+1].spacing
+			next.choiceOutside = p.s(choiceMargin) + layouts[order+1].spacing
 		}
 		next.height += next.choiceOutside
 		if order+1 < len(layouts) {
@@ -381,6 +404,17 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 		}
 	}
 	p.rows, p.byID = rows, fresh
+	p.speakersFirst, p.speakersLast = nil, nil
+	if e.Mode == ktory.TranslationMode {
+		for _, row := range list {
+			if row.kind == ktory.SpeakerDeclaration {
+				if p.speakersFirst == nil {
+					p.speakersFirst = row
+				}
+				p.speakersLast = row
+			}
+		}
+	}
 	ends := make(map[int]*paperRow)
 	for _, row := range rows {
 		if row.choice == ktory.ChoiceEnd {
@@ -425,6 +459,11 @@ func (p *paper) placeRows(e *ktory.Editor, focus, typewriter bool, dt time.Durat
 		structural = step(&row.heightSpring, height, dt, motion.Layout, false, p.reduced) || structural
 		moving = step(&row.slide, 0, dt, motion.Layout, false, p.reduced) || moving
 		moving = step(&row.opacity, opacity, dt, period, true, p.reduced) || moving
+		untranslated := 0.
+		if row.missing {
+			untranslated = 1
+		}
+		moving = step(&row.untranslated, untranslated, dt, motion.Control, true, p.reduced || !p.ready) || moving
 		if row.exiting && row.heightSpring.Value == 0 && row.opacity.Value == 0 {
 			continue
 		}
@@ -637,7 +676,7 @@ func (p *paper) hit(x, y float32) (ktory.Position, bool) {
 	var closest *paperRow
 	distance := float32(math.Inf(1))
 	for _, row := range p.rows {
-		if row.rule || row.exiting {
+		if row.rule || row.exiting || row.id == translationIntroID {
 			continue
 		}
 		if y >= row.y && y < row.y+float32(row.heightSpring.Value) {
@@ -660,6 +699,12 @@ func abs(n float32) float32 {
 
 func (p *paper) hitRow(r *paperRow, point ui.Point) (ktory.Position, bool) {
 	point.X -= r.shiftX()
+	for _, text := range r.texts {
+		if text.field == multilineHintField && point.X >= text.x && point.X < text.x+text.width &&
+			point.Y >= text.y && point.Y < text.y+text.height {
+			return ktory.Position{Block: r.id, Field: multilineHintField}, true
+		}
+	}
 	if r.stop {
 		return ktory.Position{Block: r.id, Field: ktory.StopField}, true
 	}
@@ -669,7 +714,11 @@ func (p *paper) hitRow(r *paperRow, point ui.Point) (ktory.Position, bool) {
 		}
 	}
 	for _, text := range r.texts {
-		if text.field == ktory.StopField || text.field == ktory.SpeakerField && point.X >= r.body-paperGap/2 {
+		if text.field == ktory.TranslationField && (point.Y < text.y || point.X < text.x) {
+			continue
+		}
+		if text.field == ktory.StopField || text.field == originalField || text.field == multilineHintField ||
+			text.field == ktory.SpeakerField && point.X >= r.body-p.s(paperGap)/2 {
 			continue
 		}
 		return p.hitText(text, r.id, point), true
@@ -722,14 +771,16 @@ func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, boo
 	}
 	for i := start; i != end; i += direction {
 		candidate := p.rows[i]
-		if candidate.rule || candidate.exiting || direction*(candidate.order-row.order) <= 0 {
+		if candidate.rule || candidate.exiting || candidate.id == translationIntroID || direction*(candidate.order-row.order) <= 0 {
 			continue
 		}
-		if candidate.stop {
+		if candidate.stop && pos.Field != ktory.TranslationField {
 			return ktory.Position{Block: candidate.id, Field: ktory.StopField}, true
 		}
 		for _, text := range candidate.texts {
-			if text.field == ktory.StopField || pos.Field == ktory.SpeakerField && text.field != ktory.SpeakerField ||
+			if text.field == originalField || text.field == multilineHintField ||
+				pos.Field == ktory.TranslationField && text.field != ktory.TranslationField ||
+				text.field == ktory.StopField || pos.Field == ktory.SpeakerField && text.field != ktory.SpeakerField ||
 				pos.Field != ktory.SpeakerField && text.field == ktory.SpeakerField {
 				continue
 			}

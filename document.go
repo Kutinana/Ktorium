@@ -1,68 +1,200 @@
 package ktory
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
 )
 
-// Document owns a script editor and its last successfully saved bytes. The
-// window thread owns edits and saves.
+var ErrNotText = errors.New("script is not UTF-8 text")
+
+// Document owns an editor and the last known on-disk version.
+// The window thread owns edits and saves.
 type Document struct {
-	Path   string
-	Editor *Editor
-	saved  string
+	Path    string
+	Editor  *Editor
+	disk    diskVersion
+	Missing bool
 }
+
+type diskVersion struct {
+	text    string
+	size    int64
+	modTime time.Time
+}
+
+func NewDocument() *Document { return &Document{Editor: NewEditor("")} }
 
 func OpenDocument(path string) (*Document, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	text, err := os.ReadFile(path)
+	disk, err := readScript(path)
 	if err != nil {
 		return nil, err
 	}
-	raw := string(text)
-	return &Document{Path: path, Editor: NewEditor(raw), saved: raw}, nil
+	if !disk.isText() {
+		return nil, ErrNotText
+	}
+	return &Document{Path: path, Editor: NewEditor(disk.text), disk: disk}, nil
+}
+
+func readScript(path string) (diskVersion, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return diskVersion{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return diskVersion{}, ErrNotText
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return diskVersion{}, err
+	}
+	defer file.Close()
+	info, err = file.Stat()
+	if err != nil {
+		return diskVersion{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return diskVersion{}, ErrNotText
+	}
+	bytes, err := io.ReadAll(file)
+	if err != nil {
+		return diskVersion{}, err
+	}
+	return diskVersion{string(bytes), info.Size(), info.ModTime()}, nil
+}
+
+func (d diskVersion) isText() bool {
+	return utf8.ValidString(d.text) && !strings.ContainsRune(d.text, 0)
 }
 
 func (d *Document) Dirty() bool {
-	return d.Editor.Text != d.saved
+	return d.Missing || d.Editor.Text != d.disk.text
+}
+
+// ReadExternal compares the bytes even when metadata matches. If they
+// differ, the returned document keeps a single coherent read for reload
+// or for updating the baseline when the author keeps their edits.
+// On ErrNotText it can only serve as a baseline, since it has no editor.
+func (d *Document) ReadExternal() (*Document, error) {
+	if d.Path == "" {
+		return nil, nil
+	}
+	disk, err := readScript(d.Path)
+	if err != nil {
+		return nil, err
+	}
+	if disk.text == d.disk.text {
+		d.disk, d.Missing = disk, false
+		return nil, nil
+	}
+	external := &Document{Path: d.Path, disk: disk}
+	if !disk.isText() {
+		return external, ErrNotText
+	}
+	external.Editor = NewEditor(disk.text)
+	return external, nil
+}
+
+func (d *Document) KeepEditsAgainst(disk *Document) {
+	d.disk, d.Missing = disk.disk, false
 }
 
 func (d *Document) Save() error {
 	if !d.Dirty() {
 		return nil
 	}
+	if d.Path == "" {
+		return os.ErrInvalid
+	}
+	return d.SaveAs(d.Path)
+}
 
+func (d *Document) SaveAs(path string) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
 	// Keep symbolic links intact and stage writes beside the actual file.
-	path, err := filepath.EvalSymlinks(d.Path)
+	target, err := scriptSavePath(path)
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(path)
+	info, err := os.Stat(target)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	mode := os.FileMode(0o600)
+	if info != nil {
+		if !info.Mode().IsRegular() {
+			return ErrNotText
+		}
+		mode = info.Mode().Perm()
+	}
+	raw := d.Editor.Text
+	disk, err := writeScript(target, raw, mode)
 	if err != nil {
 		return err
 	}
+	d.Path, d.disk, d.Missing = path, disk, false
+	return nil
+}
+
+func scriptSavePath(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil || !errors.Is(err, os.ErrNotExist) {
+		return resolved, err
+	}
+	// A link whose target was removed must survive recreating the target.
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) || err == nil && info.Mode()&os.ModeSymlink == 0 {
+		return path, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	next, err := os.Readlink(path)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(next) {
+		next = filepath.Join(filepath.Dir(path), next)
+	}
+	return scriptSavePath(next)
+}
+
+func writeScript(path, raw string, mode os.FileMode) (diskVersion, error) {
 	file, err := os.CreateTemp(filepath.Dir(path), ".ktory-*")
 	if err != nil {
-		return err
+		return diskVersion{}, err
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-
-	if _, err := file.WriteString(d.Editor.Text); err != nil {
-		return err
+	if _, err := file.WriteString(raw); err != nil {
+		return diskVersion{}, err
 	}
-	if err := file.Chmod(info.Mode().Perm()); err != nil {
-		return err
+	if err := file.Chmod(mode); err != nil {
+		return diskVersion{}, err
+	}
+	if err := file.Sync(); err != nil {
+		return diskVersion{}, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return diskVersion{}, err
 	}
 	if err := file.Close(); err != nil {
-		return err
+		return diskVersion{}, err
 	}
 	if err := os.Rename(file.Name(), path); err != nil {
-		return err
+		return diskVersion{}, err
 	}
-	d.saved = d.Editor.Text
-	return nil
+	return diskVersion{raw, info.Size(), info.ModTime()}, nil
 }

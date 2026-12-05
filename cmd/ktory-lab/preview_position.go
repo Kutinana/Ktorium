@@ -49,7 +49,7 @@ func manuscriptPosition(e *ktory.Editor, index int) ktory.Position {
 	if index < 0 || index >= len(e.Script.Lines) {
 		return ktory.Position{}
 	}
-	if e.Mode == ktory.Writing && e.Script.Lines[index].Owner >= 0 {
+	if e.Mode != ktory.Performance && e.Script.Lines[index].Owner >= 0 {
 		index = e.Script.Lines[index].Owner
 	}
 	for i, block := range e.Blocks {
@@ -76,7 +76,7 @@ func manuscriptPosition(e *ktory.Editor, index int) ktory.Position {
 
 func previewBlockStart(block ktory.Block) ktory.Position {
 	pos := ktory.Position{Block: block.ID}
-	for _, field := range []ktory.Field{ktory.BodyField, ktory.OptionField, ktory.RawField, ktory.StopField} {
+	for _, field := range []ktory.Field{ktory.TranslationField, ktory.BodyField, ktory.OptionField, ktory.RawField, ktory.StopField} {
 		if cell, ok := block.Cell(field); ok {
 			pos.Field = field
 			if field == ktory.RawField {
@@ -106,6 +106,7 @@ func (a *lab) jumpToPreview(now time.Time) {
 		return
 	}
 	s.base, s.anchor = coreRequestAt(e), previewAnchorAt(e)
+	s.rememberTarget(e)
 	replay := a.preview.requestAtJump(s.base)
 	replay.Locale, replay.SecondaryLocale = nil, nil
 	s.replay, s.choicePath, s.extraSteps = &replay, nil, replay.ExtraSteps

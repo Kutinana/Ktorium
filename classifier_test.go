@@ -164,7 +164,7 @@ func TestClassifierMixedNewlinesAndUnfinishedText(t *testing.T) {
 		"\t@zh-Hans: 译\r：三\n+ 四\n  => Home\n" +
 		"bot: 终点 .unclosed(\n用户 名: 普通文字\n"
 	script := Parse(text)
-	wantKinds := []Kind{Header, SpeakerDeclaration, Dialogue, Translation, Narration, Option, Jump, Dialogue, Unknown, Blank}
+	wantKinds := []Kind{Header, SpeakerDeclaration, Dialogue, Translation, Narration, Option, Call, Dialogue, Unknown, Blank}
 	if len(script.Lines) != len(wantKinds) {
 		t.Fatalf("lines = %d, want %d", len(script.Lines), len(wantKinds))
 	}

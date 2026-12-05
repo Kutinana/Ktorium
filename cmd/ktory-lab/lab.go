@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"path/filepath"
 	"runtime"
 	"time"
 
@@ -32,6 +31,13 @@ type lab struct {
 	preview              previewPane
 	previewSession       previewSession
 	paperRef, previewRef ui.Handle
+	files                fileController
+	menu                 popupMenu
+	search               searchState
+	appearance           mygo.ThemeSource
+	hideChrome           bool
+	zoomPercent          int
+	chrome               editorChrome
 
 	split                                      motion.Spring
 	previewFraction                            float32
@@ -40,23 +46,25 @@ type lab struct {
 	previewClosed, splitShown, dividerDragging bool
 	previewFocused                             bool
 
-	now, previousFrame   time.Time
-	textEventTime        time.Time
-	focus, typewriter    bool
-	dragging             bool
-	lastTitle, saveError string
-	switcher             [2]motion.Spring
+	now, previousFrame time.Time
+	textEventTime      time.Time
+	focus, typewriter  bool
+	dragging           bool
+	lastTitle          string
+	switcher           [3]motion.Spring
 }
 
 func newLab(doc *ktory.Document) *lab {
-	a := &lab{doc: doc, typewriter: true, previewFraction: .44}
+	a := &lab{doc: doc, typewriter: true, previewFraction: .44, hideChrome: true, zoomPercent: 100}
 	a.client.lab = a
+	a.paper.search = &a.search
+	a.chrome.opacity.Snap(1)
 	a.switcher[0].Snap(1)
 	return a
 }
 
 func (a *lab) title() string {
-	name := filepath.Base(a.doc.Path)
+	name := a.fileName()
 	if a.doc.Dirty() {
 		name = "●" + name
 	}
@@ -68,6 +76,8 @@ func (a *lab) setMode(mode ktory.Mode) {
 		return
 	}
 	a.doc.Editor.SetMode(mode)
+	from, to := a.doc.Editor.TranslationLanguages()
+	a.setTranslationPreview(mode == ktory.TranslationMode, from, to, a.now)
 }
 
 func (a *lab) view(c *ui.Context) {
@@ -82,13 +92,36 @@ func (a *lab) view(c *ui.Context) {
 	width, height := c.Size()
 	a.layoutSplit(c, width)
 	a.previewFocused = a.splitShown && a.previewRef.Focused(c)
-	a.windowShortcuts(c, ui.Ctrl)
+	mods := ui.Ctrl
 	if runtime.GOOS == "darwin" {
-		a.windowShortcuts(c, ui.Super)
+		mods = ui.Super
 	}
+	a.windowShortcuts(c, mods)
+	// Headless event tests and Windows use the physical Ctrl modifier.
+	if runtime.GOOS == "darwin" && a.window == nil {
+		a.windowShortcuts(c, ui.Ctrl)
+	}
+	a.syncSearch()
 	a.syncPreview(c, a.splitShown)
-	pal := colors(c.Theme().Dark)
-	ui.Row(c).Fill().Background(pal.paper).Clip().Children(func() {
+	dark := c.Theme().Dark
+	switch a.appearance {
+	case mygo.ThemeLight:
+		dark = false
+	case mygo.ThemeDark:
+		dark = true
+	}
+	if dark != c.Theme().Dark {
+		theme := ui.LightTheme()
+		if dark {
+			theme = ui.DarkTheme()
+		}
+		c.SetTheme(theme)
+	}
+	pal := colors(dark)
+	root := ui.Row(c).Fill().Background(pal.paper).Clip()
+	x, _, over := root.PointerPosition()
+	a.updateChrome(c, over && x <= 96)
+	root.Children(func() {
 		ui.Column(c).Size(a.editorWidth, height).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
 			a.editorView(c, a.editorWidth, height, pal)
 		})
@@ -97,12 +130,19 @@ func (a *lab) view(c *ui.Context) {
 			paneWidth -= dividerWidth
 			surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label("试读").
 				Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
+			a.preview.zoom = float32(a.zoomPercent) / 100
+			a.preview.titleRightInset = c.TitleBar().Right
+			a.preview.focused = a.previewFocused
+			a.preview.onTitleDoubleClick = a.toggleWindowMaximize
 			a.preview.render(c, surface, paneWidth, height, a.splitShown)
 		}
 		if a.splitShown && a.editorWidth <= width-dividerGrip {
 			ui.Box(c).Absolute().Left(a.editorWidth-dividerInset).Top(0).Size(dividerGrip, height).
 				Role(ui.RoleNone).KeepFocus().Cursor(ui.CursorResizeEW).HandleInput(a.dividerInput)
 		}
+		a.renderChrome(c, width, height, pal)
+		a.renderMenu(c, width, height, pal)
+		a.renderFileConfirmation(c, width, height, pal)
 	})
 }
 
@@ -130,33 +170,63 @@ func (a *lab) layoutSplit(c *ui.Context, width float32) {
 
 func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	contentWidth := manuscriptWidth(width)
-	viewportHeight := max(0, height-toolbarHeight-statusHeight)
-	ui.Row(c).Width(contentWidth).Height(toolbarHeight).Shrink(0).AlignItems(ui.Center).
-		Justify(ui.Center).Gap(8).Children(func() {
-		a.modeButton(c, "写作", ktory.Writing, 0, pal.text)
-		ui.Box(c).Size(1, 13).Background(pal.rule)
-		a.modeButton(c, "演出", ktory.Performance, 1, pal.text)
+	top := ui.Box(c).Width(width).Height(toolbarHeight).Shrink(0)
+	top.Children(func() {
+		bar := c.TitleBar()
+		right := float32(0)
+		if !a.splitShown {
+			right = bar.Right
+		}
+		if ui.Box(c).Absolute().Top(0).Left(bar.Left).Size(max(0, width-bar.Left-right), 44).DragWindow().WindowDoubleClicked() {
+			a.toggleWindowMaximize()
+		}
+		a.renderFileName(c, width, pal)
+		ui.Row(c).Absolute().Left((width-modeSwitcherWidth)/2).Top((toolbarHeight-30)/2).
+			Size(modeSwitcherWidth, 30).AlignItems(ui.Center).Justify(ui.Center).Gap(8).Children(func() {
+			a.modeButton(c, "写作", ktory.Writing, 0, pal.text)
+			ui.Box(c).Size(1, 13).Background(pal.rule)
+			a.modeButton(c, "演出", ktory.Performance, 1, pal.text)
+			ui.Box(c).Size(1, 13).Background(pal.rule)
+			a.modeButton(c, "翻译", ktory.TranslationMode, 2, pal.text)
+		})
 	})
 
-	surface := ui.Box(c).Size(width, viewportHeight).Shrink(0).Clip().
+	bars := a.renderEditorBars(c, width, pal)
+	viewportHeight := max(0, height-toolbarHeight-bars-statusHeight)
+	surface := ui.Box(c).Key("manuscript-surface").Size(width, viewportHeight).Shrink(0).Clip().
 		Role(ui.RoleTextField).Label("剧本").
 		HandleTextInput(&a.client).HandleInput(a.input).ObserveInput(a.observeInput).AutoFocus().FocusRing(false).Bind(&a.paperRef)
 	active := (surface.Focused() || a.previousFrame.IsZero()) && c.WindowActive() && !c.WindowHidden()
+	a.paper.zoom, a.paper.search = float32(a.zoomPercent)/100, &a.search
+	a.paper.viewportTop = toolbarHeight + bars
+	a.paper.topMoving = a.chrome.translationHeight.Value != a.chrome.translationHeight.Target
 	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewPosition())
+	a.paper.revealSearch(c)
 	surface.Draw(a.paper.draw)
+	a.chrome.paperX, a.chrome.paperY, a.chrome.paperOver = surface.PointerPosition()
+	a.chrome.paperTop = toolbarHeight + bars
 
-	ui.Row(c).Width(contentWidth).Height(statusHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+	ui.Row(c).Key("manuscript-status").Width(contentWidth).Height(statusHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 		BorderWidth(1, 0, 0, 0).BorderColor(pal.rule).Children(func() {
 		editor := a.doc.Editor
 		status := fmt.Sprintf("%d 字", editor.WordCount())
 		if block, ok := editor.CursorBlock(); ok && block.Line.Section != "" {
 			status = block.Line.Section + " · " + status
 		}
-		if a.saveError != "" {
-			status = a.saveError
+		if !a.chrome.nameVisible {
+			status = a.fileName() + " · " + status
+			if a.doc.Dirty() {
+				status = "● " + status
+			}
 		}
 		ui.Text(c, status).FontSize(12).TextColor(pal.text.Alpha(.56)).MinWidth(0).MaxLines(1)
 	})
+}
+
+func (a *lab) toggleWindowMaximize() {
+	if a.window != nil {
+		a.window.ToggleMaximize()
+	}
 }
 
 func (a *lab) modeButton(c *ui.Context, label string, mode ktory.Mode, index int, color ui.Color) {

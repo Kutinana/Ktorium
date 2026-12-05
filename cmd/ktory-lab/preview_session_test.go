@@ -75,62 +75,97 @@ func TestPreviewSessionFollowsDraftExitWithTheSameCursorPosition(t *testing.T) {
 }
 
 func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
-	a, tt := openTestLab(t, ": 主语言\n: 下一拍", 1080)
+	a, tt := openTestLab(t, sampleCoreEditor(t).Text, 1200)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	client := &coreClient{wake: make(chan struct{}, 1)}
 	a.previewSession = previewSession{client: client, started: true}
-	place(t, a, tt, 1, ktory.BodyField, 0)
+	place(t, a, tt, 58, ktory.BodyField, 0)
 	first := client.latest()
-	if first == nil || first.TargetLine != 2 || first.Locale != nil || first.SecondaryLocale != nil {
+	if first == nil || first.TargetLine != 59 || first.Locale != nil || first.SecondaryLocale != nil {
 		t.Fatalf("initial request = %+v", first)
 	}
 	p := &a.preview
 	p.apply(coreReply{OK: true, Locale: "zh", Languages: []string{"zh", "ja", "en"}, CurrentIndex: -1})
 	tt.Frame()
-	if len(p.languageHits) != 3 || len(p.secondaryHits) != 4 || p.secondaryLabel.layout == nil || p.secondaryHits[0].locale != "" {
-		t.Fatalf("expected both language groups, with none first in the secondary group: %v / %v", p.languageHits, p.secondaryHits)
+	segments := p.toolbar.segments
+	if len(segments) != 3 || segments[0].locale != "zh" || segments[1].locale != "ja" || segments[2].locale != "en" {
+		t.Fatal("sample does not show the three primary-language segments")
 	}
-	mainEnd, secondaryEnd := p.languageHits[2].label.box, p.secondaryHits[3].label.box
-	if p.secondaryLabel.box.X-mainEnd.X-mainEnd.W != 12 || secondaryEnd.X+secondaryEnd.W != p.left+p.columnWidth {
-		t.Fatal("language groups were not spaced 12 px apart and aligned with the content column")
-	}
-	click := func(secondary bool, locale string) {
+	click := func(box ui.Rect) {
 		t.Helper()
-		hits := p.languageHits
-		if secondary {
-			hits = p.secondaryHits
-		}
-		for _, language := range hits {
-			if language.locale == locale {
-				x := a.editorWidth + dividerWidth + language.label.box.X + language.label.box.W/2
-				tt.ClickAt(x, 18)
-				return
-			}
-		}
-		t.Fatalf("missing toolbar locale %q (secondary = %v)", locale, secondary)
+		x := a.editorWidth + dividerWidth + box.X + box.W/2
+		tt.ClickAt(x, box.Y+box.H/2)
 	}
-	click(true, "zh")
-	if got := client.latest(); got != first {
-		t.Fatalf("disabled secondary language sent a request: %+v", got)
+	click(p.toolbar.secondary.hit)
+	m := &a.menu
+	if !m.open || m.id != "preview-secondary" || len(m.entries) != 3 ||
+		!m.entries[0].disabled || m.entries[0].detail != "主语言" || m.entries[1].label != "日本語" {
+		t.Fatalf("comparison menu entries = %+v", m.entries)
 	}
-	click(true, "ja")
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
 	if got := client.latest(); got.Locale != nil || !sameOptionalString(got.SecondaryLocale, new("ja")) || !samePreviewTarget(*got, *first) {
 		t.Fatalf("setting Japanese as secondary gave request %+v", got)
 	}
-	click(false, "ja")
+	if !m.open || !m.entries[1].checked {
+		t.Fatal("comparison selection did not update the check")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if m.open {
+		t.Fatal("Escape did not dismiss comparison menu")
+	}
+	click(p.toolbar.segments[1].hit)
 	primary := client.latest()
-	if !sameOptionalString(primary.Locale, new("ja")) || primary.SecondaryLocale != nil || !samePreviewTarget(*primary, *first) {
-		t.Fatalf("switching primary to Japanese failed to clear secondary: %+v", primary)
+	if !sameOptionalString(primary.Locale, new("ja")) || !sameOptionalString(primary.SecondaryLocale, new("zh")) ||
+		!samePreviewTarget(*primary, *first) {
+		t.Fatalf("switching primary to Japanese failed to swap it with secondary: %+v", primary)
 	}
-	click(true, "ja")
-	if got := client.latest(); got != primary {
-		t.Fatalf("new primary remained enabled in the secondary group: %+v", got)
-	}
-	click(true, "zh")
-	if got := client.latest(); !sameOptionalString(got.SecondaryLocale, new("zh")) || !samePreviewTarget(*got, *first) {
-		t.Fatalf("former primary could not be chosen as secondary: %+v", got)
-	}
-	click(true, "")
+	click(p.toolbar.close.hit)
 	if got := client.latest(); got.SecondaryLocale != nil || !samePreviewTarget(*got, *first) {
-		t.Fatalf("switching secondary to none gave request %+v", got)
+		t.Fatalf("closing comparison changed the target or kept comparison: %+v", got)
+	}
+	click(p.toolbar.segments[2].hit)
+	if got := client.latest(); !sameOptionalString(got.Locale, new("en")) || !samePreviewTarget(*got, *first) {
+		t.Fatalf("switching to English gave request %+v", got)
+	}
+}
+
+func TestTranslationPreviewUsesTemporaryLocalesAndSpeakerKeepsTarget(t *testing.T) {
+	const source = "@speaker yue: zh=月岛 | ja=月島\n: Alpha\n  @ja: 一\n: Beta"
+	a, tt := openTestLab(t, source, 1200)
+	client := &coreClient{wake: make(chan struct{}, 1)}
+	a.previewSession = previewSession{client: client, started: true}
+	place(t, a, tt, 3, ktory.BodyField, 0)
+	a.applyPreviewAction(previewAction{locale: "ja"}, tt.Now())
+	a.applyPreviewAction(previewAction{changeSecondary: true, secondaryLocale: "zh"}, tt.Now())
+	a.doc.Editor.SetTranslationLanguages("zh", "en")
+	tt.Key(ui.Ctrl, ui.Key3)
+	place(t, a, tt, 3, ktory.TranslationField, 0)
+	first := client.latest()
+	if first == nil || first.TargetLine != 4 || !sameOptionalString(first.Locale, new("en")) ||
+		!sameOptionalString(first.SecondaryLocale, new("zh")) {
+		t.Fatalf("translation did not adopt editor language pair: %+v", first)
+	}
+	place(t, a, tt, 0, ktory.TranslationField, 0)
+	if got := client.latest(); got != first {
+		t.Fatalf("moving into speaker card changed the request: %+v", got)
+	}
+	tt.Type("Moon")
+	tt.Advance(previewEditDelay)
+	tt.Frame()
+	if got := client.latest(); got == nil || got.TargetLine != 5 || got.Text != "@defaultLang: zh\n@speaker yue: zh=月岛 | ja=月島 | en=Moon\n: Alpha\n  @ja: 一\n: Beta" {
+		t.Fatalf("speaker edit failed to follow the same story line after insertion: %+v, editor text %q", got, a.doc.Editor.Text)
+	}
+	a.doc.Editor.SetTranslationLanguages("ja", "en")
+	a.setTranslationPreview(true, "ja", "en", tt.Now())
+	tt.Frame()
+	if got := client.latest(); got == nil || got.TargetLine != 5 || !sameOptionalString(got.Locale, new("en")) || !sameOptionalString(got.SecondaryLocale, new("ja")) {
+		t.Fatalf("new translation pair changed the target or did not reach preview: %+v", got)
+	}
+	a.applyPreviewAction(previewAction{locale: "fr"}, tt.Now())
+	a.applyPreviewAction(previewAction{changeSecondary: true, secondaryLocale: "ja"}, tt.Now())
+	tt.Key(ui.Ctrl, ui.Key1)
+	if got := client.latest(); got == nil || !sameOptionalString(got.Locale, new("ja")) || !sameOptionalString(got.SecondaryLocale, new("zh")) {
+		t.Fatalf("leaving translation did not restore the prior trial languages: %+v", got)
 	}
 }

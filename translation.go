@@ -1,0 +1,297 @@
+package ktory
+
+import "strings"
+
+// TranslationLanguages returns the pair used by the translation projection.
+// An empty target means that the author has yet to select a second language.
+func (e *Editor) TranslationLanguages() (from, to string) {
+	from, to = e.translationFrom, e.translationTo
+	if from == "" {
+		from = e.translationDefaultFrom
+		if from == "" {
+			from = e.Script.Language
+		}
+	}
+	if to == "" {
+		to = e.translationDefaultTo
+	}
+	if to == "" || strings.EqualFold(from, to) {
+		to = ""
+		for _, language := range e.Script.Languages {
+			if !strings.EqualFold(language, from) {
+				to = language
+				break
+			}
+		}
+	}
+	return from, to
+}
+
+// SelectedTranslationLanguages returns the author's preferences without
+// substituting the current script's automatic pair.
+func (e *Editor) SelectedTranslationLanguages() (from, to string) {
+	return e.translationFrom, e.translationTo
+}
+
+func (e *Editor) SetTranslationLanguages(from, to string) {
+	if !validLanguage(from) {
+		from = ""
+	}
+	if !validLanguage(to) {
+		to = ""
+	}
+	e.finishTranslation()
+	e.translationFrom, e.translationTo = from, to
+	e.translationDefaultFrom, e.translationDefaultTo = "", ""
+	if e.Mode == TranslationMode {
+		e.translationDefaultFrom, e.translationDefaultTo = e.TranslationLanguages()
+		e.typing = typingRun{}
+		e.project()
+		if cell, ok := e.block(e.Cursor.Block); ok {
+			e.place(translationPosition(cell), false)
+		} else {
+			e.place(e.firstBody(), false)
+		}
+	}
+}
+
+func (e *Editor) TranslationProgress() (translated, total int) {
+	if e.Mode != TranslationMode {
+		return 0, 0
+	}
+	_, to := e.TranslationLanguages()
+	for _, block := range e.Blocks {
+		if block.Line.IsBeat() || block.Kind == Option || block.Kind == SpeakerDeclaration {
+			total++
+			if to != "" && !block.Untranslated {
+				translated++
+			}
+		}
+	}
+	return translated, total
+}
+
+func translationPosition(block Block) Position {
+	if len(block.Fields) != 0 {
+		return Position{Block: block.ID, Field: block.Fields[0].Field}
+	}
+	return Position{}
+}
+
+func (e *Editor) NextUntranslated(backward bool) bool {
+	if e.Mode != TranslationMode {
+		return false
+	}
+	index, found := e.blockIndex[e.Cursor.Block]
+	direction := 1
+	if backward {
+		direction = -1
+	}
+	if !found && !backward {
+		index = -1
+	}
+	for range e.Blocks {
+		index = (index + direction + len(e.Blocks)) % len(e.Blocks)
+		block := e.Blocks[index]
+		if block.Untranslated && len(block.Fields) != 0 {
+			e.SetCursor(translationPosition(block), false)
+			return true
+		}
+	}
+	return false
+}
+
+type localizedSpan struct {
+	line, start, end int
+	option           *optionLabel
+}
+
+type translationSlot struct {
+	target            *localizedSpan // nil means the target variant has no dedicated source range.
+	plainOption       *optionLabel
+	speaker           *speakerPart
+	speakerHead       int
+	insertAfter       int
+	inlineDestination int
+	indent            string
+}
+
+type translationProjection struct {
+	editor     *Editor
+	from, to   string
+	linesOwned map[int][]int
+}
+
+func (e *Editor) newTranslationProjection(appendBlock func(Block)) *translationProjection {
+	from, to := e.TranslationLanguages()
+	tx := &translationProjection{editor: e, from: from, to: to, linesOwned: make(map[int][]int)}
+	clear(e.translationSlots)
+	speakers := make(map[string]int)
+	for i, line := range e.Script.Lines {
+		switch line.Kind {
+		case Translation:
+			tx.linesOwned[line.Owner] = append(tx.linesOwned[line.Owner], i)
+		case SpeakerDeclaration:
+			id, _, _ := speakerParts(e.Text, line)
+			if id != "" {
+				speakers[id] = i
+			}
+		}
+	}
+	for _, speaker := range e.Script.Speakers {
+		index := speakers[speaker.ID]
+		line := e.Script.Lines[index]
+		block := Block{ID: e.ids[index], Kind: SpeakerDeclaration, Line: line, LineIndex: index, SpeakerName: speaker.ID}
+		block.Original = e.Script.displayName(speaker.ID, from)
+		_, head, parts := speakerParts(e.Text, line)
+		slot := translationSlot{speakerHead: head, insertAfter: index}
+		for _, part := range parts {
+			if strings.EqualFold(part.language, to) {
+				slot.speaker = &part
+				slot.target = &localizedSpan{line: index, start: part.valueStart, end: part.valueEnd}
+			}
+		}
+		tx.finish(&block, slot, nil)
+		appendBlock(block)
+	}
+	return tx
+}
+
+func (tx *translationProjection) beat(block *Block) {
+	e, index, line := tx.editor, block.LineIndex, block.Line
+	start, end := e.bodyBounds(index)
+	base := localizedSpan{line: index, start: start, end: trimSpaceEnd(e.Text, start, end)}
+	defaultSpan := &base
+	var original, fallback *localizedSpan
+	if strings.EqualFold(tx.to, e.Script.Language) {
+		fallback = &base
+	}
+	slot := translationSlot{insertAfter: e.lastRawLine(index), indent: e.lineIndent(index) + "  "}
+	for _, i := range tx.linesOwned[index] {
+		loc := e.Script.Lines[i]
+		span := &localizedSpan{line: i, start: loc.BodyStart, end: trimSpaceEnd(e.Text, loc.BodyStart, loc.BodyEnd)}
+		if strings.EqualFold(loc.Language, tx.from) {
+			original = span
+		}
+		if strings.EqualFold(loc.Language, e.Script.Language) {
+			defaultSpan = span
+		}
+		if strings.EqualFold(loc.Language, tx.to) {
+			slot.target = span
+		}
+		slot.insertAfter = e.lastRawLine(i)
+		if loc.Indent > line.Indent {
+			slot.indent = e.lineIndent(i)
+		}
+	}
+	if original == nil {
+		original = defaultSpan
+	}
+	block.SpeakerName = e.Script.displayName(line.Speaker, tx.to)
+	block.Original = e.localizedText(original)
+	block.Multiline = e.Script.Lines[original.line].Multiline
+	tx.finish(block, slot, fallback)
+}
+
+func (tx *translationProjection) option(block *Block, option choiceOption) {
+	e, index, line := tx.editor, block.LineIndex, block.Line
+	slot := translationSlot{insertAfter: e.lastRawLine(option.afterText), indent: e.lineIndent(index) + "  "}
+	if option.afterText > index && e.Script.Lines[option.afterText].Indent > line.Indent {
+		slot.indent = e.lineIndent(option.afterText)
+	}
+	var original, base *localizedSpan
+	setVariant := func(locale string, span *localizedSpan) {
+		span.start = skipSpace(e.Text, span.start, span.end)
+		span.end = trimSpaceEnd(e.Text, span.start, span.end)
+		switch {
+		case strings.EqualFold(locale, e.Script.Language):
+			base = span
+		case locale == "" && base == nil:
+			base = span
+		}
+		if strings.EqualFold(locale, tx.from) {
+			original = span
+		}
+		if strings.EqualFold(locale, tx.to) && tx.to != "" {
+			slot.target = span
+		}
+	}
+	labels, remainder := inlineOptionLabels(e.Text, line)
+	for _, label := range labels {
+		setVariant(label.language, &localizedSpan{line: index, start: label.start, end: label.end, option: &label})
+		if label.language == "" {
+			slot.plainOption = &label
+		}
+	}
+	if len(labels) == 0 && line.BodyStart < line.BodyEnd && remainder != "" {
+		base = &localizedSpan{line: index, start: line.BodyStart, end: line.BodyEnd}
+	}
+	for i := index + 1; i <= option.afterText; i++ {
+		loc := e.Script.Lines[i]
+		if loc.Kind == OptionTranslation && loc.Owner == index {
+			label, _ := bracketLabel(e.Text, loc.ContentStart, scriptSyntaxEnd(e.Text, loc.ContentStart, loc.End))
+			setVariant(loc.Language, &localizedSpan{line: i, start: loc.BodyStart, end: loc.BodyEnd, option: &label})
+		}
+	}
+	if option.afterText > index || len(labels) > 1 {
+		slot.plainOption = nil
+	}
+	if original == nil {
+		original = base
+	}
+	if original != nil {
+		block.Original = e.localizedText(original)
+		block.Multiline = e.Script.Lines[original.line].Multiline
+	}
+	if !strings.EqualFold(tx.to, e.Script.Language) {
+		base = nil
+	}
+	// Core forbids indented labels under a shorthand branch. Place additional
+	// variants in front of the shorthand, leaving the branch itself untouched.
+	if strings.HasPrefix(remainder, "->") || strings.HasPrefix(remainder, "=>") {
+		slot.inlineDestination = line.ContentStart + 1
+		if len(labels) != 0 {
+			slot.inlineDestination = labels[len(labels)-1].bracketEnd
+		}
+	}
+	tx.finish(block, slot, base)
+}
+
+func (tx *translationProjection) finish(block *Block, slot translationSlot, fallback *localizedSpan) {
+	e := tx.editor
+	value := slot.target
+	if value == nil {
+		value = fallback
+	}
+	if value != nil {
+		block.Multiline = block.Multiline || e.Script.Lines[value.line].Multiline
+	}
+	block.Untranslated = tx.to != "" && (value == nil || value.start == value.end)
+	if tx.to == "" || block.Multiline {
+		block.Fields = []Cell{{Field: StopField, Start: block.Line.Start, End: block.Line.End}}
+		return
+	}
+	if value == nil {
+		at := e.Script.Lines[slot.insertAfter].End
+		value = &localizedSpan{start: at, end: at}
+	}
+	block.Fields = []Cell{e.cell(TranslationField, value.start, value.end)}
+	e.translationSlots[block.ID] = slot
+}
+
+func (e *Editor) lastRawLine(index int) int {
+	last := index
+	for last+1 < len(e.Script.Lines) && e.Script.Lines[last+1].Kind == RawContinuation &&
+		e.Script.Lines[last+1].Owner == index {
+		last++
+	}
+	return last
+}
+
+func (e *Editor) localizedText(span *localizedSpan) string {
+	last := e.lastRawLine(span.line)
+	if last == span.line {
+		return e.Text[span.start:span.end]
+	}
+	return e.Text[span.start:e.Script.Lines[last].End]
+}

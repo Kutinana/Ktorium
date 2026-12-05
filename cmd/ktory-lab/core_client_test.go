@@ -213,6 +213,16 @@ func TestCoreProcessRoundTripsSecondaryLanguage(t *testing.T) {
 	}
 }
 
+func TestCoreProcessRoundTripsFallbackLocale(t *testing.T) {
+	client, _ := testCoreClient(t, "languages")
+	client.submit(coreRequest{TargetLine: 10, Locale: new("en")})
+	reply := waitCoreReply(t, client)
+	if !reply.OK || reply.Locale != "en" || reply.Items[0].ActualLocale != "zh" ||
+		reply.Items[1].Options[0].ActualLocale != "en" || reply.Items[1].Options[1].ActualLocale != "zh" {
+		t.Fatalf("received incorrect actual locales: %+v", reply)
+	}
+}
+
 func TestCoreCoalescesWhileOpeningTransport(t *testing.T) {
 	dir := t.TempDir()
 	open := fakeCoreProcess(t, dir, "reply")
@@ -325,12 +335,14 @@ func TestFakeCoreProcess(t *testing.T) {
 			}
 		}
 		if mode == "languages" && reply.OK {
+			reply.Languages = []string{"zh", "ja", "en"}
 			if req.Locale != nil {
 				reply.Locale = *req.Locale
 			}
+			reply.Items[0].ActualLocale = "zh"
 			choice := coreItem{Kind: "choice", LineNumber: req.TargetLine + 1, Options: []coreOption{
-				{LineNumber: req.TargetLine + 2, Text: "请他上来", Chosen: true, CanSelect: true},
-				{LineNumber: req.TargetLine + 3, Text: "说不用了", CanSelect: true},
+				{LineNumber: req.TargetLine + 2, Text: "请他上来", ActualLocale: reply.Locale, Chosen: true, CanSelect: true},
+				{LineNumber: req.TargetLine + 3, Text: "说不用了", ActualLocale: "zh", CanSelect: true},
 			}}
 			if req.SecondaryLocale != nil && *req.SecondaryLocale == "ja" && reply.Locale != "ja" {
 				reply.SecondaryLocale = req.SecondaryLocale

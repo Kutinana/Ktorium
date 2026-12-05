@@ -22,9 +22,14 @@ type previewSession struct {
 	due      time.Time
 	editing  bool
 
-	locale, secondaryLocale string
-	choicePath              []int
-	extraSteps              int
+	locale, secondaryLocale  string
+	savedLocales             [2]string
+	translationPair          [2]string
+	translating, recalculate bool
+	choicePath               []int
+	targetLineID             int
+	targetChoiceIDs          []int
+	extraSteps               int
 }
 
 type previewAnchor struct {
@@ -35,6 +40,29 @@ type previewAnchor struct {
 func previewAnchorAt(e *ktory.Editor) previewAnchor {
 	block, _ := e.CursorBlock()
 	return previewAnchor{e.Cursor, block.LineIndex, block.Depth, block.Line.SectionStart}
+}
+
+func (s *previewSession) rememberTarget(e *ktory.Editor) {
+	s.targetLineID = e.SourceLineID(s.base.TargetLine - 1)
+	s.targetChoiceIDs = s.targetChoiceIDs[:0]
+	for _, line := range s.base.ChoicePath {
+		s.targetChoiceIDs = append(s.targetChoiceIDs, e.SourceLineID(line-1))
+	}
+}
+
+func (s *previewSession) targetAtSpeaker(e *ktory.Editor) coreRequest {
+	req := s.base
+	req.Text = e.Text
+	if line := e.SourceLineIndex(s.targetLineID); line >= 0 {
+		req.TargetLine = line + 1
+	}
+	req.ChoicePath = make([]int, 0, len(s.targetChoiceIDs))
+	for _, id := range s.targetChoiceIDs {
+		if line := e.SourceLineIndex(id); line >= 0 {
+			req.ChoicePath = append(req.ChoicePath, line+1)
+		}
+	}
+	return req
 }
 
 func (a *lab) syncPreview(c *ui.Context, visible bool) {
@@ -52,14 +80,30 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	}
 
 	e := a.doc.Editor
+	if len(a.preview.languages) == 0 && len(e.Script.Languages) != 0 {
+		a.preview.languages = slices.Clone(e.Script.Languages)
+		a.preview.locale = e.Script.Language
+		a.preview.reflow = true
+	}
 	anchor := previewAnchorAt(e)
+	block, _ := e.CursorBlock()
+	atSpeaker := s.observed && s.translating && block.Kind == ktory.SpeakerDeclaration
+	if atSpeaker {
+		anchor = s.anchor
+	}
 	if !s.observed || e.Text != s.base.Text || anchor != s.anchor {
 		next := coreRequestAt(e)
+		if atSpeaker {
+			next = s.targetAtSpeaker(e)
+		}
 		edited := s.observed && s.base.Text != next.Text
 		targetChanged := !samePreviewTarget(s.base, next)
-		moved := targetChanged && (!edited || e.Cursor.Block != s.anchor.cursor.Block)
+		moved := !atSpeaker && targetChanged && (!edited || e.Cursor.Block != s.anchor.cursor.Block)
 		continued := s.replay != nil || s.extraSteps != 0 || len(s.choicePath) != 0
 		s.base, s.anchor = next, anchor
+		if !atSpeaker {
+			s.rememberTarget(e)
+		}
 		s.replay = nil
 		s.choicePath, s.extraSteps = nil, 0
 		switch {
@@ -76,6 +120,10 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 			s.due = c.Now()
 		}
 		s.observed = true
+	}
+	if s.recalculate {
+		s.recalculate = false
+		s.due = c.Now()
 	}
 	if !s.due.IsZero() {
 		if wait := s.due.Sub(c.Now()); wait > 0 && s.client != nil {
@@ -109,6 +157,7 @@ func (a *lab) submitPreview() {
 	if s.replay != nil {
 		req = *s.replay
 	}
+	req.Locale = nil
 	if s.locale != "" {
 		req.Locale = new(s.locale)
 	}
@@ -136,28 +185,44 @@ func (a *lab) submitPreview() {
 
 func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	s := &a.previewSession
-	if s.client == nil || !s.observed {
+	if !s.observed {
 		return
 	}
+	main := s.locale
+	if main == "" && len(a.preview.languages) != 0 {
+		main = a.preview.languages[0]
+	}
 	switch {
+	case action.menu != noPreviewMenu:
+		a.previewLocaleMenu(action.menu)
+		return
 	case action.locale != "":
+		if action.locale == main {
+			return
+		}
+		if action.locale == s.secondaryLocale {
+			s.secondaryLocale = main
+		}
 		s.locale = action.locale
-		if s.secondaryLocale == s.locale {
-			s.secondaryLocale = ""
-		}
+		a.submitPreview()
+		return
 	case action.changeSecondary:
-		main := s.locale
-		if main == "" {
-			main = a.preview.activeLocale()
-		}
-		if action.secondaryLocale != "" && action.secondaryLocale == main {
+		if action.secondaryLocale == s.secondaryLocale || action.secondaryLocale != "" && action.secondaryLocale == main {
 			return
 		}
 		s.secondaryLocale = action.secondaryLocale
+		a.submitPreview()
+		return
 	case action.choiceLine > 0:
+		if s.client == nil {
+			return
+		}
 		s.choicePath = append(s.choicePath, action.choiceLine)
 		s.extraSteps++
 	case action.advance:
+		if s.client == nil {
+			return
+		}
 		s.extraSteps++
 	default:
 		return
@@ -165,6 +230,39 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	if s.due.IsZero() || !now.Before(s.due) {
 		a.submitPreview()
 	}
+}
+
+func (a *lab) setTranslationPreview(active bool, from, to string, _ time.Time) {
+	s := &a.previewSession
+	pair := [2]string{from, to}
+	if s.translating == active && (!active || s.translationPair == pair) {
+		return
+	}
+	switch {
+	case !active:
+		s.locale, s.secondaryLocale = s.savedLocales[0], s.savedLocales[1]
+	default:
+		if !s.translating {
+			s.savedLocales = [2]string{s.locale, s.secondaryLocale}
+		}
+		s.locale, s.secondaryLocale = to, from
+		if to == "" || to == from {
+			s.locale, s.secondaryLocale = from, ""
+		}
+	}
+	s.translating, s.translationPair, s.recalculate = active, pair, true
+}
+
+func (a *lab) resetPreview() {
+	s := &a.previewSession
+	if s.client != nil {
+		s.client.invalidate()
+	}
+	s.observed, s.editing, s.recalculate = false, false, false
+	s.base, s.replay, s.anchor, s.due = coreRequest{}, nil, previewAnchor{}, time.Time{}
+	s.lineID, s.targetLineID, s.extraSteps = 0, 0, 0
+	s.targetChoiceIDs, s.choicePath = nil, nil
+	a.preview = previewPane{}
 }
 
 func (a *lab) closePreview() {

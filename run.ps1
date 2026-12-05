@@ -1,7 +1,10 @@
-param([string]$Path = (Join-Path $PSScriptRoot 'samples/lab.ktr'))
+param([string]$Path)
 
 $ErrorActionPreference = 'Stop'
-$ScriptPath = (Resolve-Path -LiteralPath $Path).ProviderPath
+$LaunchArgs = @()
+if ($Path) {
+    $LaunchArgs = @((Resolve-Path -LiteralPath $Path).ProviderPath)
+}
 $PreviousCgo = $env:CGO_ENABLED
 $PreviousOS = $env:GOOS
 $PreviousArch = $env:GOARCH
@@ -16,7 +19,7 @@ try {
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
-    & '.\dist\ktory-lab.exe' $ScriptPath
+    & '.\dist\ktory-lab.exe' @LaunchArgs
     exit $LASTEXITCODE
 } finally {
     $env:CGO_ENABLED = $PreviousCgo

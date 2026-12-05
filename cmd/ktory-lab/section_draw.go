@@ -38,7 +38,7 @@ func (p *paper) updateSectionRules(e *ktory.Editor, dt time.Duration) bool {
 			// The writing heading has 14 px of spacing below the label.
 			rule.start = bottom
 			if row.section {
-				rule.start -= 14 * min(1, height/row.height)
+				rule.start -= p.s(14) * min(1, height/row.height)
 			}
 			rule.seen, rule.end = true, rule.start
 		} else if rule := p.sectionRules[row.sectionID]; rule != nil && rule.seen {
@@ -84,8 +84,8 @@ func (p *paper) updateSectionRules(e *ktory.Editor, dt time.Duration) bool {
 func (p *paper) drawSectionRules(out *ui.Painter, viewport ui.Rect) {
 	for _, rule := range p.sectionRules {
 		if rule.lastEnd > rule.start && rule.alpha.Value > 0 {
-			out.Fill(ui.Rect{X: viewport.X + p.left - 18, Y: viewport.Y - p.scrollY() + rule.start,
-				W: 1, H: rule.lastEnd - rule.start}, p.palette.text.Alpha(float32(rule.alpha.Value)), 0)
+			out.Fill(ui.Rect{X: viewport.X + p.left - p.s(18), Y: viewport.Y - p.scrollY() + rule.start,
+				W: p.s(1), H: rule.lastEnd - rule.start}, p.palette.text.Alpha(float32(rule.alpha.Value)), 0)
 		}
 	}
 }

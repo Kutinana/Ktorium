@@ -1,0 +1,335 @@
+package main
+
+import (
+	"fmt"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
+	"ktory-lab/motion"
+)
+
+const modeSwitcherWidth = 199
+
+var chromeLabels = [4]string{"文件", "导航", "显示", "设置"}
+
+type editorChrome struct {
+	opacity, dirty                  motion.Spring
+	hover, active                   [4]motion.Spring
+	hoverSince                      [5]time.Time
+	nameVisible                     bool
+	nameHint                        bool
+	paperX, paperY, paperTop        float32
+	paperOver                       bool
+	call                            callHover
+	noticeHeight, translationHeight motion.Spring
+	dialogMotion                    motion.Spring
+	dialog                          *fileConfirmation
+}
+
+func (a *lab) frameDelta() time.Duration {
+	return min(50*time.Millisecond, max(time.Duration(0), a.now.Sub(a.previousFrame)))
+}
+
+func (a *lab) updateChrome(c *ui.Context, near bool) {
+	target, period := 1., motion.Press
+	if a.hideChrome && !near && !a.menu.open && !a.paper.lastTyping.IsZero() {
+		target, period = 0, motion.Control
+		idle := a.now.Sub(a.paper.lastTyping)
+		if idle >= 2*time.Second {
+			target = .35
+		} else {
+			c.After(2*time.Second - idle)
+		}
+	}
+	reduced := c.Preferences().ReduceMotion
+	if step(&a.chrome.opacity, target, a.frameDelta(), period, true, reduced) {
+		c.AnimationFrame()
+	}
+	dirty := 0.
+	if a.doc.Dirty() {
+		dirty = 1
+	}
+	if step(&a.chrome.dirty, dirty, a.frameDelta(), motion.Press, true, reduced || a.previousFrame.IsZero()) {
+		c.AnimationFrame()
+	}
+}
+
+func (a *lab) chromeButtonRect(index int) ui.Rect {
+	top := float32(12)
+	if runtime.GOOS == "darwin" {
+		top = 52
+	}
+	top += float32(index * 40)
+	if index == 3 {
+		top += 8
+	}
+	return ui.Rect{X: 14, Y: top, W: 32, H: 32}
+}
+
+func (a *lab) chromeHover(c *ui.Context, index int, hovered bool) bool {
+	since := &a.chrome.hoverSince[index]
+	if !hovered || a.menu.open || a.files.confirm != nil {
+		*since = time.Time{}
+		return false
+	}
+	if since.IsZero() {
+		*since = a.now
+	}
+	const delay = 600 * time.Millisecond
+	if elapsed := a.now.Sub(*since); elapsed < delay {
+		c.After(delay - elapsed)
+		return false
+	}
+	return true
+}
+
+func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
+	for index, label := range chromeLabels {
+		r := a.chromeButtonRect(index)
+		b := ui.ButtonBase(c).Key(label).Label(label).KeepFocus().Absolute().
+			Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(16)
+		if b.Clicked() {
+			a.toggleChromeMenu(index)
+		}
+		hover, active := 0., 0.
+		period := motion.Layout
+		if b.Hovered() {
+			hover, period = 1, motion.Press
+		}
+		if a.menu.open && a.menu.chrome == index {
+			active = 1
+		}
+		dt, reduced := a.frameDelta(), c.Preferences().ReduceMotion
+		if step(&a.chrome.hover[index], hover, dt, period, true, reduced) {
+			c.AnimationFrame()
+		}
+		if step(&a.chrome.active[index], active, dt, motion.Press, true, reduced) {
+			c.AnimationFrame()
+		}
+		mix := float32(a.chrome.active[index].Value)
+		ink := pal.speaker.Mix(pal.paper, mix)
+		b.Background(pal.text.Alpha(.08*float32(a.chrome.hover[index].Value)).Over(pal.paper).Mix(pal.text, mix)).
+			Border(1, pal.text.Alpha(.12*(1-mix))).Opacity(float32(a.chrome.opacity.Value)).
+			Draw(func(p *ui.Painter, box ui.Rect) { drawChromeIcon(p, box, index, ink) })
+		if a.chromeHover(c, index, b.Hovered()) {
+			chromeTooltip(c, r.X+r.W+6, r.Y+2, width, label+"  "+menuChord(index), pal)
+		}
+	}
+	if a.chrome.nameHint {
+		r := a.menu.fileAnchor
+		chromeTooltip(c, r.X, r.Y+r.H+5, width, a.doc.Path, pal)
+	}
+	a.renderCallTooltip(c, a.chrome.paperX, a.chrome.paperY, a.chrome.paperOver, width, pal)
+	a.renderToast(c, height, pal)
+}
+
+func chromeTooltip(c *ui.Context, x, y, windowWidth float32, label string, pal palette) {
+	ui.Row(c).Absolute().Left(x).Top(y).Height(28).MaxWidth(max(0, windowWidth-x-8)).Padding(0, 9).
+		AlignItems(ui.Center).Radius(8).Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).
+		Shadow(0, 2, 10, 0, ui.RGBA(0, 0, 0, .14)).Role(ui.RoleNone).Children(func() {
+		ui.Text(c, label).FontSize(12).TextColor(pal.text).SingleLine().MinWidth(0)
+	})
+}
+
+func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
+	x := float32(58)
+	if bar := c.TitleBar(); runtime.GOOS == "darwin" && bar.Left != 0 {
+		x = bar.Left + 12
+	}
+	room := min(200, (width-modeSwitcherWidth)/2-x-20)
+	a.chrome.nameVisible = room >= 56
+	a.chrome.nameHint = false
+	a.menu.fileAnchor = ui.Rect{}
+	if !a.chrome.nameVisible {
+		a.chromeHover(c, 4, false)
+		return
+	}
+	r := ui.Rect{X: x, Y: 13, W: room, H: 26}
+	a.menu.fileAnchor = r
+	b := ui.ButtonBase(c).Label(a.fileName()).KeepFocus().Absolute().Left(x).Top(r.Y).Size(r.W, r.H).
+		Row().Gap(6).AlignItems(ui.Center).Opacity(float32(a.chrome.opacity.Value))
+	if b.Clicked() {
+		a.toggleChromeMenu(0)
+	}
+	a.chrome.nameHint = a.chromeHover(c, 4, b.Hovered()) && a.doc.Path != ""
+	b.Children(func() {
+		if a.chrome.dirty.Value > 0 {
+			ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(pal.text.Alpha(.7 * float32(a.chrome.dirty.Value)))
+		}
+		ui.Text(c, a.fileName()).FontSize(12).TextColor(pal.speaker.Alpha(.72)).SingleLine().MinWidth(0)
+	})
+}
+
+func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
+	x, y := box.X+(box.W-16)/2, box.Y+(box.H-16)/2
+	line := func(x0, y0, x1, y1 float32) {
+		p.StrokePolyline([][2]float32{{x + x0, y + y0}, {x + x1, y + y1}}, 1.5, ink)
+	}
+	switch index {
+	case 0:
+		var path ui.Path
+		path.MoveTo(x+3, y+1).LineTo(x+9, y+1).LineTo(x+13, y+5).
+			LineTo(x+13, y+15).LineTo(x+3, y+15).Close()
+		p.StrokePath(&path, 1.5, ink)
+		line(9, 1, 9, 5)
+		line(9, 5, 13, 5)
+	case 1:
+		line(1, 3, 15, 3)
+		line(1, 8, 15, 8)
+		line(1, 13, 15, 13)
+	case 2:
+		p.Stroke(ui.Rect{X: x + 1, Y: y + 2, W: 14, H: 12}, ink, 2, 1.5)
+		line(8, 2, 8, 14)
+	case 3:
+		for i, knob := range []float32{5, 11, 6} {
+			at := float32(3 + 5*i)
+			line(1, at, knob-2, at)
+			line(knob+2, at, 15, at)
+			p.Stroke(ui.Rect{X: x + knob - 2, Y: y + at - 2, W: 4, H: 4}, ink, 2, 1.5)
+		}
+	}
+}
+
+func menuChord(index int) string {
+	name := "Alt"
+	if runtime.GOOS == "darwin" {
+		name = "Option"
+	}
+	return fmt.Sprintf("%s+%d", name, index+1)
+}
+
+func shortcut(key string) string {
+	mod := "Ctrl"
+	if runtime.GOOS == "darwin" {
+		mod = "Cmd"
+	}
+	return mod + "+" + key
+}
+
+func (a *lab) chromeMenu(index int) []menuItem {
+	switch index {
+	case 0:
+		return a.fileMenu()
+	case 1:
+		return a.navigationMenu()
+	case 2:
+		return a.displayMenu()
+	default:
+		var items []menuItem
+		items = append(items, menuItem{heading: true, label: "外观"})
+		for _, option := range []struct {
+			label string
+			theme mygo.ThemeSource
+		}{{"跟随系统", mygo.ThemeSystem}, {"浅色", mygo.ThemeLight}, {"深色", mygo.ThemeDark}} {
+			items = append(items, menuItem{label: option.label, checked: a.appearance == option.theme,
+				keepOpen: true, radio: true, action: func() { a.setAppearance(option.theme) }})
+		}
+		return append(items, menuItem{separator: true}, menuItem{label: "打字时隐藏按钮和文件名",
+			checked: a.hideChrome, keepOpen: true, action: func() { a.hideChrome = !a.hideChrome }})
+	}
+}
+
+func (a *lab) fileMenu() []menuItem {
+	items := []menuItem{
+		{label: "新建", shortcut: shortcut("N"), action: a.requestNew},
+		{label: "打开…", shortcut: shortcut("O"), action: a.requestOpen},
+		{label: "保存", shortcut: shortcut("S"), action: a.saveFile},
+		{label: "另存为…", shortcut: shortcut("Shift+S"), action: a.saveAs},
+	}
+	if len(a.files.state.Recent) > 0 {
+		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "最近打开"})
+		for _, entry := range a.files.state.Recent[:min(6, len(a.files.state.Recent))] {
+			items = append(items, menuItem{label: filepath.Base(entry.Path), detail: filepath.Base(filepath.Dir(entry.Path)),
+				dot: a.doc.Path == entry.Path, action: func() { a.requestRecent(entry.Path) }})
+		}
+		items = append(items, menuItem{label: "清空列表", action: a.clearRecent})
+	}
+	return append(items, menuItem{separator: true}, menuItem{label: "在文件夹中显示",
+		disabled: a.doc.Path == "", action: a.revealFile})
+}
+
+func (a *lab) navigationMenu() []menuItem {
+	e := a.doc.Editor
+	items := []menuItem{
+		{label: "查找", shortcut: shortcut("F"), action: a.openSearch},
+		{label: "跳到试读位置", shortcut: shortcut("J"), disabled: a.previewPosition().Block == 0,
+			action: func() { a.jumpToPreview(a.now) }},
+		{separator: true}, {heading: true, label: "大纲"},
+		{label: "开头", action: func() { a.goToSourceLine(outlineDestination(e.Script.Lines, -1)) }},
+	}
+	current, _ := e.CursorBlock()
+	for i, line := range e.Script.Lines {
+		if line.Kind == ktory.Section {
+			items = append(items, menuItem{label: lineSlice(e, line.BodyStart, line.BodyEnd),
+				checked: current.Line.SectionStart == i && current.ID != 0,
+				action:  func() { a.goToSourceLine(outlineDestination(e.Script.Lines, i)) }})
+		}
+	}
+	return items
+}
+
+func outlineDestination(lines []ktory.Line, section int) int {
+	for i := section + 1; i < len(lines); i++ {
+		line := lines[i]
+		if section >= 0 && line.Kind != ktory.Blank && line.SectionStart != section {
+			break
+		}
+		if line.IsBeat() {
+			return i
+		}
+	}
+	return section
+}
+
+func (a *lab) goToSourceLine(line int) {
+	if a.client.marked != nil {
+		return
+	}
+	pos := manuscriptPosition(a.doc.Editor, line)
+	if pos.Block == 0 {
+		return
+	}
+	a.doc.Editor.SetCursor(pos, false)
+	a.paperRef.Focus()
+	a.paper.manual = time.Time{}
+	a.paper.verticalSet = false
+	a.paper.userAction(a.now, false)
+}
+
+func (a *lab) displayMenu() []menuItem {
+	var items []menuItem
+	for i, option := range []struct {
+		label string
+		mode  ktory.Mode
+	}{{"写作", ktory.Writing}, {"演出", ktory.Performance}, {"翻译", ktory.TranslationMode}} {
+		items = append(items, menuItem{label: option.label, shortcut: shortcut(fmt.Sprint(i + 1)),
+			checked: a.doc.Editor.Mode == option.mode, keepOpen: true, radio: true, action: func() { a.setMode(option.mode) }})
+	}
+	return append(items,
+		menuItem{separator: true},
+		menuItem{label: "试读区", shortcut: shortcut("\\"), checked: !a.previewClosed, keepOpen: true, action: a.togglePreview},
+		menuItem{separator: true},
+		menuItem{label: "打字机滚动", shortcut: shortcut("T"), checked: a.typewriter, keepOpen: true, action: a.toggleTypewriter},
+		menuItem{label: "专注模式", shortcut: shortcut("Shift+F"), checked: a.focus, keepOpen: true, action: func() { a.focus = !a.focus }},
+		menuItem{separator: true}, menuItem{heading: true, label: fmt.Sprintf("文字大小 · %d%%", a.zoomPercent)},
+		menuItem{label: "放大", shortcut: shortcut("="), disabled: a.zoomPercent == 150, action: func() { a.setZoom(a.zoomPercent + 10) }},
+		menuItem{label: "缩小", shortcut: shortcut("-"), disabled: a.zoomPercent == 80, action: func() { a.setZoom(a.zoomPercent - 10) }},
+		menuItem{label: "默认大小", shortcut: shortcut("0"), disabled: a.zoomPercent == 100, action: func() { a.setZoom(100) }},
+	)
+}
+
+func (a *lab) togglePreview() { a.previewClosed = !a.previewClosed }
+
+func (a *lab) toggleTypewriter() {
+	a.typewriter = !a.typewriter
+	a.paper.manual = time.Time{}
+	a.paper.userAction(a.now, false)
+}
+
+func (a *lab) setZoom(percent int) {
+	a.zoomPercent = min(150, max(80, percent))
+}

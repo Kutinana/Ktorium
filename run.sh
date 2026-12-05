@@ -7,14 +7,15 @@ if [ "$#" -gt 1 ]; then
     exit 2
 fi
 
-script_path=${1:-"$project_dir/samples/lab.ktr"}
-case "$script_path" in
-    /*) ;;
-    *) script_path="$PWD/$script_path" ;;
-esac
+if [ "$#" -eq 1 ]; then
+    case "$1" in
+        /*) ;;
+        *) set -- "$PWD/$1" ;;
+    esac
+fi
 
 cd "$project_dir"
 mkdir -p dist
 host_arch=$(go env GOHOSTARCH)
 CGO_ENABLED=0 GOOS=darwin GOARCH="$host_arch" go build -o dist/ktory-lab ./cmd/ktory-lab
-exec ./dist/ktory-lab "$script_path"
+exec ./dist/ktory-lab "$@"

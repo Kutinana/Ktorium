@@ -11,6 +11,7 @@ type Mode uint8
 const (
 	Writing Mode = iota
 	Performance
+	TranslationMode
 )
 
 type Field uint8
@@ -22,6 +23,7 @@ const (
 	RawField
 	OptionField
 	StopField
+	TranslationField
 )
 
 // Position indexes a projected field. Offset is measured in source bytes.
@@ -40,17 +42,21 @@ type Cell struct {
 }
 
 type Block struct {
-	ID         int
-	Kind       Kind
-	Line       Line
-	LineIndex  int
-	Depth      int
-	Rule       bool
-	Choice     ChoiceMarker
-	ChoiceID   int
-	Draft      bool
-	OptionLine int
-	Fields     []Cell
+	ID           int
+	Kind         Kind
+	Line         Line
+	LineIndex    int
+	Depth        int
+	Rule         bool
+	Choice       ChoiceMarker
+	ChoiceID     int
+	Draft        bool
+	OptionLine   int
+	Fields       []Cell
+	Original     string
+	SpeakerName  string
+	Multiline    bool
+	Untranslated bool
 }
 
 type ChoiceMarker uint8
@@ -112,7 +118,7 @@ func buildStructure(source string, sc Script) structure {
 		if line.SectionStart >= 0 {
 			s.sectionEnd[line.SectionStart] = i + 1
 		}
-		if line.Kind != Blank {
+		if !skippedSectionLine(line, source[line.ContentStart:line.End]) {
 			for len(stack) > 0 {
 				g := &s.groups[stack[len(stack)-1]]
 				if len(g.options) == 0 {
@@ -149,8 +155,11 @@ func buildStructure(source string, sc Script) structure {
 			s.groups = append(s.groups, choiceGroup{start: i, end: len(lines), depth: len(stack)})
 		}
 
-		if line.Kind == Attachment || line.Kind == Translation {
+		if line.Kind == Attachment || line.Kind == Translation || line.Kind == RawContinuation {
 			owner := line.Owner
+			if owner >= 0 && lines[owner].Kind == Translation {
+				owner = lines[owner].Owner
+			}
 			if owner >= 0 && lines[owner].IsBeat() {
 				s.protected[owner] = true
 				last := s.lastOwned[owner]
@@ -176,7 +185,7 @@ func buildStructure(source string, sc Script) structure {
 			if oi+1 < len(g.options) {
 				end = g.options[oi+1]
 			}
-			s.options[lineIndex] = optionFields(sc, lineIndex, end, gi)
+			s.options[lineIndex] = optionFields(source, sc, lineIndex, end, gi)
 		}
 	}
 	// Unfinished source can contain option rows without their group opener.
@@ -186,21 +195,27 @@ func buildStructure(source string, sc Script) structure {
 			continue
 		}
 		if _, exists := s.options[i]; !exists {
-			s.options[i] = optionFields(sc, i, len(lines), -1)
+			s.options[i] = optionFields(source, sc, i, len(lines), -1)
 		}
 	}
 	return s
 }
 
-func optionFields(sc Script, index, end, group int) choiceOption {
+func optionFields(source string, sc Script, index, end, group int) choiceOption {
 	line := sc.Lines[index]
 	option := choiceOption{group: group, textLine: -1, afterText: index, end: end}
 	if line.Language == "" || strings.EqualFold(line.Language, sc.Language) {
 		option.textLine, option.textStart, option.textEnd = index, line.BodyStart, line.BodyEnd
 	}
+	labels, _ := inlineOptionLabels(source, line)
+	for _, label := range labels {
+		if strings.EqualFold(label.language, sc.Language) {
+			option.textLine, option.textStart, option.textEnd = index, label.start, label.end
+		}
+	}
 	for i := index + 1; i < end; i++ {
 		line := sc.Lines[i]
-		if line.Kind == Blank {
+		if skippedSectionLine(line, source[line.ContentStart:line.End]) {
 			continue
 		}
 		if line.Kind != OptionTranslation || line.Owner != index {
@@ -253,6 +268,10 @@ func (e *Editor) project() {
 			e.slots = append(e.slots, Position{Block: block.ID, Field: cell.Field})
 		}
 	}
+	var translation *translationProjection
+	if e.Mode == TranslationMode {
+		translation = e.newTranslationProjection(appendBlock)
+	}
 	addDraft := func() {
 		d := e.draft
 		appendBlock(Block{ID: d.id, Kind: Narration, LineIndex: d.atLine, Depth: d.depth, Draft: true,
@@ -280,12 +299,16 @@ func (e *Editor) project() {
 		}
 	}
 	for i, line := range e.Script.Lines {
-		if e.Mode == Writing {
+		if e.Mode != Performance {
 			addBoundaries(i)
 		}
 		block := Block{ID: e.ids[i], Kind: line.Kind, Line: line, LineIndex: i, Depth: e.structure.depth[i], OptionLine: -1}
 		switch {
 		case line.IsBeat():
+			if translation != nil {
+				translation.beat(&block)
+				break
+			}
 			speaker := e.cell(SpeakerField, line.ContentStart, line.ContentStart+len(line.Speaker))
 			if !e.SpeakerTyping || e.Cursor.Block != block.ID || e.Cursor.Field != SpeakerField {
 				speaker.Text = e.Script.DisplayName(line.Speaker)
@@ -320,19 +343,21 @@ func (e *Editor) project() {
 				}
 			}
 			block.OptionLine = option.textLine
-			if option.textLine >= 0 {
+			if translation != nil {
+				translation.option(&block, option)
+			} else if option.textLine >= 0 {
 				block.Fields = []Cell{e.cell(OptionField, option.textStart, option.textEnd)}
 			} else {
 				block.Fields = []Cell{{Field: StopField, Start: line.Start, End: line.End}}
 			}
-		case line.Kind == Command, line.Kind == Jump, line.Kind == Section:
+		case line.Kind == Command, line.IsTransfer(), line.Kind == Section:
 			block.Fields = []Cell{{Field: StopField, Start: line.Start, End: line.End}}
 		default:
 			continue
 		}
 		appendBlock(block)
 	}
-	if e.Mode == Writing {
+	if e.Mode != Performance {
 		addBoundaries(len(e.Script.Lines))
 	}
 }
@@ -340,7 +365,7 @@ func (e *Editor) project() {
 // PaperBlocks adds the performance view's choice padding without adding
 // positions to the editable source projection.
 func (e *Editor) PaperBlocks() []Block {
-	if e.Mode == Writing || len(e.structure.groups) == 0 {
+	if e.Mode != Performance || len(e.structure.groups) == 0 {
 		return e.Blocks
 	}
 	starts := make(map[int]Block)
@@ -374,10 +399,10 @@ func (e *Editor) PaperBlocks() []Block {
 func (e *Editor) WordCount() int {
 	count := e.Script.WordCount
 	for marker, option := range e.structure.options {
-		if marker == option.textLine {
+		line := e.Script.Lines[marker]
+		if marker == option.textLine && option.textStart == line.BodyStart && option.textEnd == line.BodyEnd {
 			continue
 		}
-		line := e.Script.Lines[marker]
 		count -= storyRunes(e.Text[line.BodyStart:line.BodyEnd])
 		if option.textLine >= 0 {
 			count += storyRunes(e.Text[option.textStart:option.textEnd])

@@ -3,6 +3,7 @@ package ktory
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,6 +72,97 @@ func TestSaveEditedSourcePreservesUntouchedBytes(t *testing.T) {
 	}
 	if !doc.Editor.Redo() || doc.Dirty() {
 		t.Fatal("redo to the saved state should make the document clean")
+	}
+}
+
+func TestSaveAsCreatesAndReplacesFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "new.ktr")
+	doc := NewDocument()
+	if doc.Dirty() || doc.Path != "" || doc.Editor.Text != "" {
+		t.Fatal("fresh untitled document isn't clean and empty")
+	}
+	doc.Editor.Handle(KeyInput{Key: Tab})
+	doc.Editor.Type("海", time.Time{})
+	const want = ": 海"
+	if got := doc.Editor.Text; got != want {
+		t.Fatalf("new beat = %q, want %q", got, want)
+	}
+	if err := doc.SaveAs(path); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Dirty() || doc.Path != path {
+		t.Fatalf("SaveAs left document dirty or unnamed: %+v", doc)
+	}
+	reopened, err := OpenDocument(path)
+	if err != nil || reopened.Editor.Text != want {
+		t.Fatalf("reopened %v, error %v", reopened, err)
+	}
+	reopened.Editor.Type("风", time.Time{})
+	if err := reopened.SaveAs(path); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := os.ReadFile(path); err != nil || string(text) != reopened.Editor.Text {
+		t.Fatalf("disk text = %q, editor = %q, error %v", text, reopened.Editor.Text, err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Fatalf("temporary files survived save: %v, error %v", files, err)
+	}
+}
+
+func TestSaveAsFailureKeepsOriginalAndDirtyState(t *testing.T) {
+	doc := openTestDocument(t, "original.ktr", ": before")
+	doc.Editor.Type("edited", time.Time{})
+	firstPath := doc.Path
+	target := filepath.Join(filepath.Dir(firstPath), "missing", "new.ktr")
+	if err := doc.SaveAs(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("SaveAs to missing directory returned %v", err)
+	}
+	if doc.Path != firstPath || !doc.Dirty() {
+		t.Fatal("failed SaveAs changed document identity or cleared edits")
+	}
+	if raw, err := os.ReadFile(firstPath); err != nil || string(raw) != ": before" {
+		t.Fatalf("failed SaveAs changed the original file: %q, %v", raw, err)
+	}
+}
+
+func TestDetectExternalContentDespiteMatchingMetadata(t *testing.T) {
+	doc := openTestDocument(t, "change.ktr", ": old")
+	info, err := os.Stat(doc.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(doc.Path, []byte(": new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(doc.Path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	external, err := doc.ReadExternal()
+	if err != nil || external == nil || external.Editor.Text != ": new" {
+		t.Fatalf("didn't detect content change: %v, %v", external, err)
+	}
+	doc.KeepEditsAgainst(external)
+	if !doc.Dirty() {
+		t.Fatal("explicitly retaining the old text must leave the document dirty")
+	}
+	if err := doc.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(doc.Path); err != nil || string(raw) != ": old" {
+		t.Fatalf("retaining changes left wrong bytes: %q, %v", raw, err)
+	}
+}
+
+func TestOpenDocumentRejectsBinaryData(t *testing.T) {
+	for _, contents := range []string{"abc\x00def", "\xff\xfe\xff"} {
+		path := filepath.Join(t.TempDir(), "not text.ktr")
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := OpenDocument(path); !errors.Is(err, ErrNotText) {
+			t.Fatalf("binary contents %q returned %v", contents, err)
+		}
 	}
 }
 
