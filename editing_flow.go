@@ -241,7 +241,10 @@ func (e *Editor) startFlow(kind FlowKind) {
 			return
 		}
 		if origin.columns != 0 || origin.depth != 0 || at != origin.atLine {
-			e.makeDraft(at, "", 0, -1)
+			draft := e.makeDraft(at, "", 0, -1)
+			if draft.at == origin.at {
+				draft.prefix, draft.suffix = origin.prefix, origin.suffix
+			}
 		}
 	}
 	e.flow = &flowInput{kind: kind, id: e.draft.id, origin: origin, listOpen: kind != FlowSection}
@@ -545,18 +548,12 @@ func (e *Editor) commitFlowName() {
 	e.project()
 	e.record(0, time.Time{}, false)
 	e.draft = nil
-	prefix, suffix := e.flowLineBreaks(d)
-	value := d.indent + f.kind.Prefix() + " " + f.text
+	value := f.kind.Prefix() + " " + f.text
 	if f.kind == FlowSection {
 		value += " ==="
-		prefix += e.sectionInsertSpacing(d)
+		e.ensureSectionSpacing(d)
 	}
-	newStart := d.at + len(prefix)
-	if d.at == len("\ufeff") && strings.HasPrefix(e.Text, "\ufeff") {
-		newStart -= len("\ufeff")
-	}
-	e.apply(sourceEdit{start: d.at, end: d.at, text: prefix + value + suffix,
-		beforeLine: true, newID: d.id, newStart: newStart})
+	e.apply(e.draftSourceEdit(d, value))
 	index := e.SourceLineIndex(d.id)
 	indent := d.indent
 	if f.kind == FlowSection {
@@ -565,27 +562,23 @@ func (e *Editor) commitFlowName() {
 	e.makeDraft(index+1, indent, d.depth, e.structure.optionAt[index])
 }
 
-func (e *Editor) flowLineBreaks(d *draftBeat) (prefix, suffix string) {
-	eol := e.eol(d.atLine - 1)
-	if d.atLine < len(e.Script.Lines) {
-		return "", eol
+func (e *Editor) ensureSectionSpacing(d *draftBeat) {
+	lines := e.Script.Lines
+	index := d.atLine - 1
+	// An empty final parser line does not count as a source separator.
+	if index >= 0 && lines[index].Start == d.at {
+		index--
 	}
-	last := e.Script.Lines[d.atLine-1]
-	if last.Kind != Blank || last.Start != last.End && e.Text != "\ufeff" {
-		return eol, ""
+	if index < 0 || lines[index].Kind == Blank {
+		return
 	}
-	return "", ""
-}
-
-func (e *Editor) sectionInsertSpacing(d *draftBeat) string {
-	if d.atLine == 0 || e.Text == "" || e.Text == "\ufeff" {
-		return ""
+	minimum := e.eol(index)
+	if lines[index].Next == lines[index].End {
+		minimum += minimum
 	}
-	previous := e.Script.Lines[d.atLine-1]
-	if previous.Kind != Blank || previous.End == previous.Start && previous.Next == previous.End {
-		return e.eol(d.atLine - 1)
+	if len(d.prefix) < len(minimum) {
+		d.prefix = minimum
 	}
-	return ""
 }
 
 func (e *Editor) commitFlowReplacement(f *flowInput, direction int) {

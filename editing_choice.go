@@ -171,7 +171,7 @@ func (e *Editor) commitChoiceInput(enterBranch bool) bool {
 		optionIndent = e.lineIndent(d.option)
 	}
 	label := choiceSourceLabel(f.choiceLocale, text)
-	prefix, suffix := e.flowLineBreaks(d)
+	prefix, suffix := d.prefix, d.suffix
 	eol := e.eol(d.atLine - 1)
 	marker := "*"
 	if f.repeat {

@@ -578,3 +578,102 @@ func TestWritingFlowKeepsBOMAndLineEndings(t *testing.T) {
 		t.Fatal("deleting first jump changed the next line's identity")
 	}
 }
+
+func TestWritingDraftStructuresPreserveBlankSpacing(t *testing.T) {
+	const header = "@defaultLang: zh\n"
+	const branch = "#choice.loop\n  * [旧选项]\n"
+	const beat = ": 进了房间。"
+	for _, site := range []struct {
+		name, before, following, leading, trailing string
+	}{
+		{"end after blank", header + "\n", "", "\n\n", ""},
+		{"end without blank", header, "", "\n", ""},
+		{"end with final newline", header + "\n", "\n", "\n\n", "\n"},
+		{"middle with blank after", header, "\n\n: 下一拍。", "\n\n", "\n\n: 下一拍。"},
+		{"middle with blank before", header + "\n", "\n: 下一拍。", "\n\n", "\n\n: 下一拍。"},
+		{"middle without blank", header, "\n: 下一拍。", "\n", "\n: 下一拍。"},
+	} {
+		for _, insertion := range []struct {
+			kind   FlowKind
+			source string
+			branch bool
+		}{
+			{0, ": desk", false},
+			{FlowChoice, "#choice\n  * [desk]", false},
+			{FlowLoopChoice, "#choice.loop\n  * [desk]", false},
+			{FlowSection, "=== desk ===", false},
+			{FlowJump, "-> desk", false},
+			{FlowCall, "=> desk", false},
+			{0, "    : desk", true},
+			{FlowBreak, "    -> break", true},
+			{FlowChoiceOption, "  * [desk]", true},
+			{FlowRepeatOption, "  + [desk]", true},
+		} {
+			label := insertion.kind.Label()
+			if insertion.kind == 0 {
+				label = insertion.source
+			}
+			t.Run(site.name+"/"+label, func(t *testing.T) {
+				before, following, trailing := site.before, site.following, site.trailing
+				if insertion.branch {
+					before = header + branch + strings.TrimPrefix(before, header) + "    "
+				}
+				if insertion.kind == FlowBreak {
+					following = strings.Replace(following, ": 下一拍。", "    : 下一拍。", 1)
+					trailing = strings.Replace(trailing, ": 下一拍。", "    : 下一拍。", 1)
+				}
+				original := before + beat + following
+				e := NewEditor(original)
+				gotoField(t, e, strings.Count(before, "\n"), BodyField, len("进了房间。"))
+				key(e, Enter)
+				if insertion.kind == 0 {
+					key(e, Tab)
+					typed(e, "desk")
+				} else {
+					typed(e, "/")
+					rows, _ := e.FlowCandidates()
+					index := slices.IndexFunc(rows, func(row FlowCandidate) bool { return row.Kind == insertion.kind })
+					if index < 0 {
+						t.Fatalf("%s is missing from the slash list: %#v", label, rows)
+					}
+					e.AcceptFlowCandidate(index)
+					if insertion.kind != FlowBreak {
+						typed(e, "desk")
+						key(e, Enter)
+					}
+				}
+				leading := site.leading
+				if insertion.kind == FlowSection {
+					leading = "\n\n" // §13.1 requires a blank line before a new section.
+				}
+				wantText(t, e, before+beat+leading+insertion.source+trailing)
+				if !e.Undo() || e.Undo() {
+					t.Fatal("insertion must be one undo step")
+				}
+				wantText(t, e, original)
+			})
+		}
+	}
+}
+
+func TestWritingHoistedSectionPreservesBlankSpacing(t *testing.T) {
+	const before = "#choice\r\n  * [旧选项]\r\n\r\n    : 前一拍"
+	const heading = "\r\n\r\n=== Desk ==="
+	for _, site := range []struct {
+		name, following, trailing string
+	}{
+		{"end with final newline", "\r\n", "\r\n"},
+		{"middle with blank before", "\r\n: 下一拍", "\r\n\r\n: 下一拍"},
+		{"middle with blank after", "\r\n\r\n: 下一拍", "\r\n: 下一拍"},
+	} {
+		t.Run(site.name, func(t *testing.T) {
+			e := NewEditor(before + site.following)
+			gotoField(t, e, 3, BodyField, len("前一拍"))
+			key(e, Enter)
+			typed(e, "===")
+			typed(e, "Desk")
+			key(e, Enter)
+			wantText(t, e, before+heading+site.trailing)
+		})
+	}
+}
