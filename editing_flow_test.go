@@ -406,6 +406,106 @@ func TestWritingEditsAndDeletesExistingTransfer(t *testing.T) {
 	wantText(t, e, source)
 }
 
+func TestWritingDeletesExistingTransferWithEraseKeys(t *testing.T) {
+	const before = ": 上一拍\r\n  @ja: 前の台詞\r\n"
+	const after = "\r\n: 下一拍\r\n#.stopBgm()\r\n=== Target ==="
+	for _, test := range []struct {
+		name, before, transfer, after string
+		line, landing, offset         int
+		kind                          FlowKind
+		field                         Field
+		clear                         []Key
+		erase                         Key
+	}{
+		{"Backspace to previous body end", before, "->  Target  \r\n", after,
+			2, 0, len("上一拍"), FlowJump, BodyField, []Key{Backspace}, Backspace},
+		{"Delete call to next body start", before, "=> Target\r\n", after,
+			2, 4, 0, FlowCall, BodyField, []Key{Delete}, Delete},
+		{"F2 and clear return to previous rhythm stop", "#.next\n", "-> return\n", ": Next",
+			1, 0, 0, FlowJump, StopField, []Key{Rename, Delete}, Backspace},
+		{"Erase target one character at a time", ": Before\n", "-> Go\n", "#.next\n: After",
+			1, 2, 0, FlowJump, StopField, []Key{Rename, Right, Backspace, Backspace}, Delete},
+		{"Backspace at start with BOM", "\ufeff", "-> Target\r\n", ": Next",
+			0, 1, 0, FlowJump, BodyField, []Key{Backspace}, Backspace},
+		{"Delete at end without trailing newline", ": Before\n", "-> Target", "",
+			1, 0, len("Before"), FlowJump, BodyField, []Key{Delete}, Delete},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := test.before + test.transfer + test.after
+			e := NewEditor(source)
+			gotoField(t, e, test.line, StopField, 0)
+			originalCursor := e.Cursor
+			wantCursor := Position{Block: e.SourceLineID(test.landing), Field: test.field, Offset: test.offset}
+			for _, input := range test.clear {
+				key(e, input)
+			}
+			assertFlow(t, e, test.kind, "")
+			wantText(t, e, source)
+
+			key(e, test.erase)
+			wantText(t, e, test.before+test.after)
+			if e.flow != nil || e.Cursor != wantCursor || e.Anchor != wantCursor {
+				t.Fatalf("after deletion: flow %v, cursor %v, anchor %v, want %v", e.flow, e.Cursor, e.Anchor, wantCursor)
+			}
+			if !e.Undo() {
+				t.Fatal("transfer deletion was not undoable")
+			}
+			wantText(t, e, source)
+			if e.Cursor != originalCursor || e.Undo() {
+				t.Fatal("deleting the transfer should take exactly one undo step")
+			}
+		})
+	}
+}
+
+func TestWritingTransferIgnoresAutoRepeatInEmptyName(t *testing.T) {
+	const source = ": Before\n-> Target\n=== Target ==="
+	for _, test := range []struct {
+		name string
+		key  Key
+	}{{"Backspace", Backspace}, {"Delete", Delete}} {
+		t.Run(test.name, func(t *testing.T) {
+			e := NewEditor(source)
+			gotoField(t, e, 1, StopField, 0)
+			key(e, test.key)
+			for range 12 {
+				e.Handle(KeyInput{Key: test.key, Repeat: true})
+				assertFlow(t, e, FlowJump, "")
+				wantText(t, e, source)
+			}
+			key(e, Escape)
+			if e.flow != nil || e.Cursor.Field != StopField || e.Undo() {
+				t.Fatal("Esc should restore the transfer marker without creating history")
+			}
+			wantText(t, e, source)
+		})
+	}
+}
+
+func TestWritingBackspaceCancelsNewEmptyJump(t *testing.T) {
+	const source = ": Before\n=== Target ==="
+	for _, prefix := range []string{"->", "/"} {
+		t.Run(prefix, func(t *testing.T) {
+			e := NewEditor(source)
+			gotoField(t, e, 0, BodyField, len("Before"))
+			key(e, Enter)
+			draft := e.Cursor
+			typed(e, prefix)
+			if prefix == "/" {
+				rows, _ := e.FlowCandidates()
+				jump := slices.IndexFunc(rows, func(row FlowCandidate) bool { return row.Kind == FlowJump })
+				e.AcceptFlowCandidate(jump)
+			}
+			assertFlow(t, e, FlowJump, "")
+			key(e, Backspace)
+			wantText(t, e, source)
+			if block := activeBlock(t, e); e.flow != nil || !block.Draft || e.Cursor != draft || e.Undo() {
+				t.Fatal("Backspace should restore the empty draft without creating history")
+			}
+		})
+	}
+}
+
 func TestWritingTransferEnterAndDirectEdits(t *testing.T) {
 	for _, marker := range []string{"-> Old", "=> Old", "-> return", "-> end", "-> break"} {
 		t.Run(marker, func(t *testing.T) {

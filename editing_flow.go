@@ -458,9 +458,22 @@ func (e *Editor) handleFlowKey(input KeyInput) bool {
 		}
 		return true
 	case Backspace, Delete:
-		if input.Key == Backspace && f.text == "" {
-			e.CancelFlow()
-			return true
+		if f.text == "" {
+			if input.Repeat {
+				return true
+			}
+			if f.editing {
+				direction := 1
+				if input.Key == Backspace {
+					direction = -1
+				}
+				e.commitFlowReplacement(f, direction)
+				return true
+			}
+			if input.Key == Backspace {
+				e.CancelFlow()
+				return true
+			}
 		}
 		start, end := e.orderedSelection()
 		from, to := start.Offset, end.Offset
@@ -484,7 +497,7 @@ func (e *Editor) commitFlowName() {
 		return
 	}
 	if f.editing {
-		e.commitFlowReplacement(f)
+		e.commitFlowReplacement(f, 0)
 		return
 	}
 	d := e.draft
@@ -535,7 +548,7 @@ func (e *Editor) sectionInsertSpacing(d *draftBeat) string {
 	return ""
 }
 
-func (e *Editor) commitFlowReplacement(f *flowInput) {
+func (e *Editor) commitFlowReplacement(f *flowInput, direction int) {
 	block, _ := e.CursorBlock()
 	line := block.Line
 	indent := e.lineIndent(block.LineIndex)
@@ -545,13 +558,23 @@ func (e *Editor) commitFlowReplacement(f *flowInput) {
 	at := block.LineIndex + 1
 	depth, option := block.Depth, e.structure.optionAt[block.LineIndex]
 	if f.text == "" {
+		landing := e.Cursor
+		if direction != 0 {
+			landing = e.stopNear(block, direction, false)
+			if landing == e.Cursor {
+				landing = e.stopNear(block, -direction, false)
+			}
+		}
 		e.record(0, time.Time{}, false)
 		start := line.Start
 		if start == 0 && strings.HasPrefix(e.Text, "\ufeff") {
 			start = len("\ufeff")
 		}
 		e.apply(sourceEdit{start: start, end: line.Next, dropID: f.id})
-		e.place(e.nearest(block.LineIndex), false)
+		if landing.Block == f.id {
+			landing = e.nearest(block.LineIndex)
+		}
+		e.place(landing, false)
 		e.prepareEmptyDraft()
 		return
 	}

@@ -415,6 +415,7 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 	for i, op := range ops {
 		index = i
 		beforeIDs := editor.ids
+		beforeLines := editor.Script.Lines
 		flow := editor.flow
 		flowID := op.perform(editor)
 		if flowID != 0 {
@@ -454,8 +455,19 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 				}
 			} else {
 				if flowID == 0 && flow != nil && flow.editing && editor.flow == nil && op.action == pressWritingKey {
-					key := writingKeys[op.a%len(writingKeys)].key
-					if key == Enter || key == Tab {
+					switch writingKeys[op.a%len(writingKeys)].key {
+					case Enter, Tab:
+						flowID = flow.id
+					case Backspace, Delete:
+						line := beforeLines[slices.Index(beforeIDs, flow.id)]
+						start := line.Start
+						if start == 0 && strings.HasPrefix(previous, "\ufeff") {
+							start = len("\ufeff")
+						}
+						if flow.text != "" || !line.IsTransfer() || editor.SourceLineIndex(flow.id) >= 0 ||
+							editor.Text != previous[:start]+previous[line.Next:] {
+							return "erase key changed more than the transfer with an empty target", index
+						}
 						flowID = flow.id
 					}
 				}
