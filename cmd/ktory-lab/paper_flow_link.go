@@ -55,6 +55,7 @@ func (p *paper) transferLink(block ktory.Block, row paperRowLayout, target int) 
 type paperPointerHit struct {
 	row                       *paperRow
 	transfer, call, multiline bool
+	repeat                    bool
 }
 
 func (p *paper) pointerTargetAt(x, y float32) paperPointerHit {
@@ -83,6 +84,7 @@ func (r *paperRow) pointerTargetAt(x, y float32) paperPointerHit {
 	}
 	hit := paperPointerHit{row: r}
 	hit.call = r.flow.description != "" && contains(r.flow.box, x, y)
+	hit.repeat = r.repeat && contains(r.repeatIcon, x, y)
 	hit.multiline = contains(r.multilineLink, x, y)
 	for _, fragment := range r.transfer.fragments {
 		if contains(fragment.hit, x, y) {
@@ -90,7 +92,7 @@ func (r *paperRow) pointerTargetAt(x, y float32) paperPointerHit {
 			break
 		}
 	}
-	if hit.call || hit.multiline || hit.transfer {
+	if hit.call || hit.repeat || hit.multiline || hit.transfer {
 		return hit
 	}
 	return paperPointerHit{}
@@ -132,41 +134,53 @@ func (a *lab) paperPointer(x, y float32, over bool, mods ui.Modifiers) (ui.Curso
 	return ui.CursorText, hit
 }
 
-type transferHover struct {
+type paperFade struct {
 	active      bool
 	since       time.Time
 	from, value float64
 }
 
+func (fade *paperFade) step(active bool, now time.Time, duration time.Duration, instant bool) bool {
+	target := 0.
+	if active {
+		target = 1
+	}
+	if instant {
+		*fade = paperFade{active: active, from: target, value: target}
+		return false
+	}
+	if active != fade.active {
+		fade.active, fade.since, fade.from = active, now, fade.value
+	}
+	if fade.value == target {
+		return false
+	}
+	progress := motion.EaseOut(now.Sub(fade.since), duration)
+	fade.value = fade.from + (target-fade.from)*progress
+	return fade.value != target
+}
+
 func (p *paper) updateTransferHover(hovered int, now time.Time) bool {
 	if hovered != 0 {
 		if p.transferHovers == nil {
-			p.transferHovers = make(map[int]transferHover)
+			p.transferHovers = make(map[int]paperFade)
 		}
 		if _, exists := p.transferHovers[hovered]; !exists {
-			p.transferHovers[hovered] = transferHover{}
+			p.transferHovers[hovered] = paperFade{}
 		}
 	}
 	moving := false
 	for id, hover := range p.transferHovers {
 		active := id == hovered
-		if active != hover.active {
-			hover.active, hover.since, hover.from = active, now, hover.value
-		}
-		duration, target := transferFadeOut, 0.
+		duration := transferFadeOut
 		if active {
-			duration, target = transferFadeIn, 1
+			duration = transferFadeIn
 		}
-		progress := motion.EaseOut(now.Sub(hover.since), duration)
-		if p.reduced {
-			progress = 1
-		}
-		hover.value = hover.from + (target-hover.from)*progress
+		moving = hover.step(active, now, duration, p.reduced) || moving
 		if !active && hover.value == 0 {
 			delete(p.transferHovers, id)
 		} else {
 			p.transferHovers[id] = hover
-			moving = moving || hover.value != target
 		}
 	}
 	return moving

@@ -160,6 +160,10 @@ const (
 	insertWritingChoice
 	appendWritingChoiceOption
 	eraseWritingTransfer
+	appendWritingRepeatOption
+	toggleWritingLoop
+	toggleWritingRepeat
+	exitWritingLoop
 	writingActionCount
 )
 
@@ -209,6 +213,14 @@ func (op writingOperation) String() string {
 		return fmt.Sprintf("insert a choice group in writing at cell #%d", op.b)
 	case appendWritingChoiceOption:
 		return fmt.Sprintf("type * to add an option at the end of branch #%d", op.a)
+	case appendWritingRepeatOption:
+		return fmt.Sprintf("type + to add a repeatable option at the end of branch #%d", op.a)
+	case toggleWritingLoop:
+		return "toggle the choice loop at the cursor"
+	case toggleWritingRepeat:
+		return "toggle repeatability at the cursor"
+	case exitWritingLoop:
+		return fmt.Sprintf("insert a loop exit in branch #%d", op.a)
 	case indentInSourceView:
 		return fmt.Sprintf("indent selection in source view at cells #%d and #%d", op.a, op.b)
 	}
@@ -336,11 +348,17 @@ func (op writingOperation) perform(e *Editor) int {
 		randomClick(e, op.b, op.a, BodyField, false, false)
 		e.BeginFlow(FlowChoice)
 		return op.commitChoice(e, FlowChoice)
-	case appendWritingChoiceOption:
+	case appendWritingChoiceOption, appendWritingRepeatOption, exitWritingLoop:
+		if op.action == exitWritingLoop && e.flow != nil {
+			return 0
+		}
 		e.CancelFlow()
 		var options []int
 		for i := range e.Script.Lines {
 			if option, ok := e.structure.options[i]; ok && option.group >= 0 {
+				if op.action == exitWritingLoop && (!e.inChoiceLoop(i) || e.Script.Lines[i].OptionTransfer.Kind != 0) {
+					continue
+				}
 				options = append(options, i)
 			}
 		}
@@ -348,8 +366,26 @@ func (op writingOperation) perform(e *Editor) int {
 			index := options[op.a%len(options)]
 			option := e.structure.options[index]
 			e.makeDraft(option.end, e.optionIndent(option), e.structure.groups[option.group].depth, index)
+			if op.action == exitWritingLoop {
+				id := e.draft.id
+				e.BeginFlow(FlowBreak)
+				return id
+			}
+			if op.action == appendWritingRepeatOption {
+				e.Type([]string{"+", "＋"}[op.b%2], op.at)
+				return op.commitChoice(e, FlowRepeatOption)
+			}
 			e.Type("*", op.at)
 			return op.commitChoice(e, FlowChoiceOption)
+		}
+	case toggleWritingLoop, toggleWritingRepeat:
+		option, group := e.choiceAtCursor()
+		if op.action == toggleWritingLoop {
+			if e.ToggleChoiceLoop() && group >= 0 {
+				return e.SourceLineID(e.structure.groups[group].start)
+			}
+		} else if e.ToggleRepeatOption() && option >= 0 {
+			return e.SourceLineID(option)
 		}
 	case indentInSourceView:
 		mode := Performance
@@ -433,13 +469,27 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 				if line >= 0 {
 					return "committing a cleared transfer target did not delete the line", index
 				}
-			case insertWritingChoice, appendWritingChoiceOption:
+			case insertWritingChoice, appendWritingChoiceOption, appendWritingRepeatOption:
 				if editor.Text == previous {
 					return "committing an option did not change the source", index
 				}
 			}
 		}
 		if editor.Text != previous {
+			beforeLine := slices.Index(beforeIDs, flowID)
+			switch op.action {
+			case toggleWritingLoop, toggleWritingRepeat:
+				afterLine := editor.SourceLineIndex(flowID)
+				if beforeLine < 0 || afterLine != beforeLine ||
+					!sameOutsideChoiceToggle(previous, editor.Text, beforeLines[beforeLine], editor.Script.Lines[afterLine], op.action) {
+					return "a choice toggle changed bytes outside its loop tag or option marker", index
+				}
+			case exitWritingLoop:
+				line := editor.SourceLineIndex(flowID)
+				if beforeLine >= 0 || line < 0 || !onlyInsertedLoopExit(previous, editor.Text, editor.Script.Lines[line]) {
+					return "exiting a loop changed more than one new break line", index
+				}
+			}
 			if op.action == switchWriting {
 				return "changing views or moving the caret in Performance edited the source", index
 			}
@@ -476,12 +526,17 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 					want = protectedFragmentsExcept(previous, slices.Index(beforeIDs, flowID))
 					line := editor.SourceLineIndex(flowID)
 					excluded := []int{line}
-					if op.action == insertWritingChoice || op.action == appendWritingChoiceOption {
+					if op.action == insertWritingChoice || op.action == appendWritingChoiceOption || op.action == appendWritingRepeatOption {
 						if line < 0 || slices.Contains(beforeIDs, flowID) {
 							return "choice insertion did not add a new source line", index
 						}
 						option := editor.Script.Lines[line]
-						if option.Kind != Option || editor.Text[option.BodyStart:option.BodyEnd] != op.optionText() {
+						marker := byte('*')
+						if op.action == appendWritingRepeatOption {
+							marker = '+'
+						}
+						if option.Kind != Option || editor.Text[option.ContentStart] != marker ||
+							editor.Text[option.BodyStart:option.BodyEnd] != op.optionText() {
 							return "choice insertion produced the wrong option", index
 						}
 						if op.action == insertWritingChoice {
@@ -524,6 +579,46 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 			offset, editor.Text[offset:min(len(editor.Text), offset+40)], original[offset:min(len(original), offset+40)]), index
 	}
 	return "", index
+}
+
+func sameOutsideChoiceToggle(before, after string, old, updated Line, action writingAction) bool {
+	if action == toggleWritingRepeat {
+		return old.Kind == Option && updated.Kind == Option &&
+			before[:old.ContentStart]+before[old.ContentStart+1:] == after[:updated.ContentStart]+after[updated.ContentStart+1:] &&
+			(before[old.ContentStart] == '*' && after[updated.ContentStart] == '+' ||
+				before[old.ContentStart] == '+' && after[updated.ContentStart] == '*')
+	}
+	withoutLoop := func(source string, line Line) (string, bool) {
+		loop := false
+		for i := len(line.Tags) - 1; i >= 1; i-- {
+			tag := line.Tags[i]
+			if strings.EqualFold(tag.Name, "loop") {
+				source = source[:tag.Start] + source[tag.End:]
+				loop = true
+			}
+		}
+		return source, loop
+	}
+	left, wasLoop := withoutLoop(before, old)
+	right, isLoop := withoutLoop(after, updated)
+	return isChoice(before, old) && isChoice(after, updated) && wasLoop != isLoop && left == right
+}
+
+func onlyInsertedLoopExit(before, after string, line Line) bool {
+	if line.Kind != Break || after[line.ContentStart:line.End] != "-> break" {
+		return false
+	}
+	if after[:line.Start]+after[line.Next:] == before {
+		return true
+	}
+	// Appending to a file without a final newline also adds the separator.
+	if line.Next == len(after) && line.Start >= len(before) && after[:len(before)] == before {
+		switch after[len(before):line.Start] {
+		case "\n", "\r", "\r\n":
+			return true
+		}
+	}
+	return false
 }
 
 func withoutSourceIndent(source string) []string {
@@ -580,6 +675,7 @@ func TestRandomWritingProtection(t *testing.T) {
 			source := loadSample(t, name)
 			if name == "lab" {
 				source += "\n=== Shorthand ===\n  远处亮了。 .wait(1)\n    @ja: 遠くが明るくなった。\n    .voice(x)\n  灯亮了。\n  海平静了。\n"
+				source += "\n#choice.foo.loop(count=3).bar // keep\n  + [再来]\n    : 又一回。\n  * [离开]\n    -> break\n"
 			}
 			protected := protectedFragments(source)
 			if len(protected) < 10 {
@@ -602,7 +698,7 @@ func TestRandomWritingProtection(t *testing.T) {
 				}
 				// Exercise stops, cross-beat edits, scope exits and structural
 				// insertions alongside the random mix.
-				switch sequence % 12 {
+				switch sequence % 16 {
 				case 0:
 					ops[0].action, ops[1].action = clickStop, typeWriting
 				case 1:
@@ -613,7 +709,7 @@ func TestRandomWritingProtection(t *testing.T) {
 				case 3, 4:
 					ops[0].action, ops[1].action = clickWriting, extendWriting
 					ops[2].action = cutWriting
-					if sequence%12 == 4 {
+					if sequence%16 == 4 {
 						ops[2].action, ops[2].a = pressWritingKey, 1
 					}
 				case 5:
@@ -624,7 +720,7 @@ func TestRandomWritingProtection(t *testing.T) {
 						return key.label == "Enter"
 					})
 					label := "Enter burst"
-					if sequence%12 == 7 {
+					if sequence%16 == 7 {
 						label = "Shift+Tab burst"
 					}
 					ops[2].action, ops[2].a = pressWritingKey, slices.IndexFunc(writingKeys, func(key writingKey) bool {
@@ -636,6 +732,14 @@ func TestRandomWritingProtection(t *testing.T) {
 					ops[0].action = typeWritingTransfer
 				case 11:
 					ops[0].action = eraseWritingTransfer
+				case 12:
+					ops[0].action = appendWritingRepeatOption
+				case 13:
+					ops[0].action, ops[1].action = clickOption, toggleWritingLoop
+				case 14:
+					ops[0].action, ops[1].action = clickOption, toggleWritingRepeat
+				case 15:
+					ops[0].action = exitWritingLoop
 				}
 				ops = expandWritingBursts(ops)
 				failure, index := replayWriting(source, protected, ops)

@@ -21,7 +21,9 @@ func (a *lab) observePairCancellation(ev ui.InputEvent) {
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		a.doc.Editor.CancelPairDeletion()
-		if a.client.marked == nil && (ev.X >= a.editorWidth || ev.Y < a.paper.viewportTop ||
+		navigation := a.pendingOption() && (a.chromeButtonRect(1).Contains(ev.X, ev.Y) ||
+			a.menu.open && a.menu.chrome == 1 && a.menu.box.Contains(ev.X, ev.Y))
+		if !navigation && a.client.marked == nil && (ev.X >= a.editorWidth || ev.Y < a.paper.viewportTop ||
 			ev.Y >= a.paper.viewportTop+a.paper.viewportHeight) {
 			a.doc.Editor.FinishWritingInput()
 		}
@@ -44,9 +46,12 @@ func (a *lab) observePairCancellation(ev ui.InputEvent) {
 }
 
 func (a *lab) windowShortcuts(c *ui.Context, mods ui.Modifiers) {
+	available := func() bool {
+		return a.client.marked == nil && !a.search.marked && a.files.confirm == nil && !a.files.selecting
+	}
 	bind := func(mods ui.Modifiers, key ui.Key, action func()) {
 		c.OnWindowShortcut(mods, key, func() {
-			if a.client.marked == nil && !a.search.marked && a.files.confirm == nil && !a.files.selecting {
+			if available() {
 				if key != ui.KeyComma {
 					a.menu.open = false
 				}
@@ -69,6 +74,16 @@ func (a *lab) windowShortcuts(c *ui.Context, mods ui.Modifiers) {
 	bind(mods, ui.KeyJ, func() { a.jumpToPreview(a.now) })
 	bind(mods, ui.KeyT, a.toggleTypewriter)
 	bind(mods|ui.Shift, ui.KeyF, func() { a.focus = !a.focus })
+	c.OnWindowShortcut(mods|ui.Shift, ui.KeyL, func() {
+		if available() {
+			a.toggleChoice(true)
+		}
+	})
+	c.OnWindowShortcut(mods|ui.Shift, ui.KeyR, func() {
+		if available() {
+			a.toggleChoice(false)
+		}
+	})
 	bind(mods, ui.KeyEqual, func() { a.setZoom(a.zoomPercent + 10) })
 	bind(mods|ui.Shift, ui.KeyEqual, func() { a.setZoom(a.zoomPercent + 10) })
 	bind(mods, ui.KeyMinus, func() { a.setZoom(a.zoomPercent - 10) })
@@ -241,6 +256,18 @@ func (a *lab) input(ev ui.InputEvent) bool {
 
 func (a *lab) indent(key ktory.Key) {
 	if a.doc.Editor.Handle(ktory.KeyInput{Key: key, At: a.now}) {
+		a.paper.verticalSet = false
+		a.paper.userAction(a.now, true)
+	}
+}
+
+func (a *lab) toggleChoice(loop bool) {
+	editor := a.doc.Editor
+	toggle := editor.ToggleRepeatOption
+	if loop {
+		toggle = editor.ToggleChoiceLoop
+	}
+	if toggle() {
 		a.paper.verticalSet = false
 		a.paper.userAction(a.now, true)
 	}

@@ -254,6 +254,7 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 			box := offsetRect(choice.scaledRect(p.s(choiceInset), p.s(choicePad)), viewport.X, coord)
 			if alpha := choice.opacity(); alpha > 0 && box.Y+box.H > viewport.Y && box.Y < viewport.Y+viewport.H {
 				out.Fill(box, fill.Alpha(alpha), p.s(10))
+				p.drawChoiceLoop(out, choice, box, alpha)
 			}
 		}
 		p.drawTranslationCard(out, viewport, coord)
@@ -287,6 +288,9 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 				out.Fill(box, p.palette.speaker.Alpha(.10*opacity*float32(row.highlight.Value)), 3)
 			}
 			paintRow := func() {
+				if fade := float32(row.repeatStyle.value); fade > 0 && row.repeatIcon.W > 0 {
+					p.drawRepeatIcon(out, offsetRect(row.repeatIcon, x, y), opacity*fade)
+				}
 				if row.old != nil {
 					alpha := float32(row.swap.Value)
 					p.drawLayer(out, *row.old, x, y, opacity*(1-alpha), float32(row.widthSpring.Value), 1)
@@ -336,6 +340,34 @@ func (p *paper) drawText(out *ui.Painter, text paperText, x, y, alpha float32) {
 	if alpha > 0 {
 		out.TextLayout(text.fadedScriptLayout(alpha), x+text.x, y+text.y, text.color.Alpha(alpha))
 	}
+}
+
+func (p *paper) drawChoiceLoop(out *ui.Painter, choice paperChoice, box ui.Rect, alpha float32) {
+	top := choice.top
+	alpha *= float32(top.loopStyle.value)
+	if alpha <= 0 {
+		return
+	}
+	start := box.Y + float32(top.heightSpring.Value)*(top.height-top.choiceOutside)/top.height
+	bottomPad := float32(choice.bottom.heightSpring.Value) * p.s(choicePad) / choice.bottom.height
+	height := box.Y + box.H - bottomPad - start
+	if height > 0 {
+		out.Fill(ui.Rect{X: box.X + p.s(2), Y: start, W: p.s(2), H: height}, p.palette.speaker.Alpha(.25*alpha), p.s(1))
+	}
+	if top.lastLoopCaption.layout != nil {
+		p.drawText(out, top.lastLoopCaption, box.X+p.s(choiceInset)-top.x, box.Y, alpha)
+	}
+}
+
+func (p *paper) drawRepeatIcon(out *ui.Painter, box ui.Rect, alpha float32) {
+	point := func(x, y float32) [2]float32 {
+		return [2]float32{box.X + p.s(x), box.Y + p.s(y)}
+	}
+	color := p.palette.speaker.Alpha(.6 * alpha)
+	weight := p.s(1.25)
+	out.StrokePolyline([][2]float32{point(10.5, 5), point(9, 2.5), point(6, 1.5),
+		point(3, 2.5), point(1.5, 5), point(1.5, 7), point(3, 9.5), point(6, 10.5), point(9, 9.5), point(10.5, 7.5)}, weight, color)
+	out.StrokePolyline([][2]float32{point(7.5, 4.5), point(10.5, 5), point(11, 2)}, weight, color)
 }
 
 func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animatedWidth, nameAlpha float32) {

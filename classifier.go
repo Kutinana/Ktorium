@@ -48,6 +48,11 @@ type Tag struct {
 	Category   TagCategory
 }
 
+type OptionTransfer struct {
+	Kind   Kind
+	Target string
+}
+
 type Line struct {
 	Kind               Kind
 	Start, End, Next   int // Next includes the line terminator.
@@ -61,6 +66,7 @@ type Line struct {
 	SectionStart       int // Declaration line index, or -1 for root and skipped lines.
 	Tags               []Tag
 	Multiline          bool
+	OptionTransfer     OptionTransfer
 }
 
 func (line Line) IsBeat() bool {
@@ -379,17 +385,9 @@ func classifyLine(text string, start, end, next int) Line {
 		line.BodyStart = skipSpace(text, line.ContentStart+2, end)
 		line.BodyEnd = trimSpaceEnd(text, line.BodyStart, end)
 	case strings.HasPrefix(content, "->"):
-		line.Kind = Jump
 		line.BodyStart = skipSpace(text, line.ContentStart+2, end)
 		line.BodyEnd = trimSpaceEnd(text, line.BodyStart, end)
-		switch strings.ToLower(text[line.BodyStart:line.BodyEnd]) {
-		case "return":
-			line.Kind = Return
-		case "end":
-			line.Kind = EndJump
-		case "break":
-			line.Kind = Break
-		}
+		line.Kind = jumpKind(text[line.BodyStart:line.BodyEnd])
 	case strings.HasPrefix(content, "==="):
 		trimmed := strings.TrimRightFunc(content, unicode.IsSpace)
 		if len(trimmed) >= 6 && strings.HasSuffix(trimmed, "===") {
@@ -402,9 +400,19 @@ func classifyLine(text string, start, end, next int) Line {
 		afterMarker := line.ContentStart + 1
 		line.BodyEnd, line.Tags = trailingTags(text, afterMarker, scriptSyntaxEnd(text, afterMarker, end))
 		line.BodyStart = skipSpace(text, afterMarker, line.BodyEnd)
-		if labels, _ := inlineOptionLabels(text, line); len(labels) != 0 {
+		labels, tail := inlineOptionLabels(text, line)
+		if len(labels) != 0 {
 			first := labels[0]
 			line.Language, line.BodyStart, line.BodyEnd = first.language, first.start, first.end
+		}
+		if target, ok := strings.CutPrefix(tail, "->"); ok {
+			target = strings.TrimSpace(target)
+			line.OptionTransfer = OptionTransfer{Kind: jumpKind(target), Target: target}
+		} else if target, ok := strings.CutPrefix(tail, "=>"); ok {
+			line.OptionTransfer = OptionTransfer{Kind: Call, Target: strings.TrimSpace(target)}
+		}
+		if len(labels) == 0 && line.OptionTransfer.Kind != 0 {
+			line.BodyEnd = line.BodyStart
 		}
 	case strings.HasPrefix(content, "[@"):
 		if language, bodyStart, bodyEnd, ok := optionText(text, line.ContentStart, scriptSyntaxEnd(text, line.ContentStart, end)); ok {
@@ -447,6 +455,19 @@ func classifyLine(text string, start, end, next int) Line {
 		}
 	}
 	return line
+}
+
+func jumpKind(target string) Kind {
+	switch strings.ToLower(target) {
+	case "return":
+		return Return
+	case "end":
+		return EndJump
+	case "break":
+		return Break
+	default:
+		return Jump
+	}
 }
 
 func choiceTags(text string, start, end int) ([]Tag, bool) {

@@ -104,9 +104,10 @@ func TestV6InsertionPopupAndNavigationMenu(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Type("/")
 	popup := &a.paper.popup
-	if !popup.open || !popup.flow || len(popup.items) != 4 {
+	if !popup.open || !popup.flow || len(popup.items) != 5 {
 		t.Fatalf("slash insert popup: %+v", popup)
 	}
+	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyTab)
@@ -126,7 +127,7 @@ func TestV6InsertionPopupAndNavigationMenu(t *testing.T) {
 	tt.Key(ui.Alt, ui.Key2)
 	for i, entry := range a.menu.entries {
 		if entry.label == "调用某一节" {
-			if entry.shortcut != "=>" || a.menu.entries[i-4].label != "插入" {
+			if entry.shortcut != "=>" || a.menu.entries[i-5].label != "插入" {
 				t.Fatalf("insert menu labels: %+v", a.menu.entries)
 			}
 			tt.ClickAt(a.menu.box.X+70, a.menu.box.Y+menuPadding+a.menu.tops[i]+menuRow/2-float32(a.menu.viewport.Value))

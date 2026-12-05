@@ -14,6 +14,9 @@ const (
 	FlowCall
 	FlowChoice
 	FlowChoiceOption
+	FlowLoopChoice
+	FlowRepeatOption
+	FlowBreak
 )
 
 func (kind FlowKind) Label() string {
@@ -28,6 +31,12 @@ func (kind FlowKind) Label() string {
 		return "新建选项组"
 	case FlowChoiceOption:
 		return "再加一个选项"
+	case FlowLoopChoice:
+		return "新建循环选项组"
+	case FlowRepeatOption:
+		return "再加可重复选项"
+	case FlowBreak:
+		return "退出循环"
 	}
 	return ""
 }
@@ -42,6 +51,10 @@ func (kind FlowKind) Prefix() string {
 		return "=>"
 	case FlowChoice, FlowChoiceOption:
 		return "*"
+	case FlowRepeatOption:
+		return "+"
+	case FlowBreak:
+		return "-> break"
 	}
 	return ""
 }
@@ -54,7 +67,7 @@ func (kind FlowKind) Placeholder() string {
 		return "跳到哪一节"
 	case FlowCall:
 		return "调用哪一节"
-	case FlowChoice, FlowChoiceOption:
+	case FlowChoice, FlowChoiceOption, FlowLoopChoice, FlowRepeatOption:
 		return "选项文字"
 	}
 	return ""
@@ -72,13 +85,13 @@ type flowInput struct {
 	text         string
 	origin       *draftBeat // Preserves the insertion point before moving out of a section.
 	editing      bool
-	includeBreak bool
 	allTargets   bool
 	listOpen     bool
 	listMoved    bool
 	selected     int
 	choiceID     int
 	choiceLocale string
+	choiceFlags
 }
 
 const (
@@ -107,7 +120,7 @@ func (e *Editor) FlowError() string {
 	if !validFlowName(name) {
 		// Localized names select the corresponding jump target.
 		if e.flow.kind != FlowJump || !e.flow.listOpen ||
-			(name != "返回" && name != "结束" && !(e.flow.includeBreak && name == "退出循环")) {
+			(name != "返回" && name != "结束" && !(e.flowCanBreak() && strings.Contains("退出循环", name))) {
 			return flowInvalidName
 		}
 	}
@@ -155,7 +168,7 @@ func (e *Editor) FlowCandidates() ([]FlowCandidate, int) {
 		if strings.Contains("end", filter) || strings.Contains("结束", filter) {
 			rows = append(rows, FlowCandidate{Label: "■ 结束", value: "end"})
 		}
-		if f.includeBreak && (strings.Contains("break", filter) || strings.Contains("退出循环", filter)) {
+		if e.flowCanBreak() && (strings.Contains("break", filter) || strings.Contains("退出循环", filter)) {
 			rows = append(rows, FlowCandidate{Label: "⤴ 退出循环", value: "break"})
 		}
 	}
@@ -182,7 +195,8 @@ func (e *Editor) AcceptFlowCandidate(index int) {
 // BeginFlow starts the same insertion as a typed prefix, after the current
 // beat's owned lines or at the existing draft's insertion point.
 func (e *Editor) BeginFlow(kind FlowKind) {
-	if e.Mode != Writing || kind.Prefix() == "" {
+	if e.Mode != Writing || kind.Prefix() == "" && kind != FlowLoopChoice ||
+		kind == FlowBreak && !e.inChoiceLoop(e.flowInsertionSite().option) {
 		return
 	}
 	e.flowNotice = ""
@@ -206,8 +220,17 @@ func (e *Editor) startFlow(kind FlowKind) {
 	e.flow = nil
 	e.closeCandidates()
 	e.SpeakerTyping = false
-	if kind == FlowChoice || kind == FlowChoiceOption {
-		e.startChoiceInput(kind)
+	switch kind {
+	case FlowChoice, FlowChoiceOption, FlowLoopChoice, FlowRepeatOption:
+		e.startChoiceInput(kind, false)
+		return
+	case FlowBreak:
+		if e.inChoiceLoop(origin.option) {
+			e.flow = &flowInput{kind: FlowJump, text: "break"}
+			e.commitFlowName()
+		} else {
+			e.project()
+		}
 		return
 	}
 	if kind == FlowSection {
@@ -288,10 +311,18 @@ func (e *Editor) editFlow(block Block, selectName bool) {
 		name = e.Text[block.Line.BodyStart:block.Line.BodyEnd]
 	}
 	e.flow = &flowInput{kind: kind, id: block.ID, text: name, editing: true,
-		includeBreak: block.Kind == Break, allTargets: selectName, listOpen: true, selected: -1}
+		allTargets: selectName, listOpen: true, selected: -1}
 	e.project()
 	e.place(Position{Block: block.ID, Field: FlowNameField, Offset: len(name)}, false)
 	e.Anchor.Offset = 0
+}
+
+func (e *Editor) flowCanBreak() bool {
+	if e.flow.editing {
+		line := e.SourceLineIndex(e.flow.id)
+		return e.Script.Lines[line].Kind == Break || e.inChoiceLoop(e.structure.optionAt[line])
+	}
+	return e.draft != nil && e.inChoiceLoop(e.draft.option)
 }
 
 // CancelFlow settles the temporary input when leaving the writing field.
@@ -300,6 +331,9 @@ func (e *Editor) CancelFlow() {
 	f := e.flow
 	if f == nil {
 		return
+	}
+	if e.choiceInput() {
+		e.finishChoiceUndo(f.id)
 	}
 	e.flow = nil
 	e.SpeakerTyping = false
@@ -321,7 +355,7 @@ func (e *Editor) CancelFlow() {
 	}
 }
 
-var flowPrefixRunes = strings.NewReplacer("＝", "=", "－", "-", "＞", ">", "》", ">", "ー", "-", "＊", "*")
+var flowPrefixRunes = strings.NewReplacer("＝", "=", "－", "-", "＞", ">", "》", ">", "ー", "-", "＊", "*", "＋", "+")
 
 func (e *Editor) insertFlowText(text string, at time.Time, paste bool) bool {
 	f := e.flow
@@ -346,13 +380,19 @@ func (e *Editor) insertFlowText(text string, at time.Time, paste bool) bool {
 		value = "/"
 	}
 	normalized := flowPrefixRunes.Replace(value)
-	if normalized == "*" {
+	if normalized == "*" || normalized == "+" {
 		switch {
 		case e.draft.option < 0:
-			e.startFlow(FlowChoice)
+			e.closeCandidates()
+			e.SpeakerTyping = false
+			e.startChoiceInput(FlowChoice, normalized == "+")
 			return true
 		case e.canAddChoiceOption(*e.draft):
-			e.startFlow(FlowChoiceOption)
+			kind := FlowChoiceOption
+			if normalized == "+" {
+				kind = FlowRepeatOption
+			}
+			e.startFlow(kind)
 			return true
 		}
 	}

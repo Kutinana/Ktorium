@@ -1,29 +1,33 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
 )
 
 const (
-	paperFontSize float32 = 19
-	beatLine      float32 = 34
-	beatSpacing   float32 = 10
-	branchSize    float32 = 16
-	branchLine    float32 = 28
-	branchSpacing float32 = 6
-	rhythmLine    float32 = 20
-	choiceIndent  float32 = 32
-	choiceInset   float32 = 14
-	choicePad     float32 = 16
-	choiceGap     float32 = 14
-	choiceMargin  float32 = 18
-	paperGap      float32 = 20
-	paperMargin   float32 = 76 // Radial button's right edge plus the preview marker offset.
+	paperFontSize   float32 = 19
+	beatLine        float32 = 34
+	beatSpacing     float32 = 10
+	branchSize      float32 = 16
+	branchLine      float32 = 28
+	branchSpacing   float32 = 6
+	rhythmLine      float32 = 20
+	choiceIndent    float32 = 32
+	choiceInset     float32 = 14
+	choicePad       float32 = 16
+	choiceLoopPad   float32 = 12
+	choiceGap       float32 = 14
+	choiceMargin    float32 = 18
+	paperGap        float32 = 20
+	paperMargin     float32 = 76 // Radial button's right edge plus the preview marker offset.
+	choiceStyleFade         = 120 * time.Millisecond
 )
 
 func manuscriptWidth(viewport float32) float32 {
@@ -144,6 +148,9 @@ type paperRowLayout struct {
 	flow                      paperFlow
 	transfer                  paperTransfer
 	multilineLink             ui.Rect
+	loopCaption               paperText
+	loop, repeat              bool
+	repeatIcon                ui.Rect
 	lineNumber                paperText
 	flowName                  paperFlowName
 	choiceInput               bool
@@ -315,12 +322,23 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		if block.Choice == ktory.ChoiceGap {
 			row.height = p.s(choiceGap)
 		}
+		row.loop = block.ChoiceLoop
+		if row.loop && e.Mode != ktory.Performance {
+			row.height += p.s(choiceLoopPad)
+			row.loopCaption = p.text(choiceLoopLabel(block.ChoiceLoopLimit), interfaceFont(p.s(12), p.s(16), 400),
+				0, 0, p.s(6), ui.Start, p.palette.speaker.Alpha(.6), ktory.StopField)
+			row.loopCaption.x = row.right - row.loopCaption.width
+		}
 		return row
+	}
+	if block.Kind == ktory.Option && e.Mode != ktory.Performance {
+		row.repeat = block.RepeatOption
+		row.repeatIcon = ui.Rect{X: row.body - p.s(paperGap+12), Y: p.s(11), W: p.s(12), H: p.s(12)}
 	}
 	if e.Mode == ktory.TranslationMode && (line.IsBeat() || block.Kind == ktory.Option || block.Kind == ktory.SpeakerDeclaration) {
 		return p.translationRow(e, block, row)
 	}
-	if block.Flow == ktory.FlowChoice || block.Flow == ktory.FlowChoiceOption {
+	if block.Draft && block.Kind == ktory.Option {
 		row.choiceInput = true
 		return p.optionRow(block, row, room)
 	}
@@ -341,6 +359,9 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		}
 		row.stop = true
 		switch block.Kind {
+		case ktory.Option:
+			row.height = p.s(beatLine)
+			p.addOptionTransfer(&row, paperText{}, block.Line.OptionTransfer)
 		case ktory.Section:
 			font := p.style(p.font, 14, 25, 500)
 			available := max(1, width-p.s(88))
@@ -451,12 +472,20 @@ func (p *paper) optionRow(block ktory.Block, row paperRowLayout, room float32) p
 	font := italic(p.style(scriptFont(block.Line.OriginalLocale), paperFontSize, beatLine, 400))
 	label := p.text(cell.Text, font, room, row.body, 0, ui.Start, p.palette.text, ktory.OptionField)
 	row.texts, row.height = []paperText{label}, max(p.s(beatLine), label.height)
+	p.addOptionTransfer(&row, label, block.Line.OptionTransfer)
 	if row.choiceInput && cell.Text == "" {
 		placeholder := p.text(block.Flow.Placeholder(), font, room, row.body, 0, ui.Start,
 			p.palette.text.Alpha(.26), ktory.StopField)
 		row.texts = append(row.texts, placeholder)
 	}
 	return row
+}
+
+func choiceLoopLabel(limit int) string {
+	if limit > 0 {
+		return fmt.Sprintf("循环 · 最多 %d 次", limit)
+	}
+	return "循环"
 }
 
 func (p *paper) addMarker(row *paperRowLayout, marker string, height float32) {

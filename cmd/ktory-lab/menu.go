@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
 	"ktory-lab/motion"
 )
 
@@ -74,8 +75,15 @@ func (a *lab) showChromeMenu(index int) {
 		a.menu.open && a.menu.chrome == index {
 		return
 	}
-	a.doc.Editor.FinishWritingInput()
+	if index != 1 || !a.pendingOption() {
+		a.doc.Editor.FinishWritingInput()
+	}
 	a.menu.start(index, "", a.chromeButtonRect(index), a.chromeMenu(index))
+}
+
+func (a *lab) pendingOption() bool {
+	block, _ := a.doc.Editor.CursorBlock()
+	return block.Draft && block.Kind == ktory.Option
 }
 
 func (a *lab) openDropdown(id string, anchor ui.Rect, entries []menuItem) {

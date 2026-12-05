@@ -89,6 +89,7 @@ type editorState struct {
 	mode                Mode
 	translationEmpty    int
 	performanceRawStart int
+	choice              *choiceUndo
 }
 
 type typingRun struct {
@@ -442,7 +443,7 @@ func (e *Editor) state() editorState {
 	if block, ok := e.block(e.performanceRaw); ok {
 		rawStart = block.Line.Start
 	}
-	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart}
+	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart, nil}
 }
 
 func (e *Editor) record(key Key, at time.Time, group bool) {
@@ -480,6 +481,9 @@ func (e *Editor) restore(state editorState) {
 
 func (e *Editor) Undo() bool {
 	e.CancelPairDeletion()
+	if e.activeChoiceUndo(e.past) {
+		return e.restoreChoiceUndo(&e.past, &e.future)
+	}
 	e.FinishWritingInput()
 	e.flowNotice = ""
 	if len(e.past) == 0 {
@@ -498,6 +502,9 @@ func (e *Editor) Undo() bool {
 
 func (e *Editor) Redo() bool {
 	e.CancelPairDeletion()
+	if e.activeChoiceUndo(e.future) {
+		return e.restoreChoiceUndo(&e.future, &e.past)
+	}
 	e.FinishWritingInput()
 	e.flowNotice = ""
 	if len(e.future) == 0 {

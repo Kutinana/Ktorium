@@ -27,6 +27,9 @@ type paperRow struct {
 	oldName           *paperText
 	nameSwap          motion.Spring
 	untranslated      motion.Spring
+	loopStyle         paperFade
+	repeatStyle       paperFade
+	lastLoopCaption   paperText
 }
 
 func (r *paperRow) shiftX() float32 { return float32(r.slide.Value) + r.shake }
@@ -41,6 +44,7 @@ type paperLayoutKey struct {
 	block, count                        int
 	cell                                ktory.Field
 	typing, dark                        bool
+	draftLoop, draftRepeat              bool
 	width, left, zoom                   float32
 	from, to                            string
 	searchVersion                       int
@@ -107,7 +111,7 @@ type paper struct {
 	popup                  popupState
 	pointerRows            []*paperRow
 	slidingPointerRows     []*paperRow
-	transferHovers         map[int]transferHover
+	transferHovers         map[int]paperFade
 	pairCues               paperPairCues
 	composed               *paperText
 	composition            paperPreedit
@@ -219,6 +223,10 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		key.draftLine, key.draftDepth, key.draftSection = block.LineIndex, block.Depth, block.Line.SectionStart
 		key.draftIndent = block.Line.Indent
 		key.draftFlow = block.Flow
+		key.draftRepeat = block.RepeatOption
+		if block.Kind == ktory.Option {
+			_, key.draftLoop, _ = e.ChoiceToggles()
+		}
 	}
 	if e.Cursor.Field == ktory.FlowNameField || e.SpeakerTyping || key.draftFlow != 0 && e.Cursor.Field == ktory.OptionField {
 		if block, ok := e.CursorBlock(); ok {
@@ -438,7 +446,8 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 				}
 				row.old = &last
 			}
-			if !modeChanged && !indentChanged && last.spacing == next.spacing && !rawChange && !row.exiting && row.heightSpring.Value == row.heightSpring.Target {
+			if !modeChanged && !indentChanged && last.spacing == next.spacing && last.loop == next.loop &&
+				!rawChange && !row.exiting && row.heightSpring.Value == row.heightSpring.Target {
 				// Ordinary line wrapping is immediate. Structural height
 				// differences alone move the rows below a block.
 				row.heightSpring.Snap(float64(next.height))
@@ -452,6 +461,9 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 				}
 			}
 			row.paperRowLayout = next
+		}
+		if next.loop || modeChanged {
+			row.lastLoopCaption = next.loopCaption
 		}
 		row.exiting, row.order = false, order
 		fresh[row.id] = row
@@ -539,6 +551,8 @@ func (p *paper) placeRows(e *ktory.Editor, focus, typewriter bool, dt time.Durat
 			height, opacity, period = 0, 0, motion.Control
 		}
 		structural = step(&row.heightSpring, height, dt, motion.Layout, false, p.reduced) || structural
+		moving = row.loopStyle.step(row.loop, p.lastFrame, choiceStyleFade, p.reduced || !p.ready) || moving
+		moving = row.repeatStyle.step(row.repeat, p.lastFrame, choiceStyleFade, p.reduced || !p.ready) || moving
 		moving = step(&row.slide, 0, dt, motion.Layout, false, p.reduced) || moving
 		moving = step(&row.opacity, opacity, dt, period, true, p.reduced) || moving
 		untranslated := 0.
@@ -556,7 +570,8 @@ func (p *paper) placeRows(e *ktory.Editor, focus, typewriter bool, dt time.Durat
 		moving = step(&row.flowSlide, 0, dt, motion.Layout, false, p.reduced) || moving
 		row.y = y + float32(row.flowSlide.Value)
 		y += float32(max(0, row.heightSpring.Value))
-		if !row.exiting && row.heightSpring.Value > 0 && (row.transfer.target != 0 || row.flow.description != "" || row.multilineLink.W > 0) {
+		if !row.exiting && row.heightSpring.Value > 0 &&
+			(row.transfer.target != 0 || row.flow.description != "" || row.multilineLink.W > 0 || row.repeat) {
 			if row.flowSlide.Value == 0 {
 				p.pointerRows = append(p.pointerRows, row)
 			} else {

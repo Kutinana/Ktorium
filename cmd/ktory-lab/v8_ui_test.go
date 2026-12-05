@@ -20,7 +20,7 @@ func TestV8SlashKeyOpensChoiceFieldOnPaper(t *testing.T) {
 			tt.Type(text)
 			tt.KeyUp(ui.KeySlash)
 			popup := a.paper.popup
-			if !popup.open || !popup.flow || len(popup.items) != 4 {
+			if !popup.open || !popup.flow || len(popup.items) != 5 {
 				t.Fatalf("slash key produced no insertion popup: %+v", popup)
 			}
 			x, y := popup.box.X+18, popup.box.Y+12
@@ -57,7 +57,7 @@ func TestV8InsertionMenuMatchesSlashAtBranchEnd(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Type("/")
 	rows, _ := a.doc.Editor.FlowCandidates()
-	if len(rows) != 5 || rows[0].Label != "再加一个选项" || rows[0].Hint != "*" || rows[1].Label != "新建选项组" || rows[1].Hint != "" {
+	if len(rows) != 7 || rows[0].Label != "再加一个选项" || rows[0].Hint != "*" || rows[2].Label != "新建选项组" || rows[2].Hint != "" {
 		t.Fatalf("branch-end list = %v", rows)
 	}
 	tt.Key(0, ui.KeyEscape)

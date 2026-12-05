@@ -110,7 +110,7 @@ func TestWritingChoiceShortcutsAndSharedInsertionList(t *testing.T) {
 	}
 	typed(e, "/")
 	rows, _ := e.FlowCandidates()
-	if len(rows) != 4 || rows[0].Kind != FlowChoice || rows[0].Hint != "*" {
+	if len(rows) != 5 || rows[0].Kind != FlowChoice || rows[0].Hint != "*" {
 		t.Fatalf("branch middle insert rows = %#v", rows)
 	}
 	key(e, Enter)
@@ -136,7 +136,9 @@ func TestWritingChoiceShortcutsAndSharedInsertionList(t *testing.T) {
 	popup, selected := e.FlowCandidates()
 	if selected != 0 || !slices.Equal(menu, popup) || !slices.Equal(popup, []FlowCandidate{
 		{Label: "再加一个选项", Hint: "*", Kind: FlowChoiceOption},
+		{Label: "再加可重复选项", Hint: "+", Kind: FlowRepeatOption},
 		{Label: "新建选项组", Kind: FlowChoice},
+		{Label: "新建循环选项组", Kind: FlowLoopChoice},
 		{Label: "新建节", Hint: "===", Kind: FlowSection},
 		{Label: "跳到某一节", Hint: "->", Kind: FlowJump},
 		{Label: "调用某一节", Hint: "=>", Kind: FlowCall},

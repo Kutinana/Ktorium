@@ -68,6 +68,10 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 		sourceHeight = max(sourceHeight, badge.bounds.Y+badge.bounds.H)
 		row.height = max(row.height, sourceHeight)
 	}
+	if block.Kind == ktory.Option {
+		p.addOptionTransfer(&row, original, block.Line.OptionTransfer)
+		sourceHeight = row.height
+	}
 	next := sourceHeight + p.s(4)
 	switch {
 	case to == "":

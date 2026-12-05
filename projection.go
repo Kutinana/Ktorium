@@ -52,6 +52,9 @@ type Block struct {
 	Rule             bool
 	Choice           ChoiceMarker
 	ChoiceID         int
+	ChoiceLoop       bool
+	ChoiceLoopLimit  int
+	RepeatOption     bool
 	Draft            bool
 	OptionLine       int
 	Fields           []Cell
@@ -85,6 +88,8 @@ func (b Block) Cell(field Field) (Cell, bool) {
 type choiceGroup struct {
 	start, end, depth int
 	options           []int
+	loop              bool
+	loopLimit         int
 }
 
 type choiceOption struct {
@@ -158,7 +163,8 @@ func buildStructure(source string, sc Script) structure {
 		if isChoice(source, line) {
 			group := len(s.groups)
 			stack = append(stack, group)
-			s.groups = append(s.groups, choiceGroup{start: i, end: len(lines), depth: len(stack)})
+			loop, limit := choiceLoop(source, line)
+			s.groups = append(s.groups, choiceGroup{start: i, end: len(lines), depth: len(stack), loop: loop, loopLimit: limit})
 		}
 
 		if line.Kind == Attachment || line.Kind == Translation || line.Kind == RawContinuation {
@@ -371,13 +377,14 @@ func (e *Editor) project() {
 			for _, g := range e.structure.groups {
 				if g.start == i {
 					appendBlock(Block{ID: -block.ID * 2, Kind: Command, Line: line, LineIndex: i, Depth: g.depth,
-						Rule: true, Choice: ChoiceStart, ChoiceID: block.ID})
+						Rule: true, Choice: ChoiceStart, ChoiceID: block.ID, ChoiceLoop: g.loop, ChoiceLoopLimit: g.loopLimit})
 					break
 				}
 			}
 			continue
 		case line.Kind == Option:
 			option := e.structure.options[i]
+			block.RepeatOption = e.Text[line.ContentStart] == '+'
 			if option.group >= 0 {
 				g := e.structure.groups[option.group]
 				if len(g.options) > 0 && i != g.options[0] {
@@ -429,7 +436,7 @@ func (e *Editor) PaperBlocks() []Block {
 		}
 		anchor := e.Script.Lines[group.options[0]]
 		id := e.ids[group.start]
-		starts[group.start+1] = Block{ID: -id * 2, Line: anchor, Rule: true, Choice: ChoiceStart, ChoiceID: id}
+		starts[group.start+1] = Block{ID: -id * 2, Line: anchor, Rule: true, Choice: ChoiceStart, ChoiceID: id, ChoiceLoop: group.loop}
 		ends[end] = append(ends[end], Block{ID: -id*2 - 1, Line: anchor, Depth: group.depth, Rule: true, Choice: ChoiceEnd, ChoiceID: id})
 	}
 	blocks := make([]Block, 0, len(e.Blocks)+2*len(starts))

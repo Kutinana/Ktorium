@@ -41,6 +41,8 @@ type coreItem struct {
 	SecondaryText   *string      `json:"secondaryText"`
 	SecondaryLocale string       `json:"secondaryTextLocale"`
 	Pending         bool         `json:"pending"`
+	Loop            bool         `json:"loop,omitempty"`
+	LoopLimit       *int         `json:"loopLimit,omitempty"`
 	Options         []coreOption `json:"options"`
 }
 
@@ -74,6 +76,7 @@ func sameCoreRequest(a, b coreRequest) bool {
 
 func sameCoreItem(a, b coreItem) bool {
 	return a.Kind == b.Kind && a.LineNumber == b.LineNumber && a.Text == b.Text && a.Pending == b.Pending &&
+		a.Loop == b.Loop && (a.LoopLimit == b.LoopLimit || a.LoopLimit != nil && b.LoopLimit != nil && *a.LoopLimit == *b.LoopLimit) &&
 		a.ActualLocale == b.ActualLocale && a.RequestedLocale == b.RequestedLocale &&
 		sameOptionalString(a.SpeakerID, b.SpeakerID) && sameOptionalString(a.SpeakerName, b.SpeakerName) &&
 		sameOptionalString(a.SecondaryText, b.SecondaryText) && a.SecondaryLocale == b.SecondaryLocale && slices.EqualFunc(a.Options, b.Options, func(a, b coreOption) bool {

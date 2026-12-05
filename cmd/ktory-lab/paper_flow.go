@@ -19,6 +19,31 @@ type paperFlow struct {
 func (p *paper) transferRow(e *ktory.Editor, block ktory.Block, row paperRowLayout, room float32) paperRowLayout {
 	kind := block.Kind
 	word := lineSlice(e, block.Line.BodyStart, block.Line.BodyEnd)
+	label, flow := p.transferLabel(kind, word, row.body, 0, room)
+	field := ktory.StopField
+	if e.Mode == ktory.Performance {
+		field = ktory.RawField
+		marker := "->"
+		if kind == ktory.Call {
+			marker = "=>"
+		}
+		p.addMarker(&row, marker, label.font.LineHeight/p.zoom)
+	} else {
+		row.stop = true
+	}
+	label.field = field
+	if cell, ok := block.Cell(ktory.RawField); ok {
+		label.origin = max(0, block.Line.BodyStart-cell.Start)
+		label.atomic = label.value != word || kind != ktory.Call && kind != ktory.Jump
+		label.sourceLen = block.Line.BodyEnd - block.Line.BodyStart
+	}
+	row.texts = append(row.texts, label)
+	row.height = flow.box.H + p.s(4)
+	row.flow = flow
+	return row
+}
+
+func (p *paper) transferLabel(kind ktory.Kind, word string, x, y, room float32) (paperText, paperFlow) {
 	color := p.palette.muted
 	size, height := float32(15), float32(27)
 	if kind != ktory.Call && kind != ktory.Jump {
@@ -42,33 +67,46 @@ func (p *paper) transferRow(e *ktory.Editor, block ktory.Block, row paperRowLayo
 	case ktory.Break:
 		word = "退出循环"
 	}
-	field := ktory.StopField
-	if e.Mode == ktory.Performance {
-		field = ktory.RawField
-		marker := "->"
-		if kind == ktory.Call {
-			marker = "=>"
-		}
-		p.addMarker(&row, marker, height)
-	} else {
-		row.stop = true
-	}
 	leading := p.s(17)
 	font := p.style(p.font, size, height, 400)
 	available := max(1, room-2*pad-leading-tail)
 	visible := p.ellipsize(word, font, available)
-	label := p.text(visible, font, available, row.body+pad+leading, 0, ui.Start, color, field)
-	if cell, ok := block.Cell(ktory.RawField); ok {
-		label.origin = max(0, block.Line.BodyStart-cell.Start)
-		label.atomic = visible != word || kind != ktory.Call && kind != ktory.Jump
-		label.sourceLen = block.Line.BodyEnd - block.Line.BodyStart
-	}
-	row.texts = append(row.texts, label)
-	row.height = max(p.s(height), label.height)
-	row.flow = paperFlow{kind: kind, ink: ink{fill, color}, leading: row.body + pad,
+	label := p.text(visible, font, available, x+pad+leading, y, ui.Start, color, ktory.StopField)
+	flow := paperFlow{kind: kind, ink: ink{fill, color}, leading: x + pad,
 		description: description, trailing: label.x + label.width + p.s(6),
-		box: ui.Rect{X: row.body, Y: p.s(2), W: min(room, 2*pad+leading+label.width+tail), H: row.height - p.s(4)}}
-	return row
+		box: ui.Rect{X: x, Y: y + p.s(2), W: min(room, 2*pad+leading+label.width+tail), H: max(p.s(height), label.height) - p.s(4)}}
+	return label, flow
+}
+
+func (p *paper) addOptionTransfer(row *paperRowLayout, option paperText, transfer ktory.OptionTransfer) {
+	if transfer.Kind == 0 {
+		return
+	}
+	room := max(1, row.right-row.body)
+	label, flow := p.transferLabel(transfer.Kind, transfer.Target, row.body, 0, room)
+	x, y := row.body, float32(0)
+	if len(option.lines) > 0 {
+		last := option.lines[len(option.lines)-1].Rect
+		x = option.x + last.X + last.W + p.s(10)
+		y = option.y + last.Y + (last.H-label.height)/2
+		end := option.y + option.height
+		if badge := row.sourceBadge; badge != nil {
+			x = max(x, badge.bounds.X+badge.bounds.W+p.s(10))
+			end = max(end, badge.bounds.Y+badge.bounds.H)
+		}
+		if x+flow.box.W > row.right || end > option.y+option.height {
+			x, y = row.body, end
+		}
+	}
+	label.x += x - row.body
+	label.y += y
+	flow.leading += x - row.body
+	flow.trailing += x - row.body
+	flow.box = offsetRect(flow.box, x-row.body, y)
+	flow.description = ""
+	row.flow = flow
+	row.texts = append(row.texts, label)
+	row.height = max(row.height, y+label.height, flow.box.Y+flow.box.H+p.s(2))
 }
 
 func (p *paper) drawFlow(out *ui.Painter, flow paperFlow, x, y, alpha, hover float32) {
@@ -117,21 +155,26 @@ func (p *paper) drawFlowArrow(out *ui.Painter, kind ktory.Kind, x, y float32, co
 type callHover struct {
 	block int
 	at    time.Time
+	text  string
 }
 
-func (a *lab) renderCallTooltip(c *ui.Context, width float32, pal palette) {
-	row := a.chrome.callRow
-	if row == nil || a.menu.open || a.files.confirm != nil {
+func (a *lab) renderPaperTooltip(c *ui.Context, width float32, pal palette) {
+	hit := a.chrome.paperHover
+	if (!hit.call && !hit.repeat) || a.menu.open || a.files.confirm != nil {
 		a.chrome.call = callHover{}
 		return
 	}
-	if a.chrome.call.block != row.id {
-		a.chrome.call = callHover{row.id, a.now}
+	row := hit.row
+	anchor, text := row.flow.box, row.flow.description
+	if hit.repeat {
+		anchor, text = row.repeatIcon, "可重复选"
+	}
+	if a.chrome.call.block != row.id || a.chrome.call.text != text {
+		a.chrome.call = callHover{row.id, a.now, text}
 	}
 	if remain := 600*time.Millisecond - a.now.Sub(a.chrome.call.at); remain > 0 {
 		c.After(remain)
 	} else {
-		r := row.flow.box
-		chromeTooltip(c, row.shiftX()+r.X+r.W+6, a.chrome.callY+a.paper.viewportTop, width, row.flow.description, pal)
+		chromeTooltip(c, row.shiftX()+anchor.X+anchor.W+6, a.chrome.paperHoverY+a.paper.viewportTop, width, text, pal)
 	}
 }

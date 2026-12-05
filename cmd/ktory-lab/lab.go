@@ -205,7 +205,8 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	if !active || a.menu.open || a.files.confirm != nil {
 		a.doc.Editor.CancelPairDeletion()
 	}
-	if !active && a.paper.focused && a.client.marked == nil {
+	navigating := c.WindowActive() && a.menu.open && a.menu.chrome == 1 && a.pendingOption()
+	if !active && a.paper.focused && a.client.marked == nil && !navigating {
 		a.doc.Editor.FinishWritingInput()
 	}
 	a.paper.zoom, a.paper.search = float32(a.zoomPercent)/100, &a.search
@@ -223,10 +224,7 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	if pointer != ui.CursorText {
 		surface.Cursor(pointer)
 	}
-	a.chrome.callRow, a.chrome.callY = nil, y
-	if hit.call {
-		a.chrome.callRow = hit.row
-	}
+	a.chrome.paperHover, a.chrome.paperHoverY = hit, y
 	transfer := 0
 	if hit.transfer {
 		transfer = hit.row.id

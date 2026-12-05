@@ -6,7 +6,14 @@ import (
 )
 
 func (e *Editor) choiceInput() bool {
-	return e.flow != nil && (e.flow.kind == FlowChoice || e.flow.kind == FlowChoiceOption)
+	if e.flow == nil {
+		return false
+	}
+	switch e.flow.kind {
+	case FlowChoice, FlowChoiceOption, FlowLoopChoice, FlowRepeatOption:
+		return true
+	}
+	return false
 }
 
 // InsertionCandidates is shared by the navigation menu and the slash list.
@@ -14,16 +21,25 @@ func (e *Editor) InsertionCandidates() []FlowCandidate {
 	if e.Mode != Writing {
 		return nil
 	}
-	rows := make([]FlowCandidate, 0, 5)
+	site := e.flowInsertionSite()
+	rows := make([]FlowCandidate, 0, 8)
 	choiceHint := FlowChoice.Prefix()
-	if e.canAddChoiceOption(e.flowInsertionSite()) {
-		rows = append(rows, FlowCandidate{Label: FlowChoiceOption.Label(), Hint: FlowChoiceOption.Prefix(), Kind: FlowChoiceOption})
+	add := func(kind FlowKind) {
+		rows = append(rows, FlowCandidate{Label: kind.Label(), Hint: kind.Prefix(), Kind: kind})
+	}
+	if e.canAddChoiceOption(site) {
+		add(FlowChoiceOption)
+		add(FlowRepeatOption)
 		choiceHint = ""
 	}
 	rows = append(rows, FlowCandidate{Label: FlowChoice.Label(), Hint: choiceHint, Kind: FlowChoice})
-	for _, kind := range []FlowKind{FlowSection, FlowJump, FlowCall} {
-		rows = append(rows, FlowCandidate{Label: kind.Label(), Hint: kind.Prefix(), Kind: kind})
+	add(FlowLoopChoice)
+	add(FlowSection)
+	if e.inChoiceLoop(site.option) {
+		add(FlowBreak)
 	}
+	add(FlowJump)
+	add(FlowCall)
 	return rows
 }
 
@@ -56,10 +72,11 @@ func (e *Editor) canAddChoiceOption(d draftBeat) bool {
 	return e.atBranchEnd(&d) && e.structure.options[d.option].group >= 0
 }
 
-func (e *Editor) startChoiceInput(kind FlowKind) {
+func (e *Editor) startChoiceInput(kind FlowKind, repeat bool) {
 	d := e.draft
-	f := &flowInput{kind: kind, id: d.id, origin: d, choiceLocale: e.newChoiceLocale(d)}
-	if kind == FlowChoice {
+	f := &flowInput{kind: kind, id: d.id, origin: d, choiceLocale: e.newChoiceLocale(d),
+		choiceFlags: choiceFlags{loop: kind == FlowLoopChoice, repeat: repeat || kind == FlowRepeatOption}}
+	if kind == FlowChoice || kind == FlowLoopChoice {
 		f.choiceID = e.allocateID()
 	} else if !e.canAddChoiceOption(*d) {
 		e.project()
@@ -74,9 +91,10 @@ func (e *Editor) startChoiceInput(kind FlowKind) {
 func (e *Editor) projectChoiceInput(block Block, appendBlock func(Block)) {
 	f, d := e.flow, e.draft
 	block.Kind, block.Flow = Option, f.kind
+	block.RepeatOption = f.repeat
 	block.Fields = []Cell{{Field: OptionField, Start: d.at, End: d.at, Text: f.text, Editable: true}}
 	marker := Block{Kind: Command, LineIndex: block.LineIndex, Depth: block.Depth, Rule: true}
-	if f.kind == FlowChoiceOption {
+	if f.choiceID == 0 {
 		marker.ID, marker.Choice = -2*d.id, ChoiceGap
 		block.Line.Indent = e.Script.Lines[d.option].Indent
 		appendBlock(marker)
@@ -86,6 +104,7 @@ func (e *Editor) projectChoiceInput(block Block, appendBlock func(Block)) {
 	block.Depth++
 	block.Line.Indent += 2
 	marker.ID, marker.Depth, marker.Choice, marker.ChoiceID = -2*f.choiceID, block.Depth, ChoiceStart, f.choiceID
+	marker.ChoiceLoop = f.loop
 	appendBlock(marker)
 	appendBlock(block)
 	marker.ID--
@@ -148,32 +167,41 @@ func (e *Editor) commitChoiceInput(enterBranch bool) bool {
 		return false
 	}
 	optionIndent := d.indent + "  "
-	if f.kind == FlowChoiceOption {
+	if f.choiceID == 0 {
 		optionIndent = e.lineIndent(d.option)
 	}
 	label := choiceSourceLabel(f.choiceLocale, text)
 	prefix, suffix := e.flowLineBreaks(d)
 	eol := e.eol(d.atLine - 1)
-	optionSource := "* " + label
+	marker := "*"
+	if f.repeat {
+		marker = "+"
+	}
+	optionSource := marker + " " + label
 	if strings.ContainsRune(text, ']') {
 		// Core reads inline labels through the first closing bracket. A
 		// separate label line can contain literal brackets, including pairs.
-		optionSource = "*" + eol + optionIndent + "  " + label
+		optionSource = marker + eol + optionIndent + "  " + label
 	}
 	optionPrefix := prefix
-	if f.kind == FlowChoice {
+	if f.choiceID != 0 {
 		optionPrefix = ""
 	}
 	optionEdit := sourceEdit{start: d.at, end: d.at, text: optionPrefix + optionIndent + optionSource + suffix,
 		beforeLine: true, newID: d.id, newStart: d.at + len(optionPrefix)}
+	e.finishChoiceUndo(f.id)
 	e.record(0, time.Time{}, false)
 	e.flow, e.draft = nil, nil
-	if f.kind == FlowChoice {
+	if f.choiceID != 0 {
 		start := d.at + len(prefix)
 		if d.at == len("\ufeff") && strings.HasPrefix(e.Text, "\ufeff") {
 			start -= len("\ufeff")
 		}
-		groupEdit := sourceEdit{start: d.at, end: d.at, text: prefix + d.indent + "#choice" + eol,
+		group := "#choice"
+		if f.loop {
+			group += ".loop"
+		}
+		groupEdit := sourceEdit{start: d.at, end: d.at, text: prefix + d.indent + group + eol,
 			beforeLine: true, newID: f.choiceID, newStart: start}
 		// Both insert at the same offset. Insert the option first so adding
 		// the group opener shifts its line and its ID into place together.

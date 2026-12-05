@@ -252,10 +252,10 @@ func TestWritingFlowListInputsAndAdoption(t *testing.T) {
 	e := newDraft(t)
 	typed(e, "/")
 	options, selected := e.FlowCandidates()
-	if selected != 0 || len(options) != 4 {
+	if selected != 0 || len(options) != 5 {
 		t.Fatalf("slash suggestions = %#v, selected %d", options, selected)
 	}
-	for i, want := range [][2]string{{"新建选项组", "*"}, {"新建节", "==="}, {"跳到某一节", "->"}, {"调用某一节", "=>"}} {
+	for i, want := range [][2]string{{"新建选项组", "*"}, {"新建循环选项组", ""}, {"新建节", "==="}, {"跳到某一节", "->"}, {"调用某一节", "=>"}} {
 		if options[i].Label != want[0] || options[i].Hint != want[1] {
 			t.Errorf("slash row %d = %#v, want %q", i, options[i], want)
 		}

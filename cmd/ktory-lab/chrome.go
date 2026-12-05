@@ -23,8 +23,8 @@ type editorChrome struct {
 	nameVisible                     bool
 	nameHint                        bool
 	flowNotice                      string
-	callRow                         *paperRow
-	callY                           float32
+	paperHover                      paperPointerHit
+	paperHoverY                     float32
 	call                            callHover
 	noticeHeight, translationHeight motion.Spring
 	dialogMotion                    motion.Spring
@@ -124,7 +124,7 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 		r := a.menu.fileAnchor
 		chromeTooltip(c, r.X, r.Y+r.H+5, width, a.doc.Path, pal)
 	}
-	a.renderCallTooltip(c, width, pal)
+	a.renderPaperTooltip(c, width, pal)
 	if notice := a.doc.Editor.FlowNotice(); notice != a.chrome.flowNotice {
 		a.chrome.flowNotice = notice
 		if notice != "" {
@@ -268,6 +268,13 @@ func (a *lab) navigationMenu() []menuItem {
 			action: func() { a.jumpToPreview(a.now) }},
 	}
 	if e.Mode == ktory.Writing {
+		if available, loop, repeat := e.ChoiceToggles(); available {
+			items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "选项组"},
+				menuItem{label: "循环出现", shortcut: shortcut("Shift+L"), checked: loop, keepOpen: true,
+					action: func() { a.toggleChoice(true) }},
+				menuItem{label: "这个选项可重复", shortcut: shortcut("Shift+R"), checked: repeat, keepOpen: true,
+					action: func() { a.toggleChoice(false) }})
+		}
 		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "插入"})
 		for _, candidate := range e.InsertionCandidates() {
 			items = append(items, menuItem{label: candidate.Label, shortcut: candidate.Hint, action: func() {

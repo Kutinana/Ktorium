@@ -41,6 +41,7 @@ type previewOption struct {
 type previewRow struct {
 	item                    coreItem
 	name, line, secondary   previewText
+	loopCaption             previewText
 	badge                   previewBadge
 	options                 []previewOption
 	y, height               float32
@@ -121,21 +122,26 @@ func (p *previewPane) apply(reply coreReply) {
 	p.errorBar.dismiss()
 	p.appliedRequest = p.request
 	p.current = reply.CurrentIndex
-	if p.request.ExtraSteps > 0 && len(reply.Items) > 0 {
-		p.current = len(reply.Items) - 1
+	items := reply.Items
+	if p.request.ExtraSteps > 0 && len(items) > 0 {
+		p.current = len(items) - 1
+	} else if p.current >= 0 && p.current+2 == len(items) && items[p.current+1].Loop && items[p.current+1].Pending {
+		// The host can look one step ahead at an immediate return to a
+		// loop. Keep the target beat current until the author continues.
+		items = items[:p.current+1]
 	}
 	p.ended, p.limitHit = reply.Ended, reply.StepLimitHit
 	p.locale, p.secondaryLocale, p.languages = reply.Locale, reply.SecondaryLocale, reply.Languages
 	p.reflow = true
 
 	common := 0
-	for common < min(len(p.rows), len(reply.Items)) && sameCoreItem(p.rows[common].item, reply.Items[common]) {
+	for common < min(len(p.rows), len(items)) && sameCoreItem(p.rows[common].item, items[common]) {
 		common++
 	}
 	p.leaving = append(p.leaving, p.rows[common:]...)
 	clear(p.rows[common:])
 	p.rows = p.rows[:common]
-	for _, item := range reply.Items[common:] {
+	for _, item := range items[common:] {
 		row := &previewRow{item: item}
 		row.rise.Snap(float64(8 * p.contentZoom()))
 		row.dim.Snap(1)
@@ -231,6 +237,15 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 		}
 		width := max(1, p.columnWidth-42*zoom)
 		y := 12 * zoom
+		if row.item.Loop {
+			limit := 0
+			if row.item.LoopLimit != nil {
+				limit = *row.item.LoopLimit
+			}
+			row.loopCaption = previewSingleLine(choiceLoopLabel(limit), interfaceFont(12*zoom, 16*zoom, 400), width, 0, 4*zoom)
+			row.loopCaption.box.X = p.columnWidth - 14*zoom - row.loopCaption.box.W
+			y = 24 * zoom
+		}
 		for i, option := range row.item.Options {
 			if i != 0 {
 				y += 6 * zoom
@@ -437,7 +452,8 @@ func (p *previewPane) animateChoiceHover(dt time.Duration, hovered int) bool {
 	moving := false
 	for i := range p.pending.options {
 		target, period := 0.0, motion.Control
-		if hovered != 0 && p.pending.item.Options[i].LineNumber == hovered {
+		option := p.pending.item.Options[i]
+		if option.CanSelect && hovered != 0 && option.LineNumber == hovered {
 			target, period = 1, motion.Press
 		}
 		hover, elapsed := &p.pending.options[i].hover, dt
@@ -547,11 +563,12 @@ func (p *previewPane) drawRow(out *ui.Painter, row *previewRow, clip ui.Rect, or
 	if row.item.Kind == "choice" {
 		zoom := row.zoom
 		out.Fill(ui.Rect{X: x, Y: y, W: p.columnWidth, H: row.height}, p.palette.text.Alpha(p.choiceFill*opacity), 10*zoom)
+		paintPreviewText(out, row.loopCaption, x, y, p.palette.speaker.Alpha(.6*opacity))
 		for i, label := range row.options {
 			color := p.palette.text.Alpha(.4 * opacity)
 			switch {
 			case row.item.Pending:
-				color = p.palette.speaker.Alpha(.6*opacity).Mix(p.palette.text.Alpha(opacity), float32(label.hover.Value))
+				color = p.pendingOptionColor(row.item.Options[i].CanSelect, opacity, float32(label.hover.Value))
 			case row.item.Options[i].Chosen:
 				color = p.palette.text.Alpha(opacity)
 				dotY := y + label.box.Y + min(label.box.H, 24*zoom)/2 - 2*zoom
@@ -571,6 +588,13 @@ func (p *previewPane) drawRow(out *ui.Painter, row *previewRow, clip ui.Rect, or
 	paintPreviewText(out, row.line, x, y, color.Alpha(opacity))
 	row.badge.draw(out, x, y, opacity, p.palette.dark)
 	paintPreviewText(out, row.secondary, x, y, p.palette.speaker.Alpha(.8*opacity))
+}
+
+func (p *previewPane) pendingOptionColor(canSelect bool, opacity, hover float32) ui.Color {
+	if !canSelect {
+		return p.palette.speaker.Alpha(.3 * opacity)
+	}
+	return p.palette.speaker.Alpha(.6*opacity).Mix(p.palette.text.Alpha(opacity), hover)
 }
 
 func (p *previewPane) choiceAt(x, y float32) int {
