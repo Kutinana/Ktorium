@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -165,6 +166,9 @@ func (c *textClient) SetMarkedText(replace *ui.TextInputRange, text string, sele
 }
 
 func (c *textClient) ReplaceText(replace *ui.TextInputRange, text string) {
+	// On Windows, WM_CHAR comes through the paper's InputText observer.
+	// IMM results go directly to the native client, even without preedit.
+	nativeIME := runtime.GOOS == "windows" && c.lab.textEventTime.IsZero()
 	at := c.eventTime()
 	e := c.lab.doc.Editor
 	value, ok := c.cellText()
@@ -173,18 +177,24 @@ func (c *textClient) ReplaceText(replace *ui.TextInputRange, text string) {
 	}
 	mark := c.marked
 	c.marked = nil
-	if mark != nil {
-		e.SetComposing("")
-	}
 	switch {
 	case mark != nil && mark.replaceCell:
 		r := c.toSourceRange(mark.replace)
-		e.ReplaceWithinCell(r.start, r.end, text, at)
+		e.CommitWithinCell(r.start, r.end, text, at)
 	case mark == nil && replace != nil:
 		r := c.toSourceRange(byteRange(value, *replace))
-		e.ReplaceWithinCell(r.start, r.end, text, at)
+		if nativeIME {
+			e.CommitWithinCell(r.start, r.end, text, at)
+		} else {
+			e.ReplaceWithinCell(r.start, r.end, text, at)
+		}
 	case text == "\n" || text == "\r":
+		if mark != nil {
+			e.SetComposing("")
+		}
 		e.Handle(ktory.KeyInput{Key: ktory.Enter, At: at})
+	case mark != nil || nativeIME:
+		e.CommitText(text, at)
 	default:
 		e.Type(text, at)
 	}

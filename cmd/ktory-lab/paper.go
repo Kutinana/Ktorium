@@ -91,6 +91,7 @@ type paper struct {
 	selection              []rectangleMotion
 	selectionStart         time.Time
 	popup                  popupState
+	pairCues               paperPairCues
 	composed               *paperText
 	composition            paperPreedit
 	composeBase            int
@@ -115,6 +116,7 @@ func (p *paper) userAction(at time.Time, typing bool) {
 	if typing {
 		p.lastTyping = at
 		p.manualTyping = true
+		p.pairCues.tabReady = at.Add(pairTabIdle)
 	}
 }
 
@@ -273,6 +275,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	moving = p.updatePlaceholder(c, e, now, dt) || moving
 	moving = p.updateSelection(e, now, dt) || moving
 	moving = p.updatePopup(e, now, dt) || moving
+	moving = p.updatePairCues(c, e, dt) || moving
 	p.lastCursor, p.lastAnchor = e.Cursor, e.Anchor
 	p.previousTop = p.viewportTop
 	p.ready = true

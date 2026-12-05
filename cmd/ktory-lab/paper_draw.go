@@ -177,8 +177,8 @@ func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bo
 	state.items = state.items[:0]
 	width := float32(126)
 	for i, candidate := range e.Candidates[first:last] {
-		name := p.shape(e.Script.DisplayName(candidate.ID), styled(p.font, 15, popupHeight, 500), 0, ui.Start)
-		id := p.shape(candidate.ID, styled(p.font, 12, popupHeight, 400), 0, ui.Start)
+		name := p.shape(e.Script.DisplayName(candidate.ID), interfaceFont(15, popupHeight, 500), 0, ui.Start)
+		id := p.shape(candidate.ID, interfaceFont(12, popupHeight, 400), 0, ui.Start)
 		width = max(width, name.width+id.width+36)
 		state.items = append(state.items, popupItem{index: first + i, name: name, id: id})
 	}
@@ -253,6 +253,7 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 			box := offsetRect(rect.rect(), viewport.X, coord)
 			out.Fill(box, p.palette.selection.Alpha(opacity), 0)
 		}
+		p.drawPairFrames(out, viewport, coord)
 		for _, row := range p.rows {
 			if row.rule {
 				continue
@@ -310,6 +311,7 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 				W: 2, H: float32(p.caretH.Value)}
 			out.Fill(box, p.palette.text.Alpha(p.caretAlpha), 0)
 		}
+		p.drawPairHints(out, viewport, coord)
 		p.drawPopup(out, viewport)
 	})
 }

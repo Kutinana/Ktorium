@@ -24,7 +24,7 @@ func previewTextWithBadge(value string, font ui.Font, width, x, y, zoom float32,
 	if !untranslated {
 		return text, previewBadge{}
 	}
-	label := newPreviewText("未译", styled(scriptFont("zh"), 11*zoom, 15*zoom, 400), 0, 0, 0)
+	label := newPreviewText("未译", interfaceFont(11*zoom, 15*zoom, 400), 0, 0, 0)
 	gap, inset := 6*zoom, 5*zoom
 	badgeWidth := label.box.W + 2*inset
 	last := func(text previewText) ui.Rect {

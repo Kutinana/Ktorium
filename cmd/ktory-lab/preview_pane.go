@@ -282,7 +282,7 @@ func (p *previewPane) layoutHistory() {
 		y = max(0, p.historyBottom*.6-p.historyY-p.rows[0].height/2)
 	}
 	zoom := p.contentZoom()
-	labelFont := styled(scriptFont("zh"), 12*zoom, 16*zoom, 400)
+	labelFont := interfaceFont(12*zoom, 16*zoom, 400)
 	for i, row := range p.rows {
 		row.y = y
 		y += row.height

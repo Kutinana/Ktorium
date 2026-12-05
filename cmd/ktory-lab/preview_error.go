@@ -54,8 +54,8 @@ func (b *previewErrorBar) fullMessage() string {
 }
 
 func (b *previewErrorBar) layout(left, width float32) {
-	font := styled(scriptFont("zh"), 12, 16, 400)
-	arrowFont := styled(scriptFont("zh"), 16, 20, 400)
+	font := interfaceFont(12, 16, 400)
+	arrowFont := interfaceFont(16, 20, 400)
 	b.closedArrow = newPreviewText("›", arrowFont, 0, left, 5)
 	b.openArrow = newPreviewText("⌄", arrowFont, 0, left, 5)
 	textLeft := left + 18

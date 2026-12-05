@@ -23,21 +23,27 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 		row.x, row.body = p.left, p.left
 		row.spacing = 0
 		pad := p.s(16)
-		column := (p.width - 2*pad) / 3
-		id := p.text(block.SpeakerName, p.style(p.font, 13, 24, 400), column, row.x+pad, 0,
-			ui.Start, pal.speaker.Alpha(.72), ktory.StopField)
-		original := p.text(block.Original, originalFont, column-pad/2, row.x+pad+column, 0,
-			ui.Start, pal.speaker.Alpha(.85), originalField)
+		content := max(1, p.width-2*pad)
+		column := content * .30
+		id := p.text(block.SpeakerName, interfaceFont(p.s(13), p.s(24), 400), column, row.x+pad, 0,
+			ui.Start, pal.speaker.Alpha(.60), ktory.StopField)
+		original := p.text(block.Original, originalFont, column, row.x+pad+column, 0,
+			ui.Start, pal.speaker, originalField)
 		row.texts = append(row.texts, id, original)
-		row.height = max(id.height, original.height)
 		if cell, ok := block.Cell(ktory.TranslationField); ok {
-			label := p.text(cell.Text, translatedFont, column, row.x+pad+2*column, 0, ui.Start, pal.text, ktory.TranslationField)
+			label := p.text(cell.Text, translatedFont, content*.40, row.x+pad+2*column, 0, ui.Start, pal.text, ktory.TranslationField)
 			row.texts = append(row.texts, label)
-			row.height = max(row.height, label.height)
 		} else {
 			row.stop = true
 		}
-		row.height += p.s(4)
+		row.missing = false
+		row.height = p.s(38)
+		for _, label := range row.texts {
+			row.height = max(row.height, label.height)
+		}
+		for i := range row.texts {
+			row.texts[i].y = (row.height - row.texts[i].height) / 2
+		}
 		return row
 	}
 	room := max(1, row.right-row.body)
@@ -56,7 +62,7 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 		row.stop = true
 	case block.Multiline:
 		row.stop = true
-		hint := p.text("多行文字请到“演出”里改", p.style(p.font, 12, 21, 400), room, row.body, next,
+		hint := p.text("多行文字请到“演出”里改", interfaceFont(p.s(12), p.s(21), 400), room, row.body, next,
 			ui.Start, pal.speaker, multilineHintField)
 		row.texts = append(row.texts, hint)
 		row.height = max(row.height, next+hint.height)
@@ -82,7 +88,7 @@ func (p *paper) prepareTranslationLayouts(layouts []paperRowLayout) {
 		}
 		if i == 0 || layouts[i-1].kind != ktory.SpeakerDeclaration {
 			p.shiftTranslationRow(row, pad+headingHeight)
-			heading := p.text("说话人名", p.style(p.font, 13, 22, 600), max(1, p.width-2*pad), p.left+pad, pad,
+			heading := p.text("说话人名", interfaceFont(p.s(12), headingHeight, 600), max(1, p.width-2*pad), p.left+pad, pad,
 				ui.Start, p.palette.speaker, ktory.StopField)
 			row.texts = append(row.texts, heading)
 		}
@@ -97,7 +103,7 @@ func (p *paper) prepareTranslationLayouts(layouts []paperRowLayout) {
 const translationIntroID = -1
 
 func (p *paper) translationIntro() paperRowLayout {
-	label := p.text("在上方选择要译成的语言", p.style(p.font, 13, 22, 400),
+	label := p.text("在上方选择要译成的语言", interfaceFont(p.s(13), p.s(22), 400),
 		max(1, p.width), p.left, 0, ui.Start, p.palette.speaker, ktory.StopField)
 	return paperRowLayout{id: translationIntroID, x: p.left, body: p.left,
 		right: p.left + p.width, height: p.s(28), texts: []paperText{label}}

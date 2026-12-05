@@ -19,6 +19,7 @@ type speakerPart struct {
 	language             string
 	start, end           int
 	valueStart, valueEnd int
+	quoted               bool
 }
 
 func speakerParts(text string, line Line) (id string, start int, parts []speakerPart) {
@@ -52,9 +53,10 @@ func speakerParts(text string, line Line) (id string, start int, parts []speaker
 			language := strings.TrimSpace(text[at:equals])
 			if language != "" {
 				from, to := literalBounds(text, equals+1, end)
+				quoted := from > skipSpace(text, equals+1, end)
 				from, to = skipSpace(text, from, to), trimSpaceEnd(text, from, to)
 				to = max(from, to)
-				parts = append(parts, speakerPart{language, at, end, from, to})
+				parts = append(parts, speakerPart{language, at, end, from, to, quoted})
 			}
 		}
 		at = end + 1

@@ -110,15 +110,18 @@ func (a *lab) view(c *ui.Context) {
 	case mygo.ThemeDark:
 		dark = true
 	}
-	if dark != c.Theme().Dark {
-		theme := ui.LightTheme()
+	theme := *c.Theme()
+	if dark != theme.Dark {
 		if dark {
-			theme = ui.DarkTheme()
+			theme = *ui.DarkTheme()
+		} else {
+			theme = *ui.LightTheme()
 		}
-		c.SetTheme(theme)
 	}
+	theme.Font = interfaceFontFamily()
+	c.SetTheme(&theme)
 	pal := colors(dark)
-	root := ui.Row(c).Fill().Background(pal.paper).Clip()
+	root := ui.Row(c).Fill().Background(pal.paper).Clip().ObserveInput(a.observePairCancellation)
 	x, _, over := root.PointerPosition()
 	a.updateChrome(c, over && x <= 96)
 	root.Children(func() {
@@ -197,6 +200,9 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 		Role(ui.RoleTextField).Label("剧本").
 		HandleTextInput(&a.client).HandleInput(a.input).ObserveInput(a.observeInput).AutoFocus().FocusRing(false).Bind(&a.paperRef)
 	active := (surface.Focused() || a.previousFrame.IsZero()) && c.WindowActive() && !c.WindowHidden()
+	if !active || a.menu.open || a.files.confirm != nil {
+		a.doc.Editor.CancelPairDeletion()
+	}
 	a.paper.zoom, a.paper.search = float32(a.zoomPercent)/100, &a.search
 	a.paper.viewportTop = toolbarHeight + bars
 	a.paper.topMoving = a.chrome.translationHeight.Value != a.chrome.translationHeight.Target

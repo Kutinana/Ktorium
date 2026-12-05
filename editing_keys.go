@@ -11,7 +11,11 @@ import (
 
 func (e *Editor) Handle(input KeyInput) bool {
 	if input.Composing {
+		e.CancelPairDeletion()
 		return false
+	}
+	if e.handlePairKey(input) {
+		return true
 	}
 	if e.Mode == TranslationMode && e.handleTranslationKey(input) {
 		return true

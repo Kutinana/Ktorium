@@ -174,9 +174,9 @@ func (a *lab) renderTranslationBar(c *ui.Context, width float32, pal palette) {
 	ui.Box(c).Size(width, 42).Shrink(0).Children(func() {
 		ui.Row(c).Absolute().Left(manuscriptLeft(width, content)).Top(0).Size(content, 34).
 			Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "从").FontSize(13).TextColor(color)
+			languageBarLabel(c, "从", color)
 			a.translationDropdown(c, false, from, pal)
-			ui.Text(c, "译成").FontSize(13).TextColor(color)
+			languageBarLabel(c, "译成", color)
 			a.translationDropdown(c, true, to, pal)
 			if to == "" {
 				return
@@ -201,6 +201,12 @@ func (a *lab) renderTranslationBar(c *ui.Context, width float32, pal palette) {
 	})
 }
 
+func languageBarLabel(c *ui.Context, value string, color ui.Color) {
+	label := languageLabel(value, 0)
+	ui.Box(c).Size(label.box.W, dropdownHeight).Shrink(0).Role(ui.RoleText).Label(value).
+		Draw(func(out *ui.Painter, box ui.Rect) { paintLanguageLabel(out, box, label, false, color) })
+}
+
 func (a *lab) translationDropdown(c *ui.Context, target bool, locale string, pal palette) {
 	label, id := previewLanguageName(locale), "translate-from"
 	if label == "" {
@@ -209,13 +215,14 @@ func (a *lab) translationDropdown(c *ui.Context, target bool, locale string, pal
 	if target {
 		id = "translate-to"
 	}
-	b := ui.ButtonBase(c).Label(label).KeepFocus().Height(28).Padding(0, 10).Radius(8).Shrink(0).
-		Background(pal.text.Alpha(.05)).Row().AlignItems(ui.Center)
+	text, width := languageButtonLabel(label, true, 0, 0)
+	b := ui.ButtonBase(c).Label(label).KeepFocus().Size(width, dropdownHeight).Shrink(0)
+	hover := float32(0)
 	if b.Hovered() {
-		b.Background(pal.text.Alpha(.08))
+		hover = 1
 	}
-	b.Children(func() {
-		ui.Text(c, label+" ▾").FontSize(13).TextColor(pal.text).SingleLine()
+	b.Draw(func(out *ui.Painter, box ui.Rect) {
+		paintLanguageDropdown(out, box, text, hover, pal)
 	})
 	if b.Clicked() {
 		a.openDropdown(id, b.Bounds(), a.translationMenu(id, target))

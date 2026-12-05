@@ -29,6 +29,7 @@ const (
 type KeyInput struct {
 	Key                         Key
 	Shift, Ctrl, Alt, Composing bool
+	Repeat                      bool
 	Vertical                    *Position
 	At                          time.Time
 }
@@ -58,6 +59,10 @@ type Editor struct {
 	typing     typingRun
 	past       []editorState
 	future     []editorState
+
+	pairConfirmation         deletionConfirmation
+	pairComposing            bool
+	pairJumps, pairDeletions uint64
 
 	translationFrom, translationTo               string
 	translationDefaultFrom, translationDefaultTo string
@@ -235,6 +240,7 @@ func (e *Editor) normalize(p Position) Position {
 }
 
 func (e *Editor) SetCursor(p Position, extend bool) {
+	e.CancelPairDeletion()
 	p = e.normalize(p)
 	old := e.Cursor
 	if e.Mode == TranslationMode {
@@ -268,6 +274,7 @@ func (e *Editor) SetMode(mode Mode) {
 	if mode == e.Mode {
 		return
 	}
+	e.CancelPairDeletion()
 	oldMode := e.Mode
 	if oldMode == TranslationMode {
 		e.finishTranslation()
@@ -408,6 +415,7 @@ func (e *Editor) restore(state editorState) {
 }
 
 func (e *Editor) Undo() bool {
+	e.CancelPairDeletion()
 	if len(e.past) == 0 {
 		return false
 	}
@@ -423,6 +431,7 @@ func (e *Editor) Undo() bool {
 }
 
 func (e *Editor) Redo() bool {
+	e.CancelPairDeletion()
 	if len(e.future) == 0 {
 		return false
 	}
@@ -492,6 +501,10 @@ func (e *Editor) candidates(prefix string, all bool) {
 }
 
 func (e *Editor) SetComposing(text string) {
+	e.pairComposing = text != ""
+	if e.pairComposing {
+		e.CancelPairDeletion()
+	}
 	if e.Cursor.Field != SpeakerField {
 		return
 	}
@@ -668,6 +681,7 @@ func (e *Editor) Copy() string {
 }
 
 func (e *Editor) Cut() string {
+	e.CancelPairDeletion()
 	text := e.Copy()
 	if e.Anchor != e.Cursor {
 		e.eraseSelection()
@@ -841,35 +855,70 @@ func (e *Editor) defaultSeparator() string {
 }
 
 func (e *Editor) ReplaceWithinCell(start, end int, text string, at time.Time) {
+	e.replaceWithinCell(start, end, text, at, false)
+}
+
+// CommitWithinCell commits IME text into an explicit range in the active cell.
+func (e *Editor) CommitWithinCell(start, end int, text string, at time.Time) {
+	if e.pairComposing {
+		e.SetComposing("")
+	}
+	e.replaceWithinCell(start, end, text, at, true)
+}
+
+func (e *Editor) replaceWithinCell(start, end int, text string, at time.Time, ime bool) {
+	e.CancelPairDeletion()
 	cell, ok := e.positionCell(e.Cursor)
 	if !ok || !cell.Editable {
 		return
 	}
-	if start == end && start == e.Cursor.Offset {
-		e.Type(text, at)
+	if !ime && start == end && start == e.Cursor.Offset {
+		e.typeText(text, at, ime)
 		return
 	}
 	if e.Cursor.Field == SpeakerField && !e.SpeakerTyping && cell.Start != cell.End {
-		e.Type(text, at)
+		e.typeText(text, at, ime)
 		return
 	}
 	startPos, endPos := e.Cursor, e.Cursor
 	startPos.Offset, endPos.Offset = start, end
-	e.Anchor, e.Cursor = e.normalize(startPos), e.normalize(endPos)
+	startPos, endPos = e.normalize(startPos), e.normalize(endPos)
+	first, last := e.orderedSelection()
+	if !ime || first != startPos || last != endPos {
+		e.Anchor, e.Cursor = startPos, endPos
+	}
 	if text == "" {
 		e.eraseSelection()
 		return
 	}
-	e.Type(text, at)
+	e.typeText(text, at, ime)
 }
 
 func (e *Editor) Type(text string, at time.Time) {
-	e.insertText(text, at, false)
+	e.typeText(text, at, false)
+}
+
+// CommitText applies committed IME text to the cursor or the active selection.
+func (e *Editor) CommitText(text string, at time.Time) {
+	if e.pairComposing {
+		e.SetComposing("")
+	}
+	e.typeText(text, at, true)
+}
+
+func (e *Editor) typeText(text string, at time.Time, ime bool) {
+	text, handled := e.handlePairText(text, at, ime)
+	if !handled {
+		e.insertText(text, at, false)
+	}
 }
 
 func (e *Editor) Paste(text string) {
+	e.CancelPairDeletion()
 	e.insertText(text, time.Time{}, true)
 }
+
+var optionTextEscapes = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 
 func (e *Editor) insertText(text string, at time.Time, paste bool) {
 	if text == "" {
@@ -912,7 +961,7 @@ func (e *Editor) insertText(text string, at time.Time, paste bool) {
 		text = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(text)
 	}
 	if e.Cursor.Field == OptionField && e.Script.Lines[block.OptionLine].Language != "" {
-		text = strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(text)
+		text = optionTextEscapes.Replace(text)
 	}
 	if block.Draft {
 		if strings.TrimSpace(text) == "" {

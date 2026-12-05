@@ -34,6 +34,7 @@ func (e *Editor) SelectedTranslationLanguages() (from, to string) {
 }
 
 func (e *Editor) SetTranslationLanguages(from, to string) {
+	e.CancelPairDeletion()
 	if !validLanguage(from) {
 		from = ""
 	}
@@ -79,6 +80,7 @@ func translationPosition(block Block) Position {
 }
 
 func (e *Editor) NextUntranslated(backward bool) bool {
+	e.CancelPairDeletion()
 	if e.Mode != TranslationMode {
 		return false
 	}

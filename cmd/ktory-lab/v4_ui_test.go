@@ -105,6 +105,52 @@ func TestTranslationPaperShowsEditableCellsAndMultilineEscape(t *testing.T) {
 	}
 }
 
+func TestTranslationLanguageBarAndSpeakerCardLayout(t *testing.T) {
+	const source = "@defaultLang: zh\n@speaker yue: zh=月岛 | ja=月島\n@speaker hai: zh=海 | ja=海\n" +
+		"@speaker shan: zh=山 | ja=山\nyue: 早晨\n  @ja: おはよう"
+	a, tt := openTestLab(t, source, 1120)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.Key3)
+
+	var right, top float32
+	for i, value := range []string{"从", "中文", "译成", "日本語"} {
+		box, ok := tt.Find(value)
+		if !ok || box.H != 28 {
+			t.Fatalf("language control %q = %+v, found %t", value, box, ok)
+		}
+		if i == 0 {
+			top = box.Y
+		} else if abs(box.X-right-8) > .01 || box.Y != top {
+			t.Fatalf("language control %q does not align with the preceding control: %+v", value, box)
+		}
+		right = box.X + box.W
+	}
+	if err := tt.Click("日本語"); err != nil || !a.menu.open || a.menu.id != "translate-to" {
+		t.Fatalf("target language dropdown did not open: %v", err)
+	}
+
+	first := a.paper.speakersFirst
+	heading := first.texts[len(first.texts)-1]
+	if heading.font.Size != 12 || heading.font.Weight != 600 || heading.font.Family != interfaceFontFamily() ||
+		heading.color != a.paper.palette.speaker {
+		t.Fatalf("speaker card heading style = %+v", heading)
+	}
+	id := positionAt(t, a, 2, ktory.TranslationField, 0).Block
+	row := a.paper.byID[id]
+	content := a.paper.width - 32
+	for i, column := range row.texts {
+		x := a.paper.left + 16 + float32(i)*content*.30
+		wantSize := []float32{13, 15, 19}[i]
+		wantColor := []ui.Color{a.paper.palette.speaker.Alpha(.60), a.paper.palette.speaker, a.paper.palette.text}[i]
+		if abs(column.x-x) > .01 || column.font.Size != wantSize || column.color != wantColor {
+			t.Fatalf("speaker card column %d = %+v", i, column)
+		}
+	}
+	if len(row.texts) != 3 || row.height != 38 {
+		t.Fatalf("speaker card row has %d columns and height %.1f", len(row.texts), row.height)
+	}
+}
+
 func TestFileNameDrawsBesideFileButton(t *testing.T) {
 	a, tt := openTestLab(t, ": alpha", 860)
 	button, ok := tt.Find("文件")

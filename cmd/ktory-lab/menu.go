@@ -477,7 +477,7 @@ func (a *lab) renderMenuItem(c *ui.Context, item menuItem, index int, y, width f
 			case item.checked:
 				var tick ui.Path
 				tick.MoveTo(cx-4, cy).LineTo(cx-1, cy+3).LineTo(cx+5, cy-4)
-				out.StrokePath(&tick, 1.4, pal.text)
+				out.StrokePath(&tick, 1.5, pal.text)
 			case item.dot:
 				out.Fill(ui.Rect{X: cx - 2.5, Y: cy - 2.5, W: 5, H: 5}, pal.text, 2.5)
 			}

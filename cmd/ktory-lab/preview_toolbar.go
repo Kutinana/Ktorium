@@ -9,9 +9,8 @@ import (
 )
 
 const (
-	previewControlHeight float32 = 28
-	previewControlY      float32 = previewBarHeight + (previewBarHeight-previewControlHeight)/2
-	previewSlidePeriod           = 120 * time.Millisecond
+	previewControlY    float32 = previewBarHeight + (previewBarHeight-dropdownHeight)/2
+	previewSlidePeriod         = 120 * time.Millisecond
 )
 
 const (
@@ -34,6 +33,7 @@ type previewLanguage struct {
 	label  previewText
 	hit    ui.Rect
 	hover  motion.Spring
+	arrow  bool
 }
 
 type previewToolbar struct {
@@ -91,7 +91,7 @@ func (p *previewPane) activeSecondaryLocale() string {
 }
 
 func (p *previewPane) layoutToolbar() {
-	font := styled(scriptFont("zh"), 12, 16, 400)
+	font := interfaceFont(12, 16, 400)
 	right := min(p.left+p.columnWidth, p.width-p.titleRightInset)
 	title := "试读"
 	if section := previewSection(p.request.EntryBlock); section != "" {
@@ -109,23 +109,20 @@ func (p *previewPane) layoutToolbar() {
 		return
 	}
 	p.historyY += previewBarHeight
-	font = styled(scriptFont("zh"), 13, 18, 400)
 	right = p.left + p.columnWidth
 	secondary := p.activeSecondaryLocale()
 	secondaryLabel := "+ 对照"
+	secondaryArrow := secondary != "" && len(p.languages) > 2
 	closeSpace := float32(0)
 	if secondary != "" {
 		secondaryLabel = "对照 · " + previewLanguageName(secondary)
-		if len(p.languages) > 2 {
-			secondaryLabel += " ▾"
-		}
 		closeSpace = 25
 		hit := ui.Rect{X: right - closeSpace, Y: previewControlY + 3, W: 22, H: 22}
-		label := newPreviewText("×", styled(scriptFont("zh"), 10, 14, 400), 0, 0, 0)
+		label := newPreviewText("×", interfaceFont(10, 14, 400), 0, 0, 0)
 		label.box.X, label.box.Y = hit.X+(hit.W-label.box.W)/2, hit.Y+(hit.H-label.box.H)/2
 		t.close = previewLanguage{hit: hit, label: label, hover: old.close.hover}
 	}
-	label := newPreviewLanguage(secondaryLabel, font, secondary, 0, 0, p.columnWidth/2-closeSpace)
+	label := newPreviewLanguage(secondaryLabel, secondary, secondaryArrow, 0, 0, p.columnWidth/2-closeSpace)
 	label.hit.W += closeSpace
 	label.hit.X = right - label.hit.W
 	label.label.box.X += label.hit.X
@@ -136,8 +133,8 @@ func (p *previewPane) layoutToolbar() {
 	if len(p.languages) <= 3 && p.columnWidth >= 420 && slices.Contains(p.languages, main) {
 		x := p.left + 2
 		for _, locale := range p.languages {
-			segment := newPreviewLanguage(previewLanguageName(locale), font, locale, x, 48, 0)
-			segment.hit.Y, segment.hit.H = previewControlY+2, previewControlHeight-4
+			segment := newPreviewLanguage(previewLanguageName(locale), locale, false, x, 48, 0)
+			segment.hit.Y, segment.hit.H = previewControlY+2, dropdownHeight-4
 			for _, previous := range old.segments {
 				if previous.locale == locale {
 					segment.hover = previous.hover
@@ -148,7 +145,7 @@ func (p *previewPane) layoutToolbar() {
 			x += segment.hit.W
 		}
 		if x+2+8 <= label.hit.X {
-			t.track = ui.Rect{X: p.left, Y: previewControlY, W: x + 2 - p.left, H: previewControlHeight}
+			t.track = ui.Rect{X: p.left, Y: previewControlY, W: x + 2 - p.left, H: dropdownHeight}
 			return
 		}
 		t.segments = nil
@@ -157,20 +154,21 @@ func (p *previewPane) layoutToolbar() {
 	if main == "" {
 		main = p.languages[0]
 	}
-	t.main = newPreviewLanguage(previewLanguageName(main)+" ▾", font, main, p.left, 0, label.hit.X-p.left-8)
+	t.main = newPreviewLanguage(previewLanguageName(main), main, true, p.left, 0, label.hit.X-p.left-8)
 	t.main.hover = old.main.hover
 }
 
-func newPreviewLanguage(value string, font ui.Font, locale string, x, minimum, limit float32) previewLanguage {
-	const padding = 10
-	label := newPreviewText(value, font, 0, 0, 0)
-	if limit > 0 && label.box.W+2*padding > limit {
-		label = previewSingleLine(value, font, max(0, limit-2*padding), 0, 0)
-	}
-	width := max(minimum, label.box.W+2*padding)
-	label.box.X = x + (width-label.box.W)/2
-	label.box.Y = previewControlY + (previewControlHeight-label.box.H)/2
-	return previewLanguage{locale: locale, label: label, hit: ui.Rect{X: x, Y: previewControlY, W: width, H: previewControlHeight}}
+func newPreviewLanguage(value, locale string, arrow bool, x, minimum, limit float32) previewLanguage {
+	label, width := languageButtonLabel(value, arrow, minimum, limit)
+	label.box = offsetRect(label.box, x, previewControlY)
+	return previewLanguage{locale: locale, label: label, arrow: arrow,
+		hit: ui.Rect{X: x, Y: previewControlY, W: width, H: dropdownHeight}}
+}
+
+func (l previewLanguage) relativeLabel() previewText {
+	label := l.label
+	label.box = offsetRect(label.box, -l.hit.X, -l.hit.Y)
+	return label
 }
 
 func (p *previewPane) toolbarAction(x, y float32) previewAction {
@@ -267,8 +265,7 @@ func (p *previewPane) drawToolbar(out *ui.Painter, viewport ui.Rect) {
 		}
 	}
 	if t.main.hit.W > 0 {
-		drawBox(t.main.hit, pal.text.Alpha(.05+.03*float32(t.main.hover.Value)), 8, ui.Color{})
-		paintPreviewText(out, t.main.label, viewport.X, viewport.Y, pal.text)
+		paintLanguageDropdown(out, offsetRect(t.main.hit, viewport.X, viewport.Y), t.main.relativeLabel(), float32(t.main.hover.Value), pal)
 	}
 	if t.secondary.hit.W == 0 {
 		return
@@ -281,7 +278,7 @@ func (p *previewPane) drawToolbar(out *ui.Painter, viewport ui.Rect) {
 		drawBox(t.secondary.hit, pal.text.Alpha(.07+.02*hover), 8, ui.Color{})
 		color = pal.text
 	}
-	paintPreviewText(out, t.secondary.label, viewport.X, viewport.Y, color)
+	paintLanguageLabel(out, offsetRect(t.secondary.hit, viewport.X, viewport.Y), t.secondary.relativeLabel(), t.secondary.arrow, color)
 	if t.close.hit.W != 0 {
 		drawBox(t.close.hit, pal.text.Alpha(.10*float32(t.close.hover.Value)), 11, ui.Color{})
 		paintPreviewText(out, t.close.label, viewport.X, viewport.Y, pal.speaker)

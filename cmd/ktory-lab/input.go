@@ -17,6 +17,28 @@ func (a *lab) observeInput(ev ui.InputEvent) {
 	}
 }
 
+func (a *lab) observePairCancellation(ev ui.InputEvent) {
+	switch ev.Kind {
+	case ui.InputPointerDown:
+		a.doc.Editor.CancelPairDeletion()
+	case ui.InputKeyDown:
+		if ev.Mods == 0 && (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete || ev.Key == ui.KeyEscape) {
+			// The editor handles confirmation and consumes Escape itself.
+			return
+		}
+		a.doc.Editor.CancelPairDeletion()
+	case ui.InputKeyUp:
+		switch ev.Key {
+		case ui.KeyBackspace:
+			a.doc.Editor.ReleaseKey(ktory.Backspace)
+		case ui.KeyDelete:
+			a.doc.Editor.ReleaseKey(ktory.Delete)
+		}
+	case ui.InputCommand:
+		a.doc.Editor.CancelPairDeletion()
+	}
+}
+
 func (a *lab) windowShortcuts(c *ui.Context, mods ui.Modifiers) {
 	bind := func(mods ui.Modifiers, key ui.Key, action func()) {
 		c.OnWindowShortcut(mods, key, func() {
@@ -150,6 +172,7 @@ func (a *lab) input(ev ui.InputEvent) bool {
 				a.selectClick(ev.Clicks)
 			}
 			a.paper.userAction(ev.Time, false)
+			a.paper.revealPairTab()
 		}
 		return true
 	case ui.InputPointerMove:
@@ -261,7 +284,7 @@ func (a *lab) key(ev ui.InputEvent) bool {
 	}
 	input := ktory.KeyInput{
 		Shift: mods&ui.Shift != 0, Ctrl: mods&ui.Ctrl != 0,
-		Alt: mods&ui.Alt != 0, At: ev.Time,
+		Alt: mods&ui.Alt != 0, Repeat: ev.Repeat, At: ev.Time,
 	}
 	if mods & ^(ui.Shift|ui.Ctrl|ui.Alt) != 0 {
 		return false
@@ -310,9 +333,18 @@ func (a *lab) key(ev ui.InputEvent) bool {
 		a.paper.verticalSet = false
 	}
 	before := e.Text
+	pairJumps, _ := e.PairActions()
 	handled := e.Handle(input)
 	if handled {
 		a.paper.userAction(ev.Time, before != e.Text || input.Key == ktory.Enter)
+		switch input.Key {
+		case ktory.Left, ktory.Right, ktory.Up, ktory.Down, ktory.Home, ktory.End:
+			a.paper.revealPairTab()
+		case ktory.Tab:
+			if jumps, _ := e.PairActions(); jumps != pairJumps {
+				a.paper.affinityPos, a.paper.affinity = e.Cursor, ui.TextUpstream
+			}
+		}
 	}
 	return handled
 }

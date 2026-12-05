@@ -209,6 +209,107 @@ func TestLabCompositionOwnsSpecialKeys(t *testing.T) {
 	requireSource(t, a, source)
 }
 
+func TestLabPairCompositionPreservesSelection(t *testing.T) {
+	const source = ": 😀选中"
+	a, tt := openTestLab(t, source, 1040)
+	end := positionAt(t, a, 0, ktory.BodyField, -1)
+	start := positionAt(t, a, 0, ktory.BodyField, len("😀"))
+	e := a.doc.Editor
+	e.SetCursor(end, false)
+	e.SetCursor(start, true)
+	tt.Frame()
+
+	tt.Compose("[", 1)
+	requireSource(t, a, source)
+	if e.Cursor != start || e.Anchor != end {
+		t.Fatal("preedit changed the source selection")
+	}
+	tt.Type("「")
+	requireSource(t, a, ": 😀「选中」")
+	start.Offset += len("「")
+	end.Offset += len("「")
+	if e.Cursor != start || e.Anchor != end || e.Copy() != "选中" {
+		t.Fatalf("selection after wrapping = %v to %v (%q)", e.Anchor, e.Cursor, e.Copy())
+	}
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	requireSource(t, a, source)
+
+	tt.Compose("ka", 2)
+	tt.Type("か")
+	requireSource(t, a, ": 😀か")
+}
+
+func TestLabPairCompositionUsesExplicitUTF16Range(t *testing.T) {
+	a, tt := openTestLab(t, ": 😀甲乙", 1040)
+	place(t, a, tt, 0, ktory.BodyField, -1)
+	// The native range selects 甲, after the two UTF-16 units of 😀.
+	replace := ui.TextInputRange{Start: 2, End: 3}
+	a.client.SetMarkedText(&replace, "[", ui.TextInputRange{Start: 1, End: 1})
+	requireSource(t, a, ": 😀甲乙")
+	tt.Type("「")
+	requireSource(t, a, ": 😀「甲」乙")
+	if got := a.doc.Editor.Copy(); got != "甲" {
+		t.Fatalf("selection after native range wrap = %q", got)
+	}
+}
+
+func TestLabPairCompositionCommit(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, commit, after, beforeCaret, afterCaret string
+	}{
+		{"trailing closer", "（先）", "笑）", "（先笑）", "（先", "（先笑）"},
+		{"leading opener", "", "「いつまでも", "「いつまでも」", "", "「いつまでも"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt := openTestLab(t, ": "+tc.before, 1040)
+			place(t, a, tt, 0, ktory.BodyField, len(tc.beforeCaret))
+			tt.Compose("かな", 2)
+			tt.Type(tc.commit)
+			requireSource(t, a, ": "+tc.after)
+			if got, want := a.doc.Editor.Cursor.Offset, len(tc.afterCaret); got != want {
+				t.Fatalf("caret offset = %d, want %d", got, want)
+			}
+			tt.Key(ui.Ctrl, ui.KeyZ)
+			requireSource(t, a, ": "+tc.before)
+		})
+	}
+
+	a, tt := openTestLab(t, ": “甲”", 1040)
+	place(t, a, tt, 0, ktory.BodyField, len("“甲"))
+	tt.Key(0, ui.KeyTab)
+	tt.Compose("”", 1)
+	tt.Type("”")
+	requireSource(t, a, ": “甲”“”")
+	tt.Type("乙")
+	tt.Compose("“", 1)
+	tt.Type("“")
+	requireSource(t, a, ": “甲”“乙”")
+	if got, want := a.doc.Editor.Cursor.Offset, len("“甲”“乙”"); got != want {
+		t.Fatalf("caret offset after corrected quote = %d, want %d", got, want)
+	}
+}
+
+func TestLabPairDeletionRequiresKeyRelease(t *testing.T) {
+	const source = ": 「甲」"
+	a, tt := openTestLab(t, source, 1040)
+	place(t, a, tt, 0, ktory.BodyField, -1)
+	tt.KeyDown(ui.KeyBackspace)
+	tt.KeyRepeat(0, ui.KeyBackspace)
+	tt.KeyDown(ui.KeyBackspace)
+	requireSource(t, a, source)
+	tt.KeyUp(ui.KeyBackspace)
+	tt.Key(0, ui.KeyBackspace)
+	requireSource(t, a, ": 甲")
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	requireSource(t, a, source)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Key(0, ui.KeyEscape)
+	tt.Key(0, ui.KeyBackspace)
+	requireSource(t, a, source)
+	tt.Key(ui.Shift, ui.KeyBackspace)
+	requireSource(t, a, ": 「甲")
+}
+
 func TestLabPerformanceKeepsVerbatimEdits(t *testing.T) {
 	const source = "// head  \r\n   #.wait(2)\r\n\r\n: 一"
 	a, tt := openTestLab(t, source, 1040)

@@ -173,6 +173,11 @@ func (e *Editor) editTranslation(block Block, slot translationSlot, value string
 		if scriptSyntaxEnd(value, 0, len(value)) < len(value) {
 			return nil, false
 		}
+		if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' && (slot.speaker == nil || !slot.speaker.quoted) {
+			// Core removes one enclosing pair. Add it when both quotes
+			// belong to the name itself.
+			value = `"` + value + `"`
+		}
 		if slot.speaker != nil {
 			if value == "" {
 				if edit, ok := e.removeTranslation(block, slot); ok {
