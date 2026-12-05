@@ -82,6 +82,7 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 		row.stop = true
 		hint := p.text("多行文字请到“演出”里改", interfaceFont(p.s(12), p.s(21), 400), room, row.body, next,
 			ui.Start, pal.speaker, multilineHintField)
+		row.multilineLink = ui.Rect{X: hint.x, Y: hint.y, W: hint.width, H: hint.height}
 		row.texts = append(row.texts, hint)
 		row.height = max(row.height, next+hint.height)
 	default:

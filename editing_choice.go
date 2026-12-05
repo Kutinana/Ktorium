@@ -1,0 +1,241 @@
+package ktory
+
+import (
+	"strings"
+	"time"
+)
+
+func (e *Editor) choiceInput() bool {
+	return e.flow != nil && (e.flow.kind == FlowChoice || e.flow.kind == FlowChoiceOption)
+}
+
+// InsertionCandidates is shared by the navigation menu and the slash list.
+func (e *Editor) InsertionCandidates() []FlowCandidate {
+	if e.Mode != Writing {
+		return nil
+	}
+	rows := make([]FlowCandidate, 0, 5)
+	choiceHint := FlowChoice.Prefix()
+	if e.canAddChoiceOption(e.flowInsertionSite()) {
+		rows = append(rows, FlowCandidate{Label: FlowChoiceOption.Label(), Hint: FlowChoiceOption.Prefix(), Kind: FlowChoiceOption})
+		choiceHint = ""
+	}
+	rows = append(rows, FlowCandidate{Label: FlowChoice.Label(), Hint: choiceHint, Kind: FlowChoice})
+	for _, kind := range []FlowKind{FlowSection, FlowJump, FlowCall} {
+		rows = append(rows, FlowCandidate{Label: kind.Label(), Hint: kind.Prefix(), Kind: kind})
+	}
+	return rows
+}
+
+func (e *Editor) flowInsertionSite() draftBeat {
+	if e.draft != nil {
+		return *e.draft
+	}
+	block, ok := e.CursorBlock()
+	if !ok {
+		return draftBeat{atLine: len(e.Script.Lines), option: -1}
+	}
+	index := block.LineIndex
+	switch {
+	case block.Line.IsBeat():
+		return draftBeat{atLine: e.structure.lastOwned[index] + 1, indent: e.lineIndent(index),
+			depth: block.Depth, option: e.structure.optionAt[index]}
+	case block.Kind == Option:
+		option := e.structure.options[index]
+		indent := e.lineIndent(index) + "  "
+		if option.group >= 0 {
+			indent = e.optionIndent(option)
+		}
+		return draftBeat{atLine: option.afterText + 1, indent: indent, depth: block.Depth, option: index}
+	default:
+		return e.stopDraftSite(block, false)
+	}
+}
+
+func (e *Editor) canAddChoiceOption(d draftBeat) bool {
+	return e.atBranchEnd(&d) && e.structure.options[d.option].group >= 0
+}
+
+func (e *Editor) startChoiceInput(kind FlowKind) {
+	d := e.draft
+	f := &flowInput{kind: kind, id: d.id, origin: d, choiceLocale: e.newChoiceLocale(d)}
+	if kind == FlowChoice {
+		f.choiceID = e.allocateID()
+	} else if !e.canAddChoiceOption(*d) {
+		e.project()
+		e.place(Position{Block: d.id, Field: SpeakerField}, false)
+		return
+	}
+	e.flow = f
+	e.project()
+	e.place(Position{Block: f.id, Field: OptionField}, false)
+}
+
+func (e *Editor) projectChoiceInput(block Block, appendBlock func(Block)) {
+	f, d := e.flow, e.draft
+	block.Kind, block.Flow = Option, f.kind
+	block.Fields = []Cell{{Field: OptionField, Start: d.at, End: d.at, Text: f.text, Editable: true}}
+	marker := Block{Kind: Command, LineIndex: block.LineIndex, Depth: block.Depth, Rule: true}
+	if f.kind == FlowChoiceOption {
+		marker.ID, marker.Choice = -2*d.id, ChoiceGap
+		block.Line.Indent = e.Script.Lines[d.option].Indent
+		appendBlock(marker)
+		appendBlock(block)
+		return
+	}
+	block.Depth++
+	block.Line.Indent += 2
+	marker.ID, marker.Depth, marker.Choice, marker.ChoiceID = -2*f.choiceID, block.Depth, ChoiceStart, f.choiceID
+	appendBlock(marker)
+	appendBlock(block)
+	marker.ID--
+	marker.Choice = ChoiceEnd
+	appendBlock(marker)
+}
+
+func (e *Editor) handleChoiceKey(input KeyInput) bool {
+	switch input.Key {
+	case Escape:
+		e.CancelPairDeletion()
+		e.CancelFlow()
+	case Enter:
+		if !e.commitChoiceInput(true) {
+			e.flowRejected++
+		}
+	case Tab:
+		// Tab is available to the paired-symbol rules without leaving this field.
+	case Up, Down:
+		e.FinishChoiceInput()
+		e.navigate(input)
+	case Backspace, Delete:
+		if input.Key == Backspace && e.flow.text == "" {
+			e.CancelFlow()
+			return true
+		}
+		start, end := e.orderedSelection()
+		from, to := start.Offset, end.Offset
+		if from == to {
+			if input.Ctrl {
+				to = wordStep(e.flow.text, from, input.Key == Delete)
+			} else {
+				to = graphemeStep(e.flow.text, from, input.Key == Delete)
+			}
+		}
+		e.replaceFlowText(min(from, to), max(from, to), "")
+	default:
+		return false
+	}
+	return true
+}
+
+// FinishChoiceInput settles an option before leaving the field without creating a branch draft.
+func (e *Editor) FinishChoiceInput() {
+	if e.choiceInput() && !e.commitChoiceInput(false) {
+		e.CancelFlow()
+	}
+}
+
+// FinishWritingInput settles the writing fields before running an external action.
+func (e *Editor) FinishWritingInput() {
+	e.FinishChoiceInput()
+	e.CancelFlow()
+}
+
+func (e *Editor) commitChoiceInput(enterBranch bool) bool {
+	f, d := e.flow, e.draft
+	text := strings.TrimSpace(f.text)
+	if text == "" {
+		return false
+	}
+	optionIndent := d.indent + "  "
+	if f.kind == FlowChoiceOption {
+		optionIndent = e.lineIndent(d.option)
+	}
+	label := choiceSourceLabel(f.choiceLocale, text)
+	prefix, suffix := e.flowLineBreaks(d)
+	eol := e.eol(d.atLine - 1)
+	optionSource := "* " + label
+	if strings.ContainsRune(text, ']') {
+		// Core reads inline labels through the first closing bracket. A
+		// separate label line can contain literal brackets, including pairs.
+		optionSource = "*" + eol + optionIndent + "  " + label
+	}
+	optionPrefix := prefix
+	if f.kind == FlowChoice {
+		optionPrefix = ""
+	}
+	optionEdit := sourceEdit{start: d.at, end: d.at, text: optionPrefix + optionIndent + optionSource + suffix,
+		beforeLine: true, newID: d.id, newStart: d.at + len(optionPrefix)}
+	e.record(0, time.Time{}, false)
+	e.flow, e.draft = nil, nil
+	if f.kind == FlowChoice {
+		start := d.at + len(prefix)
+		if d.at == len("\ufeff") && strings.HasPrefix(e.Text, "\ufeff") {
+			start -= len("\ufeff")
+		}
+		groupEdit := sourceEdit{start: d.at, end: d.at, text: prefix + d.indent + "#choice" + eol,
+			beforeLine: true, newID: f.choiceID, newStart: start}
+		// Both insert at the same offset. Insert the option first so adding
+		// the group opener shifts its line and its ID into place together.
+		e.apply(optionEdit, groupEdit)
+	} else {
+		e.apply(optionEdit)
+	}
+	position := Position{Block: d.id, Field: OptionField, Offset: len(text)}
+	e.place(position, false)
+	if enterBranch {
+		index := e.SourceLineIndex(d.id)
+		e.makeDraft(e.structure.options[index].afterText+1, optionIndent+"  ", e.structure.depth[index], index)
+	}
+	return true
+}
+
+func (e *Editor) newChoiceLocale(d *draftBeat) string {
+	localized, plain := 0, 0
+	for i, line := range e.Script.Lines {
+		if line.Kind != Option {
+			continue
+		}
+		option := e.structure.options[i]
+		if line.Language != "" || option.textLine >= 0 && e.Script.Lines[option.textLine].Language != "" {
+			localized++
+		} else {
+			plain++
+		}
+	}
+	if localized <= plain {
+		return ""
+	}
+	language := e.Script.Language
+	if d.sectionStart >= 0 {
+		language = e.Script.Lines[d.sectionStart].OriginalLocale
+	}
+	return language
+}
+
+func (e *Editor) validChoiceText(text string) bool {
+	text = strings.TrimSpace(text)
+	return text == "" || choiceSourceLabel(e.flow.choiceLocale, text) != ""
+}
+
+func choiceSourceLabel(locale, text string) string {
+	variants := []string{text, `"` + text + `"`, `'` + text + `'`}
+	prefix := "["
+	if locale != "" {
+		variants = variants[1:]
+		prefix += "@" + locale + ": "
+	}
+	for _, value := range variants {
+		// A raw fence can consume later source lines, as it can in an
+		// existing option. Use the source view to enter raw spans.
+		if _, found := rawFence(value, 0); found {
+			continue
+		}
+		source := prefix + value + "]"
+		label, ok := bracketLabel(source, 0, scriptSyntaxEnd(source, 0, len(source)))
+		if ok && label.language == locale && source[label.start:label.end] == text {
+			return source
+		}
+	}
+	return ""
+}

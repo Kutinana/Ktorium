@@ -23,7 +23,7 @@ func (a *lab) observePairCancellation(ev ui.InputEvent) {
 		a.doc.Editor.CancelPairDeletion()
 		if a.client.marked == nil && (ev.X >= a.editorWidth || ev.Y < a.paper.viewportTop ||
 			ev.Y >= a.paper.viewportTop+a.paper.viewportHeight) {
-			a.doc.Editor.CancelFlow()
+			a.doc.Editor.FinishWritingInput()
 		}
 	case ui.InputKeyDown:
 		if ev.Mods == 0 && (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete || ev.Key == ui.KeyEscape) {
@@ -161,7 +161,10 @@ func (a *lab) input(ev ui.InputEvent) bool {
 			a.jumpToPreview(ev.Time)
 			return true
 		}
-		if a.previewFocused || a.client.marked != nil {
+		if a.client.marked != nil {
+			return true
+		}
+		if a.followTransfer(ev) || a.previewFocused {
 			return true
 		}
 		if candidate, ok := a.paper.candidateAt(ev.X, ev.Y); ok {
@@ -195,7 +198,7 @@ func (a *lab) input(ev ui.InputEvent) bool {
 			a.paper.pointerAction(ev.Time)
 			a.paper.revealPairTab()
 		} else {
-			e.CancelFlow()
+			e.FinishWritingInput()
 		}
 		return true
 	case ui.InputPointerMove:
@@ -323,6 +326,11 @@ func (a *lab) key(ev ui.InputEvent) bool {
 		return false
 	}
 	switch ev.Key {
+	case ui.KeyF2:
+		if mods != 0 {
+			return false
+		}
+		input.Key = ktory.Rename
 	case ui.KeyF8:
 		if e.Mode == ktory.TranslationMode && (mods == 0 || mods == ui.Shift) {
 			a.moveUntranslated(mods == ui.Shift)

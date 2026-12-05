@@ -142,8 +142,11 @@ type paperRowLayout struct {
 	missing                   bool
 	sourceBadge               *paperSourceBadge
 	flow                      paperFlow
+	transfer                  paperTransfer
+	multilineLink             ui.Rect
 	lineNumber                paperText
 	flowName                  paperFlowName
+	choiceInput               bool
 }
 
 type paperPreedit struct {
@@ -317,6 +320,10 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 	if e.Mode == ktory.TranslationMode && (line.IsBeat() || block.Kind == ktory.Option || block.Kind == ktory.SpeakerDeclaration) {
 		return p.translationRow(e, block, row)
 	}
+	if block.Flow == ktory.FlowChoice || block.Flow == ktory.FlowChoiceOption {
+		row.choiceInput = true
+		return p.optionRow(block, row, room)
+	}
 	if block.Flow != 0 {
 		return p.flowNameRow(e, block, row)
 	}
@@ -329,11 +336,8 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		return p.transferRow(e, block, row, room)
 	}
 	if e.Mode != ktory.Performance {
-		if opt, ok := block.Cell(ktory.OptionField); ok {
-			font := italic(p.style(scriptFont(line.OriginalLocale), paperFontSize, beatLine, 400))
-			label := p.text(opt.Text, font, room, row.body, 0, ui.Start, pal.text, ktory.OptionField)
-			row.texts, row.height = []paperText{label}, max(p.s(beatLine), label.height)
-			return row
+		if _, ok := block.Cell(ktory.OptionField); ok {
+			return p.optionRow(block, row, room)
 		}
 		row.stop = true
 		switch block.Kind {
@@ -439,6 +443,19 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 	row.body = row.x + width*.22 + p.s(paperGap)
 	label := p.text(cell.Text, font, max(1, row.right-row.body), row.body, 0, ui.Start, color, ktory.RawField)
 	row.texts, row.height = []paperText{label}, max(font.Size*font.LineHeight, label.height)
+	return row
+}
+
+func (p *paper) optionRow(block ktory.Block, row paperRowLayout, room float32) paperRowLayout {
+	cell, _ := block.Cell(ktory.OptionField)
+	font := italic(p.style(scriptFont(block.Line.OriginalLocale), paperFontSize, beatLine, 400))
+	label := p.text(cell.Text, font, room, row.body, 0, ui.Start, p.palette.text, ktory.OptionField)
+	row.texts, row.height = []paperText{label}, max(p.s(beatLine), label.height)
+	if row.choiceInput && cell.Text == "" {
+		placeholder := p.text(block.Flow.Placeholder(), font, room, row.body, 0, ui.Start,
+			p.palette.text.Alpha(.26), ktory.StopField)
+		row.texts = append(row.texts, placeholder)
+	}
 	return row
 }
 

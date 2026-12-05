@@ -23,8 +23,8 @@ type editorChrome struct {
 	nameVisible                     bool
 	nameHint                        bool
 	flowNotice                      string
-	paperX, paperY, paperTop        float32
-	paperOver                       bool
+	callRow                         *paperRow
+	callY                           float32
 	call                            callHover
 	noticeHeight, translationHeight motion.Spring
 	dialogMotion                    motion.Spring
@@ -124,7 +124,7 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 		r := a.menu.fileAnchor
 		chromeTooltip(c, r.X, r.Y+r.H+5, width, a.doc.Path, pal)
 	}
-	a.renderCallTooltip(c, a.chrome.paperX, a.chrome.paperY, a.chrome.paperOver, width, pal)
+	a.renderCallTooltip(c, width, pal)
 	if notice := a.doc.Editor.FlowNotice(); notice != a.chrome.flowNotice {
 		a.chrome.flowNotice = notice
 		if notice != "" {
@@ -269,9 +269,9 @@ func (a *lab) navigationMenu() []menuItem {
 	}
 	if e.Mode == ktory.Writing {
 		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "插入"})
-		for _, kind := range []ktory.FlowKind{ktory.FlowSection, ktory.FlowJump, ktory.FlowCall} {
-			items = append(items, menuItem{label: kind.Label(), shortcut: kind.Prefix(), action: func() {
-				e.BeginFlow(kind)
+		for _, candidate := range e.InsertionCandidates() {
+			items = append(items, menuItem{label: candidate.Label, shortcut: candidate.Hint, action: func() {
+				e.BeginFlow(candidate.Kind)
 				a.paperRef.Focus()
 				a.paper.verticalSet = false
 				a.paper.userAction(a.now, true)

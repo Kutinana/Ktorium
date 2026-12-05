@@ -90,7 +90,7 @@ func (e *Editor) pairCell() (Cell, pairCell, bool) {
 	cell, ok := e.positionCell(e.Cursor)
 	return cell, pairCell{
 		text: cell.Text, cursor: e.Cursor.Offset, anchor: e.Anchor.Offset,
-		confirmation: e.pairConfirmation, escaped: e.Cursor.Field == OptionField,
+		confirmation: e.pairConfirmation, escaped: e.Cursor.Field == OptionField && !e.choiceInput(),
 	}, ok && cell.Editable
 }
 
@@ -148,7 +148,7 @@ func (e *Editor) handlePairText(text string, at time.Time, ime bool) (string, bo
 	default:
 		input.text = translationNewlines.Replace(text)
 	}
-	if source.Field == OptionField && ime && utf8.RuneCountInString(input.text) > 1 {
+	if source.Field == OptionField && !e.choiceInput() && ime && utf8.RuneCountInString(input.text) > 1 {
 		block, _ := e.CursorBlock()
 		cell.escapeInput = e.Script.Lines[block.OptionLine].Language != ""
 	}
@@ -171,7 +171,7 @@ func (e *Editor) handlePairText(text string, at time.Time, ime bool) (string, bo
 		if e.applyPairEdit(source, result.cell, at) {
 			return text, true
 		}
-		if source.Field == OptionField && text == `"` {
+		if source.Field == OptionField && !e.choiceInput() && text == `"` {
 			block, _ := e.CursorBlock()
 			if e.Script.Lines[block.OptionLine].Language != "" {
 				// Keep quoted content such as // text inside its original
@@ -185,7 +185,7 @@ func (e *Editor) handlePairText(text string, at time.Time, ime bool) (string, bo
 		// If the source grammar rejected a wrap, keep the selected text.
 		return text, cell.cursor != cell.anchor
 	}
-	if source.Field == OptionField && text == "]" {
+	if source.Field == OptionField && !e.choiceInput() && text == "]" {
 		block, _ := e.CursorBlock()
 		start, end := min(cell.cursor, cell.anchor), max(cell.cursor, cell.anchor)
 		return text, !e.validOptionPairEdit(block, source, cell.text[:start]+text+cell.text[end:], 0)
@@ -197,7 +197,13 @@ func (e *Editor) applyPairEdit(source Cell, result pairCell, at time.Time) bool 
 	block, _ := e.CursorBlock()
 	cursor, anchor := e.Cursor, e.Anchor
 	cursor.Offset, anchor.Offset = result.cursor, result.anchor
-	if cursor.Field == TranslationField {
+	if e.choiceInput() {
+		if !e.validChoiceText(result.text) {
+			return false
+		}
+		e.flow.text = result.text
+		e.project()
+	} else if cursor.Field == TranslationField {
 		start, end := e.Cursor, e.Cursor
 		start.Offset, end.Offset = 0, len(source.Text)
 		originalCursor, originalAnchor, pending := e.Cursor, e.Anchor, e.translationSpaces
@@ -259,6 +265,10 @@ func (e *Editor) validOptionPairEdit(block Block, source Cell, value string, out
 	line := e.Script.Lines[block.OptionLine]
 	raw := e.Text[line.Start:source.Start] + value + e.Text[source.End:line.End]
 	start, end := source.Start-line.Start+outer, source.Start-line.Start+len(value)-outer
+	if line.Kind == OptionTranslation && line.Language == "" {
+		label, ok := bracketLabel(raw, line.ContentStart-line.Start, scriptSyntaxEnd(raw, 0, len(raw)))
+		return ok && label.language == "" && label.start == start && label.end == end
+	}
 	probe := classifyLine(raw, 0, len(raw), len(raw))
 	// Core closes inline option labels at the first closing bracket. Keep
 	// writes within the existing label as projected after the edit.

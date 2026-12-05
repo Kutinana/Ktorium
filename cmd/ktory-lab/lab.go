@@ -206,7 +206,7 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 		a.doc.Editor.CancelPairDeletion()
 	}
 	if !active && a.paper.focused && a.client.marked == nil {
-		a.doc.Editor.CancelFlow()
+		a.doc.Editor.FinishWritingInput()
 	}
 	a.paper.zoom, a.paper.search = float32(a.zoomPercent)/100, &a.search
 	a.paper.errorLine = -1
@@ -218,8 +218,22 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewPosition())
 	a.paper.revealSearch(c)
 	surface.Draw(a.paper.draw)
-	a.chrome.paperX, a.chrome.paperY, a.chrome.paperOver = surface.PointerPosition()
-	a.chrome.paperTop = toolbarHeight + bars
+	x, y, over := surface.PointerPosition()
+	pointer, hit := a.paperPointer(x, y, over, c.Modifiers())
+	if pointer != ui.CursorText {
+		surface.Cursor(pointer)
+	}
+	a.chrome.callRow, a.chrome.callY = nil, y
+	if hit.call {
+		a.chrome.callRow = hit.row
+	}
+	transfer := 0
+	if hit.transfer {
+		transfer = hit.row.id
+	}
+	if a.paper.updateTransferHover(transfer, a.now) {
+		c.AnimationFrame()
+	}
 
 	ui.Row(c).Key("manuscript-status").Width(contentWidth).Height(statusHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 		BorderWidth(1, 0, 0, 0).BorderColor(pal.rule).Children(func() {

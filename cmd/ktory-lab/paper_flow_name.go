@@ -90,7 +90,9 @@ func (p *paper) updateFlowShake(e *ktory.Editor, now time.Time) bool {
 	}
 	const duration = 220 * time.Millisecond
 	elapsed := now.Sub(p.flowShakeAt)
-	active := !p.reduced && elapsed >= 0 && elapsed < duration && e.Cursor.Field == ktory.FlowNameField
+	row := p.byID[e.Cursor.Block]
+	active := !p.reduced && elapsed >= 0 && elapsed < duration &&
+		(e.Cursor.Field == ktory.FlowNameField || row != nil && row.choiceInput)
 	for _, row := range p.rows {
 		row.shake = 0
 		if active && row.id == e.Cursor.Block {

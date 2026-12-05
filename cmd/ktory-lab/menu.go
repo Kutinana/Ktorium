@@ -74,7 +74,7 @@ func (a *lab) showChromeMenu(index int) {
 		a.menu.open && a.menu.chrome == index {
 		return
 	}
-	a.doc.Editor.CancelFlow()
+	a.doc.Editor.FinishWritingInput()
 	a.menu.start(index, "", a.chromeButtonRect(index), a.chromeMenu(index))
 }
 

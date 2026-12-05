@@ -143,6 +143,7 @@ type popupState struct {
 	items         []popupItem
 	box           ui.Rect
 	highlight     motion.Spring
+	selected      bool
 }
 
 const popupHeight float32 = 26
@@ -154,7 +155,7 @@ func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bo
 		geom, haveCaret = p.preeditCaret(p.composition.Caret)
 	}
 	flows, selected := e.FlowCandidates()
-	isFlow := selected >= 0
+	isFlow := len(flows) > 0
 	type entry struct{ label, hint string }
 	var entries []entry
 	if isFlow {
@@ -185,6 +186,7 @@ func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bo
 		return moving
 	}
 	state.flow = isFlow
+	state.selected = selected >= 0
 	const visible = 6
 	first := max(0, min(len(entries)-visible, selected-visible+1))
 	last := min(first+visible, len(entries))
@@ -365,15 +367,22 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 		}
 	}
 	body := func() {
-		p.drawFlow(out, r.flow, x, y, alpha)
+		hover := float32(p.transferHovers[r.id].value)
+		p.drawFlow(out, r.flow, x, y, alpha, hover)
 		if r.flowName.kind != 0 {
 			p.drawFlowName(out, r, x, y, alpha)
 		}
 		for _, text := range r.texts {
 			if text.x >= r.body {
+				if hover > 0 && r.flow.kind != 0 && r.transfer.target != 0 {
+					text.color = text.color.Mix(p.palette.text, hover)
+				}
 				p.drawText(out, text, x, y, alpha)
 				p.drawTranslationPlaceholder(out, text, x, y, alpha)
 			}
+		}
+		if hover > 0 {
+			p.drawTransferUnderline(out, r.transfer, x, y, alpha*hover)
 		}
 		p.drawTranslationSourceBadge(out, r.sourceBadge, x, y, alpha)
 		for _, chip := range r.chips {
@@ -402,8 +411,10 @@ func (p *paper) drawPopup(out *ui.Painter, viewport ui.Rect) {
 	out.Fill(offsetRect(box, 0, 1), p.palette.text.Alpha(.20*alpha), 7)
 	out.Fill(box, p.palette.paper.Alpha(alpha), 7)
 	out.Clip(box, 7, func() {
-		highlight := ui.Rect{X: box.X + 4, Y: box.Y + 5 + float32(state.highlight.Value), W: box.W - 8, H: popupHeight}
-		out.Fill(highlight, p.palette.tint.Alpha(alpha), 4)
+		if state.selected {
+			highlight := ui.Rect{X: box.X + 4, Y: box.Y + 5 + float32(state.highlight.Value), W: box.W - 8, H: popupHeight}
+			out.Fill(highlight, p.palette.tint.Alpha(alpha), 4)
+		}
 		for i, item := range state.items {
 			y := box.Y + 5 + float32(i)*popupHeight
 			out.TextLayout(item.name.layout, box.X+12, y, p.palette.text.Alpha(alpha))

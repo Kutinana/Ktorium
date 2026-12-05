@@ -252,10 +252,10 @@ func TestWritingFlowListInputsAndAdoption(t *testing.T) {
 	e := newDraft(t)
 	typed(e, "/")
 	options, selected := e.FlowCandidates()
-	if selected != 0 || len(options) != 3 {
+	if selected != 0 || len(options) != 4 {
 		t.Fatalf("slash suggestions = %#v, selected %d", options, selected)
 	}
-	for i, want := range [][2]string{{"新建节", "==="}, {"跳到某一节", "->"}, {"调用某一节", "=>"}} {
+	for i, want := range [][2]string{{"新建选项组", "*"}, {"新建节", "==="}, {"跳到某一节", "->"}, {"调用某一节", "=>"}} {
 		if options[i].Label != want[0] || options[i].Hint != want[1] {
 			t.Errorf("slash row %d = %#v, want %q", i, options[i], want)
 		}
@@ -369,11 +369,13 @@ func TestWritingEditsAndDeletesExistingTransfer(t *testing.T) {
 	const source = "=== One ===\n  ->  Old  \n  => Old\n  : 后\n=== Two ==="
 	e := NewEditor(source)
 	gotoField(t, e, 1, StopField, 0)
-	key(e, Enter)
+	key(e, Rename)
 	assertFlow(t, e, FlowJump, "Old")
-	e.SelectAll()
 	if copied := e.Copy(); copied != "Old" {
 		t.Fatalf("name buffer copy = %q", copied)
+	}
+	if rows, _ := e.FlowCandidates(); !slices.Equal(flowLabels(rows), []string{"One", "Two", "↩ 返回", "■ 结束"}) {
+		t.Fatalf("F2 filtered on the previous target: %v", flowLabels(rows))
 	}
 	typed(e, "tWo")
 	key(e, Tab)
@@ -383,11 +385,11 @@ func TestWritingEditsAndDeletesExistingTransfer(t *testing.T) {
 		t.Fatalf("editing jump did not stay in scope: %#v", block)
 	}
 	gotoField(t, e, 2, StopField, 0)
-	key(e, Enter)
-	assertFlow(t, e, FlowCall, "Old")
-	e.SelectAll()
 	key(e, Backspace)
 	assertFlow(t, e, FlowCall, "")
+	if rows, selected := e.FlowCandidates(); selected != -1 || !slices.Equal(flowLabels(rows), []string{"One", "Two"}) {
+		t.Fatalf("clear candidates = %v / %d", flowLabels(rows), selected)
+	}
 	key(e, Enter)
 	wantText(t, e, strings.Replace(want, "  => Old\n", "", 1))
 	if !e.Undo() {
@@ -399,9 +401,58 @@ func TestWritingEditsAndDeletesExistingTransfer(t *testing.T) {
 	}
 	wantText(t, e, source)
 	gotoField(t, e, 1, StopField, 0)
-	key(e, Enter)
+	key(e, Rename)
 	key(e, Escape)
 	wantText(t, e, source)
+}
+
+func TestWritingTransferEnterAndDirectEdits(t *testing.T) {
+	for _, marker := range []string{"-> Old", "=> Old", "-> return", "-> end", "-> break"} {
+		t.Run(marker, func(t *testing.T) {
+			source := "=== One ===\n  #choice\n    * [条件]\n      " + marker + "\n=== Two ===\n  : 目标"
+			e := NewEditor(source)
+			for _, shift := range []bool{false, true} {
+				gotoField(t, e, 3, StopField, 0)
+				e.Handle(KeyInput{Key: Enter, Shift: shift})
+				wantLine := 4
+				if shift {
+					wantLine = 3
+				}
+				if draft := activeBlock(t, e); !draft.Draft || draft.LineIndex != wantLine || draft.Line.Indent != 6 || e.Cursor.Field != SpeakerField {
+					t.Fatalf("Shift=%v: draft %#v, cursor %v", shift, draft, e.Cursor)
+				}
+				wantText(t, e, source)
+			}
+
+			kind := FlowJump
+			prefix := "->"
+			if strings.HasPrefix(marker, "=>") {
+				kind, prefix = FlowCall, "=>"
+			}
+			gotoField(t, e, 3, StopField, 0)
+			typed(e, "Tw")
+			assertFlow(t, e, kind, "Tw")
+			if rows, _ := e.FlowCandidates(); !slices.Equal(flowLabels(rows), []string{"Two"}) {
+				t.Fatalf("typed target did not filter the list: %v", flowLabels(rows))
+			}
+			key(e, Enter)
+			wantText(t, e, strings.Replace(source, marker, prefix+" Two", 1))
+			if !e.Undo() {
+				t.Fatal("target replacement did not create an undo step")
+			}
+
+			gotoField(t, e, 3, StopField, 0)
+			key(e, Delete)
+			assertFlow(t, e, kind, "")
+			rows, selected := e.FlowCandidates()
+			if selected != -1 || slices.Contains(flowLabels(rows), "⤴ 退出循环") != (marker == "-> break") {
+				t.Fatalf("unselected candidates = %v / %d", flowLabels(rows), selected)
+			}
+			key(e, Down)
+			key(e, Tab)
+			wantText(t, e, strings.Replace(source, marker, prefix+" One", 1))
+		})
+	}
 }
 
 func TestWritingFlowKeepsBOMAndLineEndings(t *testing.T) {
@@ -420,8 +471,6 @@ func TestWritingFlowKeepsBOMAndLineEndings(t *testing.T) {
 	e = NewEditor("\ufeff-> One\r\n: Next")
 	nextID := e.SourceLineID(1)
 	gotoField(t, e, 0, StopField, 0)
-	key(e, Enter)
-	e.SelectAll()
 	key(e, Backspace)
 	key(e, Enter)
 	wantText(t, e, "\ufeff: Next")

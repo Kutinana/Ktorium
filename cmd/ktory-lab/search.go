@@ -194,7 +194,7 @@ func (a *lab) openSearch() {
 	if a.client.marked != nil || a.search.marked {
 		return
 	}
-	a.doc.Editor.CancelFlow()
+	a.doc.Editor.FinishWritingInput()
 	if !a.search.open {
 		a.search.reveal = len(a.search.matches) > 0
 		if a.search.key.mode == ktory.Performance {

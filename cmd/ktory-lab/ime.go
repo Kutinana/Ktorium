@@ -44,10 +44,16 @@ func (c *textClient) eventTime() time.Time {
 }
 
 func (c *textClient) InputScope() ui.TextInputScope {
-	if field := c.lab.doc.Editor.Cursor.Field; field == ktory.SpeakerField || field == ktory.FlowNameField {
+	if field := c.lab.doc.Editor.Cursor.Field; field == ktory.SpeakerField || field == ktory.FlowNameField || c.atTransferStop() {
 		return ui.InputScopeAlphanumericHalfWidth
 	}
 	return ui.InputScopeDefault
+}
+
+func (c *textClient) atTransferStop() bool {
+	e := c.lab.doc.Editor
+	block, ok := e.CursorBlock()
+	return ok && e.Mode == ktory.Writing && e.Cursor.Field == ktory.StopField && block.Line.IsTransfer()
 }
 
 func (c *textClient) cellText() (string, bool) {
@@ -147,7 +153,7 @@ func (c *textClient) SetMarkedText(replace *ui.TextInputRange, text string, sele
 	}
 	if c.marked == nil {
 		value, ok := c.cellText()
-		if !ok && e.Cursor.Block != 0 {
+		if !ok && e.Cursor.Block != 0 && !c.atTransferStop() {
 			return
 		}
 		r, _ := c.selectionBytes(len(value))
@@ -172,7 +178,7 @@ func (c *textClient) ReplaceText(replace *ui.TextInputRange, text string) {
 	at := c.eventTime()
 	e := c.lab.doc.Editor
 	value, ok := c.cellText()
-	if !ok && e.Cursor.Block != 0 {
+	if !ok && e.Cursor.Block != 0 && !c.atTransferStop() {
 		return
 	}
 	mark := c.marked

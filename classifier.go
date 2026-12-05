@@ -165,6 +165,17 @@ func parse(text string, provisionalStart int) Script {
 		line := classifyLine(text, start, end, next)
 		content := text[line.ContentStart:line.End]
 		index := len(script.Lines)
+		if index > 0 && strings.HasPrefix(content, "[") {
+			previous := script.Lines[index-1]
+			if previous.Kind == Option && previous.BodyStart == previous.BodyEnd && line.Indent > previous.Indent {
+				label, ok := bracketLabel(text, line.ContentStart, scriptSyntaxEnd(text, line.ContentStart, line.End))
+				if ok {
+					// A standalone option label can be plain as well as localized.
+					line.Kind, line.Speaker, line.Language, line.Tags = OptionTranslation, "", label.language, nil
+					line.BodyStart, line.BodyEnd = label.start, label.end
+				}
+			}
+		}
 		if start == provisionalStart {
 			// A raw line started in an empty performance draft stays raw while editing.
 			line.Kind, line.Speaker, line.Language, line.Tags = Unknown, "", "", nil
@@ -263,7 +274,7 @@ func parse(text string, provisionalStart int) Script {
 				line.Kind, line.Tags = Unknown, nil
 			}
 		}
-		if line.Kind == Translation || line.Kind == OptionTranslation {
+		if (line.Kind == Translation || line.Kind == OptionTranslation) && line.Language != "" {
 			languages = addLanguage(languages, line.Language)
 			hasLocalizedText = true
 		}

@@ -12,6 +12,8 @@ const (
 	FlowSection FlowKind = iota + 1
 	FlowJump
 	FlowCall
+	FlowChoice
+	FlowChoiceOption
 )
 
 func (kind FlowKind) Label() string {
@@ -22,6 +24,10 @@ func (kind FlowKind) Label() string {
 		return "跳到某一节"
 	case FlowCall:
 		return "调用某一节"
+	case FlowChoice:
+		return "新建选项组"
+	case FlowChoiceOption:
+		return "再加一个选项"
 	}
 	return ""
 }
@@ -34,6 +40,8 @@ func (kind FlowKind) Prefix() string {
 		return "->"
 	case FlowCall:
 		return "=>"
+	case FlowChoice, FlowChoiceOption:
+		return "*"
 	}
 	return ""
 }
@@ -46,25 +54,31 @@ func (kind FlowKind) Placeholder() string {
 		return "跳到哪一节"
 	case FlowCall:
 		return "调用哪一节"
+	case FlowChoice, FlowChoiceOption:
+		return "选项文字"
 	}
 	return ""
 }
 
 type FlowCandidate struct {
 	Label, Hint string
+	Kind        FlowKind
 	value       string
-	kind        FlowKind
 }
 
 type flowInput struct {
-	kind      FlowKind
-	id        int
-	text      string
-	origin    *draftBeat // Preserves the insertion point before moving out of a section.
-	editing   bool
-	listOpen  bool
-	listMoved bool
-	selected  int
+	kind         FlowKind
+	id           int
+	text         string
+	origin       *draftBeat // Preserves the insertion point before moving out of a section.
+	editing      bool
+	includeBreak bool
+	allTargets   bool
+	listOpen     bool
+	listMoved    bool
+	selected     int
+	choiceID     int
+	choiceLocale string
 }
 
 const (
@@ -86,13 +100,14 @@ func validFlowName(name string) bool {
 }
 
 func (e *Editor) FlowError() string {
-	if e.flow == nil || e.flow.kind == 0 {
+	if e.flow == nil || e.flow.kind == 0 || e.choiceInput() {
 		return ""
 	}
 	name := e.flow.text
 	if !validFlowName(name) {
 		// Localized names select the corresponding jump target.
-		if e.flow.kind != FlowJump || !e.flow.listOpen || name != "返回" && name != "结束" {
+		if e.flow.kind != FlowJump || !e.flow.listOpen ||
+			(name != "返回" && name != "结束" && !(e.flow.includeBreak && name == "退出循环")) {
 			return flowInvalidName
 		}
 	}
@@ -121,14 +136,13 @@ func (e *Editor) FlowCandidates() ([]FlowCandidate, int) {
 		return nil, -1
 	}
 	if f.kind == 0 {
-		var rows []FlowCandidate
-		for _, kind := range []FlowKind{FlowSection, FlowJump, FlowCall} {
-			rows = append(rows, FlowCandidate{Label: kind.Label(), Hint: kind.Prefix(), kind: kind})
-		}
-		return rows, f.selected
+		return e.InsertionCandidates(), f.selected
 	}
 	var rows []FlowCandidate
 	filter := strings.ToLower(f.text)
+	if f.allTargets {
+		filter = ""
+	}
 	for _, line := range e.Script.Lines {
 		if line.Kind == Section && strings.Contains(strings.ToLower(line.Section), filter) {
 			rows = append(rows, FlowCandidate{Label: line.Section, value: line.Section})
@@ -140,6 +154,9 @@ func (e *Editor) FlowCandidates() ([]FlowCandidate, int) {
 		}
 		if strings.Contains("end", filter) || strings.Contains("结束", filter) {
 			rows = append(rows, FlowCandidate{Label: "■ 结束", value: "end"})
+		}
+		if f.includeBreak && (strings.Contains("break", filter) || strings.Contains("退出循环", filter)) {
+			rows = append(rows, FlowCandidate{Label: "⤴ 退出循环", value: "break"})
 		}
 	}
 	if len(rows) == 0 {
@@ -154,8 +171,8 @@ func (e *Editor) AcceptFlowCandidate(index int) {
 		return
 	}
 	row := rows[index]
-	if row.kind != 0 {
-		e.startFlow(row.kind)
+	if row.Kind != 0 {
+		e.startFlow(row.Kind)
 		return
 	}
 	e.flow.text = row.value
@@ -170,24 +187,16 @@ func (e *Editor) BeginFlow(kind FlowKind) {
 	}
 	e.flowNotice = ""
 	if e.flow != nil && e.flow.kind != 0 {
-		e.CancelFlow()
+		e.FinishWritingInput()
 	}
-	block, ok := e.CursorBlock()
-	switch {
-	case !ok:
-		e.makeDraft(len(e.Script.Lines), "", 0, -1)
-	case block.Draft:
-	case block.Line.IsBeat():
-		e.draftForBeat(block, false)
-	case block.Kind == Option:
-		option := e.structure.options[block.LineIndex]
-		indent := e.lineIndent(block.LineIndex) + "  "
-		if option.group >= 0 {
-			indent = e.optionIndent(option)
+	if e.draft == nil {
+		site := e.flowInsertionSite()
+		if block, ok := e.CursorBlock(); ok && block.Line.IsBeat() {
+			// Keep the site's normal blank-line spacing when insertion is canceled.
+			e.draftForBeat(block, false)
+		} else {
+			e.makeDraft(site.atLine, site.indent, site.depth, site.option)
 		}
-		e.makeDraft(option.afterText+1, indent, block.Depth, block.LineIndex)
-	default:
-		e.draftAfterStop(block, false)
 	}
 	e.startFlow(kind)
 }
@@ -197,6 +206,10 @@ func (e *Editor) startFlow(kind FlowKind) {
 	e.flow = nil
 	e.closeCandidates()
 	e.SpeakerTyping = false
+	if kind == FlowChoice || kind == FlowChoiceOption {
+		e.startChoiceInput(kind)
+		return
+	}
 	if kind == FlowSection {
 		at, allowed := e.flowSectionDestination(origin)
 		if !allowed {
@@ -259,15 +272,26 @@ func (e *Editor) flowSectionDestination(d *draftBeat) (int, bool) {
 	return at, true
 }
 
-func (e *Editor) editFlow(block Block) {
+func (e *Editor) transferAtCursor() (Block, bool) {
+	block, ok := e.CursorBlock()
+	return block, ok && e.Mode == Writing && e.Cursor.Field == StopField &&
+		e.Anchor == e.Cursor && block.Line.IsTransfer()
+}
+
+func (e *Editor) editFlow(block Block, selectName bool) {
 	kind := FlowJump
 	if block.Kind == Call {
 		kind = FlowCall
 	}
-	name := e.Text[block.Line.BodyStart:block.Line.BodyEnd]
-	e.flow = &flowInput{kind: kind, id: block.ID, text: name, editing: true, listOpen: true}
+	name := ""
+	if selectName {
+		name = e.Text[block.Line.BodyStart:block.Line.BodyEnd]
+	}
+	e.flow = &flowInput{kind: kind, id: block.ID, text: name, editing: true,
+		includeBreak: block.Kind == Break, allTargets: selectName, listOpen: true, selected: -1}
 	e.project()
 	e.place(Position{Block: block.ID, Field: FlowNameField, Offset: len(name)}, false)
+	e.Anchor.Offset = 0
 }
 
 // CancelFlow settles the temporary input when leaving the writing field.
@@ -297,7 +321,7 @@ func (e *Editor) CancelFlow() {
 	}
 }
 
-var flowPrefixRunes = strings.NewReplacer("＝", "=", "－", "-", "＞", ">", "》", ">", "ー", "-")
+var flowPrefixRunes = strings.NewReplacer("＝", "=", "－", "-", "＞", ">", "》", ">", "ー", "-", "＊", "*")
 
 func (e *Editor) insertFlowText(text string, at time.Time, paste bool) bool {
 	f := e.flow
@@ -317,7 +341,21 @@ func (e *Editor) insertFlowText(text string, at time.Time, paste bool) bool {
 	if f != nil {
 		value = f.text[:start.Offset] + text + f.text[end.Offset:]
 	}
+	switch value {
+	case "、", "・", "／":
+		value = "/"
+	}
 	normalized := flowPrefixRunes.Replace(value)
+	if normalized == "*" {
+		switch {
+		case e.draft.option < 0:
+			e.startFlow(FlowChoice)
+			return true
+		case e.canAddChoiceOption(*e.draft):
+			e.startFlow(FlowChoiceOption)
+			return true
+		}
+	}
 	for _, kind := range []FlowKind{FlowSection, FlowJump, FlowCall} {
 		if normalized == kind.Prefix() {
 			e.startFlow(kind)
@@ -330,7 +368,7 @@ func (e *Editor) insertFlowText(text string, at time.Time, paste bool) bool {
 		e.SpeakerTyping = true
 		e.closeCandidates()
 		e.project()
-		e.place(Position{Block: e.draft.id, Field: SpeakerField, Offset: start.Offset + len(text)}, false)
+		e.place(Position{Block: e.draft.id, Field: SpeakerField, Offset: min(len(value), start.Offset+len(text))}, false)
 		return true
 	}
 	if f == nil {
@@ -347,8 +385,16 @@ func (e *Editor) insertFlowText(text string, at time.Time, paste bool) bool {
 
 func (e *Editor) replaceFlowText(start, end int, text string) {
 	f := e.flow
-	f.text = f.text[:start] + text + f.text[end:]
+	value := f.text[:start] + text + f.text[end:]
+	if e.choiceInput() && !e.validChoiceText(value) {
+		return
+	}
+	f.text = value
 	f.selected = 0
+	if f.editing && f.text == "" {
+		f.selected = -1
+	}
+	f.allTargets = false
 	f.listOpen = f.kind == FlowJump || f.kind == FlowCall || f.kind == 0 && f.text == "/"
 	if f.kind == 0 && f.text == "" {
 		e.flow = nil
@@ -361,11 +407,15 @@ func (e *Editor) replaceFlowText(start, end int, text string) {
 }
 
 func (e *Editor) handleFlowKey(input KeyInput) bool {
+	if e.choiceInput() {
+		return e.handleChoiceKey(input)
+	}
 	f := e.flow
 	if f == nil {
-		if input.Key == Enter && e.Mode == Writing && e.Cursor.Field == StopField {
-			if block, ok := e.CursorBlock(); ok && block.Line.IsTransfer() {
-				e.editFlow(block)
+		switch input.Key {
+		case Backspace, Delete, Rename:
+			if block, ok := e.transferAtCursor(); ok {
+				e.editFlow(block, input.Key == Rename)
 				return true
 			}
 		}
@@ -374,7 +424,9 @@ func (e *Editor) handleFlowKey(input KeyInput) bool {
 	rows, selected := e.FlowCandidates()
 	switch input.Key {
 	case Escape:
-		if f.kind != 0 && selected >= 0 && (f.listMoved || f.text != "") {
+		if f.editing {
+			e.CancelFlow()
+		} else if f.kind != 0 && selected >= 0 && (f.listMoved || f.text != "") {
 			f.listOpen = false
 		} else if f.kind == 0 && f.text != "/" {
 			e.replaceFlowText(0, len(f.text), "")
@@ -383,19 +435,20 @@ func (e *Editor) handleFlowKey(input KeyInput) bool {
 		}
 		return true
 	case Up, Down:
-		if selected >= 0 {
+		if len(rows) > 0 {
 			step := 1
 			if input.Key == Up {
 				step = -1
+				if selected < 0 {
+					selected = 0
+				}
 			}
 			f.selected = (selected + step + len(rows)) % len(rows)
 			f.listMoved = true
 			return true
 		}
 	case Enter, Tab:
-		if input.Key == Enter && f.editing && f.text == "" {
-			e.commitFlowName()
-		} else if selected >= 0 {
+		if selected >= 0 {
 			e.AcceptFlowCandidate(selected)
 		} else if f.kind == 0 {
 			e.CancelFlow()
@@ -546,8 +599,13 @@ func (e *Editor) flowExistingBlock(block Block) (Block, bool) {
 
 func (e *Editor) isFlowPosition(pos Position) bool {
 	f := e.flow
-	return f != nil && f.id == pos.Block &&
-		(f.kind == 0 && pos.Field == SpeakerField || f.kind != 0 && pos.Field == FlowNameField)
+	if f == nil || f.id != pos.Block {
+		return false
+	}
+	if e.choiceInput() {
+		return pos.Field == OptionField
+	}
+	return (f.kind == 0 && pos.Field == SpeakerField) || (f.kind != 0 && pos.Field == FlowNameField)
 }
 
 func (e *Editor) editableText(pos Position, cell Cell) string {

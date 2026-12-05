@@ -144,6 +144,10 @@ func TestPreviewMarkerSlidesFadesAndCanBeClicked(t *testing.T) {
 	if r.X != a.paper.left-30 || r.W != 6 || r.H != 8 {
 		t.Fatalf("marker geometry = %+v", r)
 	}
+	tt.Move(r.X+r.W/2, toolbarHeight+r.Y+r.H/2)
+	if tt.Cursor() != ui.CursorPointer {
+		t.Fatal("preview marker did not use the hand cursor")
+	}
 	tt.ClickAt(r.X+r.W/2, toolbarHeight+r.Y+r.H/2)
 	if a.doc.Editor.Cursor != want || a.preview.current != 1 {
 		t.Fatalf("marker click cursor = %+v, preview index = %v", a.doc.Editor.Cursor, a.preview.current)

@@ -317,6 +317,9 @@ func (e *Editor) firstTranslationBaseLanguage(from string) string {
 			if line.Multiline && line.Language == "" {
 				openFence, _ = rawFence(e.Text[line.BodyStart:line.BodyEnd], 0)
 			}
+		case line.Kind == OptionTranslation && line.Language == "":
+			scan(e.Text[line.BodyStart:line.BodyEnd])
+			openFence, _ = rawFence(e.Text[line.BodyStart:line.BodyEnd], 0)
 		default:
 			openFence = 0
 		}

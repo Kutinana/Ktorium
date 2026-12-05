@@ -98,7 +98,12 @@ func TestTranslationPaperShowsEditableCellsAndMultilineEscape(t *testing.T) {
 	if hint.layout == nil {
 		t.Fatal("multiline translation did not expose an edit-in-performance link")
 	}
-	tt.ClickAt(hint.x+4, a.paper.viewportTop+row.y-a.paper.scrollY()+hint.y+5)
+	x, y := hint.x+4, a.paper.viewportTop+row.y-a.paper.scrollY()+hint.y+5
+	tt.Move(x, y)
+	if tt.Cursor() != ui.CursorPointer {
+		t.Fatal("multiline hint did not use the hand cursor")
+	}
+	tt.ClickAt(x, y)
 	block, _ = a.doc.Editor.CursorBlock()
 	if a.doc.Editor.Mode != ktory.Performance || block.LineIndex != 5 {
 		t.Fatalf("multiline link reached mode %d, line %d", a.doc.Editor.Mode, block.LineIndex+1)

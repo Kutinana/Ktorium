@@ -71,7 +71,7 @@ func (p *paper) transferRow(e *ktory.Editor, block ktory.Block, row paperRowLayo
 	return row
 }
 
-func (p *paper) drawFlow(out *ui.Painter, flow paperFlow, x, y, alpha float32) {
+func (p *paper) drawFlow(out *ui.Painter, flow paperFlow, x, y, alpha, hover float32) {
 	if flow.kind == 0 {
 		return
 	}
@@ -79,7 +79,7 @@ func (p *paper) drawFlow(out *ui.Painter, flow paperFlow, x, y, alpha float32) {
 		out.Fill(offsetRect(flow.box, x, y), flow.ink.fill.Alpha(alpha), p.s(6))
 	}
 	mid := y + flow.box.Y + flow.box.H/2
-	p.drawFlowArrow(out, flow.kind, x+flow.leading, mid, flow.ink.text.Alpha(alpha))
+	p.drawFlowArrow(out, flow.kind, x+flow.leading, mid, flow.ink.text.Mix(p.palette.text, hover).Alpha(alpha))
 	if flow.kind == ktory.Call {
 		p.drawFlowArrow(out, ktory.Return, x+flow.trailing, mid, flow.ink.text.Alpha(.55*alpha))
 	}
@@ -119,29 +119,19 @@ type callHover struct {
 	at    time.Time
 }
 
-func (a *lab) renderCallTooltip(c *ui.Context, x, y float32, over bool, width float32, pal palette) {
-	if !over || a.menu.open || a.files.confirm != nil {
+func (a *lab) renderCallTooltip(c *ui.Context, width float32, pal palette) {
+	row := a.chrome.callRow
+	if row == nil || a.menu.open || a.files.confirm != nil {
 		a.chrome.call = callHover{}
 		return
 	}
-	docY := y + a.paper.scrollY()
-	for _, row := range a.paper.rows {
-		if row.flow.description == "" || row.exiting {
-			continue
-		}
-		r := offsetRect(row.flow.box, row.shiftX(), row.y)
-		if !r.Contains(x, docY) {
-			continue
-		}
-		if a.chrome.call.block != row.id {
-			a.chrome.call = callHover{row.id, a.now}
-		}
-		if remain := 600*time.Millisecond - a.now.Sub(a.chrome.call.at); remain > 0 {
-			c.After(remain)
-		} else {
-			chromeTooltip(c, r.X+r.W+6, y+a.chrome.paperTop, width, row.flow.description, pal)
-		}
-		return
+	if a.chrome.call.block != row.id {
+		a.chrome.call = callHover{row.id, a.now}
 	}
-	a.chrome.call = callHover{}
+	if remain := 600*time.Millisecond - a.now.Sub(a.chrome.call.at); remain > 0 {
+		c.After(remain)
+	} else {
+		r := row.flow.box
+		chromeTooltip(c, row.shiftX()+r.X+r.W+6, a.chrome.callY+a.paper.viewportTop, width, row.flow.description, pal)
+	}
 }

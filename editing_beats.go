@@ -201,6 +201,19 @@ func (e *Editor) atBranchEnd(d *draftBeat) bool {
 	return true
 }
 
+func (e *Editor) emptyChoiceBranch(d *draftBeat) bool {
+	option, exists := e.structure.options[d.option]
+	if !exists || option.group < 0 {
+		return false
+	}
+	for i := option.afterText + 1; i < option.end; i++ {
+		if e.Script.Lines[i].Kind != Blank {
+			return false
+		}
+	}
+	return true
+}
+
 func (e *Editor) exitChoice() {
 	option := e.structure.options[e.draft.option]
 	group := e.structure.groups[option.group]
@@ -221,6 +234,11 @@ func (e *Editor) exitDraftScope() bool {
 }
 
 func (e *Editor) draftAfterStop(block Block, before bool) {
+	site := e.stopDraftSite(block, before)
+	e.makeDraft(site.atLine, site.indent, site.depth, site.option)
+}
+
+func (e *Editor) stopDraftSite(block Block, before bool) draftBeat {
 	index := block.LineIndex
 	at := index + 1
 	if before {
@@ -231,7 +249,7 @@ func (e *Editor) draftAfterStop(block Block, before bool) {
 		indent = e.sectionBodyIndent(index)
 		at = e.sectionDraftLine(index)
 	}
-	e.makeDraft(at, indent, block.Depth, e.structure.optionAt[index])
+	return draftBeat{atLine: at, indent: indent, depth: block.Depth, option: e.structure.optionAt[index]}
 }
 
 // Insert editable content after the entire section language preamble.

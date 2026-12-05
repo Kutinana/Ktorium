@@ -17,7 +17,7 @@ func (e *Editor) Handle(input KeyInput) bool {
 	if e.handleIndentKey(input) {
 		return true
 	}
-	if e.handlePairKey(input) {
+	if !(input.Key == Escape && e.choiceInput()) && e.handlePairKey(input) {
 		return true
 	}
 	e.flowNotice = ""
@@ -76,8 +76,11 @@ func (e *Editor) enterKey(input KeyInput) {
 		e.scriptEnter(block)
 		return
 	}
-	if block.Draft && (input.Key == Enter && e.Candidate < 0 || input.Key == Tab && input.Shift) && e.exitDraftScope() {
-		return
+	if block.Draft {
+		exitOnEnter := input.Key == Enter && e.Candidate < 0 && (e.Mode != Writing || !e.emptyChoiceBranch(e.draft))
+		if (exitOnEnter || input.Key == Tab && input.Shift) && e.exitDraftScope() {
+			return
+		}
 	}
 	if e.Cursor.Field == SpeakerField {
 		if input.Key == Tab && input.Shift {
@@ -125,7 +128,7 @@ func (e *Editor) enterKey(input KeyInput) {
 			e.makeDraft(option.afterText+1, e.optionIndent(option), block.Depth, block.LineIndex)
 		}
 	case StopField:
-		e.draftAfterStop(block, input.Shift && block.Kind == Command)
+		e.draftAfterStop(block, input.Shift && (block.Kind == Command || block.Line.IsTransfer()))
 	}
 }
 
@@ -197,6 +200,9 @@ func (e *Editor) horizontal(position Position, forward, word bool) Position {
 		} else {
 			position.Offset = e.cellStep(position, cell, forward, word)
 		}
+		return position
+	}
+	if e.choiceInput() {
 		return position
 	}
 	index := e.slotIndex(position)

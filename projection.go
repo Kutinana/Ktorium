@@ -229,7 +229,8 @@ func optionFields(source string, sc Script, index, end, group int) choiceOption 
 			break
 		}
 		option.afterText = i
-		if option.textLine < 0 && strings.EqualFold(line.Language, originalLocale) {
+		if (option.textLine < 0 || option.textLine == index && option.textStart == option.textEnd) &&
+			(line.Language == "" || strings.EqualFold(line.Language, originalLocale)) {
 			option.textLine, option.textStart, option.textEnd = i, line.BodyStart, line.BodyEnd
 		}
 	}
@@ -305,12 +306,17 @@ func (e *Editor) project() {
 		if d.sectionStart >= 0 {
 			originalLocale = e.Script.Lines[d.sectionStart].OriginalLocale
 		}
-		appendBlock(e.flowDraftBlock(Block{ID: d.id, Kind: Narration, LineIndex: d.atLine, Depth: d.depth, Draft: true,
+		block := Block{ID: d.id, Kind: Narration, LineIndex: d.atLine, Depth: d.depth, Draft: true,
 			OptionLine: -1, Line: Line{Section: d.section, SectionStart: d.sectionStart, Indent: d.columns, Owner: -1, OriginalLocale: originalLocale},
 			Fields: []Cell{
 				{Field: SpeakerField, Start: d.at, End: d.at, Editable: true},
 				{Field: BodyField, Start: d.at, End: d.at, Editable: true},
-			}}))
+			}}
+		if e.choiceInput() {
+			e.projectChoiceInput(block, appendBlock)
+		} else {
+			appendBlock(e.flowDraftBlock(block))
+		}
 	}
 	addBoundaries := func(lineIndex int) {
 		draftHere := e.draft != nil && e.draft.atLine == lineIndex

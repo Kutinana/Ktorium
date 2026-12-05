@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -45,6 +46,7 @@ type paperLayoutKey struct {
 	searchVersion                       int
 	draftLine, draftDepth, draftSection int
 	draftIndent, errorLine              int
+	draftFlow                           ktory.FlowKind
 	flow, flowError                     string
 }
 
@@ -103,6 +105,9 @@ type paper struct {
 	selection              []rectangleMotion
 	selectionStart         time.Time
 	popup                  popupState
+	pointerRows            []*paperRow
+	slidingPointerRows     []*paperRow
+	transferHovers         map[int]transferHover
 	pairCues               paperPairCues
 	composed               *paperText
 	composition            paperPreedit
@@ -213,8 +218,9 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	if block, ok := e.CursorBlock(); ok && block.Draft {
 		key.draftLine, key.draftDepth, key.draftSection = block.LineIndex, block.Depth, block.Line.SectionStart
 		key.draftIndent = block.Line.Indent
+		key.draftFlow = block.Flow
 	}
-	if e.Cursor.Field == ktory.FlowNameField || e.SpeakerTyping {
+	if e.Cursor.Field == ktory.FlowNameField || e.SpeakerTyping || key.draftFlow != 0 && e.Cursor.Field == ktory.OptionField {
 		if block, ok := e.CursorBlock(); ok {
 			if cell, ok := block.Cell(e.Cursor.Field); ok {
 				key.flow = cell.Text
@@ -288,20 +294,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		allowed := p.manual.IsZero() || p.manualResume && !now.Before(p.manual.Add(motion.ManualGrace))
 		if allowed || !typewriter && p.reveal {
 			p.reveal = false
-			target := p.viewport.Value
-			if typewriter {
-				target = float64(lineMid - height/2)
-			} else if y := float64(geom.Y); y < target+8 {
-				target = y - 8
-			} else if y := float64(geom.Y + geom.H); y > target+float64(height)-8 {
-				target = y - float64(height) + 8
-			}
-			target = min(p.limit, max(0, target))
-			if p.reduced || !p.ready {
-				p.viewport.Snap(target)
-			} else {
-				p.viewport.Retarget(target)
-			}
+			p.slideTo(geom, lineMid, typewriter)
 		} else if p.manualResume && now.Before(p.manual.Add(motion.ManualGrace)) {
 			p.reveal = true
 			c.After(p.manual.Add(motion.ManualGrace).Sub(now))
@@ -328,12 +321,34 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	}
 }
 
+func (p *paper) slideTo(geom ui.Rect, lineMid float32, center bool) {
+	height := p.viewportHeight
+	target := p.viewport.Value
+	if center {
+		target = float64(lineMid - height/2)
+	} else if y := float64(geom.Y); y < target+8 {
+		target = y - 8
+	} else if y := float64(geom.Y + geom.H); y > target+float64(height)-8 {
+		target = y - float64(height) + 8
+	}
+	target = min(p.limit, max(0, target))
+	if p.reduced || !p.ready {
+		p.viewport.Snap(target)
+	} else {
+		p.viewport.Retarget(target)
+	}
+}
+
 func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 	fresh := make(map[int]*paperRow, len(e.Blocks))
 	owners := make(map[int]int, len(e.Blocks))
+	sections := make(map[string]int)
 	for _, block := range e.Blocks {
 		if !block.Rule && !block.Draft {
 			owners[block.LineIndex] = block.ID
+		}
+		if block.Kind == ktory.Section && block.Line.Section != "" {
+			sections[strings.ToLower(block.Line.Section)] = block.ID
 		}
 	}
 	sectionIndent := make(map[int]int)
@@ -357,6 +372,12 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 	_, target := e.TranslationLanguages()
 	for i, block := range blocks {
 		layouts[i] = p.block(e, block, owners, sectionIndent[block.Line.SectionStart])
+		if e.Mode != ktory.ScriptMode && (block.Kind == ktory.Jump || block.Kind == ktory.Call) {
+			name := lineSlice(e, block.Line.BodyStart, block.Line.BodyEnd)
+			if destination := sections[strings.ToLower(name)]; destination != 0 {
+				layouts[i].transfer = p.transferLink(block, layouts[i], destination)
+			}
+		}
 		if block.Line.IsBeat() || block.Draft {
 			beatOwners[block.ID] = layouts[i].spacing
 		}
@@ -396,7 +417,8 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 		} else {
 			last := row.paperRowLayout
 			indentChanged := last.indent != next.indent
-			if !modeChanged && indentChanged {
+			newChoiceGroup := next.choiceInput && next.indent > last.indent
+			if !modeChanged && indentChanged && !newChoiceGroup {
 				row.slide.Value += float64(last.x - next.x)
 			}
 			if !modeChanged && (last.flowName.kind == ktory.FlowSection || next.flowName.kind == ktory.FlowSection) &&
@@ -508,6 +530,8 @@ func (p *paper) placeRows(e *ktory.Editor, focus, typewriter bool, dt time.Durat
 	y := top
 	current := p.byID[e.Cursor.Block]
 	rows := p.rows[:0]
+	previousPointerRows, previousSliding := p.pointerRows, p.slidingPointerRows
+	p.pointerRows, p.slidingPointerRows = p.pointerRows[:0], p.slidingPointerRows[:0]
 	for _, row := range p.rows {
 		height, opacity := float64(row.height), float64(1)
 		period := motion.Layout
@@ -532,6 +556,13 @@ func (p *paper) placeRows(e *ktory.Editor, focus, typewriter bool, dt time.Durat
 		moving = step(&row.flowSlide, 0, dt, motion.Layout, false, p.reduced) || moving
 		row.y = y + float32(row.flowSlide.Value)
 		y += float32(max(0, row.heightSpring.Value))
+		if !row.exiting && row.heightSpring.Value > 0 && (row.transfer.target != 0 || row.flow.description != "" || row.multilineLink.W > 0) {
+			if row.flowSlide.Value == 0 {
+				p.pointerRows = append(p.pointerRows, row)
+			} else {
+				p.slidingPointerRows = append(p.slidingPointerRows, row)
+			}
+		}
 		dim := float64(1)
 		if focus && current != nil && row.owner != current.owner {
 			dim = .35
@@ -559,6 +590,8 @@ func (p *paper) placeRows(e *ktory.Editor, focus, typewriter bool, dt time.Durat
 		}
 		rows = append(rows, row)
 	}
+	clear(previousPointerRows[min(len(previousPointerRows), len(p.pointerRows)):])
+	clear(previousSliding[min(len(previousSliding), len(p.slidingPointerRows)):])
 	p.rows = rows
 	if typewriter {
 		y += p.viewportHeight / 2
@@ -758,14 +791,14 @@ func abs(n float32) float32 {
 
 func (p *paper) hitRow(r *paperRow, point ui.Point) (ktory.Position, bool) {
 	point.X -= r.shiftX()
+	if r.choiceInput && (point.X < r.body || point.X >= r.right) {
+		return ktory.Position{}, false
+	}
 	if r.flowName.kind != 0 && !contains(r.flowName.box, point.X, point.Y) {
 		return ktory.Position{}, false
 	}
-	for _, text := range r.texts {
-		if text.field == multilineHintField && point.X >= text.x && point.X < text.x+text.width &&
-			point.Y >= text.y && point.Y < text.y+text.height {
-			return ktory.Position{Block: r.id, Field: multilineHintField}, true
-		}
+	if contains(r.multilineLink, point.X, point.Y) {
+		return ktory.Position{Block: r.id, Field: multilineHintField}, true
 	}
 	if r.stop {
 		return ktory.Position{Block: r.id, Field: ktory.StopField}, true

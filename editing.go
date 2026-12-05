@@ -26,6 +26,7 @@ const (
 	Escape
 	Indent
 	Outdent
+	Rename
 )
 
 type KeyInput struct {
@@ -268,7 +269,7 @@ func (e *Editor) SetCursor(p Position, extend bool) {
 	e.flowNotice = ""
 	p = e.normalize(p)
 	if e.flow != nil && !e.isFlowPosition(p) {
-		e.CancelFlow()
+		e.FinishWritingInput()
 		extend = false
 	}
 	old := e.Cursor
@@ -301,13 +302,13 @@ func (e *Editor) place(p Position, extend bool) {
 	e.project()
 }
 
-// SetMode changes the projection, committing any pending translation cleanup.
+// SetMode changes the projection and settles temporary input in the previous view.
 func (e *Editor) SetMode(mode Mode) {
 	if mode == e.Mode {
 		return
 	}
 	e.CancelPairDeletion()
-	e.CancelFlow()
+	e.FinishWritingInput()
 	e.flowNotice = ""
 	oldMode := e.Mode
 	if oldMode == TranslationMode {
@@ -479,7 +480,7 @@ func (e *Editor) restore(state editorState) {
 
 func (e *Editor) Undo() bool {
 	e.CancelPairDeletion()
-	e.CancelFlow()
+	e.FinishWritingInput()
 	e.flowNotice = ""
 	if len(e.past) == 0 {
 		return false
@@ -497,7 +498,7 @@ func (e *Editor) Undo() bool {
 
 func (e *Editor) Redo() bool {
 	e.CancelPairDeletion()
-	e.CancelFlow()
+	e.FinishWritingInput()
 	e.flowNotice = ""
 	if len(e.future) == 0 {
 		return false
@@ -971,6 +972,12 @@ func (e *Editor) CommitWithinCell(start, end int, text string, at time.Time) {
 
 func (e *Editor) replaceWithinCell(start, end int, text string, at time.Time, ime bool) {
 	e.CancelPairDeletion()
+	if text != "" {
+		if _, ok := e.transferAtCursor(); ok {
+			e.typeText(text, at, ime)
+			return
+		}
+	}
 	cell, ok := e.positionCell(e.Cursor)
 	if !ok || !cell.Editable {
 		return
@@ -1041,6 +1048,13 @@ func (e *Editor) insertText(text string, at time.Time, paste bool) {
 	e.flowNotice = ""
 	if e.insertFlowText(text, at, paste) {
 		return
+	}
+	if !paste {
+		if block, ok := e.transferAtCursor(); ok {
+			e.editFlow(block, false)
+			e.insertFlowText(text, at, false)
+			return
+		}
 	}
 	first, last := e.orderedSelection()
 	if first.Block != last.Block || first.Field != last.Field {

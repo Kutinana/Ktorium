@@ -208,6 +208,90 @@ func TestCoreReadsBeatsInSectionCreatedInWriting(t *testing.T) {
 	}
 }
 
+func TestCoreReadsChoicesCreatedInWriting(t *testing.T) {
+	editor := ktory.NewEditor("")
+	enter := func() { editor.Handle(ktory.KeyInput{Key: ktory.Enter}) }
+	typeText := func(text string) { editor.Type(text, time.Time{}) }
+	options := []string{"请他上来", "说不用了"}
+	branches := []string{"他走上甲板。", "他离开了。"}
+	requests := make([]coreRequest, len(options))
+
+	typeText("/")
+	enter() // Accept 新建选项组.
+	for i, option := range options {
+		if i > 0 {
+			enter()
+			typeText("*")
+		}
+		typeText(option)
+		enter() // Commit the option and start a draft in its branch.
+		enter() // Use the empty draft for narration.
+		typeText(branches[i])
+		requests[i] = coreRequestAt(editor)
+	}
+	enter()
+	enter()
+	if block, ok := editor.CursorBlock(); !ok || !block.Draft || len(editor.ChoicePath(block)) != 0 {
+		t.Fatalf("expected a draft outside the choice group, got %+v", block)
+	}
+	const source = "#choice\n  * [请他上来]\n    : 他走上甲板。\n  * [说不用了]\n    : 他离开了。"
+	if editor.Text != source {
+		t.Fatalf("source = %q; want %q", editor.Text, source)
+	}
+	for i := range requests {
+		requests[i].Text = editor.Text
+		if requests[i].TargetLine != 3+2*i || !slices.Equal(requests[i].ChoicePath, []int{2 + 2*i}) {
+			t.Fatalf("wrong branch target for %q: %+v", options[i], requests[i])
+		}
+	}
+
+	t.Run("Core", func(t *testing.T) {
+		client := realCoreClient(t)
+		for i, request := range requests {
+			client.submit(request)
+			reply := waitCoreReply(t, client)
+			if !reply.OK || len(reply.Items) == 0 || reply.CurrentIndex < 0 || reply.CurrentIndex >= len(reply.Items) {
+				t.Fatalf("Core did not reach branch %q: %+v", options[i], reply)
+			}
+			choice := reply.Items[0]
+			if choice.Kind != "choice" || choice.Pending || len(choice.Options) != len(options) {
+				t.Fatalf("Core did not read both options: %+v", choice)
+			}
+			for j, option := range choice.Options {
+				if option.Text != options[j] || option.Chosen != (i == j) {
+					t.Fatalf("Core read wrong text or selection for option %d: %+v", j, option)
+				}
+			}
+			beat := reply.Items[reply.CurrentIndex]
+			if beat.Text != branches[i] || beat.LineNumber != request.TargetLine {
+				t.Fatalf("Core read the wrong branch beat: %+v", beat)
+			}
+		}
+	})
+}
+
+func TestCorePreviewAtReturn(t *testing.T) {
+	const source = "=> Watch\n: 回来了。\n=== Watch ===\n  : 是它\n  -> return"
+	editor := ktory.NewEditor(source)
+	moveCoreCursor(t, editor, 5, ktory.StopField)
+	request := coreRequestAt(editor)
+	if request.TargetLine != 5 || request.EntryBlock == nil || *request.EntryBlock != "Watch" {
+		t.Fatalf("preview did not pass the return line and its section through to Core: %+v", request)
+	}
+	t.Run("Core", func(t *testing.T) {
+		client := realCoreClient(t)
+		client.submit(request)
+		reply := waitCoreReply(t, client)
+		if !reply.OK || reply.CurrentIndex < 0 || reply.CurrentIndex >= len(reply.Items) {
+			t.Fatalf("Core did not preview the beat before return: %+v", reply)
+		}
+		beat := reply.Items[reply.CurrentIndex]
+		if beat.Text != "是它" || beat.LineNumber != 4 {
+			t.Fatalf("Core preview moved past the beat before return: %+v", beat)
+		}
+	})
+}
+
 func TestCoreParagraphLanguagesInSamples(t *testing.T) {
 	client := realCoreClient(t)
 	source, err := os.ReadFile(filepath.Join("..", "..", "testdata", "scarborough.ktr"))

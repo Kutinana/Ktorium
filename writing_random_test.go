@@ -24,18 +24,21 @@ type protectedFragment struct {
 // editable. On dialogue lines the exact tag chain is retained, including any
 // spaces between tags and padding after the last tag.
 func protectedFragments(text string) []protectedFragment {
-	return protectedFragmentsExcept(text, -1)
+	return protectedFragmentsExcept(text)
 }
 
-func protectedFragmentsExcept(text string, excludeLine int) []protectedFragment {
+func protectedFragmentsExcept(text string, excludeLines ...int) []protectedFragment {
 	script := Parse(text)
 	defaultOptions := make(map[int]int)
 	for i, line := range script.Lines {
-		if !strings.EqualFold(line.Language, line.OriginalLocale) {
+		if line.Language != "" && !strings.EqualFold(line.Language, line.OriginalLocale) {
 			continue
 		}
 		if line.Kind == Option {
-			defaultOptions[i] = i
+			// An empty marker can take its label on a separate line.
+			if labels, _ := inlineOptionLabels(text, line); len(labels) != 0 || line.BodyStart != line.BodyEnd {
+				defaultOptions[i] = i
+			}
 		} else if line.Kind == OptionTranslation {
 			if _, found := defaultOptions[line.Owner]; !found {
 				defaultOptions[line.Owner] = i
@@ -44,7 +47,7 @@ func protectedFragmentsExcept(text string, excludeLine int) []protectedFragment 
 	}
 	var fragments []protectedFragment
 	for i, line := range script.Lines {
-		if i == excludeLine {
+		if slices.Contains(excludeLines, i) {
 			continue
 		}
 		switch line.Kind {
@@ -57,7 +60,19 @@ func protectedFragmentsExcept(text string, excludeLine int) []protectedFragment 
 			}
 			raw := text[line.Start:line.End]
 			if chosen, found := defaultOptions[owner]; found && chosen == i {
-				raw = text[line.Start:line.BodyStart] + text[line.BodyEnd:line.End]
+				start, end := line.BodyStart, line.BodyEnd
+				if line.Language == "" {
+					// The parser trims whitespace inside a plain label. Users
+					// can still write that whitespace within its brackets.
+					if line.Kind == Option {
+						if labels, _ := inlineOptionLabels(text, line); len(labels) > 0 {
+							start, end = labels[0].bracketStart+1, labels[0].bracketEnd-1
+						}
+					} else if label, ok := bracketLabel(text, line.ContentStart, scriptSyntaxEnd(text, line.ContentStart, line.End)); ok {
+						start, end = label.bracketStart+1, label.bracketEnd-1
+					}
+				}
+				raw = text[line.Start:start] + text[end:line.End]
 			}
 			fragments = append(fragments, protectedFragment{line.Kind, raw})
 		case Dialogue, Narration:
@@ -140,8 +155,11 @@ const (
 	switchWriting
 	clickSectionTail
 	insertWritingFlow
-	editWritingFlow
+	typeWritingTransfer
 	indentInSourceView
+	insertWritingChoice
+	appendWritingChoiceOption
+	eraseWritingTransfer
 	writingActionCount
 )
 
@@ -183,8 +201,14 @@ func (op writingOperation) String() string {
 		return "click the last stop or beat in a named section"
 	case insertWritingFlow:
 		return fmt.Sprintf("insert %s in writing at cell #%d", generatedFlowKind(op.a).Label(), op.b)
-	case editWritingFlow:
-		return fmt.Sprintf("edit transfer #%d (delete=%t)", op.a, op.b%3 == 0)
+	case typeWritingTransfer:
+		return fmt.Sprintf("type a replacement target on transfer #%d", op.a)
+	case eraseWritingTransfer:
+		return fmt.Sprintf("clear target on transfer #%d with Backspace, then commit", op.a)
+	case insertWritingChoice:
+		return fmt.Sprintf("insert a choice group in writing at cell #%d", op.b)
+	case appendWritingChoiceOption:
+		return fmt.Sprintf("type * to add an option at the end of branch #%d", op.a)
 	case indentInSourceView:
 		return fmt.Sprintf("indent selection in source view at cells #%d and #%d", op.a, op.b)
 	}
@@ -230,8 +254,15 @@ func generatedFlowKind(value int) FlowKind {
 	return []FlowKind{FlowSection, FlowJump, FlowCall}[value%3]
 }
 
-// The returned ID is the only protected source line an explicit flow edit
-// may add, replace, or delete.
+func (op writingOperation) optionText() string {
+	return fmt.Sprintf("选项%d", op.at.UnixNano())
+}
+
+func (op writingOperation) transferTarget() string {
+	return fmt.Sprintf("Edited_%d", op.at.UnixNano())
+}
+
+// The returned ID identifies the explicit flow edit or the newly added option.
 func (op writingOperation) perform(e *Editor) int {
 	switch op.action {
 	case pressWritingKey:
@@ -281,7 +312,7 @@ func (op writingOperation) perform(e *Editor) int {
 			e.Handle(KeyInput{Key: Enter, At: op.at})
 			return id
 		}
-	case editWritingFlow:
+	case typeWritingTransfer, eraseWritingTransfer:
 		e.CancelFlow()
 		var transfers []int
 		for _, block := range e.Blocks {
@@ -292,15 +323,33 @@ func (op writingOperation) perform(e *Editor) int {
 		if len(transfers) > 0 {
 			id := transfers[op.a%len(transfers)]
 			e.SetCursor(Position{Block: id, Field: StopField}, false)
-			e.Handle(KeyInput{Key: Enter, At: op.at})
-			e.SelectAll()
-			if op.b%3 == 0 {
+			if op.action == eraseWritingTransfer {
 				e.Handle(KeyInput{Key: Backspace, At: op.at})
 			} else {
-				e.Type(fmt.Sprintf("Edited_%d", op.at.UnixNano()), op.at)
+				e.Type(op.transferTarget(), op.at)
 			}
 			e.Handle(KeyInput{Key: Enter, At: op.at})
 			return id
+		}
+	case insertWritingChoice:
+		e.CancelFlow()
+		randomClick(e, op.b, op.a, BodyField, false, false)
+		e.BeginFlow(FlowChoice)
+		return op.commitChoice(e, FlowChoice)
+	case appendWritingChoiceOption:
+		e.CancelFlow()
+		var options []int
+		for i := range e.Script.Lines {
+			if option, ok := e.structure.options[i]; ok && option.group >= 0 {
+				options = append(options, i)
+			}
+		}
+		if len(options) > 0 {
+			index := options[op.a%len(options)]
+			option := e.structure.options[index]
+			e.makeDraft(option.end, e.optionIndent(option), e.structure.groups[option.group].depth, index)
+			e.Type("*", op.at)
+			return op.commitChoice(e, FlowChoiceOption)
 		}
 	case indentInSourceView:
 		mode := Performance
@@ -320,6 +369,16 @@ func (op writingOperation) perform(e *Editor) int {
 		e.SetMode(Writing)
 	}
 	return 0
+}
+
+func (op writingOperation) commitChoice(e *Editor, kind FlowKind) int {
+	block, ok := e.CursorBlock()
+	if !ok || !block.Draft || block.Flow != kind || e.Cursor.Field != OptionField {
+		panic(fmt.Sprintf("choice insertion did not open the option text: %+v", block))
+	}
+	e.Type(op.optionText(), op.at)
+	e.Handle(KeyInput{Key: Enter, At: op.at})
+	return block.ID
 }
 
 // Expand repeated key presses before replay so the minimizer can shorten a
@@ -358,6 +417,27 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 		beforeIDs := editor.ids
 		flow := editor.flow
 		flowID := op.perform(editor)
+		if flowID != 0 {
+			line := editor.SourceLineIndex(flowID)
+			switch op.action {
+			case typeWritingTransfer:
+				if line < 0 {
+					return "typing a transfer target removed the line", index
+				}
+				transfer := editor.Script.Lines[line]
+				if !transfer.IsTransfer() || editor.Text[transfer.BodyStart:transfer.BodyEnd] != op.transferTarget() {
+					return "typing a transfer target did not replace the target", index
+				}
+			case eraseWritingTransfer:
+				if line >= 0 {
+					return "committing a cleared transfer target did not delete the line", index
+				}
+			case insertWritingChoice, appendWritingChoiceOption:
+				if editor.Text == previous {
+					return "committing an option did not change the source", index
+				}
+			}
+		}
 		if editor.Text != previous {
 			if op.action == switchWriting {
 				return "changing views or moving the caret in Performance edited the source", index
@@ -382,7 +462,28 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 				want, got := protected, protectedFragments(editor.Text)
 				if flowID != 0 {
 					want = protectedFragmentsExcept(previous, slices.Index(beforeIDs, flowID))
-					got = protectedFragmentsExcept(editor.Text, editor.SourceLineIndex(flowID))
+					line := editor.SourceLineIndex(flowID)
+					excluded := []int{line}
+					if op.action == insertWritingChoice || op.action == appendWritingChoiceOption {
+						if line < 0 || slices.Contains(beforeIDs, flowID) {
+							return "choice insertion did not add a new source line", index
+						}
+						option := editor.Script.Lines[line]
+						if option.Kind != Option || editor.Text[option.BodyStart:option.BodyEnd] != op.optionText() {
+							return "choice insertion produced the wrong option", index
+						}
+						if op.action == insertWritingChoice {
+							if line == 0 || slices.Contains(beforeIDs, editor.SourceLineID(line-1)) {
+								return "choice insertion did not add a new group opener", index
+							}
+							opener := editor.Script.Lines[line-1]
+							if opener.Kind != Command || editor.Text[opener.ContentStart:opener.End] != "#choice" {
+								return "choice insertion produced the wrong group opener", index
+							}
+							excluded = append(excluded, line-1)
+						}
+					}
+					got = protectedFragmentsExcept(editor.Text, excluded...)
 				}
 				if failure := changedFragment(want, got); failure != "" {
 					return failure, index
@@ -487,9 +588,9 @@ func TestRandomWritingProtection(t *testing.T) {
 					}
 					ops[i] = op
 				}
-				// Exercise stop markers, cross-beat edits, and repeated
-				// scope-exit keys alongside the random mix.
-				switch sequence % 8 {
+				// Exercise stops, cross-beat edits, scope exits and structural
+				// insertions alongside the random mix.
+				switch sequence % 12 {
 				case 0:
 					ops[0].action, ops[1].action = clickStop, typeWriting
 				case 1:
@@ -500,7 +601,7 @@ func TestRandomWritingProtection(t *testing.T) {
 				case 3, 4:
 					ops[0].action, ops[1].action = clickWriting, extendWriting
 					ops[2].action = cutWriting
-					if sequence%8 == 4 {
+					if sequence%12 == 4 {
 						ops[2].action, ops[2].a = pressWritingKey, 1
 					}
 				case 5:
@@ -511,12 +612,18 @@ func TestRandomWritingProtection(t *testing.T) {
 						return key.label == "Enter"
 					})
 					label := "Enter burst"
-					if sequence%8 == 7 {
+					if sequence%12 == 7 {
 						label = "Shift+Tab burst"
 					}
 					ops[2].action, ops[2].a = pressWritingKey, slices.IndexFunc(writingKeys, func(key writingKey) bool {
 						return key.label == label
 					})
+				case 8, 9:
+					ops[0].action, ops[1].action = insertWritingChoice, appendWritingChoiceOption
+				case 10:
+					ops[0].action = typeWritingTransfer
+				case 11:
+					ops[0].action = eraseWritingTransfer
 				}
 				ops = expandWritingBursts(ops)
 				failure, index := replayWriting(source, protected, ops)
@@ -540,7 +647,7 @@ func TestStopMarkerRejectsWritingEdits(t *testing.T) {
 	editor := NewEditor(source)
 	stops := map[Kind]int{}
 	for _, block := range editor.Blocks {
-		if _, ok := block.Cell(StopField); !ok {
+		if _, ok := block.Cell(StopField); !ok || block.Line.IsTransfer() {
 			continue
 		}
 		stops[block.Kind]++
@@ -558,8 +665,8 @@ func TestStopMarkerRejectsWritingEdits(t *testing.T) {
 			}
 		}
 	}
-	if stops[Command] < 2 || stops[Section] == 0 || stops[Jump] == 0 {
-		t.Fatalf("expected command, section, and jump stops, exercised %v", stops)
+	if stops[Command] < 2 || stops[Section] == 0 {
+		t.Fatalf("expected command and section stops, exercised %v", stops)
 	}
 }
 

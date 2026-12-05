@@ -230,15 +230,18 @@ func (tx *translationProjection) option(block *Block, option choiceOption) {
 	if len(labels) == 0 && line.BodyStart < line.BodyEnd && remainder != "" {
 		base = &localizedSpan{line: index, start: line.BodyStart, end: line.BodyEnd}
 	}
+	if option.afterText > index || len(labels) > 1 {
+		slot.plainOption = nil
+	}
 	for i := index + 1; i <= option.afterText; i++ {
 		loc := e.Script.Lines[i]
 		if loc.Kind == OptionTranslation && loc.Owner == index {
 			label, _ := bracketLabel(e.Text, loc.ContentStart, scriptSyntaxEnd(e.Text, loc.ContentStart, loc.End))
 			setVariant(loc.Language, &localizedSpan{line: i, start: loc.BodyStart, end: loc.BodyEnd, option: &label})
+			if len(labels) == 0 && i == index+1 && i == option.afterText && loc.Language == "" {
+				slot.plainOption = &label
+			}
 		}
-	}
-	if option.afterText > index || len(labels) > 1 {
-		slot.plainOption = nil
 	}
 	tx.setSource(block, source, base)
 	// Core forbids indented labels under a shorthand branch. Place additional
