@@ -385,3 +385,34 @@ func moveCoreCursor(t *testing.T, editor *ktory.Editor, line int, field ktory.Fi
 	}
 	t.Fatalf("no cursor stop at line %d field %d", line, field)
 }
+
+// A blank line between two beats of a section is a cursor stop in the
+// performance view; it previews that section instead of the whole story.
+func TestCoreRequestOnBlankLineInsideSectionUsesThatSection(t *testing.T) {
+	const scene = "#choice\n  * [去看台]\n    => Watch\n: 回来之后\n\n=== Watch ===\n  : 看台\n\n  yue: 船\n\n  shiro: 是它\n\n  #.stopBgm(fade=3).next\n  -> return\n"
+	editor := ktory.NewEditor(scene)
+	editor.SetMode(ktory.Performance)
+	moved := false
+	for _, block := range editor.Blocks {
+		if block.LineIndex+1 == 10 && len(block.Fields) > 0 {
+			editor.SetCursor(ktory.Position{Block: block.ID, Field: block.Fields[0].Field}, false)
+			moved = true
+			break
+		}
+	}
+	if !moved {
+		t.Fatal("no cursor stop on the blank line")
+	}
+	req := coreRequestAt(editor)
+	if req.EntryBlock == nil || *req.EntryBlock != "Watch" {
+		t.Fatalf("entry block = %v, want Watch", req.EntryBlock)
+	}
+	client := realCoreClient(t)
+	if !client.submit(req) {
+		t.Fatal("Core did not accept the request")
+	}
+	reply := waitCoreReply(t, client)
+	if !reply.OK || reply.Ended || reply.CurrentIndex < 0 {
+		t.Fatalf("blank line preview ran past the section: %+v", reply)
+	}
+}

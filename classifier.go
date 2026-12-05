@@ -153,6 +153,7 @@ func parse(text string, provisionalStart int) Script {
 	lastBeat, attachmentOwner := -1, -1
 	var options []int
 	section := -1
+	sectionLast := -1 // Last scoped line of the open section.
 	headerOpen, sectionOpen := true, false
 	hasLocalizedText := false
 	fence, fenceLine := 0, -1
@@ -310,7 +311,13 @@ func parse(text string, provisionalStart int) Script {
 			line.SectionStart = section
 			if section >= 0 && section != index {
 				line.Section = script.Lines[section].Section
+				// Blank and comment lines between two lines of a section belong to it,
+				// so a cursor there previews that section (as in Avalonia's classifier).
+				for gap := max(sectionLast, section) + 1; gap < index; gap++ {
+					script.Lines[gap].Section = line.Section
+				}
 			}
+			sectionLast = index
 		}
 		if line.IsBeat() || line.Kind == Option {
 			for _, r := range text[line.BodyStart:line.BodyEnd] {
