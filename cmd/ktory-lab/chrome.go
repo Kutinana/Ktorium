@@ -247,6 +247,9 @@ func (a *lab) fileMenu() []menuItem {
 		{label: "打开…", shortcut: shortcut("O"), action: a.requestOpen},
 		{label: "保存", shortcut: shortcut("S"), action: a.saveFile},
 		{label: "另存为…", shortcut: shortcut("Shift+S"), action: a.saveAs},
+		{separator: true},
+		{label: "导出译文表…", action: a.exportTranslationTable},
+		{label: "导入译文表…", action: a.importTranslationTable},
 	}
 	if len(a.files.state.Recent) > 0 {
 		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "最近打开"})

@@ -94,7 +94,7 @@ func (a *lab) renderToast(c *ui.Context, height float32, pal palette) {
 		return
 	}
 	elapsed := max(time.Duration(0), a.now.Sub(toast.At))
-	const duration = 2900 * time.Millisecond
+	duration := toast.Hold + 2*motion.Control
 	if elapsed >= duration {
 		return
 	}

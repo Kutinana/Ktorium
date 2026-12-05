@@ -280,6 +280,7 @@ func (tx *translationProjection) finish(block *Block, slot translationSlot) {
 		block.Fields = []Cell{{Field: StopField, Start: block.Line.Start, End: block.Line.End}}
 		return
 	}
+	e.translationSlots[block.ID] = slot
 	value := slot.target
 	if value != nil {
 		block.Multiline = block.Multiline || e.Script.Lines[value.line].Multiline
@@ -294,7 +295,6 @@ func (tx *translationProjection) finish(block *Block, slot translationSlot) {
 		value = &localizedSpan{start: at, end: at}
 	}
 	block.Fields = []Cell{e.cell(TranslationField, value.start, value.end)}
-	e.translationSlots[block.ID] = slot
 }
 
 func (e *Editor) lastRawLine(index int) int {
@@ -311,5 +311,19 @@ func (e *Editor) localizedText(span *localizedSpan) string {
 	if last == span.line {
 		return e.Text[span.start:span.end]
 	}
-	return e.Text[span.start:e.Script.Lines[last].End]
+	// The closing physical line can carry the beat's tags and comment.
+	// Keep the fence and its contents while excluding that suffix.
+	fence, _ := rawFence(e.Text[span.start:span.end], 0)
+	for _, line := range e.Script.Lines[span.line+1 : last] {
+		fence, _ = rawFence(e.Text[line.Start:line.End], fence)
+	}
+	line := e.Script.Lines[last]
+	end, pending := scanScriptComment(e.Text, line.Start, line.End, true, fence)
+	if pending == 0 {
+		end, _ = trailingTags(e.Text, line.Start, end)
+		if end < line.End {
+			end = trimSpaceEnd(e.Text, line.Start, end)
+		}
+	}
+	return e.Text[span.start:end]
 }

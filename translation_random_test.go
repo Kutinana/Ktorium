@@ -82,6 +82,31 @@ func (op translationOperation) perform(e *Editor) {
 	case 11:
 		e.SetMode(Writing)
 		e.SetMode(TranslationMode)
+	case 12:
+		data, _ := e.ExportTranslationTable()
+		rows, err := readTranslationCSV(data)
+		if err != nil {
+			panic(err)
+		}
+		if len(rows) <= 1 {
+			return
+		}
+		_, target := e.TranslationLanguages()
+		column := slices.Index(rows[0], target)
+		if column < 0 {
+			column = len(rows[0])
+			for i := range rows {
+				rows[i] = append(rows[i], "")
+			}
+			rows[0][column] = target
+		}
+		for i := range 1 + op.b%3 {
+			row := rows[1+(op.a+i)%(len(rows)-1)]
+			row[column] = translationInput[(op.b+i)%len(translationInput)]
+		}
+		if _, err := e.ImportTranslationTable(writeTranslationCSV(rows)); err != nil {
+			panic(err)
+		}
 	}
 }
 
@@ -94,7 +119,7 @@ func (op translationOperation) String() string {
 	case 3, 4:
 		return fmt.Sprintf("%s %q", []string{"paste", "type"}[op.action-3], translationInput[op.a%len(translationInput)])
 	}
-	return []string{"select all", "cut", "undo", "redo", "copy", "F8", "switch modes"}[op.action-5]
+	return []string{"select all", "cut", "undo", "redo", "copy", "F8", "switch modes", "import randomized table"}[op.action-5]
 }
 
 func replayTranslation(source, target string, protected []protectedFragment, ops []translationOperation) (string, int) {
@@ -135,7 +160,7 @@ func TestRandomTranslationProtection(t *testing.T) {
 				at := time.Unix(1, 0)
 				for i := range ops {
 					at = at.Add(time.Duration(1+random.Intn(700)) * time.Millisecond)
-					action := random.Intn(12)
+					action := random.Intn(13)
 					if random.Intn(3) == 0 {
 						action = 0
 					}

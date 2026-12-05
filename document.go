@@ -124,29 +124,37 @@ func (d *Document) SaveAs(path string) error {
 	if err != nil {
 		return err
 	}
-	// Keep symbolic links intact and stage writes beside the actual file.
-	target, err := scriptSavePath(path)
-	if err != nil {
-		return err
-	}
-	info, err := os.Stat(target)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	mode := os.FileMode(0o600)
-	if info != nil {
-		if !info.Mode().IsRegular() {
-			return ErrNotText
-		}
-		mode = info.Mode().Perm()
-	}
-	raw := d.Editor.Text
-	disk, err := writeScript(target, raw, mode)
+	disk, err := saveTextFile(path, d.Editor.Text)
 	if err != nil {
 		return err
 	}
 	d.Path, d.disk, d.Missing = path, disk, false
 	return nil
+}
+
+func WriteTranslationTable(path, csv string) error {
+	_, err := saveTextFile(path, csv)
+	return err
+}
+
+func saveTextFile(path, text string) (diskVersion, error) {
+	// Keep symbolic links intact and stage writes beside the actual file.
+	target, err := scriptSavePath(path)
+	if err != nil {
+		return diskVersion{}, err
+	}
+	info, err := os.Stat(target)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return diskVersion{}, err
+	}
+	mode := os.FileMode(0o600)
+	if info != nil {
+		if !info.Mode().IsRegular() {
+			return diskVersion{}, ErrNotText
+		}
+		mode = info.Mode().Perm()
+	}
+	return writeScript(target, text, mode)
 }
 
 func scriptSavePath(path string) (string, error) {

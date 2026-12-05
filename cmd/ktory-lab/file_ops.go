@@ -52,6 +52,7 @@ type fileNotice struct {
 	Dismissible bool
 	conflict    bool
 	missing     bool
+	exportError bool
 }
 
 type fileNoticeAction struct {
@@ -62,6 +63,7 @@ type fileNoticeAction struct {
 type fileToast struct {
 	Text string
 	At   time.Time
+	Hold time.Duration
 }
 
 func (a *lab) fileName() string {
@@ -358,12 +360,29 @@ func (a *lab) writeFile(path string, retry func()) bool {
 }
 
 func (a *lab) showSaveError(err error, retry func()) {
+	a.showFileSaveError(err, retry, a.saveAs)
+}
+
+func (a *lab) showFileSaveError(err error, retry, chooseAgain func()) {
 	a.files.notice = &fileNotice{Text: saveErrorMessage(err), Error: true, Dismissible: true,
-		Actions: []fileNoticeAction{{"重试", retry}, {"另存为…", a.saveAs}}}
+		Actions: []fileNoticeAction{{"重试", retry}, {"另存为…", chooseAgain}}}
 	a.ui.Invalidate()
 }
 
 func (a *lab) chooseFile(save bool, done func(string, error)) {
+	filters := []mygo.FileFilter{
+		{Name: "Ktory 剧本 (*.ktr)", Extensions: []string{"ktr"}},
+		{Name: "所有文件", Extensions: []string{"*"}},
+	}
+	if save {
+		a.pickFile("另存为", a.fileName(), filters, done)
+	} else {
+		a.pickFile("打开剧本", "", filters, done)
+	}
+}
+
+// An empty suggested name selects an open dialog.
+func (a *lab) pickFile(title, fileName string, filters []mygo.FileFilter, done func(string, error)) {
 	dialogs := a.files.dialogs
 	if dialogs == nil {
 		if a.window == nil {
@@ -379,18 +398,14 @@ func (a *lab) chooseFile(save bool, done func(string, error)) {
 	if dir == "" {
 		dir, _ = mygo.App.Path(mygo.PathDocuments)
 	}
-	filters := []mygo.FileFilter{
-		{Name: "Ktory 剧本 (*.ktr)", Extensions: []string{"ktr"}},
-		{Name: "所有文件", Extensions: []string{"*"}},
-	}
-	parent, fileName := a.window, a.fileName()
+	parent := a.window
 	a.files.selecting = true
 	choose := func() (string, error) {
-		if save {
-			return dialogs.Save(mygo.SaveDialogOptions{Parent: parent, Title: "另存为", Filters: filters,
+		if fileName != "" {
+			return dialogs.Save(mygo.SaveDialogOptions{Parent: parent, Title: title, Filters: filters,
 				DefaultPath: filepath.Join(dir, fileName), CreateDirectories: true})
 		}
-		paths, err := dialogs.Open(mygo.OpenDialogOptions{Parent: parent, Title: "打开剧本", Filters: filters, DefaultPath: dir})
+		paths, err := dialogs.Open(mygo.OpenDialogOptions{Parent: parent, Title: title, Filters: filters, DefaultPath: dir})
 		if len(paths) == 0 {
 			return "", err
 		}
@@ -522,7 +537,11 @@ func (a *lab) fileNow() time.Time {
 }
 
 func (a *lab) showFileToast(message string) {
-	a.files.toast = fileToast{Text: message, At: a.fileNow()}
+	a.showFileToastFor(message, 2500*time.Millisecond)
+}
+
+func (a *lab) showFileToastFor(message string, hold time.Duration) {
+	a.files.toast = fileToast{Text: message, At: a.fileNow(), Hold: hold}
 	a.ui.Invalidate()
 }
 
