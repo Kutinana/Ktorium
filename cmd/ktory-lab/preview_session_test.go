@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -130,19 +131,51 @@ func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
 	}
 }
 
-func TestTranslationPreviewUsesTemporaryLocalesAndSpeakerKeepsTarget(t *testing.T) {
-	const source = "@speaker yue: zh=月岛 | ja=月島\n: Alpha\n  @ja: 一\n: Beta"
+func TestPreviewLanguageControlsUseCoreLanguageList(t *testing.T) {
+	a, tt := openTestLab(t, "@defaultLang: zh\n: 正文\n  @ja: 本文", 1200)
+	client := &coreClient{wake: make(chan struct{}, 1)}
+	a.previewSession = previewSession{client: client, started: true}
+	tt.Frame()
+	if len(a.preview.languages) != 0 {
+		t.Fatal("language controls used the editor's local list before Core responded")
+	}
+	a.preview.apply(coreReply{OK: true, CurrentIndex: -1, Locale: "zh", Languages: []string{"zh", "ja", "en", "es"}})
+	tt.Frame()
+	a.applyPreviewAction(previewAction{locale: "fr"}, tt.Now())
+	var locales []string
+	for _, entry := range a.preview.localeEntries(previewMainMenu) {
+		locales = append(locales, entry.locale)
+	}
+	if !slices.Equal(locales, []string{"zh", "ja", "en", "es"}) {
+		t.Fatalf("language controls did not use Core's list: %v", locales)
+	}
+}
+
+func TestTranslationPreviewDefaultOriginalLeavesComparisonToCore(t *testing.T) {
+	const source = "@defaultLang: ja\n: 根\n  @en: Root\n=== Lyrics ===\n  @defaultLang: en\n  @primaryLang: en\n  : Lyrics"
 	a, tt := openTestLab(t, source, 1200)
 	client := &coreClient{wake: make(chan struct{}, 1)}
 	a.previewSession = previewSession{client: client, started: true}
-	place(t, a, tt, 3, ktory.BodyField, 0)
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.Key3)
+	if got := client.latest(); got == nil || !sameOptionalString(got.Locale, new("en")) || got.SecondaryLocale != nil {
+		t.Fatalf("default 原文 to English changed Core's comparison rules: %+v", got)
+	}
+}
+
+func TestTranslationPreviewUsesTemporaryLocalesAndSpeakerKeepsTarget(t *testing.T) {
+	const source = "@speaker yue: zh=月岛 | ja=月島\n: Alpha\n: Beta"
+	a, tt := openTestLab(t, source, 1200)
+	client := &coreClient{wake: make(chan struct{}, 1)}
+	a.previewSession = previewSession{client: client, started: true}
+	place(t, a, tt, 2, ktory.BodyField, 0)
 	a.applyPreviewAction(previewAction{locale: "ja"}, tt.Now())
 	a.applyPreviewAction(previewAction{changeSecondary: true, secondaryLocale: "zh"}, tt.Now())
 	a.doc.Editor.SetTranslationLanguages("zh", "en")
 	tt.Key(ui.Ctrl, ui.Key3)
-	place(t, a, tt, 3, ktory.TranslationField, 0)
+	place(t, a, tt, 2, ktory.TranslationField, 0)
 	first := client.latest()
-	if first == nil || first.TargetLine != 4 || !sameOptionalString(first.Locale, new("en")) ||
+	if first == nil || first.TargetLine != 3 || !sameOptionalString(first.Locale, new("en")) ||
 		!sameOptionalString(first.SecondaryLocale, new("zh")) {
 		t.Fatalf("translation did not adopt editor language pair: %+v", first)
 	}
@@ -153,13 +186,13 @@ func TestTranslationPreviewUsesTemporaryLocalesAndSpeakerKeepsTarget(t *testing.
 	tt.Type("Moon")
 	tt.Advance(previewEditDelay)
 	tt.Frame()
-	if got := client.latest(); got == nil || got.TargetLine != 5 || got.Text != "@defaultLang: zh\n@speaker yue: zh=月岛 | ja=月島 | en=Moon\n: Alpha\n  @ja: 一\n: Beta" {
+	if got := client.latest(); got == nil || got.TargetLine != 4 || got.Text != "@defaultLang: zh\n@speaker yue: zh=月岛 | ja=月島 | en=Moon\n: Alpha\n: Beta" {
 		t.Fatalf("speaker edit failed to follow the same story line after insertion: %+v, editor text %q", got, a.doc.Editor.Text)
 	}
 	a.doc.Editor.SetTranslationLanguages("ja", "en")
 	a.setTranslationPreview(true, "ja", "en", tt.Now())
 	tt.Frame()
-	if got := client.latest(); got == nil || got.TargetLine != 5 || !sameOptionalString(got.Locale, new("en")) || !sameOptionalString(got.SecondaryLocale, new("ja")) {
+	if got := client.latest(); got == nil || got.TargetLine != 4 || !sameOptionalString(got.Locale, new("en")) || !sameOptionalString(got.SecondaryLocale, new("ja")) {
 		t.Fatalf("new translation pair changed the target or did not reach preview: %+v", got)
 	}
 	a.applyPreviewAction(previewAction{locale: "fr"}, tt.Now())

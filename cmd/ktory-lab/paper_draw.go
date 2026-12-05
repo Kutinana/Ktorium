@@ -375,6 +375,7 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 				p.drawTranslationPlaceholder(out, text, x, y, alpha)
 			}
 		}
+		p.drawTranslationSourceBadge(out, r.sourceBadge, x, y, alpha)
 		for _, chip := range r.chips {
 			box := offsetRect(chip.box, x, y)
 			out.Fill(box, chip.ink.fill.Alpha(alpha), p.s(5))

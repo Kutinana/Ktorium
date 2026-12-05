@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
 )
 
 func previewTester(pane *previewPane) *ui.Tester {
@@ -311,12 +313,12 @@ func TestPreviewFallbackBadgeFollowsLastLineAndScalesWithContent(t *testing.T) {
 	var pane previewPane
 	tt := previewTester(&pane)
 	reply := coreReply{OK: true, CurrentIndex: 1, Locale: "en", Languages: []string{"zh", "ja", "en"}, Items: []coreItem{
-		{Kind: "line", Text: "你怎么知道？海上什么都看不见。", ActualLocale: "zh", SecondaryText: new("どうして？")},
+		{Kind: "line", Text: "你怎么知道？海上什么都看不见。", ActualLocale: "zh", RequestedLocale: "en", SecondaryText: new("どうして？")},
 		{Kind: "choice", Options: []coreOption{
-			{Text: "Please let him in", ActualLocale: "en"},
-			{Text: "说不用了", ActualLocale: "zh"},
+			{Text: "Please let him in", ActualLocale: "en", RequestedLocale: "en"},
+			{Text: "说不用了", ActualLocale: "zh", RequestedLocale: "en"},
 		}},
-		{Kind: "line", Text: "Current host has no locale information"},
+		{Kind: "line", Text: "Current host has no requested locale", ActualLocale: "zh"},
 	}}
 	pane.apply(reply)
 	tt.Frame()
@@ -336,11 +338,86 @@ func TestPreviewFallbackBadgeFollowsLastLineAndScalesWithContent(t *testing.T) {
 	if first.height <= originalHeight || first.badge.bounds.H <= originalBadge || pane.toolbar.track != originalTrack {
 		t.Fatal("preview zoom did not scale content without scaling the controls")
 	}
-	reply.Items[0].ActualLocale = "en"
+	reply.Items[0].RequestedLocale = "zh"
 	pane.apply(reply)
 	tt.Frame()
 	if pane.rows[0] == first || pane.rows[0].badge.label.layout != nil {
-		t.Fatal("a reply changing only the actual locale failed to remove the badge")
+		t.Fatal("a reply changing only the line's requested locale failed to remove the badge")
+	}
+	first = pane.rows[0]
+	reply.Items[1].Options = append([]coreOption(nil), reply.Items[1].Options...)
+	reply.Items[1].Options[1].RequestedLocale = "zh"
+	pane.apply(reply)
+	tt.Frame()
+	if pane.rows[0] != first || pane.rows[1] == choice || pane.rows[1].options[1].badge.label.layout != nil {
+		t.Fatal("a reply changing only the option's requested locale failed to update only the choice")
+	}
+}
+
+func TestPreviewFixedPrimaryUsesCoreComparisonEvenWhenGlobalComparisonIsOff(t *testing.T) {
+	var pane previewPane
+	tt := previewTester(&pane)
+	for _, step := range []struct {
+		locale, secondary string
+	}{
+		{"zh", `"你要去斯卡伯勒集市吗？"`},
+		{"en", "null"},
+	} {
+		t.Run(step.locale, func(t *testing.T) {
+			wire := `{"ok":true,"currentIndex":0,"locale":"` + step.locale + `","secondaryLocale":null,
+				"languages":["ja","en","zh"],"items":[{"kind":"line","lineNumber":95,
+				"text":"Are you going to Scarborough Fair?","actualLocale":"en","requestedLocale":"en",
+				"secondaryText":` + step.secondary + `}]}`
+			var reply coreReply
+			if err := json.Unmarshal([]byte(wire), &reply); err != nil {
+				t.Fatal(err)
+			}
+			pane.follow(coreRequest{EntryBlock: new("ScarboroughLyrics"), TargetLine: 95, Locale: new(step.locale)})
+			pane.apply(reply)
+			tt.Frame()
+			row := pane.rows[0]
+			if row.item.Text != "Are you going to Scarborough Fair?" || row.line.layout == nil || row.badge.label.layout != nil {
+				t.Fatalf("fixed English primary line did not render as translated: %+v", row)
+			}
+			if pane.activeSecondaryLocale() != "" {
+				t.Fatal("the per-item comparison altered the reader's global controls")
+			}
+			if step.locale == "zh" {
+				if got := row.item.SecondaryText; got == nil || *got != "你要去斯卡伯勒集市吗？" ||
+					row.secondary.layout == nil || row.secondary.box.Y != row.line.box.Y+row.line.box.H {
+					t.Fatalf("Core's Chinese comparison was not directly under the English line: %+v", row)
+				}
+			} else if row.secondary.layout != nil || row.height != row.line.box.H {
+				t.Fatal("an English-only Core reply rendered a comparison")
+			}
+		})
+	}
+}
+
+func TestPreviewMisplacedParagraphLanguageShowsCoreLineInBottomErrorBar(t *testing.T) {
+	var pane previewPane
+	tt := previewTester(&pane)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	client, _ := testCoreClient(t, "paragraph-error")
+	for _, source := range []string{
+		"@defaultLang: zh\n=== Lyrics ===\n  : 歌词",
+		misplacedParagraphLanguage,
+	} {
+		editor := ktory.NewEditor(source)
+		moveCoreCursor(t, editor, 3, ktory.BodyField)
+		request := coreRequestAt(editor)
+		pane.follow(request)
+		if !client.submit(request) {
+			t.Fatal("preview did not send the edited document to Core")
+		}
+		pane.apply(waitCoreReply(t, client))
+		tt.Frame()
+	}
+	errorBar := &pane.errorBar
+	bar := errorBar.rect(pane.width, pane.height)
+	if !errorBar.active || errorBar.issue.Line != 4 || errorBar.fullMessage() != "第 4 行，第 3 列：语言声明只能放在段落开头" ||
+		errorBar.summary.layout == nil || bar.Y+bar.H != pane.height || pane.historyBottom != bar.Y || len(pane.rows) != 1 {
+		t.Fatalf("preview did not preserve history and show the Core diagnostic at the bottom: %+v", errorBar)
 	}
 }
 

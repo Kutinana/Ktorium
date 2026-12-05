@@ -271,7 +271,7 @@ func (e *Editor) validOptionPairEdit(block Block, source Cell, value string, out
 	if probe.Kind == Option {
 		labels, _ := inlineOptionLabels(raw, probe)
 		for _, label := range labels {
-			if start == label.start && end == label.end && strings.EqualFold(label.language, e.Script.Language) {
+			if start == label.start && end == label.end && strings.EqualFold(label.language, line.OriginalLocale) {
 				return true
 			}
 		}

@@ -67,11 +67,11 @@ type Editor struct {
 	pairComposing            bool
 	pairJumps, pairDeletions uint64
 
-	translationFrom, translationTo               string
-	translationDefaultFrom, translationDefaultTo string
-	translationSlots                             map[int]translationSlot
-	translationEmpty                             int
-	translationSpaces                            string
+	translationFrom, translationTo string
+	translationDefaultTo           string
+	translationSlots               map[int]translationSlot
+	translationEmpty               int
+	translationSpaces              string
 
 	flow         *flowInput
 	flowRejected uint64
@@ -312,7 +312,7 @@ func (e *Editor) SetMode(mode Mode) {
 	oldMode := e.Mode
 	if oldMode == TranslationMode {
 		e.finishTranslation()
-		e.translationDefaultFrom, e.translationDefaultTo = "", ""
+		e.translationDefaultTo = ""
 	}
 	oldBlock, _ := e.block(e.Cursor.Block)
 	oldField := e.Cursor.Field
@@ -321,7 +321,7 @@ func (e *Editor) SetMode(mode Mode) {
 	e.finishPerformanceRaw()
 	e.Mode = mode
 	if mode == TranslationMode {
-		e.translationDefaultFrom, e.translationDefaultTo = e.TranslationLanguages()
+		_, e.translationDefaultTo = e.TranslationLanguages()
 	}
 	e.draft, e.emptyBeat = nil, 0
 	e.typing, e.SpeakerTyping = typingRun{}, false
@@ -1116,7 +1116,7 @@ func sourcePaste(text string) bool {
 	}
 	line := classifyLine(text, 0, len(text), len(text))
 	switch line.Kind {
-	case Header, SpeakerDeclaration, Translation, Command, Option, OptionTranslation, Jump, Call, Return, EndJump, Break, Section:
+	case Header, LanguageDeclaration, SpeakerDeclaration, Translation, Command, Option, OptionTranslation, Jump, Call, Return, EndJump, Break, Section:
 		return true
 	case Attachment:
 		return len(line.Tags) > 0

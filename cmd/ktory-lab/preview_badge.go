@@ -1,6 +1,10 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
 
 type previewBadge struct {
 	label  previewText
@@ -9,7 +13,7 @@ type previewBadge struct {
 }
 
 func untranslatedLocale(actual, requested string) bool {
-	return actual != "" && actual != requested
+	return requested != "" && !strings.EqualFold(actual, requested)
 }
 
 func untranslatedColor(dark bool) ui.Color {

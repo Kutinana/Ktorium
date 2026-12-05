@@ -79,8 +79,9 @@ func (p palette) choiceFill() ui.Color {
 
 func scriptFont(language string) ui.Font {
 	family := "Noto Serif SC, Source Han Serif SC, Source Han Serif, Yu Mincho, SimSun, Songti SC, serif"
-	if strings.HasPrefix(strings.ToLower(language), "ja") {
-		family = "Noto Serif JP, Source Han Serif JP, Source Han Serif, Yu Mincho, SimSun, serif"
+	base, _, _ := strings.Cut(language, "-")
+	if strings.EqualFold(base, "ja") {
+		family = "Noto Serif JP, Source Han Serif, Yu Mincho, SimSun, serif"
 	}
 	return ui.Font{Family: family, Lang: language, Size: paperFontSize, Weight: 400, LineHeight: beatLine / paperFontSize}
 }
@@ -139,6 +140,7 @@ type paperRowLayout struct {
 	rule, section, stop       bool
 	raw                       bool
 	missing                   bool
+	sourceBadge               *paperSourceBadge
 	flow                      paperFlow
 	lineNumber                paperText
 	flowName                  paperFlowName
@@ -328,7 +330,8 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 	}
 	if e.Mode != ktory.Performance {
 		if opt, ok := block.Cell(ktory.OptionField); ok {
-			label := p.text(opt.Text, italic(p.style(p.font, 19, 34, 400)), room, row.body, 0, ui.Start, pal.text, ktory.OptionField)
+			font := italic(p.style(scriptFont(line.OriginalLocale), paperFontSize, beatLine, 400))
+			label := p.text(opt.Text, font, room, row.body, 0, ui.Start, pal.text, ktory.OptionField)
 			row.texts, row.height = []paperText{label}, max(p.s(beatLine), label.height)
 			return row
 		}
@@ -336,10 +339,24 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		switch block.Kind {
 		case ktory.Section:
 			font := p.style(p.font, 14, 25, 500)
-			name := p.ellipsize(lineSlice(e, line.BodyStart, line.BodyEnd), font, max(1, width-p.s(88)))
+			available := max(1, width-p.s(88))
+			var suffix paperText
+			if e.Mode == ktory.Writing && !strings.EqualFold(line.OriginalLocale, e.Script.Language) {
+				language := " · " + previewLanguageName(line.OriginalLocale)
+				suffix = p.text(language, p.style(p.font, 12, 25, 400), 0, 0, p.s(28), ui.Start, pal.speaker.Alpha(.60), ktory.StopField)
+				available = max(1, available-suffix.width)
+			}
+			name := p.ellipsize(lineSlice(e, line.BodyStart, line.BodyEnd), font, available)
 			label := p.text(name, font, 0, 0, p.s(28), ui.Start, pal.muted, ktory.StopField)
-			label.x = p.left + (width-label.width)/2
+			label.x = p.left + (width-label.width-suffix.width)/2
 			row.texts, row.height, row.section = []paperText{label}, p.s(28+25+14), true
+			if suffix.value != "" {
+				suffix.x = label.x + label.width
+				if len(label.lines) != 0 && len(suffix.lines) != 0 {
+					suffix.y += label.lines[0].Baseline - suffix.lines[0].Baseline
+				}
+				row.texts = append(row.texts, suffix)
+			}
 			row.x = p.left
 		case ktory.Command:
 			names := make([]string, 0, len(line.Tags))
@@ -376,16 +393,14 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 			}
 		case ktory.Option:
 			p.addMarker(&row, lineSlice(e, line.ContentStart, line.ContentStart+1), beatLine)
-			value := ""
-			if block.OptionLine >= 0 {
-				textLine := e.Script.Lines[block.OptionLine]
-				value = lineSlice(e, textLine.BodyStart, textLine.BodyEnd)
-			}
-			font := italic(p.style(p.font, paperFontSize, beatLine, 400))
+			value, start, end := e.OriginalOption(block)
+			font := italic(p.style(scriptFont(line.OriginalLocale), paperFontSize, beatLine, 400))
 			label := p.text(value, font, room, row.body, 0, ui.Start, pal.text, ktory.RawField)
-			label.origin = line.BodyStart - cell.Start
 			label.atomic = block.OptionLine != block.LineIndex
-			label.sourceLen = line.BodyEnd - line.BodyStart
+			if label.atomic {
+				start, end = line.BodyStart, line.BodyEnd
+			}
+			label.origin, label.sourceLen = start-cell.Start, end-start
 			row.height = max(p.s(beatLine), label.height)
 			if len(line.Tags) > 0 {
 				p.addChips(&row, e, line.Tags, &label, cell.Start, ktory.RawField)
@@ -413,7 +428,7 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 	}
 
 	font, color := p.style(p.font, 15, 27, 400), pal.text
-	if block.Kind == ktory.Header || block.Kind == ktory.SpeakerDeclaration {
+	if block.Kind == ktory.Header || block.Kind == ktory.LanguageDeclaration || block.Kind == ktory.SpeakerDeclaration {
 		font, color = p.style(p.font, 13, 23, 400), pal.muted
 	}
 	if block.Kind == ktory.Blank {
@@ -438,10 +453,11 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 	speaker, _ := block.Cell(ktory.SpeakerField)
 	body, _ := block.Cell(ktory.BodyField)
 	typing := e.SpeakerTyping && e.Cursor.Block == block.ID && e.Cursor.Field == ktory.SpeakerField
-	font, lineHeight := p.style(p.font, paperFontSize, beatLine, 400), p.s(beatLine)
+	baseFont := scriptFont(block.Line.OriginalLocale)
+	font, lineHeight := p.style(baseFont, paperFontSize, beatLine, 400), p.s(beatLine)
 	row.spacing = p.s(beatSpacing)
 	if block.Depth > 0 {
-		font, lineHeight = p.style(p.font, branchSize, branchLine, 400), p.s(branchLine)
+		font, lineHeight = p.style(baseFont, branchSize, branchLine, 400), p.s(branchLine)
 		row.spacing = p.s(branchSpacing)
 	}
 	name := p.text(speaker.Text, styled(font, font.Size, lineHeight, 600), p.width*.22, row.x, 0, ui.End,

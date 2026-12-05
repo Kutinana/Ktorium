@@ -113,7 +113,7 @@ func TestTranslationLanguageBarAndSpeakerCardLayout(t *testing.T) {
 	tt.Key(ui.Ctrl, ui.Key3)
 
 	var right, top float32
-	for i, value := range []string{"从", "中文", "译成", "日本語"} {
+	for i, value := range []string{"从", "原文", "译成", "日本語"} {
 		box, ok := tt.Find(value)
 		if !ok || box.H != 28 {
 			t.Fatalf("language control %q = %+v, found %t", value, box, ok)
@@ -125,6 +125,11 @@ func TestTranslationLanguageBarAndSpeakerCardLayout(t *testing.T) {
 		}
 		right = box.X + box.W
 	}
+	if err := tt.Click("原文"); err != nil || len(a.menu.entries) == 0 ||
+		a.menu.entries[0].label != "原文" || !a.menu.entries[0].checked {
+		t.Fatalf("source menu did not offer Original first and selected: %v", err)
+	}
+	tt.Key(0, ui.KeyEscape)
 	if err := tt.Click("日本語"); err != nil || !a.menu.open || a.menu.id != "translate-to" {
 		t.Fatalf("target language dropdown did not open: %v", err)
 	}
@@ -148,6 +153,47 @@ func TestTranslationLanguageBarAndSpeakerCardLayout(t *testing.T) {
 	}
 	if len(row.texts) != 3 || row.height != 38 {
 		t.Fatalf("speaker card row has %d columns and height %.1f", len(row.texts), row.height)
+	}
+}
+
+func TestTranslationParagraphHintsBadgesAndNavigation(t *testing.T) {
+	const source = "@defaultLang: ja\n: 日本語\n=== Lyrics ===\n  @defaultLang: EN\n  : English lyrics\n: 終わり\n  @zh: 结尾"
+	a, tt := openTestLab(t, source, 1120)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.Key3)
+	if err := tt.Click("原文"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("中文"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEscape)
+	first, lyrics, last := a.doc.Editor.SourceLineID(1), a.doc.Editor.SourceLineID(4), a.doc.Editor.SourceLineID(5)
+	for id, name := range map[int]string{first: "日本語", lyrics: "English"} {
+		row := a.paper.byID[id]
+		badge := row.sourceBadge
+		original := row.texts[0]
+		line := original.lines[len(original.lines)-1].Rect
+		if badge == nil || badge.label.value != name || badge.label.font.Size != 11 ||
+			badge.label.color != a.paper.palette.speaker.Alpha(.60) ||
+			abs(badge.bounds.X-original.x-line.X-line.W-6) > .01 ||
+			abs(badge.bounds.W-badge.label.width-10) > .01 {
+			t.Fatalf("fallback badge for %q = %+v", name, badge)
+		}
+	}
+	row := a.paper.byID[lyrics]
+	if len(row.texts) != 2 || row.texts[1].value != "原文就是 English" ||
+		row.texts[1].font.Size != 12 || row.texts[1].color != a.paper.palette.speaker.Alpha(.60) ||
+		row.missing || row.untranslated.Value != 0 {
+		t.Fatalf("English lyrics exposed translation controls: %+v", row)
+	}
+	place(t, a, tt, 1, ktory.TranslationField, 0)
+	tt.Key(0, ui.KeyF8)
+	if got := a.doc.Editor.Cursor; got.Block != last || got.Field != ktory.TranslationField {
+		t.Fatalf("F8 selected %v instead of skipping the original-English lyrics", got)
+	}
+	if _, ok := tt.Find("已译 0 / 2"); !ok {
+		t.Fatal("translation count included the original-English lyrics")
 	}
 }
 

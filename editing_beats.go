@@ -229,8 +229,23 @@ func (e *Editor) draftAfterStop(block Block, before bool) {
 	indent := e.lineIndent(index)
 	if block.Kind == Section {
 		indent = e.sectionBodyIndent(index)
+		at = e.sectionDraftLine(index)
 	}
 	e.makeDraft(at, indent, block.Depth, e.structure.optionAt[index])
+}
+
+// Insert editable content after the entire section language preamble.
+func (e *Editor) sectionDraftLine(index int) int {
+	at := index + 1
+	for i := at; i < e.structure.sectionEnd[index]; i++ {
+		line := e.Script.Lines[i]
+		if line.Kind == LanguageDeclaration {
+			at = i + 1
+		} else if !skippedSectionLine(line, e.Text[line.ContentStart:line.End]) {
+			break
+		}
+	}
+	return at
 }
 
 func (e *Editor) sectionBodyIndent(index int) string {

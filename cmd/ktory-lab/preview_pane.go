@@ -237,15 +237,19 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 			}
 			label := &row.options[i]
 			optionFont := font
-			untranslated := untranslatedLocale(option.ActualLocale, p.locale)
-			if untranslated {
+			untranslated := untranslatedLocale(option.ActualLocale, option.RequestedLocale)
+			if option.ActualLocale != "" {
 				optionFont = scriptFont(option.ActualLocale)
 			}
 			label.previewText, label.badge = previewTextWithBadge(option.Text, italic(styled(optionFont, 15*zoom, 24*zoom, 400)),
 				width, 28*zoom, y, zoom, untranslated)
 			y += label.box.H
 			if option.SecondaryText != nil {
-				label.secondary = newPreviewText(*option.SecondaryText, secondaryFont, width, 28*zoom, y)
+				font := secondaryFont
+				if option.SecondaryLocale != "" {
+					font = italic(styled(scriptFont(option.SecondaryLocale), 13*zoom, 13*1.7*zoom, 400))
+				}
+				label.secondary = newPreviewText(*option.SecondaryText, font, width, 28*zoom, y)
 				y += label.secondary.box.H
 			}
 		}
@@ -257,14 +261,17 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 		row.name = newPreviewText(*row.item.SpeakerName, styled(font, 13*zoom, 18*zoom, 500), p.columnWidth, 0, 0)
 		y = row.name.box.H
 	}
-	untranslated := untranslatedLocale(row.item.ActualLocale, p.locale)
-	if untranslated {
+	untranslated := untranslatedLocale(row.item.ActualLocale, row.item.RequestedLocale)
+	if row.item.ActualLocale != "" {
 		font = scriptFont(row.item.ActualLocale)
 	}
 	row.line, row.badge = previewTextWithBadge(row.item.Text, styled(font, 17*zoom, 17*1.8*zoom, 400),
 		p.columnWidth, 0, y, zoom, untranslated)
 	row.height = y + row.line.box.H
 	if row.item.SecondaryText != nil {
+		if row.item.SecondaryLocale != "" {
+			secondaryFont = scriptFont(row.item.SecondaryLocale)
+		}
 		row.secondary = newPreviewText(*row.item.SecondaryText, styled(secondaryFont, 14*zoom, 14*1.7*zoom, 400), p.columnWidth, 0, row.height)
 		row.height += row.secondary.box.H
 	}

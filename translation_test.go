@@ -41,7 +41,7 @@ func TestTranslationDefaultsAndCounts(t *testing.T) {
 	source, _ := sampleScript(t, "lab")
 	editor := translationEditor(source, "", "")
 	from, to := editor.TranslationLanguages()
-	if from != "zh" || to != "ja" || !slices.Equal(editor.Script.Languages, []string{"zh", "ja", "en"}) {
+	if from != "" || to != "ja" || !slices.Equal(editor.Script.Languages, []string{"zh", "ja", "en"}) {
 		t.Fatalf("language pair %s → %s, languages %v", from, to, editor.Script.Languages)
 	}
 	if translated, total := editor.TranslationProgress(); translated != 17 || total != 17 {
@@ -68,6 +68,209 @@ func TestTranslationDefaultsAndCounts(t *testing.T) {
 	editor.SetTranslationLanguages("zh", "fr")
 	if translated, total := editor.TranslationProgress(); translated != 0 || total != 1 {
 		t.Fatalf("new-language progress = %d / %d", translated, total)
+	}
+}
+
+func TestTranslationUsesScarboroughParagraphLanguages(t *testing.T) {
+	const lyrics = "Are you going to Scarborough Fair?"
+	const dialogue = "「いつまでも一緒にいるよ」と誓った"
+	source := loadSample(t, "scarborough")
+	editor := translationEditor(source, "", "")
+	if from, to := editor.TranslationLanguages(); from != "" || to != "zh" {
+		t.Fatalf("default source and target = %q, %q", from, to)
+	}
+	editor.SetTranslationLanguages("", "en")
+	if translated, total := editor.TranslationProgress(); translated != 20 || total != 20 {
+		t.Fatalf("English progress without the lyrics = %d / %d", translated, total)
+	}
+	lyricCount := 0
+	for _, block := range editor.Blocks {
+		if !block.Line.IsBeat() || block.Line.Section != "ScarboroughLyrics" {
+			continue
+		}
+		lyricCount++
+		if _, editable := block.Cell(TranslationField); editable || block.Untranslated ||
+			!block.TargetIsOriginal || block.SourceLocale != "en" {
+			t.Fatalf("English lyric has a translation to English: %+v", block)
+		}
+	}
+	if lyricCount != 13 || editor.NextUntranslated(false) {
+		t.Fatalf("counted %d lyric rows or found a missing English translation", lyricCount)
+	}
+	if row := translationRow(t, editor, Dialogue, dialogue); row.SourceLocale != "ja" || row.TargetIsOriginal {
+		t.Fatalf("Japanese dialogue row = %+v", row)
+	}
+	editor.SetTranslationLanguages("", "zh")
+	if translated, total := editor.TranslationProgress(); translated != 33 || total != 33 {
+		t.Fatalf("Chinese progress with the lyrics = %d / %d", translated, total)
+	}
+	row := translationRow(t, editor, Narration, lyrics)
+	if cell, ok := row.Cell(TranslationField); !ok || cell.Text != "你要去斯卡伯勒集市吗？" ||
+		row.Untranslated || row.TargetIsOriginal {
+		t.Fatalf("Chinese lyric translation row = %+v, cell = %+v", row, cell)
+	}
+}
+
+func TestTranslationSkipsTargetOriginalBeats(t *testing.T) {
+	const source = "@defaultLang: zh\n: 第一拍\n=== Lyrics ===\n  @defaultLang: EN\n  : In English\n: 最后一拍"
+	editor := translationEditor(source, "", "en")
+	first := translationRow(t, editor, Narration, "第一拍")
+	last := translationRow(t, editor, Narration, "最后一拍")
+	lyric := translationRow(t, editor, Narration, "In English")
+	for _, nav := range []Key{Enter, Tab} {
+		editor.SetCursor(translationPosition(first), false)
+		key(editor, nav)
+		if editor.Cursor.Block != last.ID || editor.Cursor.Field != TranslationField {
+			t.Fatalf("%d did not skip the English original: %v", nav, editor.Cursor)
+		}
+	}
+	editor.SetCursor(translationPosition(first), false)
+	if !editor.NextUntranslated(false) || editor.Cursor.Block != last.ID ||
+		!editor.NextUntranslated(true) || editor.Cursor.Block != first.ID {
+		t.Fatalf("missing-field navigation did not skip the English original: %v", editor.Cursor)
+	}
+	editor.SetCursor(Position{Block: lyric.ID, Field: TranslationField}, false)
+	editor.Type("English translation", time.Time{})
+	editor.Paste("the same language")
+	wantText(t, editor, source)
+}
+
+func TestTranslationExactSourceOrParagraphFallback(t *testing.T) {
+	const source = "@defaultLang: ja\n: 日本語\n=== Lyrics ===\n  @defaultLang: en\n" +
+		"  : English without Chinese\n  : English with Chinese\n    @zh: 中文"
+	editor := translationEditor(source, "zh", "fr")
+	for _, row := range []struct {
+		text, locale string
+		fallback     bool
+	}{
+		{"日本語", "ja", true},
+		{"English without Chinese", "en", true},
+		{"中文", "zh", false},
+	} {
+		block := translationRow(t, editor, Narration, row.text)
+		if block.SourceLocale != row.locale || block.SourceFallback != row.fallback {
+			t.Fatalf("Chinese source row = %+v, expected %q and fallback %t", block, row.locale, row.fallback)
+		}
+	}
+	editor.SetTranslationLanguages("en", "fr")
+	if block := translationRow(t, editor, Narration, "English with Chinese"); block.SourceFallback {
+		t.Fatalf("English original showed a fallback badge after selecting English: %+v", block)
+	}
+}
+
+func TestTranslationLocalizesPlainOptionWithParagraphLanguage(t *testing.T) {
+	const source = "@defaultLang: ja\n=== Lyrics ===\n  @defaultLang: en\n  #choice\n  * [Keep singing]\n    : In English"
+	editor := translationEditor(source, "ja", "zh")
+	option := translationRow(t, editor, Option, "Keep singing")
+	selectTranslation(t, editor, option)
+	editor.Type("继续唱", time.Time{})
+	want := strings.Replace(source, "* [Keep singing]", "* [@en: \"Keep singing\"]\n    [@zh: \"继续唱\"]", 1)
+	wantText(t, editor, want)
+	editor.SetTranslationLanguages("", "en")
+	option = translationRow(t, editor, Option, "Keep singing")
+	if _, ok := option.Cell(TranslationField); ok || !option.TargetIsOriginal {
+		t.Fatalf("English original option exposed an English translation: %+v", option)
+	}
+}
+
+func TestTranslationEstablishesAnUndeclaredFileLanguageOnlyOnFirstLocalization(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, from, to, original, language, want string
+	}{
+		{"hiragana takes precedence across the file", ": Original\n: 漢字 한글 かな", "", "zh", "Original", "ja",
+			"@defaultLang: ja\n: Original\n  @zh: New\n: 漢字 한글 かな"},
+		{"katakana", ": カナ", "", "zh", "カナ", "ja",
+			"@defaultLang: ja\n: カナ\n  @zh: New"},
+		{"Hangul takes precedence over Han", ": 漢字 한글", "", "en", "漢字 한글", "ko",
+			"@defaultLang: ko\n: 漢字 한글\n  @en: New"},
+		{"Han", ": 原文", "", "en", "原文", "zh",
+			"@defaultLang: zh\n: 原文\n  @en: New"},
+		{"English with non-English metadata", "// あ\n@speaker narrator: ja=ナレーター\n=== かな ===\n  : Original .voice(あ) // 한글\n  .voice(原文)\n  : Next",
+			"", "zh", "Next", "en", "// あ\n@defaultLang: en\n@speaker narrator: ja=ナレーター\n=== かな ===\n  : Original .voice(あ) // 한글\n  .voice(原文)\n  : Next\n    @zh: New"},
+		{"matching target", ": 原文", "", "ZH", "原文", "zh",
+			"@defaultLang: zh\n: 原文"},
+		{"existing localized text", ": 原文\n  @ja: 本文\n: 第二拍", "", "en", "第二拍", "zh",
+			": 原文\n  @ja: 本文\n: 第二拍\n  @en: New"},
+		{"concrete source in an explicit section", ": 文件头后正文\n=== Lyrics ===\n  @defaultLang: en\n  : Lyrics",
+			"ja", "zh", "Lyrics", "ja", "@defaultLang: ja\n: 文件头后正文\n=== Lyrics ===\n  @defaultLang: en\n  : Lyrics\n    @zh: New"},
+		{"placeholder source preference", ": Original", "und", "zh", "Original", "en",
+			"@defaultLang: en\n: Original\n  @zh: New"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			editor := translationEditor(tc.source, tc.from, tc.to)
+			selectTranslation(t, editor, translationRow(t, editor, Narration, tc.original))
+			editor.Type("New", time.Time{})
+			wantText(t, editor, tc.want)
+			if editor.Script.Language != tc.language {
+				t.Fatalf("file language = %q, want %q", editor.Script.Language, tc.language)
+			}
+			if strings.EqualFold(tc.language, tc.to) {
+				row := translationRow(t, editor, Narration, tc.original)
+				if _, ok := row.Cell(TranslationField); ok || !row.TargetIsOriginal || editor.NextUntranslated(false) {
+					t.Fatalf("matching original remained translatable: %+v", row)
+				}
+				if translated, total := editor.TranslationProgress(); translated != 0 || total != 0 {
+					t.Fatalf("matching original counted toward translation progress: %d / %d", translated, total)
+				}
+			}
+			if !editor.Undo() {
+				t.Fatal("first translation did not create an undo step")
+			}
+			wantText(t, editor, tc.source)
+			if !editor.Redo() {
+				t.Fatal("first translation could not be redone")
+			}
+			wantText(t, editor, tc.want)
+		})
+	}
+}
+
+func TestTranslationInfersLanguageFromOriginalTextOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, want string
+	}{
+		{"existing translations", ": Original\n  @ja: '''\n  かな\n  '''\n#choice\n  * [@ja: \"カナ\"] [Continue]\n    [@zh: \"继续\"]\n    : Next", "en"},
+		{"raw text", ": '''\n// かな\n'''\n: Next", "ja"},
+		{"metadata after raw text", ": '''\nOriginal\n''' .voice(あ) // 한글\n: Next", "en"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			editor := NewEditor(tc.source)
+			if got := editor.firstTranslationBaseLanguage(""); got != tc.want {
+				t.Fatalf("inferred %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTranslationInfersFileLanguageForFirstWriteInAnotherLanguageSection(t *testing.T) {
+	const source = ": 中文\n=== Lyrics ===\n  @defaultLang: en\n  : Lyrics"
+	editor := translationEditor(source, "", "zh")
+	selectTranslation(t, editor, translationRow(t, editor, Narration, "Lyrics"))
+	editor.Type("歌词", time.Time{})
+	wantText(t, editor, "@defaultLang: zh\n"+source+"\n    @zh: 歌词")
+	if row := translationRow(t, editor, Narration, "中文"); !row.TargetIsOriginal {
+		t.Fatalf("root original remained translatable: %+v", row)
+	}
+}
+
+func TestTranslationUsesInferredLanguageForFirstPlainOption(t *testing.T) {
+	const source = "#choice\n  * [계속]\n    : Next"
+	for _, to := range []string{"en", "ko"} {
+		t.Run(to, func(t *testing.T) {
+			editor := translationEditor(source, "", to)
+			selectTranslation(t, editor, translationRow(t, editor, Option, "계속"))
+			editor.Paste("Continue")
+			want := "@defaultLang: ko\n" + source
+			if to == "en" {
+				want = strings.Replace(want, "* [계속]", "* [@ko: \"계속\"]\n    [@en: \"Continue\"]", 1)
+			} else {
+				row := translationRow(t, editor, Option, "계속")
+				if _, ok := row.Cell(TranslationField); ok || !row.TargetIsOriginal {
+					t.Fatalf("matching original option remained translatable: %+v", row)
+				}
+			}
+			wantText(t, editor, want)
+		})
 	}
 }
 

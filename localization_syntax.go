@@ -141,10 +141,7 @@ func rawFence(text string, open int) (int, bool) {
 			i++
 			continue
 		}
-		end := i + 1
-		for end < len(text) && text[end] == '\'' {
-			end++
-		}
+		end := singleQuoteRunEnd(text, i, len(text))
 		width := end - i
 		if open != 0 && width == open {
 			open = 0
@@ -156,11 +153,38 @@ func rawFence(text string, open int) (int, bool) {
 	return open, found
 }
 
+func singleQuoteRunEnd(text string, start, end int) int {
+	at := start + 1
+	for at < end && text[at] == '\'' {
+		at++
+	}
+	return at
+}
+
 // Keep source comments outside the text ranges that translation can replace.
 // Core treats a double slash inside a double-quoted value or a URI as text.
 func scriptSyntaxEnd(text string, start, end int) int {
+	comment, _ := scanScriptComment(text, start, end, false, 0)
+	return comment
+}
+
+func scanScriptComment(text string, start, end int, rawText bool, openFence int) (int, int) {
 	quoted := false
-	for i := start; i+1 < end; i++ {
+	for i := start; i < end; i++ {
+		if rawText && text[i] == '\'' {
+			after := singleQuoteRunEnd(text, i, end)
+			width := after - i
+			if openFence > 0 && width == openFence {
+				openFence = 0
+			} else if openFence == 0 && width >= 3 {
+				openFence = width
+			}
+			i = after - 1
+			continue
+		}
+		if openFence > 0 || i+1 == end {
+			continue
+		}
 		switch text[i] {
 		case '\\':
 			i++
@@ -184,8 +208,8 @@ func scriptSyntaxEnd(text string, start, end int) int {
 					continue
 				}
 			}
-			return i
+			return i, openFence
 		}
 	}
-	return end
+	return end, openFence
 }

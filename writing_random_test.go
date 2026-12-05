@@ -31,7 +31,7 @@ func protectedFragmentsExcept(text string, excludeLine int) []protectedFragment 
 	script := Parse(text)
 	defaultOptions := make(map[int]int)
 	for i, line := range script.Lines {
-		if !strings.EqualFold(line.Language, script.Language) {
+		if !strings.EqualFold(line.Language, line.OriginalLocale) {
 			continue
 		}
 		if line.Kind == Option {
@@ -48,7 +48,7 @@ func protectedFragmentsExcept(text string, excludeLine int) []protectedFragment 
 			continue
 		}
 		switch line.Kind {
-		case Header, SpeakerDeclaration, Command, Translation, Attachment, Section, Jump, Call, Return, EndJump, Break, RawContinuation:
+		case Header, LanguageDeclaration, SpeakerDeclaration, Command, Translation, Attachment, Section, Jump, Call, Return, EndJump, Break, RawContinuation:
 			fragments = append(fragments, protectedFragment{line.Kind, text[line.Start:line.End]})
 		case Option, OptionTranslation:
 			owner := line.Owner

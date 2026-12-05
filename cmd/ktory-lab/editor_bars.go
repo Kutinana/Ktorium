@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -208,10 +209,7 @@ func languageBarLabel(c *ui.Context, value string, color ui.Color) {
 }
 
 func (a *lab) translationDropdown(c *ui.Context, target bool, locale string, pal palette) {
-	label, id := previewLanguageName(locale), "translate-from"
-	if label == "" {
-		label = "选择语言"
-	}
+	label, id := translationLanguageName(locale, target), "translate-from"
 	if target {
 		id = "translate-to"
 	}
@@ -233,17 +231,20 @@ func (a *lab) translationMenu(id string, target bool) []menuItem {
 	e := a.doc.Editor
 	from, to := e.TranslationLanguages()
 	items := make([]menuItem, 0, len(e.Script.Languages)+len(commonPreviewLocales)+1)
+	if !target {
+		items = append(items, a.translationMenuItem(id, false, "", from, to))
+	}
 	seen := make(map[string]bool)
 	for _, code := range e.Script.Languages {
-		seen[code] = true
-		if !target || code != from {
+		seen[strings.ToLower(code)] = true
+		if !target || !strings.EqualFold(code, from) {
 			items = append(items, a.translationMenuItem(id, target, code, from, to))
 		}
 	}
 	if target {
 		hasCommon := false
 		for _, code := range commonPreviewLocales {
-			if seen[code] {
+			if seen[strings.ToLower(code)] {
 				continue
 			}
 			if !hasCommon && len(items) > 0 {
@@ -261,9 +262,9 @@ func (a *lab) translationMenuItem(id string, target bool, code, from, to string)
 	if target {
 		current = to
 	}
-	return menuItem{label: previewLanguageName(code), checked: current == code, keepOpen: true, radio: true, action: func() {
+	return menuItem{label: translationLanguageName(code, target), checked: strings.EqualFold(current, code), keepOpen: true, radio: true, action: func() {
 		switch {
-		case target && code == from, !target && code == to:
+		case code != "" && (target && strings.EqualFold(code, from) || !target && strings.EqualFold(code, to)):
 			from, to = to, from
 		case target:
 			to = code
@@ -275,6 +276,16 @@ func (a *lab) translationMenuItem(id string, target bool, code, from, to string)
 		a.setTranslationPreview(true, from, to, a.now)
 		a.refreshDropdown(id, a.translationMenu(id, target))
 	}}
+}
+
+func translationLanguageName(locale string, target bool) string {
+	if locale != "" {
+		return previewLanguageName(locale)
+	}
+	if target {
+		return "选择语言"
+	}
+	return "原文"
 }
 
 func (a *lab) moveUntranslated(backward bool) {

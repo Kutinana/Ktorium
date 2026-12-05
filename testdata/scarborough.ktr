@@ -89,43 +89,45 @@ ktr:世界一　幸せな女の子だ
 #.awaitTrack(name="scarboroughLyrics")
 
 === ScarboroughLyrics ===
+  @defaultLang: en
+  @primaryLang: en
   // 歌词按录音的歌词文件对时，跟随 BGM 播放头出现；间奏前用 duration 让歌词按时消失。
-  : スカボローの市へ行くのですか？ .at(value=14.87, clock="scarborough")
-    @en: Are you going to Scarborough Fair?
+  : Are you going to Scarborough Fair? .at(value=14.87, clock="scarborough")
+    @ja: スカボローの市へ行くのですか？
     @zh: 你要去斯卡伯勒集市吗？
-  : パセリ、セージ、ローズマリー、タイム。 .at(value=22.31, clock="scarborough")
-    @en: Parsley, sage, rosemary and thyme.
+  : Parsley, sage, rosemary and thyme. .at(value=22.31, clock="scarborough")
+    @ja: パセリ、セージ、ローズマリー、タイム。
     @zh: 欧芹、鼠尾草、迷迭香与百里香。
-  : そこに暮らすあの人に、よろしく伝えてください。 .at(value=29.77, clock="scarborough")
-    @en: Remember me to one who lives there.
+  : Remember me to one who lives there. .at(value=29.77, clock="scarborough")
+    @ja: そこに暮らすあの人に、よろしく伝えてください。
     @zh: 请代我问候住在那里的人。
-  : かつて心から愛した人なのです。 .at(value=37.31, clock="scarborough").duration(seconds=7.14)
-    @en: He once was a true love of mine.
+  : He once was a true love of mine. .at(value=37.31, clock="scarborough").duration(seconds=7.14)
+    @ja: かつて心から愛した人なのです。
     @zh: 他曾是我真心爱过的人。
-  : 麻のシャツを作ってと、あの人に伝えて。 .at(value=47.33, clock="scarborough")
-    @en: Tell him to make me a cambric shirt,
+  : Tell him to make me a cambric shirt, .at(value=47.33, clock="scarborough")
+    @ja: 麻のシャツを作ってと、あの人に伝えて。
     @zh: 请他为我缝一件麻布衬衫，
-  : パセリ、セージ、ローズマリー、タイム。 .at(value=54.8, clock="scarborough")
-    @en: Parsley, sage, rosemary and thyme.
+  : Parsley, sage, rosemary and thyme. .at(value=54.8, clock="scarborough")
+    @ja: パセリ、セージ、ローズマリー、タイム。
     @zh: 欧芹、鼠尾草、迷迭香与百里香。
-  : 縫い目も針の跡もないものを。 .at(value=64, clock="scarborough")
-    @en: Without no seams nor needlework.
+  : Without no seams nor needlework. .at(value=64, clock="scarborough")
+    @ja: 縫い目も針の跡もないものを。
     @zh: 不留接缝，也不见针脚。
-  : そうすれば、あの人はわたしの真実の恋人。 .at(value=71.35, clock="scarborough").duration(seconds=7.19)
-    @en: Then he'll be a true love of mine.
+  : Then he'll be a true love of mine. .at(value=71.35, clock="scarborough").duration(seconds=7.19)
+    @ja: そうすれば、あの人はわたしの真実の恋人。
     @zh: 那他就会是我真心所爱的人。
-  : 一エーカーの土地を見つけてと、あの人に伝えて。 .at(value=107.38, clock="scarborough")
-    @en: Tell him to find me an acre of land,
+  : Tell him to find me an acre of land, .at(value=107.38, clock="scarborough")
+    @ja: 一エーカーの土地を見つけてと、あの人に伝えて。
     @zh: 请他为我寻一亩土地，
-  : パセリ、セージ、ローズマリー、タイム。 .at(value=114.85, clock="scarborough")
-    @en: Parsley, sage, rosemary and thyme.
+  : Parsley, sage, rosemary and thyme. .at(value=114.85, clock="scarborough")
+    @ja: パセリ、セージ、ローズマリー、タイム。
     @zh: 欧芹、鼠尾草、迷迭香与百里香。
-  : 潮水と浜辺のあいだに。 .at(value=122.34, clock="scarborough")
-    @en: Between the salt water and the sea strand.
+  : Between the salt water and the sea strand. .at(value=122.34, clock="scarborough")
+    @ja: 潮水と浜辺のあいだに。
     @zh: 就在咸咸的海水与海滩之间。
-  : そうすれば、あの人はわたしの真実の恋人。 .at(value=129.75, clock="scarborough")
-    @en: Then he'll be a true love of mine.
+  : Then he'll be a true love of mine. .at(value=129.75, clock="scarborough")
+    @ja: そうすれば、あの人はわたしの真実の恋人。
     @zh: 那他就会是我真心所爱的人。
-  : スカボローの市へ行くのですか？ .at(value=138.39, clock="scarborough").duration(seconds=13)
-    @en: Are you going to Scarborough Fair?
+  : Are you going to Scarborough Fair? .at(value=138.39, clock="scarborough").duration(seconds=13)
+    @ja: スカボローの市へ行くのですか？
     @zh: 你要去斯卡伯勒集市吗？

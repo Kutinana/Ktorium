@@ -7,6 +7,35 @@ import (
 	"time"
 )
 
+func TestNewBeatAfterSectionLanguageDeclarations(t *testing.T) {
+	const source = "@defaultLang: ja\n=== English ===\n  @defaultLang: en\n\n  // fixed reading language\n  @primaryLang: en\n  : Old beat"
+	for _, mode := range []Mode{Writing, Performance} {
+		e := NewEditor(source)
+		e.SetMode(mode)
+		for _, block := range e.Blocks {
+			if block.Kind == Section {
+				field := StopField
+				if mode == Performance {
+					field = RawField
+				}
+				e.SetCursor(e.atEnd(Position{Block: block.ID, Field: field}), false)
+				break
+			}
+		}
+		key(e, Enter)
+		block, _ := e.CursorBlock()
+		if !block.Draft || block.Line.OriginalLocale != "en" {
+			t.Fatalf("mode %d: draft has no English section language: %+v", mode, block)
+		}
+		e.SetCursor(Position{Block: block.ID, Field: BodyField}, false)
+		e.Type("New beat", time.Time{})
+		if !strings.HasPrefix(e.Text, "@defaultLang: ja\n=== English ===\n  @defaultLang: en\n\n  // fixed reading language\n  @primaryLang: en\n  ") ||
+			e.Script.Lines[6].OriginalLocale != "en" || !e.Script.Lines[6].IsBeat() {
+			t.Fatalf("mode %d: beat was not inserted after the declarations:\n%s", mode, e.Text)
+		}
+	}
+}
+
 func gotoField(t *testing.T, e *Editor, line int, field Field, offset int) {
 	t.Helper()
 	for _, block := range e.Blocks {

@@ -19,7 +19,7 @@ func (e *Editor) continuePerformance(block Block) bool {
 	index := block.LineIndex
 	switch {
 	case line.Kind == Section:
-		draft := e.makeDraft(index+1, e.sectionBodyIndent(index), 0, -1)
+		draft := e.makeDraft(e.sectionDraftLine(index), e.sectionBodyIndent(index), 0, -1)
 		draft.shorthand = true
 	case line.Kind == Option:
 		option := e.structure.options[index]

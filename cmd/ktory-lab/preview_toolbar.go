@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -45,10 +46,10 @@ type previewToolbar struct {
 }
 
 func previewLanguageName(locale string) string {
-	switch locale {
+	switch strings.ToLower(locale) {
 	case "zh":
 		return "中文"
-	case "zh-Hant":
+	case "zh-hant":
 		return "繁體中文"
 	case "ja":
 		return "日本語"
@@ -287,15 +288,8 @@ func (p *previewPane) drawToolbar(out *ui.Painter, viewport ui.Rect) {
 
 func (p *previewPane) localeEntries(kind previewMenu) []previewLocaleEntry {
 	main, secondary := p.activeLocale(), p.activeSecondaryLocale()
-	languages := p.languages
-	if main != "" && !slices.Contains(languages, main) {
-		languages = append(slices.Clone(languages), main)
-	}
-	if secondary != "" && !slices.Contains(languages, secondary) {
-		languages = append(slices.Clone(languages), secondary)
-	}
-	entries := make([]previewLocaleEntry, 0, len(languages))
-	for _, locale := range languages {
+	entries := make([]previewLocaleEntry, 0, len(p.languages))
+	for _, locale := range p.languages {
 		entry := previewLocaleEntry{locale: locale, label: previewLanguageName(locale)}
 		if kind == previewMainMenu {
 			entry.checked = locale == main

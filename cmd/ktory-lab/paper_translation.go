@@ -6,12 +6,12 @@ import (
 )
 
 func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowLayout) paperRowLayout {
-	from, to := e.TranslationLanguages()
+	_, to := e.TranslationLanguages()
 	pal := p.palette
-	originalFont := p.style(scriptFont(from), 15, 25, 400)
+	originalFont := p.style(scriptFont(block.SourceLocale), 15, 25, 400)
 	translatedFont := p.style(scriptFont(to), 19, 34, 400)
 	if block.Depth > 0 && block.Kind != ktory.Option {
-		originalFont = p.style(scriptFont(from), 13, 21, 400)
+		originalFont = p.style(scriptFont(block.SourceLocale), 13, 21, 400)
 		translatedFont = p.style(scriptFont(to), 16, 29, 400)
 	}
 	if block.Kind == ktory.Option {
@@ -48,18 +48,36 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 	}
 	room := max(1, row.right-row.body)
 	if block.Line.IsBeat() && block.SpeakerName != "" {
-		name := p.text(block.SpeakerName, p.style(scriptFont(to), 15, 25, 600), p.width*.22, row.x, 0,
+		nameLocale := to
+		if nameLocale == "" {
+			nameLocale = block.Line.OriginalLocale
+		}
+		name := p.text(block.SpeakerName, p.style(scriptFont(nameLocale), 15, 25, 600), p.width*.22, row.x, 0,
 			ui.End, pal.speaker, ktory.StopField)
 		row.texts = append(row.texts, name)
 		row.height = name.height
 	}
 	original := p.text(block.Original, originalFont, room, row.body, 0, ui.Start, pal.speaker.Alpha(.85), originalField)
+	if block.SourceFallback && block.SourceLocale != "" {
+		original, row.sourceBadge = p.translationSourceBadge(original, previewLanguageName(block.SourceLocale))
+	}
 	row.texts = append(row.texts, original)
 	row.height = max(row.height, original.height)
-	next := original.height + p.s(4)
+	sourceHeight := original.height
+	if badge := row.sourceBadge; badge != nil {
+		sourceHeight = max(sourceHeight, badge.bounds.Y+badge.bounds.H)
+		row.height = max(row.height, sourceHeight)
+	}
+	next := sourceHeight + p.s(4)
 	switch {
 	case to == "":
 		row.stop = true
+	case block.TargetIsOriginal:
+		row.stop = true
+		hint := p.text("原文就是 "+previewLanguageName(block.Line.OriginalLocale), interfaceFont(p.s(12), p.s(21), 400),
+			room, row.body, next, ui.Start, pal.speaker.Alpha(.60), ktory.StopField)
+		row.texts = append(row.texts, hint)
+		row.height = max(row.height, next+hint.height)
 	case block.Multiline:
 		row.stop = true
 		hint := p.text("多行文字请到“演出”里改", interfaceFont(p.s(12), p.s(21), 400), room, row.body, next,
@@ -77,6 +95,45 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 		row.height = max(row.height, next+label.height)
 	}
 	return row
+}
+
+type paperSourceBadge struct {
+	label  paperText
+	bounds ui.Rect
+}
+
+func (p *paper) translationSourceBadge(original paperText, name string) (paperText, *paperSourceBadge) {
+	font := interfaceFont(p.s(11), p.s(15), 400)
+	label := p.text(name, font, 0, 0, 0, ui.Start, p.palette.speaker.Alpha(.60), ktory.StopField)
+	gap, inset := p.s(6), p.s(5)
+	badgeWidth := label.width + 2*inset
+	room := original.room
+	lastLine := func(text paperText) ui.Rect {
+		if len(text.lines) == 0 {
+			return ui.Rect{H: text.height}
+		}
+		return text.lines[len(text.lines)-1].Rect
+	}
+	line := lastLine(original)
+	if line.X+line.W+gap+badgeWidth > room {
+		original.room = max(1, room-gap-badgeWidth)
+		original.shapedText = p.shape(original.value, original.font, original.room, original.align)
+		line = lastLine(original)
+	}
+	x, y := line.X+line.W+gap, line.Y+(line.H-label.height)/2
+	if x+badgeWidth > room {
+		x, y = 0, original.height
+	}
+	bounds := ui.Rect{X: original.x + x, Y: original.y + y, W: badgeWidth, H: label.height}
+	label.x, label.y = bounds.X+inset, bounds.Y
+	return original, &paperSourceBadge{label: label, bounds: bounds}
+}
+
+func (p *paper) drawTranslationSourceBadge(out *ui.Painter, badge *paperSourceBadge, x, y, alpha float32) {
+	if badge != nil {
+		out.Fill(offsetRect(badge.bounds, x, y), p.palette.speaker.Alpha(.08*alpha), p.s(4))
+		p.drawText(out, badge.label, x, y, alpha)
+	}
 }
 
 func (p *paper) prepareTranslationLayouts(layouts []paperRowLayout) {

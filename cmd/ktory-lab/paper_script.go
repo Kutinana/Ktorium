@@ -84,7 +84,7 @@ func scriptSpans(source string, line ktory.Line, pal palette) []ui.Span {
 		spans = appendUntil(line.ContentStart+len(line.Speaker), pal.speaker, spans)
 	case line.Kind == ktory.Translation || line.Kind == ktory.OptionTranslation:
 		spans = appendUntil(line.BodyStart, pal.tags[ktory.Other].text, spans)
-	case line.Kind == ktory.Header || line.Kind == ktory.SpeakerDeclaration:
+	case line.Kind == ktory.Header || line.Kind == ktory.LanguageDeclaration || line.Kind == ktory.SpeakerDeclaration:
 		spans = appendUntil(comment, pal.speaker, spans)
 	}
 	for _, tag := range line.Tags {

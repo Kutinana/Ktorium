@@ -26,18 +26,19 @@ func TestSampleLineKinds(t *testing.T) {
 			speakers: []string{"yue", "shiro", "keeper"},
 			names:    []string{"月岛", "白夜", "守灯人"},
 			positions: map[Kind][]int{
-				Header:             {1, 2},
-				SpeakerDeclaration: {3, 4, 5, 6, 7},
-				Blank:              {8, 15, 47},
-				Command:            {9, 10, 32, 40, 65},
-				Narration:          {12, 34, 56},
-				Translation:        {13, 14, 17, 18, 45, 52, 63},
-				Dialogue:           {16, 20, 44, 51, 62},
-				Attachment:         {30},
-				Option:             {41, 48},
-				OptionTranslation:  {42, 43, 49, 50},
-				Jump:               {46, 53},
-				Section:            {55},
+				Header:              {1},
+				LanguageDeclaration: {2},
+				SpeakerDeclaration:  {3, 4, 5, 6, 7},
+				Blank:               {8, 15, 47},
+				Command:             {9, 10, 32, 40, 65},
+				Narration:           {12, 34, 56},
+				Translation:         {13, 14, 17, 18, 45, 52, 63},
+				Dialogue:            {16, 20, 44, 51, 62},
+				Attachment:          {30},
+				Option:              {41, 48},
+				OptionTranslation:   {42, 43, 49, 50},
+				Jump:                {46, 53},
+				Section:             {55},
 			},
 		},
 		{
@@ -46,14 +47,15 @@ func TestSampleLineKinds(t *testing.T) {
 			speakers: []string{"ktr", "wil"},
 			names:    []string{"クトリ", "ヴィレム"},
 			positions: map[Kind][]int{
-				Header:             {1, 2, 8, 9, 88, 92},
-				SpeakerDeclaration: {3, 4, 5, 6},
-				Blank:              {7, 17, 85},
-				Command:            {10, 11, 12, 86, 89},
-				Dialogue:           {14, 18, 22},
-				Translation:        {15, 16, 94, 95, 130, 131},
-				Section:            {91},
-				Narration:          {93, 96, 129},
+				Header:              {1, 8, 9, 88, 94},
+				LanguageDeclaration: {2, 92, 93},
+				SpeakerDeclaration:  {3, 4, 5, 6},
+				Blank:               {7, 17, 85},
+				Command:             {10, 11, 12, 86, 89},
+				Dialogue:            {14, 18, 22},
+				Translation:         {15, 16, 96, 97, 132, 133},
+				Section:             {91},
+				Narration:           {95, 98, 131},
 			},
 		},
 	}
@@ -132,8 +134,8 @@ func TestSampleBeatRangesAndTags(t *testing.T) {
 		{source: lyrics, script: japanese, n: 10, body: `.playBgm("Scarborough Fair.mp3", volume=0.5).clock(name="scarborough", source="music.position")`, tags: []string{`.playBgm("Scarborough Fair.mp3", volume=0.5)`, `.clock(name="scarborough", source="music.position")`}, categories: []TagCategory{Audio, Timing}},
 		{source: lyrics, script: japanese, n: 86, body: ".setBgmVolume(1, seconds=1.5).next", tags: []string{".setBgmVolume(1, seconds=1.5)", ".next"}, categories: []TagCategory{Other, Timing}},
 		{source: lyrics, script: japanese, n: 89, body: `.awaitTrack(name="scarboroughLyrics")`, tags: []string{`.awaitTrack(name="scarboroughLyrics")`}, categories: []TagCategory{Flow}},
-		{source: lyrics, script: japanese, n: 102, body: "かつて心から愛した人なのです。", section: "ScarboroughLyrics", tags: []string{`.at(value=37.31, clock="scarborough")`, ".duration(seconds=7.14)"}, categories: []TagCategory{Timing, Timing}},
-		{source: lyrics, script: japanese, n: 104, owner: 102, body: "他曾是我真心爱过的人。", section: "ScarboroughLyrics"},
+		{source: lyrics, script: japanese, n: 104, body: "He once was a true love of mine.", section: "ScarboroughLyrics", tags: []string{`.at(value=37.31, clock="scarborough")`, ".duration(seconds=7.14)"}, categories: []TagCategory{Timing, Timing}},
+		{source: lyrics, script: japanese, n: 106, owner: 104, body: "他曾是我真心爱过的人。", section: "ScarboroughLyrics"},
 	}
 	for _, test := range tests {
 		line := test.script.Lines[test.n-1]
@@ -259,7 +261,54 @@ func TestShorthandNarrationClassification(t *testing.T) {
 		t.Fatalf("shorthand ranges or attachment ownership: %+v", script.Lines[3:6])
 	}
 	if script := Parse("defaultLang = ja\nおはよう"); !script.HasDefaultLanguage ||
-		script.Language != "ja" || script.Lines[0].Kind != Header || !script.Lines[1].shorthandNarration() {
+		script.Language != "ja" || script.Lines[0].Kind != LanguageDeclaration || !script.Lines[1].shorthandNarration() {
 		t.Fatalf("language declaration confused with shorthand: %+v", script)
+	}
+}
+
+func TestParagraphLanguageDeclarationScope(t *testing.T) {
+	const source = "// title\n@PRIMARYLANG = fr\n@speaker id: zh=中文 | en=English\n  .portrait(face)\n" +
+		"defaultLang : ja // comment\n@secondaryLang = OfF\n: root\n" +
+		"=== English ===\n  // comment\n  @DeFaUlTlAnG = EN\n\n  secondaryLANG: es\n  id: story\n" +
+		"  @defaultLang: ko\n  @primaryLang: de\n  : stays English\n" +
+		"=== Inherited ===\n  @primaryLang = zh\n  : inherits Japanese\n" +
+		"=== Empty ===\n@defaultLang: ko\n: back to root"
+	script := Parse(source)
+	if script.Language != "ja" || !script.HasDefaultLanguage ||
+		!slices.Equal(script.Languages, []string{"ja", "fr", "zh", "en", "es"}) {
+		t.Fatalf("file languages = %q, hasDefault = %t, languages = %v", script.Language, script.HasDefaultLanguage, script.Languages)
+	}
+	for _, index := range []int{1, 4, 5, 9, 11, 17} {
+		if got := script.Lines[index].Kind; got != LanguageDeclaration {
+			t.Errorf("line %d kind = %d, want language declaration", index+1, got)
+		}
+	}
+	for _, index := range []int{13, 14, 20} {
+		if got := script.Lines[index].Kind; got == LanguageDeclaration {
+			t.Errorf("misplaced language declaration on line %d was accepted", index+1)
+		}
+	}
+	for index, locale := range map[int]string{6: "ja", 7: "EN", 12: "EN", 15: "EN", 16: "ja", 18: "ja", 21: "ja"} {
+		if got := script.Lines[index].OriginalLocale; got != locale {
+			t.Errorf("line %d original language = %q, want %q", index+1, got, locale)
+		}
+	}
+}
+
+func TestParagraphLanguageImplicitFileDefault(t *testing.T) {
+	for _, test := range []struct {
+		source, root string
+	}{
+		{": root\n=== Section ===\n  @defaultLang: en\n  : story", ""},
+		{": root\n=== Section ===\n  @defaultLang: en\n  : story\n    @ja: 訳", "zh"},
+		{": root\n#choice\n  * [@fr: \"traduction\"]", "zh"},
+		{"@speaker id: fr=Nom\n: root", ""},
+		{": '''\n@defaultLang: ja\n@en: translation-looking prose\n'''\n: root", ""},
+	} {
+		script := Parse(test.source)
+		if script.Language != test.root || script.HasDefaultLanguage ||
+			script.Lines[len(script.Lines)-1].SectionStart < 0 && script.Lines[len(script.Lines)-1].OriginalLocale != test.root {
+			t.Errorf("Parse(%q) gave file language %q, want %q", test.source, script.Language, test.root)
+		}
 	}
 }

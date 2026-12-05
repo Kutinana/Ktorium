@@ -11,6 +11,8 @@ import (
 	ktory "ktory-lab"
 )
 
+const misplacedParagraphLanguage = "@defaultLang: zh\n=== Lyrics ===\n  : 歌词\n  @primaryLang: en"
+
 func TestCoreRequestUsesSampleChoicePathAndSection(t *testing.T) {
 	editor := sampleCoreEditor(t)
 	moveCoreCursor(t, editor, 51, ktory.BodyField)
@@ -203,6 +205,64 @@ func TestCoreReadsBeatsInSectionCreatedInWriting(t *testing.T) {
 	}
 	if !reply.OK || !slices.Equal(narration, want) {
 		t.Fatalf("Core read the wrong beats in LowerLadder: %+v", reply)
+	}
+}
+
+func TestCoreParagraphLanguagesInSamples(t *testing.T) {
+	client := realCoreClient(t)
+	source, err := os.ReadFile(filepath.Join("..", "..", "testdata", "scarborough.ktr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	editor := ktory.NewEditor(string(source))
+	moveCoreCursor(t, editor, 95, ktory.BodyField)
+	req := coreRequestAt(editor)
+	if req.EntryBlock == nil || *req.EntryBlock != "ScarboroughLyrics" || req.TargetLine != 95 {
+		t.Fatalf("incorrect lyrics request: %+v", req)
+	}
+	for _, step := range []struct {
+		locale    string
+		secondary *string
+	}{
+		{"zh", new("你要去斯卡伯勒集市吗？")},
+		{"en", nil},
+	} {
+		req.Locale = new(step.locale)
+		client.submit(req)
+		reply := waitCoreReply(t, client)
+		if !reply.OK || reply.CurrentIndex < 0 || reply.CurrentIndex >= len(reply.Items) {
+			t.Fatalf("Core did not reach the English lyrics with %q selected: %+v", step.locale, reply)
+		}
+		item := reply.Items[reply.CurrentIndex]
+		if item.LineNumber != 95 || item.Text != "Are you going to Scarborough Fair?" ||
+			item.ActualLocale != "en" || item.RequestedLocale != "en" || !sameOptionalString(item.SecondaryText, step.secondary) {
+			t.Fatalf("wrong lyrics with %q selected: %+v", step.locale, item)
+		}
+	}
+
+	editor = sampleCoreEditor(t)
+	moveCoreCursor(t, editor, 24, ktory.BodyField)
+	req = coreRequestAt(editor)
+	req.Locale = new("en")
+	client.submit(req)
+	reply := waitCoreReply(t, client)
+	if !reply.OK || reply.CurrentIndex < 0 || reply.CurrentIndex >= len(reply.Items) {
+		t.Fatalf("Core did not reach the untranslated line in lab.ktr: %+v", reply)
+	}
+	item := reply.Items[reply.CurrentIndex]
+	if item.LineNumber != 24 || item.Text != "你怎么知道？海上什么都看不见。" || item.ActualLocale != "zh" || item.RequestedLocale != "en" {
+		t.Fatalf("unexpected lab.ktr fallback: %+v", item)
+	}
+}
+
+func TestCoreReportsMisplacedParagraphLanguage(t *testing.T) {
+	client := realCoreClient(t)
+	client.submit(coreRequest{
+		Text: misplacedParagraphLanguage, EntryBlock: new("Lyrics"), TargetLine: 3, ChoicePath: []int{},
+	})
+	reply := waitCoreReply(t, client)
+	if reply.OK || reply.Error == nil || reply.Error.Line != 4 || reply.Error.Column <= 0 {
+		t.Fatalf("Core did not return the misplaced declaration's source position: %+v", reply)
 	}
 }
 

@@ -494,6 +494,9 @@ func (r paperRowLayout) contentWidth() float32 {
 	for _, chip := range r.chips {
 		width = max(width, chip.box.X+chip.box.W-r.body)
 	}
+	if badge := r.sourceBadge; badge != nil {
+		width = max(width, badge.bounds.X+badge.bounds.W-r.body)
+	}
 	return width
 }
 

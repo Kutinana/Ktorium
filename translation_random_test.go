@@ -14,7 +14,8 @@ func protectedTranslationLines(text, target string) []protectedFragment {
 	var fragments []protectedFragment
 	for _, line := range Parse(text).Lines {
 		raw := text[line.Start:line.End]
-		if strings.EqualFold(line.Language, target) && (line.Kind == Translation || line.Kind == OptionTranslation) {
+		if !strings.EqualFold(line.OriginalLocale, target) && strings.EqualFold(line.Language, target) &&
+			(line.Kind == Translation || line.Kind == OptionTranslation) {
 			continue
 		}
 		if line.Kind == SpeakerDeclaration && strings.HasPrefix(text[line.ContentStart:line.End], "@speaker ") {

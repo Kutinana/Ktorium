@@ -44,22 +44,25 @@ type Cell struct {
 }
 
 type Block struct {
-	ID           int
-	Kind         Kind
-	Line         Line
-	LineIndex    int
-	Depth        int
-	Rule         bool
-	Choice       ChoiceMarker
-	ChoiceID     int
-	Draft        bool
-	OptionLine   int
-	Fields       []Cell
-	Original     string
-	SpeakerName  string
-	Multiline    bool
-	Untranslated bool
-	Flow         FlowKind
+	ID               int
+	Kind             Kind
+	Line             Line
+	LineIndex        int
+	Depth            int
+	Rule             bool
+	Choice           ChoiceMarker
+	ChoiceID         int
+	Draft            bool
+	OptionLine       int
+	Fields           []Cell
+	Original         string
+	SourceLocale     string
+	SpeakerName      string
+	Multiline        bool
+	SourceFallback   bool
+	TargetIsOriginal bool
+	Untranslated     bool
+	Flow             FlowKind
 }
 
 type ChoiceMarker uint8
@@ -206,13 +209,14 @@ func buildStructure(source string, sc Script) structure {
 
 func optionFields(source string, sc Script, index, end, group int) choiceOption {
 	line := sc.Lines[index]
+	originalLocale := line.OriginalLocale
 	option := choiceOption{group: group, textLine: -1, afterText: index, end: end}
-	if line.Language == "" || strings.EqualFold(line.Language, sc.Language) {
+	if line.Language == "" || strings.EqualFold(line.Language, originalLocale) {
 		option.textLine, option.textStart, option.textEnd = index, line.BodyStart, line.BodyEnd
 	}
 	labels, _ := inlineOptionLabels(source, line)
 	for _, label := range labels {
-		if strings.EqualFold(label.language, sc.Language) {
+		if strings.EqualFold(label.language, originalLocale) {
 			option.textLine, option.textStart, option.textEnd = index, label.start, label.end
 		}
 	}
@@ -225,7 +229,7 @@ func optionFields(source string, sc Script, index, end, group int) choiceOption 
 			break
 		}
 		option.afterText = i
-		if option.textLine < 0 && strings.EqualFold(line.Language, sc.Language) {
+		if option.textLine < 0 && strings.EqualFold(line.Language, originalLocale) {
 			option.textLine, option.textStart, option.textEnd = i, line.BodyStart, line.BodyEnd
 		}
 	}
@@ -263,6 +267,16 @@ func (e *Editor) cell(field Field, start, end int) Cell {
 	return Cell{Field: field, Start: start, End: end, Text: e.Text[start:end], Editable: true}
 }
 
+// OriginalOption returns the label's source range, including when it lives on
+// a separate line or follows another language's label on the same line.
+func (e *Editor) OriginalOption(block Block) (text string, start, end int) {
+	option, ok := e.structure.options[block.LineIndex]
+	if !ok || option.textLine < 0 {
+		return "", block.Line.BodyStart, block.Line.BodyEnd
+	}
+	return e.Text[option.textStart:option.textEnd], option.textStart, option.textEnd
+}
+
 func (e *Editor) project() {
 	e.Blocks = e.Blocks[:0]
 	e.slots = e.slots[:0]
@@ -287,8 +301,12 @@ func (e *Editor) project() {
 	}
 	addDraft := func() {
 		d := e.draft
+		originalLocale := e.Script.Language
+		if d.sectionStart >= 0 {
+			originalLocale = e.Script.Lines[d.sectionStart].OriginalLocale
+		}
 		appendBlock(e.flowDraftBlock(Block{ID: d.id, Kind: Narration, LineIndex: d.atLine, Depth: d.depth, Draft: true,
-			OptionLine: -1, Line: Line{Section: d.section, SectionStart: d.sectionStart, Indent: d.columns, Owner: -1},
+			OptionLine: -1, Line: Line{Section: d.section, SectionStart: d.sectionStart, Indent: d.columns, Owner: -1, OriginalLocale: originalLocale},
 			Fields: []Cell{
 				{Field: SpeakerField, Start: d.at, End: d.at, Editable: true},
 				{Field: BodyField, Start: d.at, End: d.at, Editable: true},
@@ -330,7 +348,7 @@ func (e *Editor) project() {
 			}
 			speaker := e.cell(SpeakerField, line.ContentStart, line.ContentStart+len(line.Speaker))
 			if !e.SpeakerTyping || e.Cursor.Block != block.ID || e.Cursor.Field != SpeakerField {
-				speaker.Text = e.Script.DisplayName(line.Speaker)
+				speaker.Text = e.Script.displayName(line.Speaker, line.OriginalLocale)
 			}
 			start, end := e.bodyBounds(i)
 			block.Fields = []Cell{speaker, e.cell(BodyField, start, end)}

@@ -80,11 +80,6 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	}
 
 	e := a.doc.Editor
-	if len(a.preview.languages) == 0 && len(e.Script.Languages) != 0 {
-		a.preview.languages = slices.Clone(e.Script.Languages)
-		a.preview.locale = e.Script.Language
-		a.preview.reflow = true
-	}
 	anchor := previewAnchorAt(e)
 	block, _ := e.CursorBlock()
 	atSpeaker := s.observed && s.translating && block.Kind == ktory.SpeakerDeclaration

@@ -29,6 +29,7 @@ const (
 	EndJump
 	Break
 	RawContinuation
+	LanguageDeclaration
 )
 
 type TagCategory uint8
@@ -55,6 +56,7 @@ type Line struct {
 	Indent, Depth      int // Source indentation columns and visual branch depth.
 	Owner              int // Line index of the owning beat, option, or declaration, or -1.
 	Speaker, Language  string
+	OriginalLocale     string
 	Section            string
 	SectionStart       int // Declaration line index, or -1 for root and skipped lines.
 	Tags               []Tag
@@ -80,7 +82,7 @@ func (line Line) IsTransfer() bool {
 // CommentStart returns the start of the comment, or End when there is none.
 func (line Line) CommentStart(text string) int {
 	switch line.Kind {
-	case Header, SpeakerDeclaration, Translation, Option, OptionTranslation:
+	case Header, LanguageDeclaration, SpeakerDeclaration, Translation, Option, OptionTranslation:
 		return scriptSyntaxEnd(text, line.ContentStart, line.End)
 	default:
 		return line.End
@@ -89,7 +91,7 @@ func (line Line) CommentStart(text string) int {
 
 func (line Line) HiddenInWriting() bool {
 	switch line.Kind {
-	case Header, SpeakerDeclaration, Translation, Command, OptionTranslation, Attachment, RawContinuation:
+	case Header, LanguageDeclaration, SpeakerDeclaration, Translation, Command, OptionTranslation, Attachment, RawContinuation:
 		return true
 	}
 	return false
@@ -110,7 +112,12 @@ type Script struct {
 }
 
 func (script Script) DisplayName(id string) string {
-	return script.displayName(id, script.Language)
+	language := script.Language
+	if language == "" {
+		// Keep the suggestion labels used for scripts without a file language.
+		language = "zh"
+	}
+	return script.displayName(id, language)
 }
 
 func (script Script) displayName(id, language string) string {
@@ -135,11 +142,13 @@ func Parse(text string) Script {
 }
 
 func parse(text string, provisionalStart int) Script {
-	script := Script{Language: "zh"}
+	var script Script
 	speakerIndices := make(map[string]int)
 	lastBeat, attachmentOwner := -1, -1
 	var options []int
 	section := -1
+	headerOpen, sectionOpen := true, false
+	hasLocalizedText := false
 	fence, fenceLine := 0, -1
 	var languages []string
 	for start := 0; ; {
@@ -185,10 +194,24 @@ func parse(text string, provisionalStart int) Script {
 		line.Depth = len(options) * 2
 
 		switch line.Kind {
-		case Header:
-			if name, language := headerDirective(content); name == "defaultLang" && language != "" && section < 0 {
-				script.Language = language
-				script.HasDefaultLanguage = true
+		case LanguageDeclaration:
+			if section < 0 && !headerOpen || section >= 0 && !sectionOpen {
+				// Core diagnoses the location. A misplaced declaration has no
+				// effect on the editor's language projection.
+				line.Kind, line.Language = Unknown, ""
+				break
+			}
+			name, _ := headerDirective(content)
+			if name == "defaultLang" {
+				if section < 0 {
+					script.Language = line.Language
+					script.HasDefaultLanguage = true
+				} else {
+					script.Lines[section].OriginalLocale = line.Language
+				}
+			}
+			if name != "secondaryLang" || !strings.EqualFold(line.Language, "off") {
+				languages = addLanguage(languages, line.Language)
 			}
 		case SpeakerDeclaration:
 			speaker := parseSpeaker(text, line)
@@ -208,6 +231,7 @@ func parse(text string, provisionalStart int) Script {
 			}
 		case Section:
 			section = index
+			sectionOpen = true
 			line.Section = text[line.BodyStart:line.BodyEnd]
 		case Option:
 			line.Depth++
@@ -216,6 +240,7 @@ func parse(text string, provisionalStart int) Script {
 			for _, label := range labels {
 				if label.language != "" {
 					languages = addLanguage(languages, label.language)
+					hasLocalizedText = true
 				}
 			}
 		case OptionTranslation:
@@ -238,8 +263,19 @@ func parse(text string, provisionalStart int) Script {
 				line.Kind, line.Tags = Unknown, nil
 			}
 		}
-		if line.Language != "" {
+		if line.Kind == Translation || line.Kind == OptionTranslation {
 			languages = addLanguage(languages, line.Language)
+			hasLocalizedText = true
+		}
+		if scopeLine {
+			switch line.Kind {
+			case Header, SpeakerDeclaration, LanguageDeclaration:
+			default:
+				headerOpen = false
+			}
+			if line.Kind != Section && line.Kind != LanguageDeclaration {
+				sectionOpen = false
+			}
 		}
 
 		switch {
@@ -272,7 +308,22 @@ func parse(text string, provisionalStart int) Script {
 		}
 		start = next
 	}
-	script.Languages = []string{script.Language}
+	if !script.HasDefaultLanguage && hasLocalizedText {
+		script.Language = "zh"
+	}
+	for i := range script.Lines {
+		line := &script.Lines[i]
+		if line.OriginalLocale == "" {
+			if line.SectionStart >= 0 && line.SectionStart != i {
+				line.OriginalLocale = script.Lines[line.SectionStart].OriginalLocale
+			} else {
+				line.OriginalLocale = script.Language
+			}
+		}
+	}
+	if script.Language != "" {
+		script.Languages = []string{script.Language}
+	}
 	for _, language := range languages {
 		script.Languages = addLanguage(script.Languages, language)
 	}
@@ -290,12 +341,14 @@ func classifyLine(text string, start, end, next int) Line {
 	line.Indent = indentColumns(text[indentStart:line.ContentStart])
 
 	content := text[line.ContentStart:end]
-	header, _ := headerDirective(content)
+	header, value := headerDirective(content)
 	switch {
 	case content == "":
 		line.Kind = Blank
-	case strings.HasPrefix(content, "//"), header != "":
+	case strings.HasPrefix(content, "//"), header == "tagCheck":
 		line.Kind = Header
+	case header != "":
+		line.Kind, line.Language = LanguageDeclaration, value
 	case strings.HasPrefix(content, "@speaker"):
 		line.Kind = SpeakerDeclaration
 	case strings.HasPrefix(content, "#"):
@@ -404,21 +457,30 @@ func headerDirective(content string) (name, value string) {
 	if marker < 0 {
 		return "", ""
 	}
-	key := strings.TrimSpace(content[:marker])
+	key := strings.TrimRightFunc(content[:marker], unicode.IsSpace)
 	switch strings.ToLower(key) {
 	case "defaultlang", "@defaultlang":
-		end := scriptSyntaxEnd(content, marker+1, len(content))
-		return "defaultLang", strings.TrimSpace(content[marker+1 : end])
+		name = "defaultLang"
 	case "primarylang", "@primarylang":
-		return "primaryLang", ""
+		name = "primaryLang"
 	case "secondarylang", "@secondarylang":
-		return "secondaryLang", ""
+		name = "secondaryLang"
 	case "@tagcheck":
 		if content[marker] == ':' {
 			return "tagCheck", ""
 		}
 	}
-	return "", ""
+	if name == "" {
+		return "", ""
+	}
+	value = strings.TrimLeftFunc(content[marker+1:], unicode.IsSpace)
+	if end := strings.IndexFunc(value, unicode.IsSpace); end >= 0 {
+		value = value[:end]
+	}
+	if value == "" {
+		return "", ""
+	}
+	return name, value
 }
 
 func skippedSectionLine(line Line, content string) bool {

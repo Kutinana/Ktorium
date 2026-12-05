@@ -31,24 +31,28 @@ type coreReply struct {
 }
 
 type coreItem struct {
-	Kind          string       `json:"kind"`
-	LineNumber    int          `json:"lineNumber"`
-	SpeakerID     *string      `json:"speakerId"`
-	SpeakerName   *string      `json:"speakerName"`
-	Text          string       `json:"text"`
-	ActualLocale  string       `json:"actualLocale"`
-	SecondaryText *string      `json:"secondaryText"`
-	Pending       bool         `json:"pending"`
-	Options       []coreOption `json:"options"`
+	Kind            string       `json:"kind"`
+	LineNumber      int          `json:"lineNumber"`
+	SpeakerID       *string      `json:"speakerId"`
+	SpeakerName     *string      `json:"speakerName"`
+	Text            string       `json:"text"`
+	ActualLocale    string       `json:"actualLocale"`
+	RequestedLocale string       `json:"requestedLocale"`
+	SecondaryText   *string      `json:"secondaryText"`
+	SecondaryLocale string       `json:"secondaryTextLocale"`
+	Pending         bool         `json:"pending"`
+	Options         []coreOption `json:"options"`
 }
 
 type coreOption struct {
-	LineNumber    int     `json:"lineNumber"`
-	Text          string  `json:"text"`
-	ActualLocale  string  `json:"actualLocale"`
-	SecondaryText *string `json:"secondaryText"`
-	Chosen        bool    `json:"chosen"`
-	CanSelect     bool    `json:"canSelect"`
+	LineNumber      int     `json:"lineNumber"`
+	Text            string  `json:"text"`
+	ActualLocale    string  `json:"actualLocale"`
+	RequestedLocale string  `json:"requestedLocale"`
+	SecondaryText   *string `json:"secondaryText"`
+	SecondaryLocale string  `json:"secondaryTextLocale"`
+	Chosen          bool    `json:"chosen"`
+	CanSelect       bool    `json:"canSelect"`
 }
 
 type coreError struct {
@@ -69,11 +73,13 @@ func sameCoreRequest(a, b coreRequest) bool {
 }
 
 func sameCoreItem(a, b coreItem) bool {
-	return a.Kind == b.Kind && a.LineNumber == b.LineNumber && a.Text == b.Text && a.ActualLocale == b.ActualLocale && a.Pending == b.Pending &&
+	return a.Kind == b.Kind && a.LineNumber == b.LineNumber && a.Text == b.Text && a.Pending == b.Pending &&
+		a.ActualLocale == b.ActualLocale && a.RequestedLocale == b.RequestedLocale &&
 		sameOptionalString(a.SpeakerID, b.SpeakerID) && sameOptionalString(a.SpeakerName, b.SpeakerName) &&
-		sameOptionalString(a.SecondaryText, b.SecondaryText) && slices.EqualFunc(a.Options, b.Options, func(a, b coreOption) bool {
-		return a.LineNumber == b.LineNumber && a.Text == b.Text && a.ActualLocale == b.ActualLocale && a.Chosen == b.Chosen &&
-			a.CanSelect == b.CanSelect && sameOptionalString(a.SecondaryText, b.SecondaryText)
+		sameOptionalString(a.SecondaryText, b.SecondaryText) && a.SecondaryLocale == b.SecondaryLocale && slices.EqualFunc(a.Options, b.Options, func(a, b coreOption) bool {
+		return a.LineNumber == b.LineNumber && a.Text == b.Text && a.Chosen == b.Chosen &&
+			a.ActualLocale == b.ActualLocale && a.RequestedLocale == b.RequestedLocale &&
+			a.CanSelect == b.CanSelect && sameOptionalString(a.SecondaryText, b.SecondaryText) && a.SecondaryLocale == b.SecondaryLocale
 	})
 }
 
