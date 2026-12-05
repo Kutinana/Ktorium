@@ -217,9 +217,6 @@ func (e *Editor) applyPairEdit(source Cell, result pairCell, at time.Time) bool 
 		e.commitDraft("", result.text, true, at)
 	} else {
 		value := result.text
-		if cursor.Field == BodyField && e.Mode == Writing && !e.validBodyEdit(block, source.Start, source.End, result.text) {
-			return false
-		}
 		if cursor.Field == OptionField && !e.validOptionPairEdit(block, source, value, 0) {
 			// A bare bracket label with straight quotes around all its
 			// text needs an outer quote pair to keep the inner pair literal.
@@ -231,9 +228,21 @@ func (e *Editor) applyPairEdit(source Cell, result pairCell, at time.Time) bool 
 				return false
 			}
 		}
+		edit := sourceEdit{start: source.Start, end: source.End, text: value}
+		if cursor.Field == BodyField {
+			var valid bool
+			edit, valid = e.bodyEdit(block, edit.start, edit.end, edit.text)
+			if !valid {
+				return false
+			}
+			if removed := len(value) - len(edit.text); removed > 0 {
+				cursor.Offset -= removed
+				anchor.Offset -= removed
+			}
+		}
 		e.record(0, at, false)
 		e.keepSeparator(block)
-		e.apply(sourceEdit{start: source.Start, end: source.End, text: value})
+		e.apply(edit)
 		if !e.hasPosition(cursor) {
 			// Performance edits may reclassify the source line.
 			cursor = e.positionAt(source.Start+result.cursor, cursor.Field)

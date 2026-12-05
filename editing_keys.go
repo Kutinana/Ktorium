@@ -92,6 +92,9 @@ func (e *Editor) enterKey(input KeyInput) {
 		cell, _ := block.Cell(e.Cursor.Field)
 		at := cell.Start + e.Cursor.Offset
 		indent := e.lineIndent(block.LineIndex)
+		if block.Kind == Section {
+			indent = e.sectionBodyIndent(block.LineIndex)
+		}
 		newline := e.eol(block.LineIndex) + indent
 		e.record(0, time.Time{}, false)
 		e.apply(sourceEdit{start: at, end: at, text: newline, beforeLine: at == block.Line.Start})
@@ -317,15 +320,20 @@ func (e *Editor) eraseKey(input KeyInput) {
 	if start == end {
 		return
 	}
-	if e.Mode == Writing && e.Cursor.Field == BodyField && !e.validBodyEdit(block, cell.Start+start, cell.Start+end, "") {
-		e.SetCursor(e.horizontal(e.Cursor, !backward, input.Ctrl), false)
-		return
+	edit := sourceEdit{start: cell.Start + start, end: cell.Start + end}
+	if e.Cursor.Field == BodyField {
+		var valid bool
+		edit, valid = e.bodyEdit(block, edit.start, edit.end, "")
+		if !valid {
+			e.SetCursor(e.horizontal(e.Cursor, !backward, input.Ctrl), false)
+			return
+		}
 	}
 	e.record(input.Key, input.At, true)
 	e.keepSeparator(block)
 	p := e.Cursor
 	p.Offset = start
-	e.apply(sourceEdit{start: cell.Start + start, end: cell.Start + end})
+	e.apply(edit)
 	if !e.hasPosition(p) {
 		p = e.positionAt(cell.Start+start, p.Field)
 	}

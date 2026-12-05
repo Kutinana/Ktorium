@@ -65,6 +65,10 @@ func (line Line) IsBeat() bool {
 	return line.Kind == Dialogue || line.Kind == Narration
 }
 
+func (line Line) shorthandNarration() bool {
+	return line.Kind == Narration && line.BodyStart == line.ContentStart
+}
+
 func (line Line) IsTransfer() bool {
 	switch line.Kind {
 	case Jump, Call, Return, EndJump, Break:
@@ -164,8 +168,8 @@ func Parse(text string) Script {
 
 		switch line.Kind {
 		case Header:
-			if language, ok := strings.CutPrefix(content, "@defaultLang:"); ok && strings.TrimSpace(language) != "" {
-				script.Language = strings.TrimSpace(language)
+			if name, language := headerDirective(content); name == "defaultLang" && language != "" && section < 0 {
+				script.Language = language
 				script.HasDefaultLanguage = true
 			}
 		case SpeakerDeclaration:
@@ -268,12 +272,13 @@ func classifyLine(text string, start, end, next int) Line {
 	line.Indent = indentColumns(text[indentStart:line.ContentStart])
 
 	content := text[line.ContentStart:end]
+	header, _ := headerDirective(content)
 	switch {
 	case content == "":
 		line.Kind = Blank
-	case strings.HasPrefix(content, "//"), strings.HasPrefix(content, "@defaultLang:"), strings.HasPrefix(content, "@tagCheck:"):
+	case strings.HasPrefix(content, "//"), header != "":
 		line.Kind = Header
-	case strings.HasPrefix(content, "@speaker ") || strings.HasPrefix(content, "@speaker\t"):
+	case strings.HasPrefix(content, "@speaker"):
 		line.Kind = SpeakerDeclaration
 	case strings.HasPrefix(content, "#"):
 		line.Kind = Command
@@ -330,6 +335,9 @@ func classifyLine(text string, start, end, next int) Line {
 	default:
 		colon := strings.IndexAny(content, ":：")
 		if colon < 0 {
+			// Core falls back to anonymous narration after structural syntax.
+			line.Kind = Narration
+			line.BodyEnd, line.Tags = trailingTags(text, line.ContentStart, end)
 			return line
 		}
 		prefix := content[:colon]
@@ -355,6 +363,28 @@ func classifyLine(text string, start, end, next int) Line {
 		}
 	}
 	return line
+}
+
+func headerDirective(content string) (name, value string) {
+	marker := strings.IndexAny(content, ":=")
+	if marker < 0 {
+		return "", ""
+	}
+	key := strings.TrimSpace(content[:marker])
+	switch strings.ToLower(key) {
+	case "defaultlang", "@defaultlang":
+		end := scriptSyntaxEnd(content, marker+1, len(content))
+		return "defaultLang", strings.TrimSpace(content[marker+1 : end])
+	case "primarylang", "@primarylang":
+		return "primaryLang", ""
+	case "secondarylang", "@secondarylang":
+		return "secondaryLang", ""
+	case "@tagcheck":
+		if content[marker] == ':' {
+			return "tagCheck", ""
+		}
+	}
+	return "", ""
 }
 
 func skippedSectionLine(line Line, content string) bool {

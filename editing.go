@@ -577,7 +577,7 @@ func (e *Editor) finishSpeaker(explicit string, colon bool) {
 			if explicit != "" || e.typing.block != e.Cursor.Block || e.typing.field != SpeakerField {
 				e.record(0, time.Time{}, false)
 			}
-			e.apply(sourceEdit{start: cell.Start, end: cell.End, text: id})
+			e.apply(e.speakerEdit(block, cell.Start, cell.End, id))
 			e.Cursor.Offset = len(id)
 			e.Anchor = e.Cursor
 		}
@@ -751,8 +751,13 @@ func (e *Editor) eraseSelectionKeepingStart(keepStart bool) bool {
 			continue
 		}
 		block, _ := e.block(pos.Block)
-		if pos.Field == BodyField && e.Mode == Writing && !e.validBodyEdit(block, from, to, "") {
-			continue
+		edit := sourceEdit{start: from, end: to}
+		if pos.Field == BodyField {
+			var valid bool
+			edit, valid = e.bodyEdit(block, from, to, "")
+			if !valid {
+				continue
+			}
 		}
 		if pos.Field == SpeakerField {
 			remaining := e.Text[cell.Start:from] + e.Text[to:cell.End]
@@ -761,7 +766,7 @@ func (e *Editor) eraseSelectionKeepingStart(keepStart bool) bool {
 			}
 		}
 		erased[pos.Block] = block
-		edits = append(edits, sourceEdit{start: from, end: to})
+		edits = append(edits, edit)
 	}
 
 	if len(edits) == 0 {
@@ -825,6 +830,11 @@ func (e *Editor) keepSeparator(block Block) {
 	if !block.Line.IsBeat() || block.Draft {
 		return
 	}
+	if block.Line.shorthandNarration() {
+		// If the edit adds a separator, only its first space is structural.
+		e.separators[block.ID] = 1
+		return
+	}
 	start, _ := e.bodyBounds(block.LineIndex)
 	colon := block.Line.ContentStart + len(block.Line.Speaker)
 	_, size := utf8.DecodeRuneInString(e.Text[colon:block.Line.End])
@@ -835,7 +845,7 @@ func (e *Editor) defaultSeparator() string {
 	counts := make(map[string]int)
 	var choices []string
 	for i, line := range e.Script.Lines {
-		if !line.IsBeat() {
+		if !line.IsBeat() || line.shorthandNarration() {
 			continue
 		}
 		start, _ := e.bodyBounds(i)
@@ -971,19 +981,24 @@ func (e *Editor) insertText(text string, at time.Time, paste bool) {
 		return
 	}
 	start, end := cell.Start+first.Offset, cell.Start+last.Offset
-	if e.Mode == Writing && e.Cursor.Field == BodyField && !e.validBodyEdit(block, start, end, text) {
-		return
+	edit := sourceEdit{start: start, end: end, text: text}
+	if e.Cursor.Field == BodyField {
+		var valid bool
+		edit, valid = e.bodyEdit(block, start, end, text)
+		if !valid {
+			return
+		}
 	}
-	if text == e.Text[start:end] {
+	if edit.text == e.Text[edit.start:edit.end] {
 		e.place(last, false)
 		return
 	}
 	e.record(0, at, !paste && first == last)
 	e.keepSeparator(block)
 	cursor := first
-	e.apply(sourceEdit{start: start, end: end, text: text})
-	if strings.ContainsAny(text, "\r\n") || !e.hasPosition(cursor) {
-		e.place(e.positionAt(start+len(text), cursor.Field), false)
+	e.apply(edit)
+	if block.Line.shorthandNarration() && cursor.Field == BodyField || strings.ContainsAny(text, "\r\n") || !e.hasPosition(cursor) {
+		e.place(e.positionAt(edit.start+len(edit.text), cursor.Field), false)
 	} else {
 		cursor.Offset += len(text)
 		e.place(cursor, false)
@@ -1003,6 +1018,44 @@ func sourcePaste(text string) bool {
 		return len(line.Tags) > 0
 	}
 	return false
+}
+
+func shorthandSeparator(body string) string {
+	body = strings.TrimLeftFunc(body, unicode.IsSpace)
+	header, _ := headerDirective(body)
+	// A temporary empty beat keeps its translations and tags anchored and
+	// lets the normal empty-beat cleanup run when the caret leaves.
+	if body == "" || strings.ContainsAny(body, ":：") || header != "" {
+		return ": "
+	}
+	for _, prefix := range [...]string{"#", "*", "+", "->", "=>", "===", ".", "[@", "@", "//"} {
+		if strings.HasPrefix(body, prefix) {
+			return ": "
+		}
+	}
+	return ""
+}
+
+func (e *Editor) bodyEdit(block Block, start, end int, value string) (sourceEdit, bool) {
+	edit := sourceEdit{start: start, end: end, text: value}
+	if block.Line.shorthandNarration() {
+		body := e.Text[block.Line.ContentStart:start] + value + e.Text[end:block.Line.BodyEnd]
+		if separator := shorthandSeparator(body); separator != "" {
+			edit.start = block.Line.ContentStart
+			edit.text = separator + e.Text[edit.start:start] + value
+		} else if start == block.Line.ContentStart {
+			// Leading spaces in shorthand belong to source indentation.
+			// Keep an edit to the body from changing the beat's scope.
+			edit.text = strings.TrimLeftFunc(edit.text, unicode.IsSpace)
+			if edit.text == "" {
+				edit.end = skipSpace(e.Text, end, block.Line.BodyEnd)
+			}
+		}
+	}
+	if e.Mode != Writing {
+		return edit, true
+	}
+	return edit, e.validBodyEdit(block, edit.start, edit.end, edit.text)
 }
 
 func (e *Editor) validBodyEdit(block Block, start, end int, value string) bool {
@@ -1026,6 +1079,14 @@ func (e *Editor) validBodyEdit(block Block, start, end int, value string) bool {
 	oldStart := oldTags[0].Start
 	newStart := next.Tags[0].Start
 	return raw[newStart:] == e.Text[oldStart:line.End]
+}
+
+func (e *Editor) speakerEdit(block Block, start, end int, id string) sourceEdit {
+	if block.Line.shorthandNarration() {
+		e.separators[block.ID] = 1
+		id += ": "
+	}
+	return sourceEdit{start: start, end: end, text: id}
 }
 
 func (e *Editor) hasPosition(position Position) bool {
@@ -1080,7 +1141,7 @@ func (e *Editor) typeSpeaker(block Block, cell Cell, text string, at time.Time, 
 			} else if raw != text {
 				e.record(0, at, true)
 				e.keepSeparator(block)
-				e.apply(sourceEdit{start: cell.Start, end: cell.End, text: text})
+				e.apply(e.speakerEdit(block, cell.Start, cell.End, text))
 				e.place(Position{Block: block.ID, Field: SpeakerField, Offset: size}, false)
 			}
 			e.markEmpty(block.ID)

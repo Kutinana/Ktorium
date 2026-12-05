@@ -9,6 +9,7 @@ import (
 type draftBeat struct {
 	id, at, atLine, depth, option, columns, sectionStart int
 	prefix, suffix, indent, separator, section           string
+	shorthand                                            bool
 }
 
 func (e *Editor) lineIndent(index int) string {
@@ -89,13 +90,19 @@ func (e *Editor) commitDraft(speaker, body string, discrete bool, at time.Time) 
 func (e *Editor) materializeDraft(speaker, body string, field Field) {
 	d := e.draft
 	e.draft = nil
-	_, width := utf8.DecodeRuneInString(d.separator)
-	e.separators[d.id] = len(d.separator) - width
+	separator := d.separator
+	if d.shorthand && speaker == "" && body == strings.TrimLeft(body, " \t") {
+		separator = shorthandSeparator(body)
+	}
+	if separator != "" {
+		_, width := utf8.DecodeRuneInString(separator)
+		e.separators[d.id] = len(separator) - width
+	}
 	lead := len(d.prefix)
 	if d.at == len("\ufeff") && strings.HasPrefix(e.Text, "\ufeff") {
 		lead -= len("\ufeff")
 	}
-	e.apply(sourceEdit{start: d.at, end: d.at, text: d.prefix + d.indent + speaker + d.separator + body + d.suffix,
+	e.apply(sourceEdit{start: d.at, end: d.at, text: d.prefix + d.indent + speaker + separator + body + d.suffix,
 		beforeLine: true, newID: d.id, newStart: d.at + lead})
 	offset := len(speaker)
 	if field == BodyField {
@@ -111,6 +118,7 @@ func (e *Editor) draftForBeat(block Block, before bool) {
 		at = index
 	}
 	d := e.makeDraft(at, e.lineIndent(index), block.Depth, e.structure.optionAt[index])
+	d.shorthand = block.Line.shorthandNarration()
 	if !e.blankSpacing(index) {
 		return
 	}
@@ -136,9 +144,17 @@ func (e *Editor) splitBeat(block Block) {
 		return
 	}
 	suffix := e.Text[pos:body.End]
+	edit := sourceEdit{start: pos, end: body.End}
+	if block.Line.shorthandNarration() {
+		var valid bool
+		edit, valid = e.bodyEdit(block, edit.start, edit.end, "")
+		if !valid {
+			return
+		}
+	}
 	e.record(0, time.Time{}, false)
 	e.keepSeparator(block)
-	e.apply(sourceEdit{start: pos, end: body.End})
+	e.apply(edit)
 	block, _ = e.block(block.ID)
 	e.draftForBeat(block, false)
 	e.materializeDraft("", suffix, SpeakerField)
@@ -209,15 +225,18 @@ func (e *Editor) draftAfterStop(block Block, before bool) {
 	}
 	indent := e.lineIndent(index)
 	if block.Kind == Section {
-		indent += "  "
-		for i := index + 1; i < e.structure.sectionEnd[index]; i++ {
-			if e.Script.Lines[i].SectionStart == index {
-				indent = e.lineIndent(i)
-				break
-			}
-		}
+		indent = e.sectionBodyIndent(index)
 	}
 	e.makeDraft(at, indent, block.Depth, e.structure.optionAt[index])
+}
+
+func (e *Editor) sectionBodyIndent(index int) string {
+	for i := index + 1; i < e.structure.sectionEnd[index]; i++ {
+		if e.Script.Lines[i].SectionStart == index {
+			return e.lineIndent(i)
+		}
+	}
+	return e.lineIndent(index) + "  "
 }
 
 func (e *Editor) pasteSource(block Block, raw string, from, to int) {
@@ -237,8 +256,17 @@ func (e *Editor) pasteSource(block Block, raw string, from, to int) {
 		pos := body.Start + from
 		tail = e.Text[body.Start+to : body.End]
 		if pos != body.End {
-			e.keepSeparator(block)
-			e.apply(sourceEdit{start: pos, end: body.End})
+			edit := sourceEdit{start: pos, end: body.End}
+			valid := true
+			if block.Line.shorthandNarration() {
+				edit, valid = e.bodyEdit(block, edit.start, edit.end, "")
+			}
+			if valid {
+				e.keepSeparator(block)
+				e.apply(edit)
+			} else {
+				tail = ""
+			}
 		}
 	}
 	if e.Cursor.Field == OptionField {
@@ -262,7 +290,11 @@ func (e *Editor) pasteSource(block Block, raw string, from, to int) {
 	}
 	if tail != "" {
 		end := suffix
-		suffix = ensureLineBreak(raw, eol) + e.lineIndent(block.LineIndex) + e.defaultSeparator() + tail + end
+		separator := e.defaultSeparator()
+		if block.Line.shorthandNarration() && tail == strings.TrimLeft(tail, " \t") {
+			separator = shorthandSeparator(tail)
+		}
+		suffix = ensureLineBreak(raw, eol) + e.lineIndent(block.LineIndex) + separator + tail + end
 	} else {
 		suffix = ensureLineBreak(raw, suffix)
 	}
@@ -325,7 +357,8 @@ func (e *Editor) joinBeats(left, right Block) bool {
 	a, _ := left.Cell(BodyField)
 	b, _ := right.Cell(BodyField)
 	text := e.Text[b.Start:b.End]
-	if !e.validBodyEdit(left, a.End, a.End, text) {
+	edit, valid := e.bodyEdit(left, a.End, a.End, text)
+	if !valid || e.Mode != Writing && !e.validBodyEdit(left, edit.start, edit.end, edit.text) {
 		return false
 	}
 	e.record(0, time.Time{}, false)
@@ -337,7 +370,7 @@ func (e *Editor) joinBeats(left, right Block) bool {
 	} else {
 		removal.start = last.Next
 	}
-	e.apply(removal, sourceEdit{start: a.End, end: a.End, text: text})
+	e.apply(removal, edit)
 	e.SetCursor(Position{Block: left.ID, Field: BodyField, Offset: a.End - a.Start}, false)
 	e.markEmpty(left.ID)
 	return true

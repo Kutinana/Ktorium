@@ -1,7 +1,6 @@
 package ktory
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -9,11 +8,7 @@ import (
 
 func sampleScript(t *testing.T, name string) (string, Script) {
 	t.Helper()
-	data, err := os.ReadFile("samples/" + name + ".ktr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(data)
+	text := loadSample(t, name)
 	return text, Parse(text)
 }
 
@@ -222,5 +217,49 @@ func TestTrailingTagsRequireWhitespaceAndDoNotConsumeDotWords(t *testing.T) {
 		if body != test.body || !slices.Equal(tags, test.tags) {
 			t.Errorf("%q: got body %q, tags %q; want body %q, tags %q", test.text, body, tags, test.body, test.tags)
 		}
+	}
+}
+
+func TestShorthandNarrationClassification(t *testing.T) {
+	const first = "随着脚步声渐进，二人知道是守塔人上来了。"
+	const second = "一盏明黄色的灯照亮二人的侧脸。"
+	for _, indent := range []string{"  ", ""} {
+		source := "=== LowerLadder ===\n\n" + indent + first + "\n" + indent + second
+		script := Parse(source)
+		wantSection, wantStart := "", -1
+		if indent != "" {
+			wantSection, wantStart = "LowerLadder", 0
+		}
+		for i, wantBody := range []string{first, second} {
+			line := script.Lines[i+2]
+			if !line.shorthandNarration() || line.Section != wantSection || line.SectionStart != wantStart ||
+				source[line.BodyStart:line.BodyEnd] != wantBody {
+				t.Fatalf("indent %q, line %d: %+v", indent, i+3, line)
+			}
+		}
+		if script.WordCount != storyRunes(first+second) {
+			t.Fatalf("word count = %d", script.WordCount)
+		}
+	}
+
+	const source = "// 注释\n#.wait(1)\n=== X ===\n  你好 .wait(seconds=1)\n    @ja: こんにちは\n" +
+		"    .voice(sound)\n  他说：你好\n  -> end\n#choice\n  * [继续]\n    [@ja: \"続く\"]\n" +
+		"'''\n  围栏内不是独立旁白\n'''\n"
+	script := Parse(source)
+	want := []Kind{Header, Command, Section, Narration, Translation, Attachment, Dialogue, EndJump,
+		Command, Option, OptionTranslation, Narration, RawContinuation, RawContinuation, Blank}
+	for i, kind := range want {
+		if got := script.Lines[i].Kind; got != kind {
+			t.Errorf("line %d kind = %d, want %d", i+1, got, kind)
+		}
+	}
+	beat := script.Lines[3]
+	if source[beat.BodyStart:beat.BodyEnd] != "你好" || len(beat.Tags) != 1 || beat.Tags[0].Name != "wait" ||
+		script.Lines[4].Owner != 3 || script.Lines[5].Owner != 3 {
+		t.Fatalf("shorthand ranges or attachment ownership: %+v", script.Lines[3:6])
+	}
+	if script := Parse("defaultLang = ja\nおはよう"); !script.HasDefaultLanguage ||
+		script.Language != "ja" || script.Lines[0].Kind != Header || !script.Lines[1].shorthandNarration() {
+		t.Fatalf("language declaration confused with shorthand: %+v", script)
 	}
 }

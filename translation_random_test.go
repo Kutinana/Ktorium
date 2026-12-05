@@ -126,7 +126,7 @@ func TestRandomTranslationProtection(t *testing.T) {
 	for _, sample := range []string{"lab", "scarborough"} {
 		t.Run(sample, func(t *testing.T) {
 			random := rand.New(rand.NewSource(seed))
-			source := loadWritingSample(t, sample)
+			source := loadSample(t, sample)
 			for sequence := range sequenceCount {
 				target := []string{"en", "ko"}[sequence%2]
 				protected := protectedTranslationLines(source, target)

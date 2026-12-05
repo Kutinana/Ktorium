@@ -14,7 +14,7 @@ import (
 func TestSaveUneditedSamples(t *testing.T) {
 	for _, name := range []string{"lab.ktr", "scarborough.ktr"} {
 		t.Run(name, func(t *testing.T) {
-			before, err := os.ReadFile(filepath.Join("samples", name))
+			before, err := os.ReadFile(filepath.Join("testdata", name))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -56,6 +56,43 @@ func TestPreviewPositionMapsVisibleAndCollapsedRows(t *testing.T) {
 	}
 }
 
+func TestShorthandRowsShareSectionRuleAndPreviewPosition(t *testing.T) {
+	const source = "=== LowerLadder ===\n  第一盏灯亮了。\n  第二盏灯亮了。\n根层级。"
+	a, tt := openTestLab(t, source, 1080)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	e := a.doc.Editor
+	for _, mode := range []ktory.Mode{ktory.Writing, ktory.Performance} {
+		e.SetMode(mode)
+		tt.Frame()
+		field := ktory.StopField
+		if mode == ktory.Performance {
+			field = ktory.RawField
+		}
+		section := positionAt(t, a, 0, field, 0)
+		last := positionAt(t, a, 2, ktory.BodyField, 0)
+		rule := a.paper.sectionRules[section.Block]
+		if rule == nil || rule.lastRow != last.Block || rule.lastEnd <= rule.start {
+			t.Fatalf("mode %v, section rule = %+v", mode, rule)
+		}
+		for i := 1; i <= 3; i++ {
+			pos := positionAt(t, a, i, ktory.BodyField, 0)
+			row := a.paper.byID[pos.Block]
+			wantSection := section.Block
+			if i == 3 {
+				wantSection = 0
+			}
+			if row.kind != ktory.Narration || row.sectionID != wantSection || manuscriptPosition(e, i) != pos {
+				t.Fatalf("mode %v, line %d did not project as a narration beat in section %d", mode, i+1, wantSection)
+			}
+			e.SetCursor(pos, false)
+			req := coreRequestAt(e)
+			if req.TargetLine != i+1 || req.EntryBlock == nil && i < 3 || req.EntryBlock != nil && (i == 3 || *req.EntryBlock != "LowerLadder") {
+				t.Fatalf("mode %v, line %d preview request: %+v", mode, i+1, req)
+			}
+		}
+	}
+}
+
 func attachPositionTestClient(a *lab, tt *ui.Tester) *coreClient {
 	client := &coreClient{wake: make(chan struct{}, 1)}
 	a.previewSession = previewSession{client: client, started: true}

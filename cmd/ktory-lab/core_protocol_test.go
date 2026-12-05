@@ -89,9 +89,97 @@ func TestCoreRequestUsesNestedChoicesInSourceOrder(t *testing.T) {
 	}
 }
 
+func TestShorthandNarrationMatchesCore(t *testing.T) {
+	client := realCoreClient(t)
+	const source = "@defaultLang = zh\n// 注释\n#.wait(1)\n你好 .wait(seconds=1)\n  @ja: こんにちは\n" +
+		"  .wait(seconds=1)\n他说：你好\n#choice\n  * [继续]\n    [@ja: \"続く\"]\n    脚步声近了。\n" +
+		"-> X\n=== X ===\n  : 到了。\n  远处亮了。"
+	editor := ktory.NewEditor(source)
+	moveCoreCursor(t, editor, 15, ktory.BodyField)
+	req := coreRequestAt(editor)
+	if req.TargetLine != 15 || req.EntryBlock == nil || *req.EntryBlock != "X" {
+		t.Fatalf("shorthand section request: %+v", req)
+	}
+	// With no entry filter the history covers the whole path, including the
+	// option branch and the jump to X.
+	req.EntryBlock, req.TargetLine = nil, len(editor.Script.Lines)+1
+	req.ChoicePath = []int{9}
+	req.SecondaryLocale = new("ja")
+	client.submit(req)
+	reply := waitCoreReply(t, client)
+	if !reply.OK || !reply.Ended {
+		t.Fatalf("Core did not read the full script: %+v", reply)
+	}
+	items := make(map[int]coreItem)
+	for _, item := range reply.Items {
+		if item.Kind == "line" {
+			items[item.LineNumber] = item
+		}
+	}
+	for i, line := range editor.Script.Lines {
+		item, found := items[i+1]
+		if line.IsBeat() != found || found && (line.Kind == ktory.Narration) != (item.SpeakerID == nil) {
+			t.Errorf("line %d kind %v disagrees with Core: %+v", i+1, line.Kind, item)
+			continue
+		}
+		if found && item.Text != source[line.BodyStart:line.BodyEnd] {
+			t.Errorf("line %d body differs from Core: %q", i+1, item.Text)
+		}
+	}
+	if got := items[4].SecondaryText; got == nil || *got != "こんにちは" {
+		t.Fatalf("shorthand translation from Core = %v", got)
+	}
+}
+
+func TestCoreReadsSavedShorthandInSection(t *testing.T) {
+	client := realCoreClient(t)
+	for _, existing := range []string{"", "\n\t\t另一盏灯亮了。"} {
+		doc := ktory.NewDocument()
+		editor := ktory.NewEditor("-> LowerLadder\n=== LowerLadder ===" + existing)
+		doc.Editor = editor
+		editor.SetMode(ktory.Performance)
+		moveCoreCursor(t, editor, 2, ktory.RawField)
+		editor.Handle(ktory.KeyInput{Key: ktory.End})
+		editor.Handle(ktory.KeyInput{Key: ktory.Enter})
+		editor.Type("脚步声近了。", time.Time{})
+		path := filepath.Join(t.TempDir(), "section.ktr")
+		if err := doc.SaveAs(path); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := coreRequest{Text: string(saved), EntryBlock: new("LowerLadder"), TargetLine: 3, ChoicePath: []int{}}
+		client.submit(req)
+		reply := waitCoreReply(t, client)
+		if !reply.OK || reply.CurrentIndex < 0 || reply.CurrentIndex >= len(reply.Items) {
+			t.Fatalf("Core did not reach the saved section beat: %+v", reply)
+		}
+		item := reply.Items[reply.CurrentIndex]
+		if item.LineNumber != 3 || item.Text != "脚步声近了。" || item.SpeakerID != nil {
+			t.Fatalf("Core returned the wrong section beat: %+v", item)
+		}
+	}
+}
+
+func realCoreClient(t *testing.T) *coreClient {
+	t.Helper()
+	path := os.Getenv("KTORY_CORE_HOST")
+	if path == "" {
+		path = findCoreHost(filepath.Join("..", "..", "dist", "ktory-lab"))
+	}
+	if path == "" {
+		t.Skip("set KTORY_CORE_HOST to the Core preview executable")
+	}
+	client := startCoreClient(coreProcess(path), nil)
+	t.Cleanup(client.close)
+	return client
+}
+
 func sampleCoreEditor(t *testing.T) *ktory.Editor {
 	t.Helper()
-	source, err := os.ReadFile(filepath.Join("..", "..", "samples", "lab.ktr"))
+	source, err := os.ReadFile(filepath.Join("..", "..", "testdata", "lab.ktr"))
 	if err != nil {
 		t.Fatal(err)
 	}

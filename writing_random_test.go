@@ -337,9 +337,9 @@ func minimizeWritingFailure(original string, protected []protectedFragment, ops 
 	return ops
 }
 
-func loadWritingSample(t *testing.T, name string) string {
+func loadSample(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("samples", name+".ktr"))
+	raw, err := os.ReadFile(filepath.Join("testdata", name+".ktr"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,10 @@ func TestRandomWritingProtection(t *testing.T) {
 	const seed = 169331
 	for _, name := range []string{"lab", "scarborough"} {
 		t.Run(name, func(t *testing.T) {
-			source := loadWritingSample(t, name)
+			source := loadSample(t, name)
+			if name == "lab" {
+				source += "\n=== Shorthand ===\n  远处亮了。 .wait(1)\n    @ja: 遠くが明るくなった。\n    .voice(x)\n  灯亮了。\n  海平静了。\n"
+			}
 			protected := protectedFragments(source)
 			if len(protected) < 10 {
 				t.Fatalf("sample has only %d protected fragments", len(protected))
@@ -419,7 +422,7 @@ func TestRandomWritingProtection(t *testing.T) {
 }
 
 func TestStopMarkerRejectsWritingEdits(t *testing.T) {
-	source := loadWritingSample(t, "lab")
+	source := loadSample(t, "lab")
 	editor := NewEditor(source)
 	stops := map[Kind]int{}
 	for _, block := range editor.Blocks {
@@ -447,7 +450,7 @@ func TestStopMarkerRejectsWritingEdits(t *testing.T) {
 }
 
 func TestTerminalCommandSurvivesFiftyDeletesAndBackspaces(t *testing.T) {
-	source := loadWritingSample(t, "lab")
+	source := loadSample(t, "lab")
 	protected := protectedFragments(source)
 	if !strings.Contains(protected[len(protected)-1].raw, "#.stopBgm(") {
 		t.Fatal("terminal command fixture changed")

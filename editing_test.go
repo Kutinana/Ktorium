@@ -83,6 +83,123 @@ func TestEnterOnBeat(t *testing.T) {
 	}
 }
 
+func TestEditShorthandNarration(t *testing.T) {
+	const head = "=== LowerLadder ===\r\n\t"
+	const tail = " .wait(1)\r\n\t  @ja: 訳\r\n\t  .voice(x)"
+	const before = head + "你好" + tail
+	for _, mode := range []Mode{Writing, Performance} {
+		for _, replacement := range []struct{ body, prefix string }{
+			{"再见", ""}, {"这是: 台词", ": "}, {"这是：台词", ": "}, {"# 开头", ": "},
+			{"* 开头", ": "}, {"+ 开头", ": "}, {"-> 开头", ": "}, {"=> 开头", ": "},
+			{"=== 开头", ": "}, {". 开头", ": "}, {"[@ 开头", ": "}, {"@ 开头", ": "}, {"// 开头", ": "},
+			{"defaultLang=zh", ": "},
+		} {
+			e := NewEditor(before)
+			e.SetMode(mode)
+			gotoField(t, e, 1, BodyField, 0)
+			e.ReplaceWithinCell(0, len("你好"), replacement.body, time.Time{})
+			wantText(t, e, head+replacement.prefix+replacement.body+tail)
+			block := activeBlock(t, e)
+			body, ok := block.Cell(BodyField)
+			if !ok || body.Text != replacement.body || block.Kind != Narration || e.Cursor.Offset != len(body.Text) {
+				t.Fatalf("mode %v, %q: body = %+v, cursor = %+v", mode, replacement.body, body, e.Cursor)
+			}
+			if !e.Undo() {
+				t.Fatal("body edit missing from undo history")
+			}
+			wantText(t, e, before)
+		}
+
+		e := NewEditor(before)
+		e.SetMode(mode)
+		gotoField(t, e, 1, BodyField, 0)
+		typed(e, "    ")
+		wantText(t, e, before)
+		gotoField(t, e, 1, SpeakerField, 0)
+		key(e, Delete)
+		wantText(t, e, before)
+		typed(e, "id")
+		wantText(t, e, head+"id: 你好"+tail)
+		if line := activeBlock(t, e).Line; line.Kind != Dialogue || line.Speaker != "id" {
+			t.Fatalf("speaker edit produced %+v", line)
+		}
+		if !e.Undo() {
+			t.Fatal("speaker edit missing from undo history")
+		}
+		wantText(t, e, before)
+	}
+}
+
+func TestSplitMergeAndClearShorthandNarration(t *testing.T) {
+	const before = "=== Watch ===\n  甲#乙\n    @ja: 訳\n  丙"
+	e := NewEditor(before)
+	gotoField(t, e, 1, BodyField, len("甲"))
+	key(e, Enter)
+	wantText(t, e, "=== Watch ===\n  甲\n    @ja: 訳\n  : #乙\n  丙")
+	if e.Cursor.Field != SpeakerField || activeBlock(t, e).LineIndex != 3 {
+		t.Fatalf("wrong split cursor: %+v", e.Cursor)
+	}
+	key(e, Backspace)
+	wantText(t, e, before)
+	key(e, End)
+	key(e, Delete)
+	wantText(t, e, "=== Watch ===\n  甲#乙丙\n    @ja: 訳\n")
+
+	e = NewEditor("甲\n乙 .wait(1)\n  @ja: 訳\n丙\n: 丁")
+	gotoField(t, e, 0, BodyField, 0)
+	anchor := e.Cursor
+	gotoField(t, e, 3, BodyField, len("丙"))
+	e.Anchor = anchor
+	key(e, Delete)
+	wantText(t, e, ":  .wait(1)\n  @ja: 訳\n: 丁")
+	if !e.Undo() {
+		t.Fatal("cross-beat deletion missing from undo history")
+	}
+	wantText(t, e, "甲\n乙 .wait(1)\n  @ja: 訳\n丙\n: 丁")
+
+	e = NewEditor("甲\n: 丁")
+	gotoField(t, e, 0, BodyField, len("甲"))
+	key(e, Backspace)
+	wantText(t, e, ": \n: 丁")
+	gotoField(t, e, 1, BodyField, 0)
+	wantText(t, e, ": 丁")
+}
+
+func TestPerformanceEnterOnSection(t *testing.T) {
+	for _, test := range []struct {
+		name, source, indent string
+		at                   int
+	}{
+		{"empty section", "=== LowerLadder ===", "  ", len("=== LowerLadder ===")},
+		{"existing body", " === LowerLadder ===\r\n\r\n// 注释\r\n\t\t灯亮了。", "\t\t", len(" === LowerLadder ===")},
+		{"middle of section header", "=== LowerLadder ===\n    灯亮了。", "    ", len("=== Lower")},
+		{"ordinary raw row", "  #.wait(1)", "  ", len("  #.wait(1)")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := NewEditor(test.source)
+			e.SetMode(Performance)
+			gotoField(t, e, 0, RawField, test.at)
+			key(e, Enter)
+			eol := "\n"
+			if strings.Contains(test.source, "\r\n") {
+				eol = "\r\n"
+			}
+			wantText(t, e, test.source[:test.at]+eol+test.indent+test.source[test.at:])
+			cell, _ := activeBlock(t, e).Cell(e.Cursor.Field)
+			if activeBlock(t, e).LineIndex != 1 || cell.Start+e.Cursor.Offset != test.at+len(eol+test.indent) {
+				t.Fatalf("wrong position after Enter: %+v", e.Cursor)
+			}
+			if test.name == "empty section" || test.name == "existing body" {
+				typed(e, "脚步声近了。")
+				line := activeBlock(t, e).Line
+				if !line.shorthandNarration() || line.SectionStart != 0 || line.Section != "LowerLadder" {
+					t.Fatalf("new line outside section: %+v", line)
+				}
+			}
+		})
+	}
+}
+
 func TestDraftAndStops(t *testing.T) {
 	const text = "\ufeffa: 字\n\n#.next\r\n=== Watch ===\n  -> End\n  : 続"
 	for _, test := range []struct {

@@ -232,6 +232,9 @@ func optionFields(source string, sc Script, index, end, group int) choiceOption 
 func (e *Editor) bodyBounds(index int) (start, end int) {
 	line := e.Script.Lines[index]
 	start, end = line.BodyStart, line.BodyEnd
+	if line.shorthandNarration() {
+		return start, end
+	}
 	colon := line.ContentStart + len(line.Speaker)
 	_, width := utf8.DecodeRuneInString(e.Text[colon:line.End])
 	colonEnd := colon + width
