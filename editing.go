@@ -475,7 +475,7 @@ func (e *Editor) restore(state editorState) {
 	}
 	e.Script = parse(e.Text, rawStart)
 	e.structure = buildStructure(e.Text, e.Script)
-	if saved := state.blockDeletion; saved != nil && e.Mode == Writing {
+	if saved := state.blockDeletion; saved != nil && e.Mode == state.mode {
 		e.draft, e.flow, e.SpeakerTyping = saved.draft, saved.flow, saved.speakerTyping
 	}
 	e.project()
@@ -697,11 +697,15 @@ func (e *Editor) leaveBeat(id int) {
 	if !exists || !block.Line.IsBeat() || e.structure.protected[block.LineIndex] {
 		return
 	}
-	speaker, _ := block.Cell(SpeakerField)
-	body, _ := block.Cell(BodyField)
-	if speaker.End == speaker.Start && body.End == body.Start {
+	if block.emptyBeatFields() {
 		e.apply(e.removeBeat(block))
 	}
+}
+
+func (block Block) emptyBeatFields() bool {
+	speaker, hasSpeaker := block.Cell(SpeakerField)
+	body, hasBody := block.Cell(BodyField)
+	return hasSpeaker && hasBody && speaker.End == speaker.Start && body.End == body.Start
 }
 
 func (e *Editor) markEmpty(blockID int) {
@@ -712,9 +716,7 @@ func (e *Editor) markEmpty(blockID int) {
 	if !ok || !block.Line.IsBeat() || block.Draft || e.structure.protected[block.LineIndex] {
 		return
 	}
-	speaker, _ := block.Cell(SpeakerField)
-	body, _ := block.Cell(BodyField)
-	if speaker.End == speaker.Start && body.End == body.Start {
+	if block.emptyBeatFields() {
 		e.emptyBeat = blockID
 	} else if e.emptyBeat == blockID {
 		e.emptyBeat = 0

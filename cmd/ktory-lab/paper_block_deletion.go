@@ -88,6 +88,16 @@ func (p *paper) blockDeletionBox() ui.Rect {
 		box = (paperChoice{first, last}).scaledRect(p.s(choiceInset), p.s(choicePad))
 	} else {
 		left, right := first.x+first.shiftX(), first.right+first.shiftX()
+		if first != last && (first.kind == ktory.Narration || first.kind == ktory.Dialogue) {
+			// Performance can show an owned raw line to the left of its beat.
+			for _, row := range p.rows {
+				if row.rule || row.exiting != first.exiting || row.lineIndex <= first.lineIndex || row.lineIndex > last.lineIndex {
+					continue
+				}
+				left = min(left, row.x+row.shiftX())
+				right = max(right, row.right+row.shiftX())
+			}
+		}
 		top := first.y
 		height := float32(last.heightSpring.Value)
 		bottom := last.y + height

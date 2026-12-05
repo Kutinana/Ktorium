@@ -186,3 +186,45 @@ func TestPaperFramesOnlyTheSelectedOptionBranch(t *testing.T) {
 	}
 	requireSource(t, a, source)
 }
+
+func TestPaperFramesEmptyBeatVisibleRows(t *testing.T) {
+	const source = "a: 甲\n    : \n      @ja: 訳\n      @en: '''\ntext\n'''\n      .voice(x)\nc: 丙"
+	for _, mode := range []ktory.Mode{ktory.Writing, ktory.Performance} {
+		a, tt := openTestLab(t, source, 900)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		a.setMode(mode)
+		tt.Frame()
+		place(t, a, tt, 1, ktory.BodyField, 0)
+		tt.Key(0, ui.KeyDelete)
+		requireSource(t, a, source)
+
+		p, e := &a.paper, a.doc.Editor
+		lastLine := 1
+		if mode == ktory.Performance {
+			lastLine = 6
+		}
+		first := p.byID[e.SourceLineID(1)]
+		last := p.byID[e.SourceLineID(lastLine)]
+		frame := &p.blockDeletion
+		if frame.opacity.Value != 1 || frame.key != ktory.Delete || frame.first != first || frame.last != last {
+			t.Fatalf("mode %d: expected Del frame on visible lines 1..%d, got %+v", mode, lastLine, frame)
+		}
+		left := first.x
+		if mode == ktory.Performance {
+			// The translation's unindented raw continuation extends left of the beat.
+			left = p.byID[e.SourceLineID(4)].x
+		}
+		if frame.box.X != left-4 || frame.box.X+frame.box.W != first.right+4 ||
+			frame.box.Y != first.y-4 || frame.box.Y+frame.box.H != last.y+last.height-last.trailing+4 {
+			t.Fatalf("mode %d: box %+v does not enclose the visible rows", mode, frame.box)
+		}
+		text, width := p.keycapText(frame.key)
+		del := p.shape("Del", interfaceFont(10, keycapHeight, 400), 0, ui.Start)
+		cap := blockDeletionKeycap(frame.box, ui.Rect{H: p.viewportHeight}, width)
+		if text.layout != del.layout || cap.X+cap.W != frame.box.X+frame.box.W || cap.Y+cap.H/2 != frame.box.Y {
+			t.Fatalf("mode %d: expected Del keycap at top right, got %+v", mode, cap)
+		}
+		tt.Key(0, ui.KeyDelete)
+		requireSource(t, a, "a: 甲\nc: 丙")
+	}
+}

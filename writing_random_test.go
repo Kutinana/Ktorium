@@ -167,6 +167,7 @@ const (
 	deleteWritingOption
 	deleteWritingSection
 	deleteWritingMenu
+	deleteEmptyBeat
 	writingActionCount
 )
 
@@ -230,6 +231,8 @@ func (op writingOperation) String() string {
 		return fmt.Sprintf("%s twice on section #%d", writingKeys[op.b%2].label, op.a)
 	case deleteWritingMenu:
 		return fmt.Sprintf("delete %s containing cell #%d from the menu", []string{"option", "group"}[op.b%2], op.a)
+	case deleteEmptyBeat:
+		return fmt.Sprintf("%s on empty beat #%d (confirm %t)", writingKeys[op.b%2].label, op.a, op.b%3 != 0)
 	case indentInSourceView:
 		return fmt.Sprintf("indent selection in source view at cells #%d and #%d", op.a, op.b)
 	}
@@ -424,6 +427,73 @@ type randomBlockDeletion struct {
 	active            bool
 }
 
+// Include real empty beats with different kinds of owned content in the
+// in-memory samples so the targeted random actions have candidates from step one.
+const randomEmptyBeats = "\n: \n\n: .wait(1)\n: \n  @ja: 訳\n  @en: '''\ntext\n'''\n  .voice(x)\n: 邻拍\n  @ja: 残す\n"
+
+func (op writingOperation) checkEmptyBeatKey(e *Editor) string {
+	if e.flow != nil || e.SpeakerTyping || e.emptyBeat != 0 {
+		return ""
+	}
+	var beats []Block
+	for _, block := range e.Blocks {
+		body, ok := block.Cell(BodyField)
+		if !block.Draft && block.Line.IsBeat() && block.Line.Speaker == "" && ok && body.Start == body.End {
+			beats = append(beats, block)
+		}
+	}
+	if len(beats) == 0 {
+		return ""
+	}
+	block := beats[op.a%len(beats)]
+	index := block.LineIndex
+	lines := e.Script.Lines
+	end := index + 1
+	// Derive the contiguous owned rows from the parser, independently of
+	// the editor's lastOwned index and the range advertised by the frame.
+	for i := end; i < len(lines); i++ {
+		line := lines[i]
+		if line.Kind == Blank {
+			continue
+		}
+		owner := line.Owner
+		if line.Kind == RawContinuation && owner >= 0 && lines[owner].Kind == Translation {
+			owner = lines[owner].Owner
+		}
+		if owner != index {
+			break
+		}
+		end = i + 1
+	}
+	key := writingKeys[op.b%2].key
+	field := SpeakerField
+	if key == Delete && op.a%2 == 0 {
+		field = BodyField
+	}
+	before := e.Text
+	caret := Position{Block: block.ID, Field: field}
+	e.SetCursor(caret, false)
+	e.Handle(KeyInput{Key: key, At: op.at})
+	e.ReleaseKey(key)
+	if end > index+1 || len(block.Line.Tags) > 0 {
+		hint := e.BlockDeletionHint()
+		if e.Text != before || e.Cursor != caret || hint.Key != key || hint.StartLine != index || hint.EndLine != end {
+			return fmt.Sprintf("first press on protected empty beat %d changed source, caret or frame: %+v", index, hint)
+		}
+		if op.b%3 == 0 {
+			e.Handle(KeyInput{Key: Escape})
+			if e.Text != before || e.BlockDeletionHint().Key != 0 {
+				return "cancelling an empty beat frame changed the source or retained the frame"
+			}
+			return ""
+		}
+		e.Handle(KeyInput{Key: key, At: op.at})
+		e.ReleaseKey(key)
+	}
+	d := randomBlockDeletion{start: index, end: end, firstOptionHeader: -1}
+	return d.check(before, e.Text, lines)
+}
+
 func (op writingOperation) deleteBlock(e *Editor, deletion *randomBlockDeletion) {
 	// Keep positioning separate from operations that settle a speaker name
 	// or an uncommitted flow field when the caret leaves it.
@@ -607,6 +677,14 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 	previous := original
 	for i, op := range ops {
 		index = i
+		if op.action == deleteEmptyBeat {
+			if err := op.checkEmptyBeatKey(editor); err != "" {
+				return err, index
+			}
+			previous = editor.Text
+			protected = protectedFragments(previous)
+			continue
+		}
 		beforeIDs := editor.ids
 		beforeLines := editor.Script.Lines
 		flow := editor.flow
@@ -843,6 +921,7 @@ func TestRandomWritingProtection(t *testing.T) {
 				source += "\n=== Shorthand ===\n  远处亮了。 .wait(1)\n    @ja: 遠くが明るくなった。\n    .voice(x)\n  灯亮了。\n  海平静了。\n"
 				source += "\n#choice.foo.loop(count=3).bar // keep\n  + [再来]\n    : 又一回。\n  * [离开]\n    -> break\n"
 			}
+			source += randomEmptyBeats
 			protected := protectedFragments(source)
 			if len(protected) < 10 {
 				t.Fatalf("sample has only %d protected fragments", len(protected))

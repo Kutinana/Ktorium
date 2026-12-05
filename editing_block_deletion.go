@@ -5,7 +5,7 @@ import "strings"
 // BlockDeletionHint describes the half-open source line range being confirmed.
 type BlockDeletionHint struct {
 	StartLine, EndLine int
-	Kind               Kind // Command for a choice group, Option or Section.
+	Kind               Kind // Beat kind, Option, Section, or Command for a choice group.
 	ChoiceID           int
 	Key                Key
 }
@@ -26,7 +26,7 @@ func (e *Editor) ConfirmedBlockDeletions() uint64 {
 func (e *Editor) handleBlockDeletionKey(input KeyInput) bool {
 	pending := e.blockDeletion
 	e.blockDeletion = blockDeletionConfirmation{}
-	if e.Mode != Writing || e.pairComposing || input.Ctrl || input.Alt || input.Shift {
+	if (e.Mode != Writing && e.Mode != Performance) || e.pairComposing || input.Ctrl || input.Alt || input.Shift {
 		return false
 	}
 	if input.Key == Escape && pending.Key != 0 {
@@ -41,13 +41,22 @@ func (e *Editor) handleBlockDeletionKey(input KeyInput) bool {
 	}
 	var target BlockDeletionHint
 	switch {
-	case block.Kind == Option && e.Cursor.Field == OptionField && e.Cursor.Offset == 0:
+	case block.Line.IsBeat() && block.emptyBeatFields() &&
+		(e.Cursor.Field == SpeakerField || e.Cursor.Field == BodyField && input.Key == Delete):
+		line := block.LineIndex
+		target = BlockDeletionHint{StartLine: line, EndLine: e.structure.lastOwned[line] + 1, Kind: block.Kind}
+		if !e.structure.protected[line] {
+			target.Key = input.Key
+			e.deleteWritingBlock(target)
+			return true
+		}
+	case e.Mode == Writing && block.Kind == Option && e.Cursor.Field == OptionField && e.Cursor.Offset == 0:
 		cell, _ := block.Cell(OptionField)
 		if input.Key == Delete && cell.Start != cell.End {
 			return false
 		}
 		target = e.choiceDeletionRange(block.LineIndex, false)
-	case block.Kind == Section && e.Cursor.Field == StopField:
+	case e.Mode == Writing && block.Kind == Section && e.Cursor.Field == StopField:
 		start := block.LineIndex
 		target = BlockDeletionHint{StartLine: start, EndLine: e.sectionDeletionEnd(start), Kind: Section}
 	default:
@@ -63,7 +72,9 @@ func (e *Editor) handleBlockDeletionKey(input KeyInput) bool {
 		} else {
 			e.blockDeletion = pending
 		}
-	} else if !input.Repeat {
+	} else if !input.Repeat || block.Line.IsBeat() {
+		// Holding Backspace can reach a protected beat by clearing its speaker.
+		// A repeat may show its frame, but only a fresh press can confirm it.
 		e.blockDeletion = blockDeletionConfirmation{BlockDeletionHint: target}
 	}
 	return true
@@ -160,8 +171,7 @@ func (e *Editor) deleteWritingBlock(target BlockDeletionHint) {
 	if target.Key == Delete {
 		direction = 1
 	}
-	landing := e.stopOutside(start, end, direction)
-	edit := e.blockDeletionEdit(start, end)
+	edit, landing := e.blockDeletionEdit(start, end, direction)
 	e.recordBlockDeletion()
 	e.flow, e.draft = nil, nil
 	e.emptyBeat, e.SpeakerTyping = 0, false
@@ -174,7 +184,7 @@ func (e *Editor) deleteWritingBlock(target BlockDeletionHint) {
 	e.place(landing, false)
 }
 
-func (e *Editor) blockDeletionEdit(start, end int) sourceEdit {
+func (e *Editor) blockDeletionEdit(start, end, direction int) (sourceEdit, Position) {
 	lines := e.Script.Lines
 	header := -1
 	if option, ok := e.structure.options[start]; ok && option.group >= 0 {
@@ -207,7 +217,8 @@ func (e *Editor) blockDeletionEdit(start, end int) sourceEdit {
 	if byteStart == 0 && strings.HasPrefix(e.Text, "\ufeff") {
 		byteStart = len("\ufeff")
 	}
-	return sourceEdit{start: byteStart, end: lines[end-1].Next, dropID: e.ids[start]}
+	edit := sourceEdit{start: byteStart, end: lines[end-1].Next, dropID: e.ids[start]}
+	return edit, e.stopOutside(start, end, direction)
 }
 
 func (e *Editor) stopOutside(start, end, direction int) Position {
@@ -275,7 +286,7 @@ func (e *Editor) recordBlockDeletion() {
 // A deletion may start or end on a temporary writing field. Other history
 // entries keep the editor's usual source-only undo behavior.
 func (e *Editor) historyState(target editorState) editorState {
-	if target.blockDeletion != nil && e.Mode == Writing {
+	if target.blockDeletion != nil {
 		return e.blockDeletionState()
 	}
 	return e.state()

@@ -207,18 +207,29 @@ func TestPerformanceIndentBeatRawAndDraft(t *testing.T) {
 	wantText(t, e, draftSource)
 }
 
-func TestRandomSourceIndentOnlyChangesLeadingWhitespace(t *testing.T) {
+func TestRandomSourceIndentAndEmptyBeatProtection(t *testing.T) {
 	for _, name := range []string{"lab.ktr", "scarborough.ktr"} {
 		raw, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, mode := range []Mode{Performance, ScriptMode} {
-			e := NewEditor(string(raw))
+			source := string(raw)
+			if mode == Performance {
+				source += randomEmptyBeats
+			}
+			e := NewEditor(source)
 			e.SetMode(mode)
-			baseline := e.Script.Lines
 			random := rand.New(rand.NewSource(13))
 			for step := 0; step < 150; step++ {
+				if mode == Performance && random.Intn(4) == 0 {
+					op := writingOperation{action: deleteEmptyBeat, a: random.Intn(997), b: random.Intn(997)}
+					if err := op.checkEmptyBeatKey(e); err != "" {
+						t.Fatalf("%s at step %d (%s): %s", name, step, op, err)
+					}
+					continue
+				}
+				before, baseline := e.Text, e.Script.Lines
 				e.SetCursor(e.slots[random.Intn(len(e.slots))], false)
 				if random.Intn(3) == 0 {
 					e.SetCursor(e.atEnd(e.slots[random.Intn(len(e.slots))]), true)
@@ -229,14 +240,14 @@ func TestRandomSourceIndentOnlyChangesLeadingWhitespace(t *testing.T) {
 				}
 				for i, line := range e.Script.Lines {
 					old := baseline[i]
-					if e.Text[line.ContentStart:line.Next] != string(raw[old.ContentStart:old.Next]) || old.Kind == Section && line.Indent != old.Indent {
+					if e.Text[line.ContentStart:line.Next] != before[old.ContentStart:old.Next] || old.Kind == Section && line.Indent != old.Indent {
 						t.Fatalf("%s in mode %v at step %d changed protected source line %d", name, mode, step, i+1)
 					}
 				}
 			}
 			for e.Undo() {
 			}
-			wantText(t, e, string(raw))
+			wantText(t, e, source)
 		}
 	}
 }
