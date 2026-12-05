@@ -108,6 +108,7 @@ func (d *Document) KeepEditsAgainst(disk *Document) {
 }
 
 func (d *Document) Save() error {
+	d.Editor.CancelFlow()
 	if !d.Dirty() {
 		return nil
 	}
@@ -118,6 +119,7 @@ func (d *Document) Save() error {
 }
 
 func (d *Document) SaveAs(path string) error {
+	d.Editor.CancelFlow()
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return err

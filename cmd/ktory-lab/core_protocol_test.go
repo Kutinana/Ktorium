@@ -141,6 +141,7 @@ func TestCoreReadsSavedShorthandInSection(t *testing.T) {
 		moveCoreCursor(t, editor, 2, ktory.RawField)
 		editor.Handle(ktory.KeyInput{Key: ktory.End})
 		editor.Handle(ktory.KeyInput{Key: ktory.Enter})
+		editor.Handle(ktory.KeyInput{Key: ktory.Tab})
 		editor.Type("脚步声近了。", time.Time{})
 		path := filepath.Join(t.TempDir(), "section.ktr")
 		if err := doc.SaveAs(path); err != nil {
@@ -160,6 +161,48 @@ func TestCoreReadsSavedShorthandInSection(t *testing.T) {
 		if item.LineNumber != 3 || item.Text != "脚步声近了。" || item.SpeakerID != nil {
 			t.Fatalf("Core returned the wrong section beat: %+v", item)
 		}
+	}
+}
+
+func TestCoreReadsBeatsInSectionCreatedInWriting(t *testing.T) {
+	client := realCoreClient(t)
+	doc := ktory.NewDocument()
+	editor := ktory.NewEditor("-> LowerLadder\n: 前一拍")
+	doc.Editor = editor
+	moveCoreCursor(t, editor, 2, ktory.BodyField)
+	editor.Handle(ktory.KeyInput{Key: ktory.End})
+	editor.Handle(ktory.KeyInput{Key: ktory.Enter})
+	editor.Type("===", time.Time{})
+	editor.Type("LowerLadder", time.Time{})
+	editor.Handle(ktory.KeyInput{Key: ktory.Enter})
+	want := []string{"第一句。", "第二句。"}
+	for i, text := range want {
+		if i > 0 {
+			editor.Handle(ktory.KeyInput{Key: ktory.Enter})
+		}
+		editor.Handle(ktory.KeyInput{Key: ktory.Tab})
+		editor.Type(text, time.Time{})
+	}
+	path := filepath.Join(t.TempDir(), "section.ktr")
+	if err := doc.SaveAs(path); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.submit(coreRequest{
+		Text: string(raw), TargetLine: 6, EntryBlock: new("LowerLadder"), ChoicePath: []int{},
+	})
+	reply := waitCoreReply(t, client)
+	var narration []string
+	for _, item := range reply.Items {
+		if item.Kind == "line" && item.SpeakerID == nil {
+			narration = append(narration, item.Text)
+		}
+	}
+	if !reply.OK || !slices.Equal(narration, want) {
+		t.Fatalf("Core read the wrong beats in LowerLadder: %+v", reply)
 	}
 }
 

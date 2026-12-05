@@ -24,6 +24,8 @@ const (
 	Home
 	End
 	Escape
+	Indent
+	Outdent
 )
 
 type KeyInput struct {
@@ -48,17 +50,18 @@ type Editor struct {
 	Candidate     int
 	SpeakerTyping bool
 
-	ids        []int
-	nextID     int
-	separators map[int]int
-	blockIndex map[int]int
-	slots      []Position
-	structure  structure
-	draft      *draftBeat
-	emptyBeat  int
-	typing     typingRun
-	past       []editorState
-	future     []editorState
+	ids            []int
+	nextID         int
+	separators     map[int]int
+	blockIndex     map[int]int
+	slots          []Position
+	structure      structure
+	draft          *draftBeat
+	emptyBeat      int
+	typing         typingRun
+	past           []editorState
+	future         []editorState
+	performanceRaw int // Line ID of an unfinished raw draft.
 
 	pairConfirmation         deletionConfirmation
 	pairComposing            bool
@@ -69,17 +72,22 @@ type Editor struct {
 	translationSlots                             map[int]translationSlot
 	translationEmpty                             int
 	translationSpaces                            string
+
+	flow         *flowInput
+	flowRejected uint64
+	flowNotice   string
 }
 
 type editorState struct {
-	text             string
-	ids              []int
-	separators       map[int]int
-	cursor           Position
-	anchor           Position
-	emptyBeat        int
-	mode             Mode
-	translationEmpty int
+	text                string
+	ids                 []int
+	separators          map[int]int
+	cursor              Position
+	anchor              Position
+	emptyBeat           int
+	mode                Mode
+	translationEmpty    int
+	performanceRawStart int
 }
 
 type typingRun struct {
@@ -141,7 +149,19 @@ func (e *Editor) allocateID() int {
 }
 
 func (e *Editor) reparse(lineIDs map[int]int) {
-	e.Script = Parse(e.Text)
+	rawStart := -1
+	if e.performanceRaw != 0 {
+		for start, id := range lineIDs {
+			if id == e.performanceRaw {
+				rawStart = start
+				break
+			}
+		}
+		if rawStart < 0 {
+			e.performanceRaw = 0
+		}
+	}
+	e.Script = parse(e.Text, rawStart)
 	e.ids = make([]int, len(e.Script.Lines))
 	for i, line := range e.Script.Lines {
 		id := lineIDs[line.Start]
@@ -221,6 +241,10 @@ func (e *Editor) normalize(p Position) Position {
 		}
 		return e.firstBody()
 	}
+	if e.isFlowPosition(p) {
+		p.Offset = flowOffset(cell.Text, p.Offset)
+		return p
+	}
 	p.Offset = min(max(p.Offset, 0), cell.End-cell.Start)
 	if !cell.Editable {
 		p.Offset = 0
@@ -241,7 +265,12 @@ func (e *Editor) normalize(p Position) Position {
 
 func (e *Editor) SetCursor(p Position, extend bool) {
 	e.CancelPairDeletion()
+	e.flowNotice = ""
 	p = e.normalize(p)
+	if e.flow != nil && !e.isFlowPosition(p) {
+		e.CancelFlow()
+		extend = false
+	}
 	old := e.Cursor
 	if e.Mode == TranslationMode {
 		e.translationSpaces = ""
@@ -260,6 +289,9 @@ func (e *Editor) SetCursor(p Position, extend bool) {
 }
 
 func (e *Editor) place(p Position, extend bool) {
+	if p.Block != e.performanceRaw {
+		e.finishPerformanceRaw()
+	}
 	e.Cursor = e.normalize(p)
 	if !extend {
 		e.Anchor = e.Cursor
@@ -275,6 +307,8 @@ func (e *Editor) SetMode(mode Mode) {
 		return
 	}
 	e.CancelPairDeletion()
+	e.CancelFlow()
+	e.flowNotice = ""
 	oldMode := e.Mode
 	if oldMode == TranslationMode {
 		e.finishTranslation()
@@ -284,6 +318,7 @@ func (e *Editor) SetMode(mode Mode) {
 	oldField := e.Cursor.Field
 	oldCell, _ := oldBlock.Cell(oldField)
 	source := oldCell.Start + e.Cursor.Offset
+	e.finishPerformanceRaw()
 	e.Mode = mode
 	if mode == TranslationMode {
 		e.translationDefaultFrom, e.translationDefaultTo = e.TranslationLanguages()
@@ -293,6 +328,25 @@ func (e *Editor) SetMode(mode Mode) {
 	e.closeCandidates()
 	e.project()
 	if e.prepareEmptyDraft() {
+		return
+	}
+	if mode == ScriptMode {
+		if oldBlock.Draft {
+			line := e.Script.Lines[max(0, oldBlock.LineIndex-1)]
+			source = line.End
+			if oldBlock.LineIndex == 0 {
+				source = line.Start
+			}
+		}
+		e.place(e.positionAt(source, RawField), false)
+		return
+	}
+	if oldMode == ScriptMode {
+		if mode == Performance {
+			e.place(e.positionAt(source, RawField), false)
+		} else {
+			e.place(e.compactScriptPosition(oldBlock.LineIndex, source), false)
+		}
 		return
 	}
 
@@ -383,7 +437,11 @@ func (e *Editor) state() editorState {
 	if e.draft != nil && e.draft.id == cursor.Block {
 		cursor, anchor = e.draftUndoTarget(), e.draftUndoTarget()
 	}
-	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty}
+	rawStart := -1
+	if block, ok := e.block(e.performanceRaw); ok {
+		rawStart = block.Line.Start
+	}
+	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart}
 }
 
 func (e *Editor) record(key Key, at time.Time, group bool) {
@@ -405,7 +463,12 @@ func (e *Editor) restore(state editorState) {
 	e.translationEmpty, e.translationSpaces = state.translationEmpty, ""
 	e.draft, e.typing, e.SpeakerTyping = nil, typingRun{}, false
 	e.closeCandidates()
-	e.Script = Parse(e.Text)
+	rawStart := -1
+	e.performanceRaw = 0
+	if e.Mode == Performance && state.mode == Performance && state.performanceRawStart >= 0 {
+		e.performanceRaw, rawStart = state.cursor.Block, state.performanceRawStart
+	}
+	e.Script = parse(e.Text, rawStart)
 	e.structure = buildStructure(e.Text, e.Script)
 	e.project()
 	if e.prepareEmptyDraft() {
@@ -416,11 +479,13 @@ func (e *Editor) restore(state editorState) {
 
 func (e *Editor) Undo() bool {
 	e.CancelPairDeletion()
+	e.CancelFlow()
+	e.flowNotice = ""
 	if len(e.past) == 0 {
 		return false
 	}
 	i := len(e.past) - 1
-	if (e.past[i].mode == TranslationMode) != (e.Mode == TranslationMode) {
+	if e.past[i].mode.undoScope() != e.Mode.undoScope() {
 		return false
 	}
 	e.future = append(e.future, e.state())
@@ -432,11 +497,13 @@ func (e *Editor) Undo() bool {
 
 func (e *Editor) Redo() bool {
 	e.CancelPairDeletion()
+	e.CancelFlow()
+	e.flowNotice = ""
 	if len(e.future) == 0 {
 		return false
 	}
 	i := len(e.future) - 1
-	if (e.future[i].mode == TranslationMode) != (e.Mode == TranslationMode) {
+	if e.future[i].mode.undoScope() != e.Mode.undoScope() {
 		return false
 	}
 	e.past = append(e.past, e.state())
@@ -505,7 +572,7 @@ func (e *Editor) SetComposing(text string) {
 	if e.pairComposing {
 		e.CancelPairDeletion()
 	}
-	if e.Cursor.Field != SpeakerField {
+	if e.Cursor.Field != SpeakerField || e.isFlowPosition(e.Cursor) {
 		return
 	}
 	if text == "" {
@@ -613,6 +680,9 @@ func (e *Editor) leaveBeat(id int) {
 }
 
 func (e *Editor) markEmpty(blockID int) {
+	if e.Mode == ScriptMode {
+		return
+	}
 	block, ok := e.block(blockID)
 	if !ok || !block.Line.IsBeat() || block.Draft || e.structure.protected[block.LineIndex] {
 		return
@@ -644,12 +714,19 @@ func (e *Editor) slotIndex(p Position) int {
 func (e *Editor) atEnd(p Position) Position {
 	cell, ok := e.positionCell(p)
 	if ok && cell.Editable {
-		p.Offset = cell.End - cell.Start
+		p.Offset = len(e.editableText(p, cell))
 	}
 	return p
 }
 
 func (e *Editor) SelectAll() {
+	if e.isFlowPosition(e.Cursor) {
+		start, end := e.Cursor, e.atEnd(e.Cursor)
+		start.Offset = 0
+		e.place(start, false)
+		e.place(end, true)
+		return
+	}
 	if len(e.slots) == 0 {
 		return
 	}
@@ -662,6 +739,9 @@ func (e *Editor) Copy() string {
 		return ""
 	}
 	a, b := e.orderedSelection()
+	if e.isFlowPosition(a) && e.isFlowPosition(b) {
+		return e.flow.text[a.Offset:b.Offset]
+	}
 	if e.Mode == TranslationMode {
 		return e.copyTranslations(a, b)
 	}
@@ -714,8 +794,17 @@ func (e *Editor) eraseSelectionKeepingStart(keepStart bool) bool {
 	if e.Anchor == e.Cursor {
 		return false
 	}
+	if e.isFlowPosition(e.Cursor) {
+		start, end := e.orderedSelection()
+		e.replaceFlowText(start.Offset, end.Offset, "")
+		return true
+	}
 	if e.Mode == TranslationMode {
 		return e.eraseTranslations(keepStart)
+	}
+	if e.Mode == ScriptMode {
+		e.replaceScriptSelection("", time.Time{}, false)
+		return true
 	}
 	start, end := e.orderedSelection()
 	first, last := e.slotIndex(start), e.slotIndex(end)
@@ -827,6 +916,10 @@ func (e *Editor) eraseSelectionKeepingStart(keepStart bool) bool {
 }
 
 func (e *Editor) keepSeparator(block Block) {
+	if e.Mode == ScriptMode {
+		delete(e.separators, block.ID)
+		return
+	}
 	if !block.Line.IsBeat() || block.Draft {
 		return
 	}
@@ -938,8 +1031,16 @@ func (e *Editor) insertText(text string, at time.Time, paste bool) {
 		e.insertTranslation(text, at, paste)
 		return
 	}
+	if e.Mode == ScriptMode {
+		e.replaceScriptSelection(text, at, !paste)
+		return
+	}
 	if e.Cursor.Block == 0 && len(e.slots) == 0 && e.Mode == Writing {
 		e.makeDraft(len(e.Script.Lines), "", 0, -1)
+	}
+	e.flowNotice = ""
+	if e.insertFlowText(text, at, paste) {
+		return
 	}
 	first, last := e.orderedSelection()
 	if first.Block != last.Block || first.Field != last.Field {
@@ -964,6 +1065,9 @@ func (e *Editor) insertText(text string, at time.Time, paste bool) {
 		return
 	}
 	if e.Cursor.Field == SpeakerField {
+		if e.Mode == Performance && block.Draft && e.startPerformanceRaw(text, at, paste) {
+			return
+		}
 		e.typeSpeaker(block, cell, text, at, first.Offset, last.Offset)
 		return
 	}

@@ -184,17 +184,27 @@ func TestPerformanceEnterOnSection(t *testing.T) {
 			if strings.Contains(test.source, "\r\n") {
 				eol = "\r\n"
 			}
-			wantText(t, e, test.source[:test.at]+eol+test.indent+test.source[test.at:])
-			cell, _ := activeBlock(t, e).Cell(e.Cursor.Field)
-			if activeBlock(t, e).LineIndex != 1 || cell.Start+e.Cursor.Offset != test.at+len(eol+test.indent) {
-				t.Fatalf("wrong position after Enter: %+v", e.Cursor)
-			}
 			if test.name == "empty section" || test.name == "existing body" {
+				wantText(t, e, test.source)
+				if draft := activeBlock(t, e); !draft.Draft || draft.LineIndex != 1 || draft.Line.Indent != indentColumns(test.indent) || e.Cursor.Field != SpeakerField {
+					t.Fatalf("wrong section draft after Enter: %+v, cursor %+v", draft, e.Cursor)
+				}
+				if e.Undo() {
+					t.Fatal("an empty section draft entered undo history")
+				}
+				key(e, Tab)
 				typed(e, "脚步声近了。")
+				wantText(t, e, test.source[:test.at]+eol+test.indent+"脚步声近了。"+test.source[test.at:])
 				line := activeBlock(t, e).Line
 				if !line.shorthandNarration() || line.SectionStart != 0 || line.Section != "LowerLadder" {
 					t.Fatalf("new line outside section: %+v", line)
 				}
+				return
+			}
+			wantText(t, e, test.source[:test.at]+eol+test.indent+test.source[test.at:])
+			cell, _ := activeBlock(t, e).Cell(e.Cursor.Field)
+			if activeBlock(t, e).LineIndex != 1 || cell.Start+e.Cursor.Offset != test.at+len(eol+test.indent) {
+				t.Fatalf("wrong position after Enter: %+v", e.Cursor)
 			}
 		})
 	}
@@ -212,7 +222,6 @@ func TestDraftAndStops(t *testing.T) {
 		{"after rhythm", 2, false, ": 新\r\n", "=== Watch ==="},
 		{"before rhythm", 2, true, ": 新\n", "#.next"},
 		{"after section", 3, false, "  : 新\n", "  -> End"},
-		{"after jump", 4, false, "  : 新\n", "  : 続"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			e := NewEditor(text)

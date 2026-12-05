@@ -77,6 +77,16 @@ func (line Line) IsTransfer() bool {
 	return false
 }
 
+// CommentStart returns the start of the comment, or End when there is none.
+func (line Line) CommentStart(text string) int {
+	switch line.Kind {
+	case Header, SpeakerDeclaration, Translation, Option, OptionTranslation:
+		return scriptSyntaxEnd(text, line.ContentStart, line.End)
+	default:
+		return line.End
+	}
+}
+
 func (line Line) HiddenInWriting() bool {
 	switch line.Kind {
 	case Header, SpeakerDeclaration, Translation, Command, OptionTranslation, Attachment, RawContinuation:
@@ -121,6 +131,10 @@ func (script Script) displayName(id, language string) string {
 // Parse builds a projection of the source. All ranges refer to byte offsets in
 // text, including when a line is displayed using a replacement.
 func Parse(text string) Script {
+	return parse(text, -1)
+}
+
+func parse(text string, provisionalStart int) Script {
 	script := Script{Language: "zh"}
 	speakerIndices := make(map[string]int)
 	lastBeat, attachmentOwner := -1, -1
@@ -142,7 +156,11 @@ func Parse(text string) Script {
 		line := classifyLine(text, start, end, next)
 		content := text[line.ContentStart:line.End]
 		index := len(script.Lines)
-		if fence != 0 {
+		if start == provisionalStart {
+			// A raw line started in an empty performance draft stays raw while editing.
+			line.Kind, line.Speaker, line.Language, line.Tags = Unknown, "", "", nil
+			line.BodyStart, line.BodyEnd = line.ContentStart, line.End
+		} else if fence != 0 {
 			line.Kind, line.Owner, line.Tags, line.Language = RawContinuation, fenceLine, nil, ""
 			line.BodyStart, line.BodyEnd = line.ContentStart, line.End
 			fence, _ = rawFence(text[start:end], fence)
@@ -283,7 +301,9 @@ func classifyLine(text string, start, end, next int) Line {
 	case strings.HasPrefix(content, "#"):
 		line.Kind = Command
 		line.BodyStart = skipSpace(text, line.ContentStart+1, end)
-		if tags, stop := tagChain(text, line.BodyStart, end, false); stop == end && len(tags) > 0 {
+		if tags, ok := choiceTags(text, line.BodyStart, end); ok {
+			line.Tags = tags
+		} else if tags, stop := tagChain(text, line.BodyStart, end, false); stop == end && len(tags) > 0 {
 			line.Tags = tags
 		} else if name := strings.TrimSpace(text[line.BodyStart:end]); validTagName(name) {
 			line.Tags = []Tag{{
@@ -363,6 +383,20 @@ func classifyLine(text string, start, end, next int) Line {
 		}
 	}
 	return line
+}
+
+func choiceTags(text string, start, end int) ([]Tag, bool) {
+	const name = "choice"
+	if !strings.HasPrefix(text[start:end], name) {
+		return nil, false
+	}
+	end = scriptSyntaxEnd(text, start, end)
+	nameEnd := start + len(name)
+	tags, stop := tagChain(text, skipSpace(text, nameEnd, end), end, false)
+	if stop != end {
+		return nil, false
+	}
+	return append([]Tag{{Start: start, End: nameEnd, Name: name, Category: Flow}}, tags...), true
 }
 
 func headerDirective(content string) (name, value string) {

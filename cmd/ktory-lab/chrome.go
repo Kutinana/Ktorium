@@ -12,7 +12,7 @@ import (
 	"ktory-lab/motion"
 )
 
-const modeSwitcherWidth = 199
+const modeSwitcherWidth = 271
 
 var chromeLabels = [4]string{"文件", "导航", "显示", "设置"}
 
@@ -22,6 +22,7 @@ type editorChrome struct {
 	hoverSince                      [5]time.Time
 	nameVisible                     bool
 	nameHint                        bool
+	flowNotice                      string
 	paperX, paperY, paperTop        float32
 	paperOver                       bool
 	call                            callHover
@@ -124,6 +125,12 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 		chromeTooltip(c, r.X, r.Y+r.H+5, width, a.doc.Path, pal)
 	}
 	a.renderCallTooltip(c, a.chrome.paperX, a.chrome.paperY, a.chrome.paperOver, width, pal)
+	if notice := a.doc.Editor.FlowNotice(); notice != a.chrome.flowNotice {
+		a.chrome.flowNotice = notice
+		if notice != "" {
+			a.showFileToast(notice)
+		}
+	}
 	a.renderToast(c, height, pal)
 }
 
@@ -259,9 +266,25 @@ func (a *lab) navigationMenu() []menuItem {
 		{label: "查找", shortcut: shortcut("F"), action: a.openSearch},
 		{label: "跳到试读位置", shortcut: shortcut("J"), disabled: a.previewPosition().Block == 0,
 			action: func() { a.jumpToPreview(a.now) }},
-		{separator: true}, {heading: true, label: "大纲"},
-		{label: "开头", action: func() { a.goToSourceLine(outlineDestination(e.Script.Lines, -1)) }},
 	}
+	if e.Mode == ktory.Writing {
+		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "插入"})
+		for _, kind := range []ktory.FlowKind{ktory.FlowSection, ktory.FlowJump, ktory.FlowCall} {
+			items = append(items, menuItem{label: kind.Label(), shortcut: kind.Prefix(), action: func() {
+				e.BeginFlow(kind)
+				a.paperRef.Focus()
+				a.paper.verticalSet = false
+				a.paper.userAction(a.now, true)
+			}})
+		}
+	}
+	if e.Mode == ktory.Performance || e.Mode == ktory.ScriptMode {
+		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "编辑"},
+			menuItem{label: "缩进", shortcut: shortcut("]"), action: func() { a.indent(ktory.Indent) }},
+			menuItem{label: "退缩进", shortcut: shortcut("["), action: func() { a.indent(ktory.Outdent) }})
+	}
+	items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "大纲"},
+		menuItem{label: "开头", action: func() { a.goToSourceLine(outlineDestination(e.Script.Lines, -1)) }})
 	current, _ := e.CursorBlock()
 	for i, line := range e.Script.Lines {
 		if line.Kind == ktory.Section {
@@ -306,7 +329,7 @@ func (a *lab) displayMenu() []menuItem {
 	for i, option := range []struct {
 		label string
 		mode  ktory.Mode
-	}{{"写作", ktory.Writing}, {"演出", ktory.Performance}, {"翻译", ktory.TranslationMode}} {
+	}{{"写作", ktory.Writing}, {"演出", ktory.Performance}, {"翻译", ktory.TranslationMode}, {"脚本", ktory.ScriptMode}} {
 		items = append(items, menuItem{label: option.label, shortcut: shortcut(fmt.Sprint(i + 1)),
 			checked: a.doc.Editor.Mode == option.mode, keepOpen: true, radio: true, action: func() { a.setMode(option.mode) }})
 	}

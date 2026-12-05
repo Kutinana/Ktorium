@@ -98,17 +98,21 @@ func (e *Editor) materializeDraft(speaker, body string, field Field) {
 		_, width := utf8.DecodeRuneInString(separator)
 		e.separators[d.id] = len(separator) - width
 	}
-	lead := len(d.prefix)
-	if d.at == len("\ufeff") && strings.HasPrefix(e.Text, "\ufeff") {
-		lead -= len("\ufeff")
-	}
-	e.apply(sourceEdit{start: d.at, end: d.at, text: d.prefix + d.indent + speaker + separator + body + d.suffix,
-		beforeLine: true, newID: d.id, newStart: d.at + lead})
+	e.apply(e.draftSourceEdit(d, speaker+separator+body))
 	offset := len(speaker)
 	if field == BodyField {
 		offset = len(body)
 	}
 	e.place(Position{Block: d.id, Field: field, Offset: offset}, false)
+}
+
+func (e *Editor) draftSourceEdit(d *draftBeat, content string) sourceEdit {
+	start := d.at + len(d.prefix)
+	if d.at == len("\ufeff") && strings.HasPrefix(e.Text, "\ufeff") {
+		start -= len("\ufeff")
+	}
+	return sourceEdit{start: d.at, end: d.at, text: d.prefix + d.indent + content + d.suffix,
+		beforeLine: true, newID: d.id, newStart: start}
 }
 
 func (e *Editor) draftForBeat(block Block, before bool) {
@@ -186,11 +190,10 @@ func (e *Editor) optionIndent(option choiceOption) string {
 }
 
 func (e *Editor) atBranchEnd(d *draftBeat) bool {
-	option, exists := e.structure.options[d.option]
-	if !exists {
+	if _, exists := e.structure.options[d.option]; !exists {
 		return false
 	}
-	for i := d.atLine; i < option.end; i++ {
+	for i, end := d.atLine, e.optionBranchEnd(d.option); i < end; i++ {
 		if e.Script.Lines[i].Kind != Blank {
 			return false
 		}
@@ -206,7 +209,7 @@ func (e *Editor) exitChoice() {
 
 func (e *Editor) exitDraftScope() bool {
 	d := e.draft
-	if e.atBranchEnd(d) {
+	if e.atBranchEnd(d) && e.structure.options[d.option].group >= 0 {
 		e.exitChoice()
 	} else if d.option < 0 && d.sectionStart >= 0 && d.atLine >= e.structure.sectionEnd[d.sectionStart] {
 		e.makeDraft(e.structure.sectionEnd[d.sectionStart], e.lineIndent(d.sectionStart), 0, -1)

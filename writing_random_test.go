@@ -24,6 +24,10 @@ type protectedFragment struct {
 // editable. On dialogue lines the exact tag chain is retained, including any
 // spaces between tags and padding after the last tag.
 func protectedFragments(text string) []protectedFragment {
+	return protectedFragmentsExcept(text, -1)
+}
+
+func protectedFragmentsExcept(text string, excludeLine int) []protectedFragment {
 	script := Parse(text)
 	defaultOptions := make(map[int]int)
 	for i, line := range script.Lines {
@@ -40,8 +44,11 @@ func protectedFragments(text string) []protectedFragment {
 	}
 	var fragments []protectedFragment
 	for i, line := range script.Lines {
+		if i == excludeLine {
+			continue
+		}
 		switch line.Kind {
-		case Header, SpeakerDeclaration, Command, Translation, Attachment, Section, Jump:
+		case Header, SpeakerDeclaration, Command, Translation, Attachment, Section, Jump, Call, Return, EndJump, Break, RawContinuation:
 			fragments = append(fragments, protectedFragment{line.Kind, text[line.Start:line.End]})
 		case Option, OptionTranslation:
 			owner := line.Owner
@@ -132,6 +139,10 @@ const (
 	copyWriting
 	switchWriting
 	clickSectionTail
+	insertWritingFlow
+	editWritingFlow
+	indentInSourceView
+	writingActionCount
 )
 
 type writingOperation struct {
@@ -170,6 +181,12 @@ func (op writingOperation) String() string {
 		return fmt.Sprintf("Writing → Performance, click cell #%d, click offset-choice #%d → Writing", op.a, op.b)
 	case clickSectionTail:
 		return "click the last stop or beat in a named section"
+	case insertWritingFlow:
+		return fmt.Sprintf("insert %s in writing at cell #%d", generatedFlowKind(op.a).Label(), op.b)
+	case editWritingFlow:
+		return fmt.Sprintf("edit transfer #%d (delete=%t)", op.a, op.b%3 == 0)
+	case indentInSourceView:
+		return fmt.Sprintf("indent selection in source view at cells #%d and #%d", op.a, op.b)
 	}
 	panic("unknown writing operation")
 }
@@ -209,7 +226,13 @@ func randomClick(e *Editor, a, b int, only Field, filter, extend bool) {
 	e.SetCursor(Position{Block: picked.block, Field: picked.cell.Field, Offset: offsetChoice(e, picked.cell, b)}, extend)
 }
 
-func (op writingOperation) perform(e *Editor) {
+func generatedFlowKind(value int) FlowKind {
+	return []FlowKind{FlowSection, FlowJump, FlowCall}[value%3]
+}
+
+// The returned ID is the only protected source line an explicit flow edit
+// may add, replace, or delete.
+func (op writingOperation) perform(e *Editor) int {
 	switch op.action {
 	case pressWritingKey:
 		key := writingKeys[op.a%len(writingKeys)]
@@ -247,7 +270,56 @@ func (op writingOperation) perform(e *Editor) {
 				break
 			}
 		}
+	case insertWritingFlow:
+		e.CancelFlow()
+		randomClick(e, op.b, op.a, BodyField, false, false)
+		kind := generatedFlowKind(op.a)
+		e.BeginFlow(kind)
+		if e.flow != nil && e.flow.kind == kind {
+			id := e.Cursor.Block
+			e.Type(fmt.Sprintf("Added_%d", op.at.UnixNano()), op.at)
+			e.Handle(KeyInput{Key: Enter, At: op.at})
+			return id
+		}
+	case editWritingFlow:
+		e.CancelFlow()
+		var transfers []int
+		for _, block := range e.Blocks {
+			if _, ok := block.Cell(StopField); ok && block.Line.IsTransfer() {
+				transfers = append(transfers, block.ID)
+			}
+		}
+		if len(transfers) > 0 {
+			id := transfers[op.a%len(transfers)]
+			e.SetCursor(Position{Block: id, Field: StopField}, false)
+			e.Handle(KeyInput{Key: Enter, At: op.at})
+			e.SelectAll()
+			if op.b%3 == 0 {
+				e.Handle(KeyInput{Key: Backspace, At: op.at})
+			} else {
+				e.Type(fmt.Sprintf("Edited_%d", op.at.UnixNano()), op.at)
+			}
+			e.Handle(KeyInput{Key: Enter, At: op.at})
+			return id
+		}
+	case indentInSourceView:
+		mode := Performance
+		if op.a%2 == 0 {
+			mode = ScriptMode
+		}
+		e.SetMode(mode)
+		randomClick(e, op.a, op.b, RawField, false, false)
+		if op.a%3 == 0 {
+			randomClick(e, op.b, op.a, RawField, false, true)
+		}
+		key := Indent
+		if op.b%2 == 0 {
+			key = Outdent
+		}
+		e.Handle(KeyInput{Key: key, Ctrl: true, At: op.at})
+		e.SetMode(Writing)
 	}
+	return 0
 }
 
 // Expand repeated key presses before replay so the minimizer can shorten a
@@ -283,7 +355,9 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 	previous := original
 	for i, op := range ops {
 		index = i
-		op.perform(editor)
+		beforeIDs := editor.ids
+		flow := editor.flow
+		flowID := op.perform(editor)
 		if editor.Text != previous {
 			if op.action == switchWriting {
 				return "changing views or moving the caret in Performance edited the source", index
@@ -294,15 +368,38 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 			if !utf8.ValidString(editor.Text) {
 				return "writing produced invalid UTF-8", index
 			}
-			if failure := changedFragment(protected, protectedFragments(editor.Text)); failure != "" {
-				return failure, index
+			if op.action == indentInSourceView {
+				if !slices.Equal(withoutSourceIndent(previous), withoutSourceIndent(editor.Text)) {
+					return "indent changed non-indent bytes or moved source lines", index
+				}
+			} else {
+				if flowID == 0 && flow != nil && flow.editing && editor.flow == nil && op.action == pressWritingKey {
+					key := writingKeys[op.a%len(writingKeys)].key
+					if key == Enter || key == Tab {
+						flowID = flow.id
+					}
+				}
+				want, got := protected, protectedFragments(editor.Text)
+				if flowID != 0 {
+					want = protectedFragmentsExcept(previous, slices.Index(beforeIDs, flowID))
+					got = protectedFragmentsExcept(editor.Text, editor.SourceLineIndex(flowID))
+				}
+				if failure := changedFragment(want, got); failure != "" {
+					return failure, index
+				}
 			}
+			protected = protectedFragments(editor.Text)
 			previous = editor.Text
 		}
 	}
-	for count := 0; editor.Undo(); count++ {
+	editor.CancelFlow()
+	for count := 0; len(editor.past) > 0; count++ {
 		if count > max(1, len(ops))*120 {
 			return "undo never exhausted the history", index
+		}
+		editor.SetMode(editor.past[len(editor.past)-1].mode)
+		if !editor.Undo() {
+			return "undo failed in the view where the edit was made", index
 		}
 	}
 	if editor.Text != original {
@@ -314,6 +411,23 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 			offset, editor.Text[offset:min(len(editor.Text), offset+40)], original[offset:min(len(original), offset+40)]), index
 	}
 	return "", index
+}
+
+func withoutSourceIndent(source string) []string {
+	var out []string
+	for _, line := range Parse(source).Lines {
+		value := source[line.Start:line.Next]
+		if line.Kind != Section {
+			bom := ""
+			if line.Start == 0 && strings.HasPrefix(value, "\ufeff") {
+				bom = "\ufeff"
+				value = strings.TrimPrefix(value, bom)
+			}
+			value = bom + strings.TrimLeft(value, " \t")
+		}
+		out = append(out, value)
+	}
+	return out
 }
 
 // Shorten a failing prefix, then remove contiguous chunks of diminishing size
@@ -365,7 +479,7 @@ func TestRandomWritingProtection(t *testing.T) {
 				at := time.Unix(1, 0)
 				for i := range ops {
 					at = at.Add(time.Duration(1+random.Intn(750)) * time.Millisecond)
-					op := writingOperation{action: writingAction(random.Intn(int(switchWriting) + 1)), a: random.Intn(997), b: random.Intn(997), at: at}
+					op := writingOperation{action: writingAction(random.Intn(int(writingActionCount))), a: random.Intn(997), b: random.Intn(997), at: at}
 					// Prefer repeated editing and adjacent moves while still
 					// including room to jump, select, and change viewpoints.
 					if random.Intn(3) == 0 {

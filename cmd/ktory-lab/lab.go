@@ -51,7 +51,7 @@ type lab struct {
 	focus, typewriter  bool
 	dragging           bool
 	lastTitle          string
-	switcher           [3]motion.Spring
+	switcher           [4]motion.Spring
 }
 
 func newLab(doc *ktory.Document) *lab {
@@ -172,7 +172,7 @@ func (a *lab) layoutSplit(c *ui.Context, width float32) {
 }
 
 func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
-	contentWidth := manuscriptWidth(width)
+	contentWidth := manuscriptWidthFor(width, a.doc.Editor.Mode)
 	top := ui.Box(c).Width(width).Height(toolbarHeight).Shrink(0)
 	top.Children(func() {
 		bar := c.TitleBar()
@@ -191,6 +191,8 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 			a.modeButton(c, "演出", ktory.Performance, 1, pal.text)
 			ui.Box(c).Size(1, 13).Background(pal.rule)
 			a.modeButton(c, "翻译", ktory.TranslationMode, 2, pal.text)
+			ui.Box(c).Size(1, 13).Background(pal.rule)
+			a.modeButton(c, "脚本", ktory.ScriptMode, 3, pal.text)
 		})
 	})
 
@@ -203,7 +205,14 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	if !active || a.menu.open || a.files.confirm != nil {
 		a.doc.Editor.CancelPairDeletion()
 	}
+	if !active && a.paper.focused && a.client.marked == nil {
+		a.doc.Editor.CancelFlow()
+	}
 	a.paper.zoom, a.paper.search = float32(a.zoomPercent)/100, &a.search
+	a.paper.errorLine = -1
+	if a.doc.Editor.Mode == ktory.ScriptMode && a.preview.errorBar.active {
+		a.paper.errorLine = a.preview.errorBar.issue.Line - 1
+	}
 	a.paper.viewportTop = toolbarHeight + bars
 	a.paper.topMoving = a.chrome.translationHeight.Value != a.chrome.translationHeight.Target
 	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewPosition())

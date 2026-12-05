@@ -77,9 +77,7 @@ func (p *paper) selectionRects(e *ktory.Editor) []ui.Rect {
 			if start >= stop {
 				continue
 			}
-			for _, r := range text.layout.SelectionRects(ui.TextInputRange{
-				Start: ui.UTF16Len(text.value[:start]), End: ui.UTF16Len(text.value[:stop]),
-			}) {
+			for _, r := range text.selectionRects(start, stop) {
 				r.X += text.x + row.shiftX()
 				r.Y += row.y + text.y
 				rectangles = append(rectangles, r)
@@ -139,6 +137,7 @@ type popupItem struct {
 
 type popupState struct {
 	open          bool
+	flow          bool
 	from, opacity float64
 	since         time.Time
 	items         []popupItem
@@ -154,7 +153,21 @@ func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bo
 	if p.composed != nil {
 		geom, haveCaret = p.preeditCaret(p.composition.Caret)
 	}
-	open := p.focused && haveCaret && e.Cursor.Field == ktory.SpeakerField && len(e.Candidates) > 0
+	flows, selected := e.FlowCandidates()
+	isFlow := selected >= 0
+	type entry struct{ label, hint string }
+	var entries []entry
+	if isFlow {
+		for _, candidate := range flows {
+			entries = append(entries, entry{candidate.Label, candidate.Hint})
+		}
+	} else if e.Cursor.Field == ktory.SpeakerField {
+		selected = e.Candidate
+		for _, candidate := range e.Candidates {
+			entries = append(entries, entry{e.Script.DisplayName(candidate.ID), candidate.ID})
+		}
+	}
+	open := p.focused && haveCaret && len(entries) > 0
 	if open != state.open {
 		state.open, state.from, state.since = open, state.opacity, now
 	}
@@ -171,14 +184,15 @@ func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bo
 	if !open {
 		return moving
 	}
+	state.flow = isFlow
 	const visible = 6
-	first := max(0, min(len(e.Candidates)-visible, e.Candidate-visible+1))
-	last := min(first+visible, len(e.Candidates))
+	first := max(0, min(len(entries)-visible, selected-visible+1))
+	last := min(first+visible, len(entries))
 	state.items = state.items[:0]
 	width := float32(126)
-	for i, candidate := range e.Candidates[first:last] {
-		name := p.shape(e.Script.DisplayName(candidate.ID), interfaceFont(15, popupHeight, 500), 0, ui.Start)
-		id := p.shape(candidate.ID, interfaceFont(12, popupHeight, 400), 0, ui.Start)
+	for i, candidate := range entries[first:last] {
+		name := p.shape(candidate.label, interfaceFont(15, popupHeight, 500), 0, ui.Start)
+		id := p.shape(candidate.hint, interfaceFont(12, popupHeight, 400), 0, ui.Start)
 		width = max(width, name.width+id.width+36)
 		state.items = append(state.items, popupItem{index: first + i, name: name, id: id})
 	}
@@ -190,7 +204,7 @@ func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bo
 		y = max(4, geom.Y-height-7)
 	}
 	state.box = ui.Rect{X: x, Y: y, W: width, H: height}
-	return step(&state.highlight, float64(max(0, e.Candidate-first))*float64(popupHeight),
+	return step(&state.highlight, float64(max(0, selected-first))*float64(popupHeight),
 		dt, motion.Caret, false, p.reduced || now == state.since) || moving
 }
 
@@ -317,17 +331,26 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 }
 
 func (p *paper) drawText(out *ui.Painter, text paperText, x, y, alpha float32) {
-	out.TextLayout(text.layout, x+text.x, y+text.y, text.color.Alpha(alpha))
+	if alpha > 0 {
+		out.TextLayout(text.fadedScriptLayout(alpha), x+text.x, y+text.y, text.color.Alpha(alpha))
+	}
 }
 
 func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animatedWidth, nameAlpha float32) {
 	if alpha <= 0 {
 		return
 	}
+	if r.lineNumber.layout != nil {
+		p.drawText(out, r.lineNumber, x, y, alpha)
+	}
 	if r.section && len(r.texts) > 0 {
 		label := r.texts[0]
 		left := x + label.x - p.s(39)
-		right := x + label.x + label.width + p.s(11)
+		labelWidth := label.width
+		if r.flowName.kind != 0 {
+			labelWidth = label.room
+		}
+		right := x + label.x + labelWidth + p.s(11)
 		linesY := y + label.y + p.s(12)
 		out.Fill(ui.Rect{X: left, Y: linesY, W: p.s(28), H: p.s(1)}, p.palette.rule.Alpha(alpha), 0)
 		out.Fill(ui.Rect{X: right, Y: linesY, W: p.s(28), H: p.s(1)}, p.palette.rule.Alpha(alpha), 0)
@@ -343,6 +366,9 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 	}
 	body := func() {
 		p.drawFlow(out, r.flow, x, y, alpha)
+		if r.flowName.kind != 0 {
+			p.drawFlowName(out, r, x, y, alpha)
+		}
 		for _, text := range r.texts {
 			if text.x >= r.body {
 				p.drawText(out, text, x, y, alpha)

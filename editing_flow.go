@@ -1,0 +1,566 @@
+package ktory
+
+import (
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+type FlowKind uint8
+
+const (
+	FlowSection FlowKind = iota + 1
+	FlowJump
+	FlowCall
+)
+
+func (kind FlowKind) Label() string {
+	switch kind {
+	case FlowSection:
+		return "新建节"
+	case FlowJump:
+		return "跳到某一节"
+	case FlowCall:
+		return "调用某一节"
+	}
+	return ""
+}
+
+func (kind FlowKind) Prefix() string {
+	switch kind {
+	case FlowSection:
+		return "==="
+	case FlowJump:
+		return "->"
+	case FlowCall:
+		return "=>"
+	}
+	return ""
+}
+
+func (kind FlowKind) Placeholder() string {
+	switch kind {
+	case FlowSection:
+		return "节名（英文或数字）"
+	case FlowJump:
+		return "跳到哪一节"
+	case FlowCall:
+		return "调用哪一节"
+	}
+	return ""
+}
+
+type FlowCandidate struct {
+	Label, Hint string
+	value       string
+	kind        FlowKind
+}
+
+type flowInput struct {
+	kind      FlowKind
+	id        int
+	text      string
+	origin    *draftBeat // Preserves the insertion point before moving out of a section.
+	editing   bool
+	listOpen  bool
+	listMoved bool
+	selected  int
+}
+
+const (
+	flowInvalidName = "节名只能用英文字母、数字、下划线和 -"
+	flowSameName    = "已经有叫这个名字的节"
+	flowRootName    = "root 不能用作节名"
+	flowSpecialName = "return、end、break 不能用作节名"
+	flowInMiddle    = "不能插在中间，请到末尾新建节"
+)
+
+func validFlowName(name string) bool {
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
+			r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func (e *Editor) FlowError() string {
+	if e.flow == nil || e.flow.kind == 0 {
+		return ""
+	}
+	name := e.flow.text
+	if !validFlowName(name) {
+		// Localized names select the corresponding jump target.
+		if e.flow.kind != FlowJump || !e.flow.listOpen || name != "返回" && name != "结束" {
+			return flowInvalidName
+		}
+	}
+	if e.flow.kind == FlowSection {
+		switch strings.ToLower(name) {
+		case "root":
+			return flowRootName
+		case "return", "end", "break":
+			return flowSpecialName
+		}
+		for _, line := range e.Script.Lines {
+			if line.Kind == Section && strings.EqualFold(line.Section, name) {
+				return flowSameName
+			}
+		}
+	}
+	return ""
+}
+
+func (e *Editor) FlowRejected() uint64 { return e.flowRejected }
+func (e *Editor) FlowNotice() string   { return e.flowNotice }
+
+func (e *Editor) FlowCandidates() ([]FlowCandidate, int) {
+	f := e.flow
+	if f == nil || !f.listOpen {
+		return nil, -1
+	}
+	if f.kind == 0 {
+		var rows []FlowCandidate
+		for _, kind := range []FlowKind{FlowSection, FlowJump, FlowCall} {
+			rows = append(rows, FlowCandidate{Label: kind.Label(), Hint: kind.Prefix(), kind: kind})
+		}
+		return rows, f.selected
+	}
+	var rows []FlowCandidate
+	filter := strings.ToLower(f.text)
+	for _, line := range e.Script.Lines {
+		if line.Kind == Section && strings.Contains(strings.ToLower(line.Section), filter) {
+			rows = append(rows, FlowCandidate{Label: line.Section, value: line.Section})
+		}
+	}
+	if f.kind == FlowJump {
+		if strings.Contains("return", filter) || strings.Contains("返回", filter) {
+			rows = append(rows, FlowCandidate{Label: "↩ 返回", value: "return"})
+		}
+		if strings.Contains("end", filter) || strings.Contains("结束", filter) {
+			rows = append(rows, FlowCandidate{Label: "■ 结束", value: "end"})
+		}
+	}
+	if len(rows) == 0 {
+		return nil, -1
+	}
+	return rows, min(f.selected, len(rows)-1)
+}
+
+func (e *Editor) AcceptFlowCandidate(index int) {
+	rows, _ := e.FlowCandidates()
+	if index < 0 || index >= len(rows) {
+		return
+	}
+	row := rows[index]
+	if row.kind != 0 {
+		e.startFlow(row.kind)
+		return
+	}
+	e.flow.text = row.value
+	e.commitFlowName()
+}
+
+// BeginFlow starts the same insertion as a typed prefix, after the current
+// beat's owned lines or at the existing draft's insertion point.
+func (e *Editor) BeginFlow(kind FlowKind) {
+	if e.Mode != Writing || kind.Prefix() == "" {
+		return
+	}
+	e.flowNotice = ""
+	if e.flow != nil && e.flow.kind != 0 {
+		e.CancelFlow()
+	}
+	block, ok := e.CursorBlock()
+	switch {
+	case !ok:
+		e.makeDraft(len(e.Script.Lines), "", 0, -1)
+	case block.Draft:
+	case block.Line.IsBeat():
+		e.draftForBeat(block, false)
+	case block.Kind == Option:
+		option := e.structure.options[block.LineIndex]
+		indent := e.lineIndent(block.LineIndex) + "  "
+		if option.group >= 0 {
+			indent = e.optionIndent(option)
+		}
+		e.makeDraft(option.afterText+1, indent, block.Depth, block.LineIndex)
+	default:
+		e.draftAfterStop(block, false)
+	}
+	e.startFlow(kind)
+}
+
+func (e *Editor) startFlow(kind FlowKind) {
+	origin := e.draft
+	e.flow = nil
+	e.closeCandidates()
+	e.SpeakerTyping = false
+	if kind == FlowSection {
+		at, allowed := e.flowSectionDestination(origin)
+		if !allowed {
+			e.flowNotice = flowInMiddle
+			e.place(Position{Block: origin.id, Field: SpeakerField}, false)
+			return
+		}
+		if origin.columns != 0 || origin.depth != 0 || at != origin.atLine {
+			e.makeDraft(at, "", 0, -1)
+		}
+	}
+	e.flow = &flowInput{kind: kind, id: e.draft.id, origin: origin, listOpen: kind != FlowSection}
+	e.project()
+	e.place(Position{Block: e.flow.id, Field: FlowNameField}, false)
+}
+
+func (e *Editor) flowSectionDestination(d *draftBeat) (int, bool) {
+	hasContent := func(start, end int) bool {
+		for i := start; i < end; i++ {
+			if e.Script.Lines[i].Kind != Blank {
+				return true
+			}
+		}
+		return false
+	}
+	at := d.atLine
+	for optionIndex := d.option; optionIndex >= 0; {
+		option := e.structure.options[optionIndex]
+		if option.group < 0 {
+			end := e.optionBranchEnd(optionIndex)
+			if hasContent(at, end) {
+				return 0, false
+			}
+			at = max(at, end)
+			break
+		}
+		group := e.structure.groups[option.group]
+		if hasContent(at, option.end) || hasContent(max(at, option.end), group.end) {
+			return 0, false
+		}
+		at = max(at, group.end)
+		optionIndex = e.structure.optionAt[group.start]
+	}
+	if d.sectionStart >= 0 {
+		end := e.structure.sectionEnd[d.sectionStart]
+		if hasContent(at, end) {
+			return 0, false
+		}
+		at = max(at, end)
+	}
+	// Partially edited source can have an unmatched option or detached
+	// indentation. A new root heading would capture any following indented
+	// content, including annotations hidden in this projection.
+	for i := at; i < len(e.Script.Lines); i++ {
+		line := e.Script.Lines[i]
+		if !skippedSectionLine(line, e.Text[line.ContentStart:line.End]) {
+			return at, line.Indent == 0 || line.Kind == Section
+		}
+	}
+	return at, true
+}
+
+func (e *Editor) editFlow(block Block) {
+	kind := FlowJump
+	if block.Kind == Call {
+		kind = FlowCall
+	}
+	name := e.Text[block.Line.BodyStart:block.Line.BodyEnd]
+	e.flow = &flowInput{kind: kind, id: block.ID, text: name, editing: true, listOpen: true}
+	e.project()
+	e.place(Position{Block: block.ID, Field: FlowNameField, Offset: len(name)}, false)
+}
+
+// CancelFlow settles the temporary input when leaving the writing field.
+// Incomplete prefixes fall back to ordinary speaker input.
+func (e *Editor) CancelFlow() {
+	f := e.flow
+	if f == nil {
+		return
+	}
+	e.flow = nil
+	e.SpeakerTyping = false
+	e.closeCandidates()
+	if f.editing {
+		e.project()
+		e.place(Position{Block: f.id, Field: StopField}, false)
+		return
+	}
+	if f.origin != nil {
+		e.draft = f.origin
+	}
+	e.project()
+	e.place(Position{Block: f.id, Field: SpeakerField}, false)
+	if f.kind == 0 && f.text != "/" {
+		block, _ := e.CursorBlock()
+		cell, _ := block.Cell(SpeakerField)
+		e.typeSpeaker(block, cell, f.text, time.Time{}, 0, 0)
+	}
+}
+
+var flowPrefixRunes = strings.NewReplacer("＝", "=", "－", "-", "＞", ">", "》", ">", "ー", "-")
+
+func (e *Editor) insertFlowText(text string, at time.Time, paste bool) bool {
+	f := e.flow
+	if f != nil && f.kind != 0 {
+		text = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(text)
+		start, end := e.orderedSelection()
+		e.replaceFlowText(start.Offset, end.Offset, text)
+		return true
+	}
+	if e.Mode != Writing || e.draft == nil || e.Cursor.Block != e.draft.id ||
+		e.Cursor.Field != SpeakerField || paste && f == nil || e.Anchor.Block != e.Cursor.Block ||
+		e.Anchor.Field != e.Cursor.Field {
+		return false
+	}
+	start, end := e.orderedSelection()
+	value := text
+	if f != nil {
+		value = f.text[:start.Offset] + text + f.text[end.Offset:]
+	}
+	normalized := flowPrefixRunes.Replace(value)
+	for _, kind := range []FlowKind{FlowSection, FlowJump, FlowCall} {
+		if normalized == kind.Prefix() {
+			e.startFlow(kind)
+			return true
+		}
+	}
+	switch normalized {
+	case "=", "==", "-", "/":
+		e.flow = &flowInput{id: e.draft.id, text: value, listOpen: value == "/"}
+		e.SpeakerTyping = true
+		e.closeCandidates()
+		e.project()
+		e.place(Position{Block: e.draft.id, Field: SpeakerField, Offset: start.Offset + len(text)}, false)
+		return true
+	}
+	if f == nil {
+		return false
+	}
+	e.flow = nil
+	e.SpeakerTyping = false
+	e.project()
+	block, _ := e.CursorBlock()
+	cell, _ := block.Cell(SpeakerField)
+	e.typeSpeaker(block, cell, value, at, 0, 0)
+	return true
+}
+
+func (e *Editor) replaceFlowText(start, end int, text string) {
+	f := e.flow
+	f.text = f.text[:start] + text + f.text[end:]
+	f.selected = 0
+	f.listOpen = f.kind == FlowJump || f.kind == FlowCall || f.kind == 0 && f.text == "/"
+	if f.kind == 0 && f.text == "" {
+		e.flow = nil
+		e.SpeakerTyping = false
+	}
+	cursor := e.Cursor
+	cursor.Offset = start + len(text)
+	e.project()
+	e.place(cursor, false)
+}
+
+func (e *Editor) handleFlowKey(input KeyInput) bool {
+	f := e.flow
+	if f == nil {
+		if input.Key == Enter && e.Mode == Writing && e.Cursor.Field == StopField {
+			if block, ok := e.CursorBlock(); ok && block.Line.IsTransfer() {
+				e.editFlow(block)
+				return true
+			}
+		}
+		return false
+	}
+	rows, selected := e.FlowCandidates()
+	switch input.Key {
+	case Escape:
+		if f.kind != 0 && selected >= 0 && (f.listMoved || f.text != "") {
+			f.listOpen = false
+		} else if f.kind == 0 && f.text != "/" {
+			e.replaceFlowText(0, len(f.text), "")
+		} else {
+			e.CancelFlow()
+		}
+		return true
+	case Up, Down:
+		if selected >= 0 {
+			step := 1
+			if input.Key == Up {
+				step = -1
+			}
+			f.selected = (selected + step + len(rows)) % len(rows)
+			f.listMoved = true
+			return true
+		}
+	case Enter, Tab:
+		if input.Key == Enter && f.editing && f.text == "" {
+			e.commitFlowName()
+		} else if selected >= 0 {
+			e.AcceptFlowCandidate(selected)
+		} else if f.kind == 0 {
+			e.CancelFlow()
+			return false
+		} else if input.Key == Enter {
+			e.commitFlowName()
+		}
+		return true
+	case Backspace, Delete:
+		if input.Key == Backspace && f.text == "" {
+			e.CancelFlow()
+			return true
+		}
+		start, end := e.orderedSelection()
+		from, to := start.Offset, end.Offset
+		if from == to {
+			to = graphemeStep(f.text, from, input.Key == Delete)
+			if input.Ctrl {
+				to = wordStep(f.text, from, input.Key == Delete)
+			}
+			from, to = min(from, to), max(from, to)
+		}
+		e.replaceFlowText(from, to, "")
+		return true
+	}
+	return false
+}
+
+func (e *Editor) commitFlowName() {
+	f := e.flow
+	if e.FlowError() != "" || !validFlowName(f.text) || f.text == "" && !f.editing {
+		e.flowRejected++
+		return
+	}
+	if f.editing {
+		e.commitFlowReplacement(f)
+		return
+	}
+	d := e.draft
+	e.flow = nil
+	e.project()
+	e.record(0, time.Time{}, false)
+	e.draft = nil
+	prefix, suffix := e.flowLineBreaks(d)
+	value := d.indent + f.kind.Prefix() + " " + f.text
+	if f.kind == FlowSection {
+		value += " ==="
+		prefix += e.sectionInsertSpacing(d)
+	}
+	newStart := d.at + len(prefix)
+	if d.at == len("\ufeff") && strings.HasPrefix(e.Text, "\ufeff") {
+		newStart -= len("\ufeff")
+	}
+	e.apply(sourceEdit{start: d.at, end: d.at, text: prefix + value + suffix,
+		beforeLine: true, newID: d.id, newStart: newStart})
+	index := e.SourceLineIndex(d.id)
+	indent := d.indent
+	if f.kind == FlowSection {
+		indent = "  "
+	}
+	e.makeDraft(index+1, indent, d.depth, e.structure.optionAt[index])
+}
+
+func (e *Editor) flowLineBreaks(d *draftBeat) (prefix, suffix string) {
+	eol := e.eol(d.atLine - 1)
+	if d.atLine < len(e.Script.Lines) {
+		return "", eol
+	}
+	last := e.Script.Lines[d.atLine-1]
+	if last.Kind != Blank || last.Start != last.End && e.Text != "\ufeff" {
+		return eol, ""
+	}
+	return "", ""
+}
+
+func (e *Editor) sectionInsertSpacing(d *draftBeat) string {
+	if d.atLine == 0 || e.Text == "" || e.Text == "\ufeff" {
+		return ""
+	}
+	previous := e.Script.Lines[d.atLine-1]
+	if previous.Kind != Blank || previous.End == previous.Start && previous.Next == previous.End {
+		return e.eol(d.atLine - 1)
+	}
+	return ""
+}
+
+func (e *Editor) commitFlowReplacement(f *flowInput) {
+	block, _ := e.CursorBlock()
+	line := block.Line
+	indent := e.lineIndent(block.LineIndex)
+	e.flow = nil
+	e.project()
+	e.place(Position{Block: f.id, Field: StopField}, false)
+	at := block.LineIndex + 1
+	depth, option := block.Depth, e.structure.optionAt[block.LineIndex]
+	if f.text == "" {
+		e.record(0, time.Time{}, false)
+		start := line.Start
+		if start == 0 && strings.HasPrefix(e.Text, "\ufeff") {
+			start = len("\ufeff")
+		}
+		e.apply(sourceEdit{start: start, end: line.Next, dropID: f.id})
+		e.place(e.nearest(block.LineIndex), false)
+		e.prepareEmptyDraft()
+		return
+	}
+	if f.text != e.Text[line.BodyStart:line.BodyEnd] {
+		e.record(0, time.Time{}, false)
+		replacement := f.text
+		if line.BodyStart == line.ContentStart+2 {
+			replacement = " " + replacement
+		}
+		e.apply(sourceEdit{start: line.BodyStart, end: line.BodyEnd, text: replacement})
+	}
+	e.makeDraft(at, indent, depth, option)
+}
+
+func (e *Editor) flowDraftBlock(block Block) Block {
+	if f := e.flow; f != nil && f.id == block.ID {
+		if f.kind == 0 {
+			block.Fields[0].Text = f.text
+		} else {
+			switch f.kind {
+			case FlowSection:
+				block.Kind = Section
+			case FlowJump:
+				block.Kind = Jump
+			case FlowCall:
+				block.Kind = Call
+			}
+			block.Flow = f.kind
+			block.Fields = []Cell{{Field: FlowNameField, Start: e.draft.at, End: e.draft.at, Text: f.text, Editable: true}}
+		}
+	}
+	return block
+}
+
+func (e *Editor) flowExistingBlock(block Block) (Block, bool) {
+	f := e.flow
+	if f == nil || !f.editing || f.id != block.ID {
+		return block, false
+	}
+	block.Flow = f.kind
+	at := block.Line.BodyStart
+	block.Fields = []Cell{{Field: FlowNameField, Start: at, End: at, Text: f.text, Editable: true}}
+	return block, true
+}
+
+func (e *Editor) isFlowPosition(pos Position) bool {
+	f := e.flow
+	return f != nil && f.id == pos.Block &&
+		(f.kind == 0 && pos.Field == SpeakerField || f.kind != 0 && pos.Field == FlowNameField)
+}
+
+func (e *Editor) editableText(pos Position, cell Cell) string {
+	if e.isFlowPosition(pos) {
+		return cell.Text
+	}
+	return e.Text[cell.Start:cell.End]
+}
+
+func flowOffset(text string, offset int) int {
+	offset = min(max(offset, 0), len(text))
+	for offset > 0 && offset < len(text) && !utf8.RuneStart(text[offset]) {
+		offset--
+	}
+	return offset
+}

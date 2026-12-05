@@ -175,7 +175,7 @@ func (p *paper) pairText(pos ktory.Position) (*paperRow, paperText, int, bool) {
 }
 
 func (item paperText) pairLine(offset int, affinity ui.TextAffinity) (ui.TextLine, bool) {
-	caret := item.layout.CaretAt(item.visualCaret(ui.UTF16Len(item.value[:offset]), affinity))
+	caret := item.layout.CaretAt(item.visualCaret(item.displayIndex(offset, affinity), affinity))
 	for _, line := range item.lines {
 		if abs(line.Rect.Y-caret.Y) < .1 {
 			return line, true
@@ -185,7 +185,7 @@ func (item paperText) pairLine(offset int, affinity ui.TextAffinity) (ui.TextLin
 }
 
 func (p *paper) pairAnchor(row *paperRow, item paperText, line ui.TextLine, after int, x float32, atOpen bool) pairKeycapAnchor {
-	end := ui.UTF16ByteOffset(item.value, line.End)
+	end := item.sourceOffset(line.End)
 	top := row.y + item.y + line.Rect.Y
 	return pairKeycapAnchor{
 		x: x, lineTop: top, lineBottom: top + line.Rect.H, atOpen: atOpen,
@@ -235,7 +235,7 @@ func (p *paper) pairFrame(symbol ktory.PairSymbolRange, atOpen bool, ink *pairIn
 	if end > start+1 && item.value[start] == '\\' {
 		start++ // The escape is part of the edit, but the frame marks the symbol.
 	}
-	r := ui.TextInputRange{Start: ui.UTF16Len(item.value[:start]), End: ui.UTF16Len(item.value[:end])}
+	r := item.displayRange(start, end)
 	ch, _ := utf8.DecodeRuneInString(item.value[start:end])
 	box, inkOK := ink.measure(item, r, ch)
 	line, lineOK := item.pairLine(start, ui.TextDownstream)

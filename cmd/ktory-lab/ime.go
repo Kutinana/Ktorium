@@ -44,7 +44,7 @@ func (c *textClient) eventTime() time.Time {
 }
 
 func (c *textClient) InputScope() ui.TextInputScope {
-	if c.lab.doc.Editor.Cursor.Field == ktory.SpeakerField {
+	if field := c.lab.doc.Editor.Cursor.Field; field == ktory.SpeakerField || field == ktory.FlowNameField {
 		return ui.InputScopeAlphanumericHalfWidth
 	}
 	return ui.InputScopeDefault

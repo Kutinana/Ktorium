@@ -49,7 +49,7 @@ func manuscriptPosition(e *ktory.Editor, index int) ktory.Position {
 	if index < 0 || index >= len(e.Script.Lines) {
 		return ktory.Position{}
 	}
-	if e.Mode != ktory.Performance && e.Script.Lines[index].Owner >= 0 {
+	if (e.Mode == ktory.Writing || e.Mode == ktory.TranslationMode) && e.Script.Lines[index].Owner >= 0 {
 		index = e.Script.Lines[index].Owner
 	}
 	for i, block := range e.Blocks {

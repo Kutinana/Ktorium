@@ -12,6 +12,7 @@ const (
 	Writing Mode = iota
 	Performance
 	TranslationMode
+	ScriptMode
 )
 
 type Field uint8
@@ -24,6 +25,7 @@ const (
 	OptionField
 	StopField
 	TranslationField
+	FlowNameField
 )
 
 // Position indexes a projected field. Offset is measured in source bytes.
@@ -57,6 +59,7 @@ type Block struct {
 	SpeakerName  string
 	Multiline    bool
 	Untranslated bool
+	Flow         FlowKind
 }
 
 type ChoiceMarker uint8
@@ -102,7 +105,7 @@ type structure struct {
 }
 
 func isChoice(source string, line Line) bool {
-	return line.Kind == Command && strings.TrimSpace(source[line.BodyStart:line.End]) == "choice"
+	return line.Kind == Command && len(line.Tags) > 0 && line.Tags[0].Name == "choice" && source[line.BodyStart] != '.'
 }
 
 func buildStructure(source string, sc Script) structure {
@@ -271,18 +274,25 @@ func (e *Editor) project() {
 			e.slots = append(e.slots, Position{Block: block.ID, Field: cell.Field})
 		}
 	}
+	if e.Mode == ScriptMode {
+		for i, line := range e.Script.Lines {
+			appendBlock(Block{ID: e.ids[i], Kind: line.Kind, Line: line, LineIndex: i, OptionLine: -1,
+				Depth: e.structure.depth[i], Fields: []Cell{e.cell(RawField, line.Start, line.End)}})
+		}
+		return
+	}
 	var translation *translationProjection
 	if e.Mode == TranslationMode {
 		translation = e.newTranslationProjection(appendBlock)
 	}
 	addDraft := func() {
 		d := e.draft
-		appendBlock(Block{ID: d.id, Kind: Narration, LineIndex: d.atLine, Depth: d.depth, Draft: true,
+		appendBlock(e.flowDraftBlock(Block{ID: d.id, Kind: Narration, LineIndex: d.atLine, Depth: d.depth, Draft: true,
 			OptionLine: -1, Line: Line{Section: d.section, SectionStart: d.sectionStart, Indent: d.columns, Owner: -1},
 			Fields: []Cell{
 				{Field: SpeakerField, Start: d.at, End: d.at, Editable: true},
 				{Field: BodyField, Start: d.at, End: d.at, Editable: true},
-			}})
+			}}))
 	}
 	addBoundaries := func(lineIndex int) {
 		draftHere := e.draft != nil && e.draft.atLine == lineIndex
@@ -304,8 +314,14 @@ func (e *Editor) project() {
 	for i, line := range e.Script.Lines {
 		if e.Mode != Performance {
 			addBoundaries(i)
+		} else if e.draft != nil && e.draft.atLine == i {
+			addDraft()
 		}
 		block := Block{ID: e.ids[i], Kind: line.Kind, Line: line, LineIndex: i, Depth: e.structure.depth[i], OptionLine: -1}
+		if flowBlock, editing := e.flowExistingBlock(block); editing {
+			appendBlock(flowBlock)
+			continue
+		}
 		switch {
 		case line.IsBeat():
 			if translation != nil {
@@ -362,6 +378,8 @@ func (e *Editor) project() {
 	}
 	if e.Mode != Performance {
 		addBoundaries(len(e.Script.Lines))
+	} else if e.draft != nil && e.draft.atLine == len(e.Script.Lines) {
+		addDraft()
 	}
 }
 
@@ -382,16 +400,30 @@ func (e *Editor) PaperBlocks() []Block {
 		for e.Script.Lines[end-1].Kind == Blank {
 			end--
 		}
+		if d := e.draft; d != nil && d.depth >= group.depth && d.atLine <= group.end && d.atLine > end {
+			end = d.atLine
+		}
 		anchor := e.Script.Lines[group.options[0]]
 		id := e.ids[group.start]
 		starts[group.start+1] = Block{ID: -id * 2, Line: anchor, Rule: true, Choice: ChoiceStart, ChoiceID: id}
-		ends[end] = append(ends[end], Block{ID: -id*2 - 1, Line: anchor, Rule: true, Choice: ChoiceEnd, ChoiceID: id})
+		ends[end] = append(ends[end], Block{ID: -id*2 - 1, Line: anchor, Depth: group.depth, Rule: true, Choice: ChoiceEnd, ChoiceID: id})
 	}
 	blocks := make([]Block, 0, len(e.Blocks)+2*len(starts))
 	for _, block := range e.Blocks {
-		blocks = append(blocks, ends[block.LineIndex]...)
+		boundaries := ends[block.LineIndex]
+		if block.Draft {
+			for len(boundaries) > 0 && boundaries[0].Depth > block.Depth {
+				blocks = append(blocks, boundaries[0])
+				boundaries = boundaries[1:]
+			}
+			ends[block.LineIndex] = boundaries
+		} else {
+			blocks = append(blocks, boundaries...)
+			delete(ends, block.LineIndex)
+		}
 		if boundary, ok := starts[block.LineIndex]; ok {
 			blocks = append(blocks, boundary)
+			delete(starts, block.LineIndex)
 		}
 		blocks = append(blocks, block)
 	}

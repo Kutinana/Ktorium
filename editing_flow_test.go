@@ -1,0 +1,431 @@
+package ktory
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func assertFlow(t *testing.T, e *Editor, kind FlowKind, text string) Block {
+	t.Helper()
+	block := activeBlock(t, e)
+	cell, ok := block.Cell(FlowNameField)
+	if !ok || !cell.Editable || block.Flow != kind || cell.Text != text || e.Cursor.Field != FlowNameField {
+		t.Fatalf("flow kind %v with name %q: block %#v, cursor %#v", kind, text, block, e.Cursor)
+	}
+	return block
+}
+
+func TestWritingCreatesSectionAndKeepsBeatsInside(t *testing.T) {
+	const source = ": 前一拍"
+	d := NewDocument()
+	e := NewEditor(source)
+	d.Editor = e
+	path := filepath.Join(t.TempDir(), "section.ktr")
+	if err := d.SaveAs(path); err != nil {
+		t.Fatal(err)
+	}
+	gotoField(t, e, 0, BodyField, len("前一拍"))
+	key(e, Enter)
+	draftID := e.Cursor.Block
+	for _, prefix := range []string{"＝", "=", "＝"} {
+		typed(e, prefix)
+		if d.Dirty() || len(e.past) != 0 {
+			t.Fatalf("prefix %q wrote the document or history", prefix)
+		}
+	}
+	block := assertFlow(t, e, FlowSection, "")
+	if block.ID != draftID || block.Line.Indent != 0 {
+		t.Fatalf("root draft moved: %#v", block)
+	}
+	typed(e, "LowerLadder")
+	if d.Dirty() || len(e.past) != 0 {
+		t.Fatal("name was visible in the document or history before Enter")
+	}
+	key(e, Enter)
+	const heading = source + "\n\n=== LowerLadder ==="
+	wantText(t, e, heading)
+	block = activeBlock(t, e)
+	if !block.Draft || block.Line.Indent != 2 || block.Line.Section != "LowerLadder" || e.Cursor.Field != SpeakerField {
+		t.Fatalf("section's next draft: %#v / %#v", block, e.Cursor)
+	}
+	if !e.Undo() || e.Undo() {
+		t.Fatal("section creation must be one undo step")
+	}
+	wantText(t, e, source)
+	if !e.Redo() {
+		t.Fatal("section creation could not be redone")
+	}
+	wantText(t, e, heading)
+	gotoField(t, e, 2, StopField, 0)
+	key(e, Enter)
+	key(e, Tab)
+	typed(e, "第一句。")
+	key(e, Enter)
+	key(e, Tab)
+	typed(e, "第二句。")
+	if err := d.Save(); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := heading + "\n  : 第一句。\n  : 第二句。"
+	if string(saved) != want || d.Dirty() {
+		t.Fatalf("saved source = %q, want %q", saved, want)
+	}
+	for _, line := range Parse(string(saved)).Lines[3:] {
+		if !line.IsBeat() || line.Section != "LowerLadder" || line.SectionStart != 2 {
+			t.Errorf("beat is outside LowerLadder: %#v", line)
+		}
+	}
+}
+
+func TestWritingFlowValidatesNamesAndCancels(t *testing.T) {
+	const source = "=== Watch ===\n  : 你好\n: 根"
+	for _, test := range []struct {
+		name, message string
+	}{
+		{"月亮", "节名只能用英文字母、数字、下划线和 -"},
+		{"wAtCh", "已经有叫这个名字的节"},
+		{"ROOT", "root 不能用作节名"},
+		{"Return", "return、end、break 不能用作节名"},
+		{"END", "return、end、break 不能用作节名"},
+		{"Break", "return、end、break 不能用作节名"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := NewEditor(source)
+			gotoField(t, e, 2, BodyField, len("根"))
+			key(e, Enter)
+			typed(e, "===")
+			typed(e, test.name)
+			assertFlow(t, e, FlowSection, test.name)
+			if got := e.FlowError(); got != test.message {
+				t.Fatalf("validation = %q, want %q", got, test.message)
+			}
+			key(e, Enter)
+			if e.FlowRejected() != 1 {
+				t.Fatal("invalid Enter did not request the rejection animation")
+			}
+			assertFlow(t, e, FlowSection, test.name)
+			key(e, Escape)
+			if block := activeBlock(t, e); !block.Draft || block.Flow != 0 || e.Cursor.Field != SpeakerField {
+				t.Fatalf("Esc did not restore the blank draft: %#v", block)
+			}
+			wantText(t, e, source)
+			if e.Undo() {
+				t.Fatal("cancel added an undo step")
+			}
+		})
+	}
+	t.Run("transfer uses the same character validation", func(t *testing.T) {
+		e := NewEditor("")
+		typed(e, "=>")
+		typed(e, "语")
+		key(e, Enter)
+		assertFlow(t, e, FlowCall, "语")
+		if got := e.FlowError(); got != flowInvalidName || e.FlowRejected() != 1 {
+			t.Errorf("invalid call target: %q, rejection count %d", got, e.FlowRejected())
+		}
+	})
+	for _, action := range []string{"escape", "click", "direction", "mode", "backspace", "save", "save as"} {
+		t.Run(action, func(t *testing.T) {
+			d := NewDocument()
+			e := NewEditor(source)
+			d.Editor = e
+			path := filepath.Join(t.TempDir(), "script.ktr")
+			if err := d.SaveAs(path); err != nil {
+				t.Fatal(err)
+			}
+			gotoField(t, e, 1, BodyField, len("你好"))
+			key(e, Enter)
+			draftID := e.Cursor.Block
+			typed(e, "===")
+			if action != "backspace" {
+				typed(e, "NewName")
+			}
+			switch action {
+			case "escape":
+				key(e, Escape)
+			case "click":
+				gotoField(t, e, 2, BodyField, 0)
+			case "direction":
+				key(e, Down)
+			case "mode":
+				e.SetMode(Performance)
+			case "backspace":
+				key(e, Backspace)
+			case "save":
+				if err := d.Save(); err != nil {
+					t.Fatal(err)
+				}
+			case "save as":
+				if err := d.SaveAs(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if e.flow != nil || d.Dirty() || e.Undo() {
+				t.Fatalf("cancellation wrote document or history: %q", e.Text)
+			}
+			if action == "escape" || action == "backspace" || action == "save" || action == "save as" {
+				block := activeBlock(t, e)
+				if !block.Draft || block.ID != draftID || block.Line.Section != "Watch" || block.Line.Indent != 2 {
+					t.Errorf("draft was not restored to Watch: %#v", block)
+				}
+			}
+		})
+	}
+}
+
+func TestWritingSectionHoistsOnlyAtTheEndOfEveryScope(t *testing.T) {
+	base := "=== Watch ===\n  #choice\n    * first\n      : before"
+	for _, test := range []struct {
+		name, source    string
+		bodyLine        int
+		hoist           bool
+		destinationLine int
+	}{
+		{"section tail", "=== Watch ===\n  : before\n: root", 1, true, 2},
+		{"section middle", "=== Watch ===\n  : before\n  : after\n: root", 1, false, 0},
+		{"final branch", base + "\n: root", 3, true, 4},
+		{"branch middle", base + "\n      : after\n: root", 3, false, 0},
+		{"before another option", base + "\n    * second\n: root", 3, false, 0},
+		{"before another beat in section", base + "\n  #.wait(1)\n: root", 3, false, 0},
+		{"nested final branch", "=== Watch ===\n  #choice\n    * outer\n      #choice\n        * inner\n          : before\n: root", 5, true, 6},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := NewEditor(test.source)
+			gotoField(t, e, test.bodyLine, BodyField, len("before"))
+			key(e, Enter)
+			before := activeBlock(t, e)
+			typed(e, "===")
+			wantText(t, e, test.source)
+			if test.hoist {
+				after := assertFlow(t, e, FlowSection, "")
+				if after.ID != before.ID || after.LineIndex != test.destinationLine || after.Line.Indent != 0 || after.Depth != 0 || after.Line.Section != "" {
+					t.Fatalf("name field did not move to the root: %#v", after)
+				}
+				key(e, Escape)
+				if block := activeBlock(t, e); block.LineIndex != before.LineIndex || block.Line.Indent != before.Line.Indent || block.Depth != before.Depth {
+					t.Fatalf("cancel did not restore draft: %#v", block)
+				}
+			} else if block := activeBlock(t, e); !block.Draft || block.Flow != 0 || e.FlowNotice() != flowInMiddle {
+				t.Fatalf("section insertion was not blocked: %#v, %q", block, e.FlowNotice())
+			}
+		})
+	}
+}
+
+func TestWritingMenuLeavesUnmatchedOptionLabelsWithTheirOwner(t *testing.T) {
+	const source = "* [@zh: \"继续\"]\n  [@ja: \"続く\"]\n  : 分支\n: 根"
+	e := NewEditor(source)
+	gotoField(t, e, 0, OptionField, 0)
+	e.BeginFlow(FlowSection)
+	if e.flow != nil || e.FlowNotice() != flowInMiddle {
+		t.Fatal("new section could capture an existing unmatched branch")
+	}
+	e.BeginFlow(FlowJump)
+	if block := assertFlow(t, e, FlowJump, ""); block.LineIndex != 2 || block.Line.Indent != 2 {
+		t.Fatalf("new jump splits the option's labels: %#v", block)
+	}
+	typed(e, "Next")
+	key(e, Enter)
+	wantText(t, e, strings.Replace(source, "  : 分支", "  -> Next\n  : 分支", 1))
+	if got := e.Script.Lines[1]; got.Kind != OptionTranslation || got.Owner != 0 {
+		t.Fatalf("hidden label lost its option: %#v", got)
+	}
+}
+
+func TestWritingFlowListInputsAndAdoption(t *testing.T) {
+	const source = ": 根\n=== Watch ===\n  : 一\n=== Another ===\n  : 二"
+	newDraft := func(t *testing.T) *Editor {
+		t.Helper()
+		e := NewEditor(source)
+		gotoField(t, e, 0, BodyField, len("根"))
+		key(e, Enter)
+		return e
+	}
+	e := newDraft(t)
+	typed(e, "/")
+	options, selected := e.FlowCandidates()
+	if selected != 0 || len(options) != 3 {
+		t.Fatalf("slash suggestions = %#v, selected %d", options, selected)
+	}
+	for i, want := range [][2]string{{"新建节", "==="}, {"跳到某一节", "->"}, {"调用某一节", "=>"}} {
+		if options[i].Label != want[0] || options[i].Hint != want[1] {
+			t.Errorf("slash row %d = %#v, want %q", i, options[i], want)
+		}
+	}
+	key(e, Up)
+	key(e, Tab)
+	assertFlow(t, e, FlowCall, "")
+	typed(e, "wAt")
+	options, selected = e.FlowCandidates()
+	if len(options) != 1 || selected != 0 || options[0].Label != "Watch" {
+		t.Fatalf("case-insensitive filter = %#v, selected %d", options, selected)
+	}
+	key(e, Enter)
+	wantText(t, e, strings.Replace(source, "=== Watch", "=> Watch\n=== Watch", 1))
+	if block := activeBlock(t, e); !block.Draft || e.Cursor.Field != SpeakerField || block.Line.Indent != 0 || !e.Undo() {
+		t.Fatalf("adoption did not commit and leave a same-level draft: %#v", block)
+	}
+	wantText(t, e, source)
+	if e.Undo() {
+		t.Fatal("adoption added more than one undo step")
+	}
+	for _, prefix := range []string{"-》", "ー>", "ー＞", "ー》", "－＞"} {
+		e := newDraft(t)
+		typed(e, prefix)
+		assertFlow(t, e, FlowJump, "")
+		rows, selected := e.FlowCandidates()
+		if labels := flowLabels(rows); !slices.Equal(labels, []string{"Watch", "Another", "↩ 返回", "■ 结束"}) || selected != 0 {
+			t.Errorf("jump candidates = %v / %d", labels, selected)
+		}
+		key(e, Escape)
+		if block := activeBlock(t, e); !block.Draft || block.Flow != 0 {
+			t.Fatalf("Esc did not immediately restore untouched draft: %#v", block)
+		}
+	}
+	for filter, target := range map[string]string{"ret": "return", "返回": "return", "end": "end", "结束": "end"} {
+		e := newDraft(t)
+		typed(e, "->")
+		typed(e, filter)
+		rows, selected := e.FlowCandidates()
+		if len(rows) != 1 || selected != 0 || rows[0].value != target {
+			t.Fatalf("filter %q got %v / %d, want %s", filter, rows, selected, target)
+		}
+		e.AcceptFlowCandidate(selected)
+		wantText(t, e, strings.Replace(source, "=== Watch", "-> "+target+"\n=== Watch", 1))
+	}
+	e = newDraft(t)
+	typed(e, "->")
+	key(e, Down)
+	key(e, Escape)
+	assertFlow(t, e, FlowJump, "")
+	if rows, _ := e.FlowCandidates(); len(rows) != 0 {
+		t.Fatal("first Esc did not close the moved list")
+	}
+	key(e, Escape)
+	if e.flow != nil {
+		t.Fatal("second Esc did not cancel the name")
+	}
+	e = NewEditor(": 根 .wait(1)\n  @ja: 訳\n  .voice(x)\n=== Watch ===")
+	gotoField(t, e, 0, BodyField, 0)
+	e.BeginFlow(FlowJump)
+	if block := assertFlow(t, e, FlowJump, ""); block.LineIndex != 3 {
+		t.Fatalf("menu insertion splits a protected beat: %#v", block)
+	}
+	typed(e, "Missing_2-X")
+	key(e, Enter)
+	wantText(t, e, ": 根 .wait(1)\n  @ja: 訳\n  .voice(x)\n-> Missing_2-X\n=== Watch ===")
+}
+
+func flowLabels(rows []FlowCandidate) []string {
+	var labels []string
+	for _, row := range rows {
+		labels = append(labels, row.Label)
+	}
+	return labels
+}
+
+func TestWritingPrefixFallsBackToOrdinarySpeaker(t *testing.T) {
+	for _, test := range []struct {
+		name, input string
+		finish      func(*Editor)
+		expected    string
+	}{
+		{"another letter", "=name", func(e *Editor) {}, "=name: "},
+		{"colon", "ー", func(e *Editor) { typed(e, ": 字") }, "ー:  字"},
+		{"tab", "＝", func(e *Editor) { key(e, Tab) }, "＝: "},
+		{"enter", "==", func(e *Editor) { key(e, Enter) }, "==: "},
+		{"leave field", "-", func(e *Editor) { key(e, Right) }, "-: "},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := NewEditor("")
+			_, width := utf8.DecodeRuneInString(test.input)
+			typed(e, test.input[:width])
+			if e.Text != "" || len(e.past) != 0 {
+				t.Fatalf("partial prefix leaked: %q, history %d", e.Text, len(e.past))
+			}
+			typed(e, test.input[width:])
+			test.finish(e)
+			wantText(t, e, test.expected)
+		})
+	}
+	e := NewEditor("")
+	key(e, Tab)
+	typed(e, "===")
+	wantText(t, e, ": ===")
+	if e.flow != nil {
+		t.Fatal("body text triggered the section shortcut")
+	}
+}
+
+func TestWritingEditsAndDeletesExistingTransfer(t *testing.T) {
+	const source = "=== One ===\n  ->  Old  \n  => Old\n  : 后\n=== Two ==="
+	e := NewEditor(source)
+	gotoField(t, e, 1, StopField, 0)
+	key(e, Enter)
+	assertFlow(t, e, FlowJump, "Old")
+	e.SelectAll()
+	if copied := e.Copy(); copied != "Old" {
+		t.Fatalf("name buffer copy = %q", copied)
+	}
+	typed(e, "tWo")
+	key(e, Tab)
+	want := strings.Replace(source, "->  Old  ", "->  Two  ", 1)
+	wantText(t, e, want)
+	if block := activeBlock(t, e); !block.Draft || block.Line.Indent != 2 || block.Line.Section != "One" {
+		t.Fatalf("editing jump did not stay in scope: %#v", block)
+	}
+	gotoField(t, e, 2, StopField, 0)
+	key(e, Enter)
+	assertFlow(t, e, FlowCall, "Old")
+	e.SelectAll()
+	key(e, Backspace)
+	assertFlow(t, e, FlowCall, "")
+	key(e, Enter)
+	wantText(t, e, strings.Replace(want, "  => Old\n", "", 1))
+	if !e.Undo() {
+		t.Fatal("deletion was not undoable")
+	}
+	wantText(t, e, want)
+	if !e.Undo() || e.Undo() {
+		t.Fatal("target replacement should be one undo step")
+	}
+	wantText(t, e, source)
+	gotoField(t, e, 1, StopField, 0)
+	key(e, Enter)
+	key(e, Escape)
+	wantText(t, e, source)
+}
+
+func TestWritingFlowKeepsBOMAndLineEndings(t *testing.T) {
+	const source = "\ufeff: Before\r\n\r\n: After\r\n"
+	e := NewEditor(source)
+	beforeID, afterID := e.SourceLineID(0), e.SourceLineID(2)
+	gotoField(t, e, 0, BodyField, len("Before"))
+	key(e, Enter)
+	typed(e, "===")
+	typed(e, "Between")
+	key(e, Enter)
+	wantText(t, e, "\ufeff: Before\r\n\r\n=== Between ===\r\n\r\n: After\r\n")
+	if e.SourceLineIndex(beforeID) != 0 || e.SourceLineIndex(afterID) != 4 {
+		t.Fatalf("insertion changed protected line identities: %v", e.ids)
+	}
+	e = NewEditor("\ufeff-> One\r\n: Next")
+	nextID := e.SourceLineID(1)
+	gotoField(t, e, 0, StopField, 0)
+	key(e, Enter)
+	e.SelectAll()
+	key(e, Backspace)
+	key(e, Enter)
+	wantText(t, e, "\ufeff: Next")
+	if e.SourceLineID(0) != nextID {
+		t.Fatal("deleting first jump changed the next line's identity")
+	}
+}

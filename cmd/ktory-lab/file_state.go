@@ -60,7 +60,7 @@ func loadFileState(location string) (fileState, error) {
 	if state.PreviewFraction <= 0 || state.PreviewFraction >= 1 || math.IsNaN(float64(state.PreviewFraction)) {
 		state.PreviewFraction = .44
 	}
-	if state.Mode != ktory.Writing && state.Mode != ktory.Performance && state.Mode != ktory.TranslationMode {
+	if state.Mode != ktory.Writing && state.Mode != ktory.Performance && state.Mode != ktory.TranslationMode && state.Mode != ktory.ScriptMode {
 		state.Mode = ktory.Writing
 	}
 	if state.Appearance != mygo.ThemeLight && state.Appearance != mygo.ThemeDark {

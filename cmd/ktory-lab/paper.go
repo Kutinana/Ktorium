@@ -14,6 +14,9 @@ type paperRow struct {
 	order                                 int
 	y                                     float32
 	exiting                               bool
+	shake                                 float32
+	flowSlide                             motion.Spring
+	flowSlidePending                      bool
 	heightSpring, opacity, dim, highlight motion.Spring
 	slide                                 motion.Spring
 	// A row can retain the decorative layer after its editable geometry
@@ -25,7 +28,7 @@ type paperRow struct {
 	untranslated      motion.Spring
 }
 
-func (r *paperRow) shiftX() float32 { return float32(r.slide.Value) }
+func (r *paperRow) shiftX() float32 { return float32(r.slide.Value) + r.shake }
 
 type paperChoice struct {
 	top, bottom *paperRow
@@ -41,6 +44,8 @@ type paperLayoutKey struct {
 	from, to                            string
 	searchVersion                       int
 	draftLine, draftDepth, draftSection int
+	draftIndent, errorLine              int
+	flow, flowError                     string
 }
 
 type paper struct {
@@ -52,6 +57,11 @@ type paper struct {
 	choices                                    []paperChoice
 	sectionRules                               map[int]*sectionRule
 	previewMarker                              paperPreviewMarker
+	errorLine                                  int
+	lineNumberWidth                            float32
+	flowEditor                                 *ktory.Editor
+	flowRejected                               uint64
+	flowShakeAt                                time.Time
 	layoutKey                                  paperLayoutKey
 	zoom                                       float32
 	search                                     *searchState
@@ -187,7 +197,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	focusChanged := p.focused != focused
 	p.focused = focused
 	p.viewportWidth, p.viewportHeight = width, height
-	p.width = manuscriptWidth(width)
+	p.width = manuscriptWidthFor(width, e.Mode)
 	p.left = manuscriptLeft(width, p.width)
 	if p.layouts == nil {
 		p.layouts = make(map[textSpec]shapedText)
@@ -196,9 +206,21 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	from, to := e.TranslationLanguages()
 	key := paperLayoutKey{source: e.Text, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
 		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left, zoom: p.zoom,
-		from: from, to: to, searchVersion: p.search.version()}
+		from: from, to: to, searchVersion: p.search.version(), errorLine: p.errorLine}
+	if e.Mode == ktory.ScriptMode {
+		key.block, key.cell = 0, 0
+	}
 	if block, ok := e.CursorBlock(); ok && block.Draft {
 		key.draftLine, key.draftDepth, key.draftSection = block.LineIndex, block.Depth, block.Line.SectionStart
+		key.draftIndent = block.Line.Indent
+	}
+	if e.Cursor.Field == ktory.FlowNameField || e.SpeakerTyping {
+		if block, ok := e.CursorBlock(); ok {
+			if cell, ok := block.Cell(e.Cursor.Field); ok {
+				key.flow = cell.Text
+			}
+		}
+		key.flowError = e.FlowError()
 	}
 	modeChanged := p.ready && key.mode != p.layoutKey.mode
 	zoomChanged := p.ready && key.zoom != p.layoutKey.zoom
@@ -223,6 +245,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	}
 	p.focusMode, p.typewriter = focus, typewriter
 	moving, structural := p.placeRows(e, focus, typewriter, dt)
+	moving = p.updateFlowShake(e, now) || moving
 	moving = p.updateSectionRules(e, dt) || moving
 	moving = p.updatePreviewMarker(preview, dt) || moving
 	p.compose(e.Cursor, preedit)
@@ -325,6 +348,9 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 		}
 	}
 	blocks := e.PaperBlocks()
+	if e.Mode == ktory.ScriptMode {
+		p.measureLineNumbers(len(blocks))
+	}
 	list := make([]*paperRow, 0, len(blocks))
 	layouts := make([]paperRowLayout, len(blocks))
 	beatOwners := make(map[int]float32)
@@ -369,8 +395,13 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 			}
 		} else {
 			last := row.paperRowLayout
-			if !modeChanged && last.indent != next.indent {
+			indentChanged := last.indent != next.indent
+			if !modeChanged && indentChanged {
 				row.slide.Value += float64(last.x - next.x)
+			}
+			if !modeChanged && (last.flowName.kind == ktory.FlowSection || next.flowName.kind == ktory.FlowSection) &&
+				(last.lineIndex != next.lineIndex || last.sectionID != next.sectionID) {
+				row.flowSlidePending = true
 			}
 			rawChange := last.raw != next.raw
 			if modeChanged || rawChange {
@@ -385,7 +416,7 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 				}
 				row.old = &last
 			}
-			if !modeChanged && !rawChange && !row.exiting && row.heightSpring.Value == row.heightSpring.Target {
+			if !modeChanged && !indentChanged && last.spacing == next.spacing && !rawChange && !row.exiting && row.heightSpring.Value == row.heightSpring.Target {
 				// Ordinary line wrapping is immediate. Structural height
 				// differences alone move the rows below a block.
 				row.heightSpring.Snap(float64(next.height))
@@ -491,7 +522,12 @@ func (p *paper) placeRows(e *ktory.Editor, focus, typewriter bool, dt time.Durat
 		if row.exiting && row.heightSpring.Value == 0 && row.opacity.Value == 0 {
 			continue
 		}
-		row.y = y
+		if row.flowSlidePending {
+			row.flowSlide.Snap(float64(row.y - y))
+			row.flowSlidePending = false
+		}
+		moving = step(&row.flowSlide, 0, dt, motion.Layout, false, p.reduced) || moving
+		row.y = y + float32(row.flowSlide.Value)
 		y += float32(max(0, row.heightSpring.Value))
 		dim := float64(1)
 		if focus && current != nil && row.owner != current.owner {
@@ -635,26 +671,22 @@ func (p *paper) compose(pos ktory.Position, preedit paperPreedit) {
 		if item.atomic {
 			start, end = 0, len(item.value)
 		}
-		layout := ui.ShapeRichTextWith(
-			[]ui.Span{{Text: item.value[:start]}, {Text: preedit.Text, Underline: true}, {Text: item.value[end:]}},
-			item.font, ui.TextShape{Width: item.room, Align: alignmentFor(item.field)})
-		w, h := layout.Size()
+		spans := []ui.Span{{Text: item.value[:start]}, {Text: preedit.Text, Underline: true}, {Text: item.value[end:]}}
 		item.value = item.value[:start] + preedit.Text + item.value[end:]
 		item.inlineObjects = false
 		p.composeFrom = item.layout
-		item.shapedText = shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
+		if item.script != nil {
+			p.shapeScript(&item, spans)
+		} else {
+			layout := ui.ShapeRichTextWith(spans, item.font, ui.TextShape{Width: item.room, Align: item.align})
+			w, h := layout.Size()
+			item.shapedText = shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
+		}
 		p.composed, p.composeRow, p.composeBase, p.composeField = &item, row, start, pos.Field
 		p.composition = preedit
 		return
 	}
 	p.composed, p.composeRow, p.composeFrom = nil, nil, nil
-}
-
-func alignmentFor(field ktory.Field) ui.Align {
-	if field == ktory.SpeakerField {
-		return ui.End
-	}
-	return ui.Start
 }
 
 func (p *paper) preeditDocument(offset int) (ui.Rect, float32, bool) {
@@ -684,7 +716,7 @@ func (p *paper) preeditIndexAt(x, y float32) (int, bool) {
 	if local.X < 0 || local.X > t.room || local.Y < 0 || local.Y >= t.height {
 		return 0, false
 	}
-	offset := ui.UTF16ByteOffset(t.value, t.layout.IndexAt(local))
+	offset := t.sourceOffset(t.layout.IndexAt(local))
 	if t.hasSuffix && p.composeField == ktory.TagField {
 		return max(0, offset-t.suffix), true
 	}
@@ -723,6 +755,9 @@ func abs(n float32) float32 {
 
 func (p *paper) hitRow(r *paperRow, point ui.Point) (ktory.Position, bool) {
 	point.X -= r.shiftX()
+	if r.flowName.kind != 0 && !contains(r.flowName.box, point.X, point.Y) {
+		return ktory.Position{}, false
+	}
 	for _, text := range r.texts {
 		if text.field == multilineHintField && point.X >= text.x && point.X < text.x+text.width &&
 			point.Y >= text.y && point.Y < text.y+text.height {
@@ -776,7 +811,8 @@ func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, boo
 			if !matches {
 				continue
 			}
-			caret := text.layout.CaretAt(text.visualCaret(ui.UTF16Len(text.value[:offset]), p.affinityFor(pos)))
+			affinity := p.affinityFor(pos)
+			caret := text.layout.CaretAt(text.visualCaret(text.displayIndex(offset, affinity), affinity))
 			for i, line := range text.lines {
 				j := i + direction
 				if abs(line.Rect.Y-caret.Y) < .1 && j >= 0 && j < len(text.lines) {

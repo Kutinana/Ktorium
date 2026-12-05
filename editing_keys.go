@@ -14,7 +14,14 @@ func (e *Editor) Handle(input KeyInput) bool {
 		e.CancelPairDeletion()
 		return false
 	}
+	if e.handleIndentKey(input) {
+		return true
+	}
 	if e.handlePairKey(input) {
+		return true
+	}
+	e.flowNotice = ""
+	if e.handleFlowKey(input) {
 		return true
 	}
 	if e.Mode == TranslationMode && e.handleTranslationKey(input) {
@@ -46,7 +53,7 @@ func (e *Editor) Handle(input KeyInput) bool {
 		}
 		return true
 	case Enter, Tab:
-		if input.Key == Enter && e.Anchor != e.Cursor {
+		if input.Key == Enter && e.Mode != ScriptMode && e.Anchor != e.Cursor {
 			e.eraseSelection()
 		}
 		e.enterKey(input)
@@ -63,6 +70,10 @@ func (e *Editor) enterKey(input KeyInput) {
 		if input.Key == Enter && e.Mode == Writing {
 			e.makeDraft(len(e.Script.Lines), "", 0, -1)
 		}
+		return
+	}
+	if e.Mode == ScriptMode && input.Key == Enter {
+		e.scriptEnter(block)
 		return
 	}
 	if block.Draft && (input.Key == Enter && e.Candidate < 0 || input.Key == Tab && input.Shift) && e.exitDraftScope() {
@@ -82,7 +93,7 @@ func (e *Editor) enterKey(input KeyInput) {
 	if input.Key == Tab {
 		if input.Shift && e.Cursor.Field == BodyField {
 			e.SetCursor(e.atEnd(Position{Block: e.Cursor.Block, Field: SpeakerField}), false)
-		} else if !input.Shift && e.Cursor.Field == RawField {
+		} else if !input.Shift && e.Cursor.Field == RawField && e.Mode != ScriptMode {
 			e.Type("\t", time.Time{})
 		}
 		return
@@ -91,6 +102,9 @@ func (e *Editor) enterKey(input KeyInput) {
 	case RawField, TagField:
 		cell, _ := block.Cell(e.Cursor.Field)
 		at := cell.Start + e.Cursor.Offset
+		if e.Mode == Performance && at == block.Line.End && e.continuePerformance(block) {
+			return
+		}
 		indent := e.lineIndent(block.LineIndex)
 		if block.Kind == Section {
 			indent = e.sectionBodyIndent(block.LineIndex)
@@ -173,7 +187,7 @@ func (e *Editor) horizontal(position Position, forward, word bool) Position {
 	if !ok {
 		return position
 	}
-	length := cell.End - cell.Start
+	length := len(e.editableText(position, cell))
 	if cell.Editable && (forward && position.Offset < length || !forward && position.Offset > 0) {
 		if position.Field == SpeakerField && !e.SpeakerTyping {
 			position.Offset = 0
@@ -196,7 +210,7 @@ func (e *Editor) horizontal(position Position, forward, word bool) Position {
 }
 
 func (e *Editor) cellStep(position Position, cell Cell, forward, word bool) int {
-	value := e.Text[cell.Start:cell.End]
+	value := e.editableText(position, cell)
 	from := position.Offset
 	if word {
 		from = wordStep(value, from, forward)
@@ -400,6 +414,10 @@ func (e *Editor) eraseBoundary(block Block, input KeyInput) {
 				return
 			}
 			end = line.Next
+		}
+		if e.Mode == ScriptMode {
+			e.replaceScriptRange(e.positionAt(start, RawField), e.positionAt(end, RawField), "", time.Time{}, false)
+			return
 		}
 		e.record(0, time.Time{}, false)
 		e.apply(sourceEdit{start: start, end: end})

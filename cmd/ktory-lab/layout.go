@@ -30,6 +30,13 @@ func manuscriptWidth(viewport float32) float32 {
 	return max(0, min(680, viewport-2*paperMargin))
 }
 
+func manuscriptWidthFor(viewport float32, mode ktory.Mode) float32 {
+	if mode == ktory.ScriptMode {
+		return max(0, min(880, viewport-2*paperMargin))
+	}
+	return manuscriptWidth(viewport)
+}
+
 func manuscriptLeft(viewport, width float32) float32 { return (viewport - width) / 2 }
 
 const (
@@ -96,8 +103,11 @@ type paperText struct {
 	value      string
 	x, y, room float32
 	font       ui.Font
+	align      ui.Align
 	color      ui.Color
 	field      ktory.Field
+	script     *scriptTextLayout
+	wraps      []scriptWrap
 	// origin is the offset of the display substring inside its source cell.
 	// suffix is the byte position where an expanded inline tag cell starts.
 	origin, suffix int
@@ -130,6 +140,8 @@ type paperRowLayout struct {
 	raw                       bool
 	missing                   bool
 	flow                      paperFlow
+	lineNumber                paperText
+	flowName                  paperFlowName
 }
 
 type paperPreedit struct {
@@ -179,7 +191,7 @@ func (p *paper) shape(value string, font ui.Font, width float32, align ui.Align)
 func (p *paper) text(value string, font ui.Font, width, x, y float32, align ui.Align, color ui.Color, field ktory.Field) paperText {
 	return paperText{
 		shapedText: p.shape(value, font, width, align), value: value,
-		x: x, y: y, room: width, font: font, color: color, field: field, sourceLen: len(value),
+		x: x, y: y, room: width, font: font, align: align, color: color, field: field, sourceLen: len(value),
 	}
 }
 
@@ -204,7 +216,7 @@ func (t paperText) index(pos ktory.Position) (int, bool) {
 }
 
 func (t paperText) bound(byteOffset int, affinity ui.TextAffinity) (ui.Rect, float32) {
-	offset := ui.UTF16Len(t.value[:min(max(0, byteOffset), len(t.value))])
+	offset := t.displayIndex(byteOffset, affinity)
 	rect := t.layout.CaretAt(t.visualCaret(offset, affinity))
 	if t.field == ktory.SpeakerField && t.value == "" {
 		rect.X = t.room
@@ -231,7 +243,7 @@ func (t paperText) visualCaret(offset int, affinity ui.TextAffinity) ui.TextCare
 func (t paperText) position(id int, point ui.Point) (ktory.Position, ui.TextAffinity) {
 	field := t.field
 	hit := t.layout.PositionAt(ui.Point{X: point.X - t.x, Y: point.Y - t.y})
-	offset := ui.UTF16ByteOffset(t.value, hit.Index)
+	offset := t.sourceOffset(hit.Index)
 	switch {
 	case t.atomic:
 		if offset > 0 {
@@ -275,6 +287,9 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		owner = id
 	}
 	row := paperRowLayout{id: block.ID, owner: owner, kind: block.Kind, right: p.left + p.width, lineIndex: block.LineIndex}
+	if e.Mode == ktory.ScriptMode {
+		return p.scriptRow(e, block, row)
+	}
 	if !block.Rule {
 		row.sectionID = owners[line.SectionStart]
 	}
@@ -299,6 +314,9 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 	}
 	if e.Mode == ktory.TranslationMode && (line.IsBeat() || block.Kind == ktory.Option || block.Kind == ktory.SpeakerDeclaration) {
 		return p.translationRow(e, block, row)
+	}
+	if block.Flow != 0 {
+		return p.flowNameRow(e, block, row)
 	}
 	if block.Draft || line.IsBeat() {
 		return p.beat(e, block, row)
@@ -422,7 +440,7 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 	typing := e.SpeakerTyping && e.Cursor.Block == block.ID && e.Cursor.Field == ktory.SpeakerField
 	font, lineHeight := p.style(p.font, paperFontSize, beatLine, 400), p.s(beatLine)
 	row.spacing = p.s(beatSpacing)
-	if e.Mode == ktory.Writing && block.Depth > 0 {
+	if block.Depth > 0 {
 		font, lineHeight = p.style(p.font, branchSize, branchLine, 400), p.s(branchLine)
 		row.spacing = p.s(branchSpacing)
 	}

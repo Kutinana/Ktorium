@@ -21,6 +21,10 @@ func (a *lab) observePairCancellation(ev ui.InputEvent) {
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		a.doc.Editor.CancelPairDeletion()
+		if a.client.marked == nil && (ev.X >= a.editorWidth || ev.Y < a.paper.viewportTop ||
+			ev.Y >= a.paper.viewportTop+a.paper.viewportHeight) {
+			a.doc.Editor.CancelFlow()
+		}
 	case ui.InputKeyDown:
 		if ev.Mods == 0 && (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete || ev.Key == ui.KeyEscape) {
 			// The editor handles confirmation and consumes Escape itself.
@@ -58,6 +62,9 @@ func (a *lab) windowShortcuts(c *ui.Context, mods ui.Modifiers) {
 	bind(mods, ui.Key1, func() { a.setMode(ktory.Writing) })
 	bind(mods, ui.Key2, func() { a.setMode(ktory.Performance) })
 	bind(mods, ui.Key3, func() { a.setMode(ktory.TranslationMode) })
+	bind(mods, ui.Key4, func() { a.setMode(ktory.ScriptMode) })
+	bind(mods, ui.KeyBracketRight, func() { a.indent(ktory.Indent) })
+	bind(mods, ui.KeyBracketLeft, func() { a.indent(ktory.Outdent) })
 	bind(mods, ui.KeyBackslash, a.togglePreview)
 	bind(mods, ui.KeyJ, func() { a.jumpToPreview(a.now) })
 	bind(mods, ui.KeyT, a.toggleTypewriter)
@@ -159,7 +166,11 @@ func (a *lab) input(ev ui.InputEvent) bool {
 		}
 		if candidate, ok := a.paper.candidateAt(ev.X, ev.Y); ok {
 			a.paper.verticalSet = false
-			e.AcceptCandidate(candidate)
+			if a.paper.popup.flow {
+				e.AcceptFlowCandidate(candidate)
+			} else {
+				e.AcceptCandidate(candidate)
+			}
 			a.paper.userAction(ev.Time, true)
 			return true
 		}
@@ -183,6 +194,8 @@ func (a *lab) input(ev ui.InputEvent) bool {
 			}
 			a.paper.pointerAction(ev.Time)
 			a.paper.revealPairTab()
+		} else {
+			e.CancelFlow()
 		}
 		return true
 	case ui.InputPointerMove:
@@ -221,6 +234,13 @@ func (a *lab) input(ev ui.InputEvent) bool {
 		return a.key(ev)
 	}
 	return false
+}
+
+func (a *lab) indent(key ktory.Key) {
+	if a.doc.Editor.Handle(ktory.KeyInput{Key: key, At: a.now}) {
+		a.paper.verticalSet = false
+		a.paper.userAction(a.now, true)
+	}
 }
 
 func (a *lab) command(command string, now time.Time) bool {

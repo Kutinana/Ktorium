@@ -75,7 +75,7 @@ func (s *searchState) update(e *ktory.Editor) {
 			continue
 		}
 		switch e.Mode {
-		case ktory.Performance:
+		case ktory.Performance, ktory.ScriptMode:
 			start := len(s.matches)
 			line := block.Line
 			value := e.Text[line.Start:line.End]
@@ -194,6 +194,7 @@ func (a *lab) openSearch() {
 	if a.client.marked != nil || a.search.marked {
 		return
 	}
+	a.doc.Editor.CancelFlow()
 	if !a.search.open {
 		a.search.reveal = len(a.search.matches) > 0
 		if a.search.key.mode == ktory.Performance {
@@ -411,9 +412,7 @@ func runSearchRects(run paperText, row *paperRow, start, end int) []ui.Rect {
 	if start >= end {
 		return nil
 	}
-	rects := run.layout.SelectionRects(ui.TextInputRange{
-		Start: ui.UTF16Len(run.value[:start]), End: ui.UTF16Len(run.value[:end]),
-	})
+	rects := run.selectionRects(start, end)
 	for i, rect := range rects {
 		rects[i] = offsetRect(rect, run.x+row.shiftX(), run.y+row.y)
 	}

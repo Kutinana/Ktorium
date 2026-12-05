@@ -110,6 +110,11 @@ func coreRequestAt(editor *ktory.Editor) coreRequest {
 		}
 	case block.Line.Owner >= 0:
 		index = block.Line.Owner
+		if editor.Mode == ktory.ScriptMode {
+			for editor.Script.Lines[index].Owner >= 0 {
+				index = editor.Script.Lines[index].Owner
+			}
+		}
 	}
 	if index >= 0 {
 		req.TargetLine = index + 1

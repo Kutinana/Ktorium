@@ -111,6 +111,7 @@ func (a *lab) requestFileDrop(paths []string) {
 }
 
 func (a *lab) requestFileClose() bool {
+	a.doc.Editor.CancelFlow()
 	if a.files.selecting || a.files.confirm != nil {
 		return false
 	}
@@ -131,6 +132,7 @@ func (a *lab) confirmFileChange(run func()) {
 	if a.files.selecting || a.files.confirm != nil {
 		return
 	}
+	a.doc.Editor.CancelFlow()
 	if !a.doc.Dirty() {
 		run()
 		return
@@ -267,12 +269,14 @@ func (a *lab) revealFile() {
 
 func (a *lab) saveFile() {
 	if a.files.confirm == nil && !a.files.selecting {
+		a.doc.Editor.CancelFlow()
 		a.saveCurrent(func(bool) {})
 	}
 }
 
 func (a *lab) saveAs() {
 	if a.files.confirm == nil && !a.files.selecting {
+		a.doc.Editor.CancelFlow()
 		a.chooseSavePath(func(bool) {})
 	}
 }

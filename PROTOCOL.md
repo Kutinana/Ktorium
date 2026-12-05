@@ -75,7 +75,9 @@
 | `languages` | 剧本里出现的语言代码，默认语言在前，其余按首次出现顺序。 |
 | `locale` | 实际使用的试读主语言。 |
 | `secondaryLocale` | 实际使用的副语言；没有副语言时为 null。 |
-| `actualLocale` | `line` 和 `options` 里的每一项都有：`text` 实际取自哪种语言（Core 的 `ActualLanguage`）。这一句没有主语言译文、Core 回退到默认语言时，它和回复的 `locale` 不同；翻译看法用它标出“未译”。 |
+| `actualLocale` | `line` 和 `options` 里的每一项都有：`text` 实际取自哪种语言（Core 的 `ActualLanguage`）。 |
+| `requestedLocale` | `line` 和 `options` 里的每一项都有：这一项的主语言实际要的是哪种语言（Core 的 `RequestedLanguage`）。段落固定了主语言（`@primaryLang`）时它是段落的语言，不一定等于回复的 `locale`。`actualLocale` 和它不同，说明这一句缺这门语言的译文、Core 回退到了原文，试读区和翻译看法据此标“未译”。 |
+| `secondaryText` | 对照语言的那一行，直接取 Core 的副语言输出：段落固定了主语言而没固定副语言时，读者的主语言会被让到对照位置；段落写了 `@secondaryLang: off` 时没有；只取精确译文，缺译时为 null。 |
 | `secondaryText` | `line` 和 `options` 里的每一项都有：按副语言取的文字（Core 的 `LocalizedTextOutput` 副语言部分）；没有副语言、或这一句没有该语言的译文时为 null（不回退成主语言文字）。 |
 | `error` | `ok` 为 false 时为 `{"line": 12, "column": 5, "message": "…"}`（Core 给出的行列与信息；没有行号时为 0）；`items` 此时为空数组，宿主保留上一份成功的结果。 |
 
