@@ -62,19 +62,26 @@ func (e *Editor) PairActions() (tabJumps, confirmedDeletions uint64) {
 	return e.pairJumps, e.pairDeletions
 }
 
-// CancelPairDeletion clears the confirmation on input handled outside Editor.
-func (e *Editor) CancelPairDeletion() bool {
-	if e.pairConfirmation.key == 0 {
-		return false
-	}
-	e.pairConfirmation = deletionConfirmation{}
-	return true
+// CancelDeletionConfirmation clears the confirmation on input handled outside Editor.
+func (e *Editor) CancelDeletionConfirmation() {
+	e.CancelPairDeletion()
+	e.blockDeletion = blockDeletionConfirmation{}
 }
 
-// ReleaseKey lets a fresh press of the confirmation key remove the pair.
+// CancelPairDeletion clears only a paired-symbol confirmation.
+func (e *Editor) CancelPairDeletion() bool {
+	active := e.pairConfirmation.key != 0
+	e.pairConfirmation = deletionConfirmation{}
+	return active
+}
+
+// ReleaseKey lets a fresh press of the confirmation key remove the target.
 func (e *Editor) ReleaseKey(key Key) {
 	if key != 0 && e.pairConfirmation.key == key {
 		e.pairConfirmation.released = true
+	}
+	if key != 0 && e.blockDeletion.Key == key {
+		e.blockDeletion.released = true
 	}
 }
 
@@ -130,7 +137,7 @@ func (e *Editor) handlePairKey(input KeyInput) bool {
 
 func (e *Editor) handlePairText(text string, at time.Time, ime bool) (string, bool) {
 	source, cell, ok := e.pairCell()
-	e.CancelPairDeletion()
+	e.CancelDeletionConfirmation()
 	if !ok {
 		return text, false
 	}

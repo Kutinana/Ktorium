@@ -151,6 +151,7 @@ func (c *textClient) SetMarkedText(replace *ui.TextInputRange, text string, sele
 		e.SetComposing("")
 		return
 	}
+	e.CancelDeletionConfirmation()
 	if c.marked == nil {
 		value, ok := c.cellText()
 		if !ok && e.Cursor.Block != 0 && !c.atTransferStop() {
@@ -177,6 +178,7 @@ func (c *textClient) ReplaceText(replace *ui.TextInputRange, text string) {
 	nativeIME := runtime.GOOS == "windows" && c.lab.textEventTime.IsZero()
 	at := c.eventTime()
 	e := c.lab.doc.Editor
+	e.CancelDeletionConfirmation()
 	value, ok := c.cellText()
 	if !ok && e.Cursor.Block != 0 && !c.atTransferStop() {
 		return

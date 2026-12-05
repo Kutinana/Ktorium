@@ -156,6 +156,7 @@ func (e *Editor) FinishChoiceInput() {
 
 // FinishWritingInput settles the writing fields before running an external action.
 func (e *Editor) FinishWritingInput() {
+	e.CancelDeletionConfirmation()
 	e.FinishChoiceInput()
 	e.CancelFlow()
 }

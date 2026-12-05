@@ -67,6 +67,8 @@ type Editor struct {
 	pairConfirmation         deletionConfirmation
 	pairComposing            bool
 	pairJumps, pairDeletions uint64
+	blockDeletion            blockDeletionConfirmation
+	confirmedBlockDeletions  uint64
 
 	translationFrom, translationTo string
 	translationDefaultTo           string
@@ -90,6 +92,7 @@ type editorState struct {
 	translationEmpty    int
 	performanceRawStart int
 	choice              *choiceUndo
+	blockDeletion       *blockDeletionUndo
 }
 
 type typingRun struct {
@@ -266,7 +269,7 @@ func (e *Editor) normalize(p Position) Position {
 }
 
 func (e *Editor) SetCursor(p Position, extend bool) {
-	e.CancelPairDeletion()
+	e.CancelDeletionConfirmation()
 	e.flowNotice = ""
 	p = e.normalize(p)
 	if e.flow != nil && !e.isFlowPosition(p) {
@@ -308,7 +311,7 @@ func (e *Editor) SetMode(mode Mode) {
 	if mode == e.Mode {
 		return
 	}
-	e.CancelPairDeletion()
+	e.CancelDeletionConfirmation()
 	e.FinishWritingInput()
 	e.flowNotice = ""
 	oldMode := e.Mode
@@ -443,7 +446,7 @@ func (e *Editor) state() editorState {
 	if block, ok := e.block(e.performanceRaw); ok {
 		rawStart = block.Line.Start
 	}
-	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart, nil}
+	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart, nil, nil}
 }
 
 func (e *Editor) record(key Key, at time.Time, group bool) {
@@ -472,15 +475,18 @@ func (e *Editor) restore(state editorState) {
 	}
 	e.Script = parse(e.Text, rawStart)
 	e.structure = buildStructure(e.Text, e.Script)
+	if saved := state.blockDeletion; saved != nil && e.Mode == Writing {
+		e.draft, e.flow, e.SpeakerTyping = saved.draft, saved.flow, saved.speakerTyping
+	}
 	e.project()
-	if e.prepareEmptyDraft() {
+	if e.draft == nil && e.prepareEmptyDraft() {
 		return
 	}
 	e.Cursor, e.Anchor = e.normalize(e.Cursor), e.normalize(e.Anchor)
 }
 
 func (e *Editor) Undo() bool {
-	e.CancelPairDeletion()
+	e.CancelDeletionConfirmation()
 	if e.activeChoiceUndo(e.past) {
 		return e.restoreChoiceUndo(&e.past, &e.future)
 	}
@@ -493,19 +499,21 @@ func (e *Editor) Undo() bool {
 	if e.past[i].mode.undoScope() != e.Mode.undoScope() {
 		return false
 	}
-	e.future = append(e.future, e.state())
 	state := e.past[i]
+	e.future = append(e.future, e.historyState(state))
 	e.past = e.past[:i]
 	e.restore(state)
 	return true
 }
 
 func (e *Editor) Redo() bool {
-	e.CancelPairDeletion()
+	e.CancelDeletionConfirmation()
 	if e.activeChoiceUndo(e.future) {
 		return e.restoreChoiceUndo(&e.future, &e.past)
 	}
-	e.FinishWritingInput()
+	if len(e.future) == 0 || e.future[len(e.future)-1].blockDeletion == nil {
+		e.FinishWritingInput()
+	}
 	e.flowNotice = ""
 	if len(e.future) == 0 {
 		return false
@@ -514,8 +522,8 @@ func (e *Editor) Redo() bool {
 	if e.future[i].mode.undoScope() != e.Mode.undoScope() {
 		return false
 	}
-	e.past = append(e.past, e.state())
 	state := e.future[i]
+	e.past = append(e.past, e.historyState(state))
 	e.future = e.future[:i]
 	e.restore(state)
 	return true
@@ -578,7 +586,7 @@ func (e *Editor) candidates(prefix string, all bool) {
 func (e *Editor) SetComposing(text string) {
 	e.pairComposing = text != ""
 	if e.pairComposing {
-		e.CancelPairDeletion()
+		e.CancelDeletionConfirmation()
 	}
 	if e.Cursor.Field != SpeakerField || e.isFlowPosition(e.Cursor) {
 		return
@@ -778,7 +786,7 @@ func (e *Editor) Copy() string {
 }
 
 func (e *Editor) Cut() string {
-	e.CancelPairDeletion()
+	e.CancelDeletionConfirmation()
 	text := e.Copy()
 	if e.Anchor != e.Cursor {
 		e.eraseSelection()
@@ -987,7 +995,7 @@ func (e *Editor) CommitWithinCell(start, end int, text string, at time.Time) {
 }
 
 func (e *Editor) replaceWithinCell(start, end int, text string, at time.Time, ime bool) {
-	e.CancelPairDeletion()
+	e.CancelDeletionConfirmation()
 	if text != "" {
 		if _, ok := e.transferAtCursor(); ok {
 			e.typeText(text, at, ime)
@@ -1040,7 +1048,7 @@ func (e *Editor) typeText(text string, at time.Time, ime bool) {
 }
 
 func (e *Editor) Paste(text string) {
-	e.CancelPairDeletion()
+	e.CancelDeletionConfirmation()
 	e.insertText(text, time.Time{}, true)
 }
 

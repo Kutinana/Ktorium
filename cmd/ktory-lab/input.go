@@ -17,10 +17,10 @@ func (a *lab) observeInput(ev ui.InputEvent) {
 	}
 }
 
-func (a *lab) observePairCancellation(ev ui.InputEvent) {
+func (a *lab) observeDeletionConfirmation(ev ui.InputEvent) {
 	switch ev.Kind {
 	case ui.InputPointerDown:
-		a.doc.Editor.CancelPairDeletion()
+		a.doc.Editor.CancelDeletionConfirmation()
 		navigation := a.pendingOption() && (a.chromeButtonRect(1).Contains(ev.X, ev.Y) ||
 			a.menu.open && a.menu.chrome == 1 && a.menu.box.Contains(ev.X, ev.Y))
 		if !navigation && a.client.marked == nil && (ev.X >= a.editorWidth || ev.Y < a.paper.viewportTop ||
@@ -32,7 +32,7 @@ func (a *lab) observePairCancellation(ev ui.InputEvent) {
 			// The editor handles confirmation and consumes Escape itself.
 			return
 		}
-		a.doc.Editor.CancelPairDeletion()
+		a.doc.Editor.CancelDeletionConfirmation()
 	case ui.InputKeyUp:
 		switch ev.Key {
 		case ui.KeyBackspace:
@@ -41,7 +41,7 @@ func (a *lab) observePairCancellation(ev ui.InputEvent) {
 			a.doc.Editor.ReleaseKey(ktory.Delete)
 		}
 	case ui.InputCommand:
-		a.doc.Editor.CancelPairDeletion()
+		a.doc.Editor.CancelDeletionConfirmation()
 	}
 }
 

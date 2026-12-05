@@ -254,6 +254,12 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 			box := offsetRect(choice.scaledRect(p.s(choiceInset), p.s(choicePad)), viewport.X, coord)
 			if alpha := choice.opacity(); alpha > 0 && box.Y+box.H > viewport.Y && box.Y < viewport.Y+viewport.H {
 				out.Fill(box, fill.Alpha(alpha), p.s(10))
+			}
+		}
+		p.drawBlockDeletion(out, viewport, coord, false)
+		for _, choice := range p.choices {
+			box := offsetRect(choice.scaledRect(p.s(choiceInset), p.s(choicePad)), viewport.X, coord)
+			if alpha := choice.opacity(); alpha > 0 && box.Y+box.H > viewport.Y && box.Y < viewport.Y+viewport.H {
 				p.drawChoiceLoop(out, choice, box, alpha)
 			}
 		}
@@ -332,6 +338,7 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 			out.Fill(box, p.palette.text.Alpha(p.caretAlpha), 0)
 		}
 		p.drawPairHints(out, viewport, coord)
+		p.drawBlockDeletion(out, viewport, coord, true)
 		p.drawPopup(out, viewport)
 	})
 }

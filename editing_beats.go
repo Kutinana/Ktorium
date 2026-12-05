@@ -348,30 +348,32 @@ func ensureLineBreak(raw, eol string) string {
 func (e *Editor) stopNear(block Block, direction int, speaker bool) Position {
 	i := e.blockIndex[block.ID]
 	for i += direction; i >= 0 && i < len(e.Blocks); i += direction {
-		next := e.Blocks[i]
-		field := BodyField
-		if speaker {
-			field = SpeakerField
-		}
-		if _, ok := next.Cell(field); ok {
-			pos := Position{Block: next.ID, Field: field}
-			if direction < 0 && !speaker {
-				pos = e.atEnd(pos)
-			}
-			return pos
-		}
-		if _, ok := next.Cell(StopField); ok {
-			return Position{Block: next.ID, Field: StopField}
-		}
-		if !speaker && len(next.Fields) > 0 {
-			pos := Position{Block: next.ID, Field: next.Fields[0].Field}
-			if direction < 0 {
-				pos = e.atEnd(pos)
-			}
+		if pos := e.stopOnBlock(e.Blocks[i], direction, speaker); pos.Block != 0 {
 			return pos
 		}
 	}
 	return e.Cursor
+}
+
+func (e *Editor) stopOnBlock(block Block, direction int, speaker bool) Position {
+	field := BodyField
+	if speaker {
+		field = SpeakerField
+	}
+	if _, ok := block.Cell(field); !ok {
+		if _, ok := block.Cell(StopField); ok {
+			return Position{Block: block.ID, Field: StopField}
+		}
+		if speaker || len(block.Fields) == 0 {
+			return Position{}
+		}
+		field = block.Fields[0].Field
+	}
+	pos := Position{Block: block.ID, Field: field}
+	if direction < 0 && !speaker {
+		pos = e.atEnd(pos)
+	}
+	return pos
 }
 
 func (e *Editor) canMerge(left, right Block) bool {

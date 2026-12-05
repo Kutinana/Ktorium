@@ -311,6 +311,15 @@ func keycapBox(anchor pairKeycapAnchor, width, right, viewTop float32) ui.Rect {
 }
 
 func (p *paper) drawKeycap(out *ui.Painter, viewport ui.Rect, coord float32, anchor pairKeycapAnchor, key ktory.Key, alpha float32) {
+	text, width := p.keycapText(key)
+	anchor.x += viewport.X
+	anchor.lineTop += coord
+	anchor.lineBottom += coord
+	box := keycapBox(anchor, width, viewport.X+p.left+p.width-8, viewport.Y)
+	p.paintKeycap(out, box, text, key, alpha)
+}
+
+func (p *paper) keycapText(key ktory.Key) (shapedText, float32) {
 	width := float32(12) // The backspace icon is 12 × 8 DIPs.
 	var text shapedText
 	if key != ktory.Backspace {
@@ -321,10 +330,10 @@ func (p *paper) drawKeycap(out *ui.Painter, viewport ui.Rect, coord float32, anc
 		text = p.shape(label, interfaceFont(10, keycapHeight, 400), 0, ui.Start)
 		width = text.width
 	}
-	anchor.x += viewport.X
-	anchor.lineTop += coord
-	anchor.lineBottom += coord
-	box := keycapBox(anchor, max(18, width+10), viewport.X+p.left+p.width-8, viewport.Y)
+	return text, max(18, width+10)
+}
+
+func (p *paper) paintKeycap(out *ui.Painter, box ui.Rect, text shapedText, key ktory.Key, alpha float32) {
 	fill, color, border := p.palette.paper, p.palette.speaker, float32(.30)
 	if key != ktory.Tab {
 		color, border = errorInk(p.palette.dark), .45

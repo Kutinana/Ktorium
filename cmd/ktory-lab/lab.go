@@ -121,7 +121,7 @@ func (a *lab) view(c *ui.Context) {
 	theme.Font = interfaceFontFamily()
 	c.SetTheme(&theme)
 	pal := colors(dark)
-	root := ui.Row(c).Fill().Background(pal.paper).Clip().ObserveInput(a.observePairCancellation)
+	root := ui.Row(c).Fill().Background(pal.paper).Clip().ObserveInput(a.observeDeletionConfirmation)
 	x, _, over := root.PointerPosition()
 	a.updateChrome(c, over && x <= 96)
 	root.Children(func() {
@@ -203,7 +203,7 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 		HandleTextInput(&a.client).HandleInput(a.input).ObserveInput(a.observeInput).AutoFocus().FocusRing(false).Bind(&a.paperRef)
 	active := (surface.Focused() || a.previousFrame.IsZero()) && c.WindowActive() && !c.WindowHidden()
 	if !active || a.menu.open || a.files.confirm != nil {
-		a.doc.Editor.CancelPairDeletion()
+		a.doc.Editor.CancelDeletionConfirmation()
 	}
 	navigating := c.WindowActive() && a.menu.open && a.menu.chrome == 1 && a.pendingOption()
 	if !active && a.paper.focused && a.client.marked == nil && !navigating {

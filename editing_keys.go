@@ -11,10 +11,13 @@ import (
 
 func (e *Editor) Handle(input KeyInput) bool {
 	if input.Composing {
-		e.CancelPairDeletion()
+		e.CancelDeletionConfirmation()
 		return false
 	}
 	if e.handleIndentKey(input) {
+		return true
+	}
+	if e.handleBlockDeletionKey(input) {
 		return true
 	}
 	if !(input.Key == Escape && e.choiceInput()) && e.handlePairKey(input) {

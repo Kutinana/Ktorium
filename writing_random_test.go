@@ -164,6 +164,9 @@ const (
 	toggleWritingLoop
 	toggleWritingRepeat
 	exitWritingLoop
+	deleteWritingOption
+	deleteWritingSection
+	deleteWritingMenu
 	writingActionCount
 )
 
@@ -221,6 +224,12 @@ func (op writingOperation) String() string {
 		return "toggle repeatability at the cursor"
 	case exitWritingLoop:
 		return fmt.Sprintf("insert a loop exit in branch #%d", op.a)
+	case deleteWritingOption:
+		return fmt.Sprintf("Backspace twice at the start of option #%d", op.a)
+	case deleteWritingSection:
+		return fmt.Sprintf("%s twice on section #%d", writingKeys[op.b%2].label, op.a)
+	case deleteWritingMenu:
+		return fmt.Sprintf("delete %s containing cell #%d from the menu", []string{"option", "group"}[op.b%2], op.a)
 	case indentInSourceView:
 		return fmt.Sprintf("indent selection in source view at cells #%d and #%d", op.a, op.b)
 	}
@@ -275,7 +284,7 @@ func (op writingOperation) transferTarget() string {
 }
 
 // The returned ID identifies the explicit flow edit or the newly added option.
-func (op writingOperation) perform(e *Editor) int {
+func (op writingOperation) perform(e *Editor, deletion *randomBlockDeletion) int {
 	switch op.action {
 	case pressWritingKey:
 		key := writingKeys[op.a%len(writingKeys)]
@@ -387,6 +396,8 @@ func (op writingOperation) perform(e *Editor) int {
 		} else if e.ToggleRepeatOption() && option >= 0 {
 			return e.SourceLineID(option)
 		}
+	case deleteWritingOption, deleteWritingSection, deleteWritingMenu:
+		op.deleteBlock(e, deletion)
 	case indentInSourceView:
 		mode := Performance
 		if op.a%2 == 0 {
@@ -405,6 +416,144 @@ func (op writingOperation) perform(e *Editor) int {
 		e.SetMode(Writing)
 	}
 	return 0
+}
+
+type randomBlockDeletion struct {
+	start, end int
+	active     bool
+}
+
+func (op writingOperation) deleteBlock(e *Editor, deletion *randomBlockDeletion) {
+	// Keep positioning separate from operations that settle a speaker name
+	// or an uncommitted flow field when the caret leaves it.
+	if e.flow != nil || e.SpeakerTyping || e.emptyBeat != 0 {
+		return
+	}
+	var positions []Position
+	for _, block := range e.Blocks {
+		if block.Draft || len(block.Fields) == 0 {
+			continue
+		}
+		switch op.action {
+		case deleteWritingOption:
+			if _, ok := block.Cell(OptionField); ok {
+				positions = append(positions, Position{Block: block.ID, Field: OptionField})
+			}
+		case deleteWritingSection:
+			if block.Kind == Section {
+				positions = append(positions, Position{Block: block.ID, Field: StopField})
+			}
+		case deleteWritingMenu:
+			if choice, ok := e.structure.options[e.structure.optionAt[block.LineIndex]]; ok && choice.group >= 0 {
+				positions = append(positions, Position{Block: block.ID, Field: block.Fields[0].Field})
+			}
+		}
+	}
+	if len(positions) == 0 {
+		return
+	}
+	e.SetCursor(positions[op.a%len(positions)], false)
+	block, _ := e.CursorBlock()
+	if op.action == deleteWritingSection {
+		*deletion = expectedRandomDeletion(e, block.LineIndex, true, false)
+	} else {
+		index := block.LineIndex
+		if op.action == deleteWritingMenu {
+			index = e.structure.optionAt[index]
+		}
+		*deletion = expectedRandomDeletion(e, index, false, op.action == deleteWritingMenu && op.b%2 == 1)
+	}
+	if op.action == deleteWritingMenu {
+		e.DeleteChoice(op.b%2 == 1)
+		return
+	}
+	key := Backspace
+	if op.action == deleteWritingSection {
+		key = writingKeys[op.b%2].key
+	}
+	e.Handle(KeyInput{Key: key, At: op.at})
+	e.ReleaseKey(key)
+	e.Handle(KeyInput{Key: key, At: op.at})
+	e.ReleaseKey(key)
+}
+
+// Find the expected end from the last member's ownership, independently of
+// the deletion hint and the byte edit it produces.
+func expectedRandomDeletion(e *Editor, index int, section, wholeGroup bool) randomBlockDeletion {
+	lines := e.Script.Lines
+	start, last := index, index
+	if !section {
+		if option := e.structure.options[index]; option.group >= 0 {
+			group := e.structure.groups[option.group]
+			if wholeGroup || len(group.options) == 1 {
+				start, last = group.start, group.options[len(group.options)-1]
+			}
+		}
+	}
+	end := last + 1
+	for i := end; i < len(lines); i++ {
+		line := lines[i]
+		raw := e.Text[line.ContentStart:line.End]
+		owned := false
+		switch {
+		case line.Kind == Blank:
+			continue
+		case line.Kind == RawContinuation:
+			owned = line.Owner >= last
+		case strings.HasPrefix(raw, "//"):
+			owned = line.Indent > lines[last].Indent
+			if !owned {
+				continue
+			}
+		case section:
+			owned = line.SectionStart == last
+		default:
+			owned = line.Indent > lines[last].Indent || line.Kind == OptionTranslation && line.Owner == last
+		}
+		if !owned {
+			break
+		}
+		end = i + 1
+	}
+	return randomBlockDeletion{start, end, true}
+}
+
+func (d randomBlockDeletion) check(before, after string, lines []Line) string {
+	var want strings.Builder
+	if strings.HasPrefix(before, "\ufeff") {
+		want.WriteString("\ufeff")
+	}
+	left, right := d.start, d.end
+	for left > 0 && lines[left-1].Kind == Blank {
+		left--
+	}
+	for right < len(lines) && lines[right].Kind == Blank {
+		right++
+	}
+	for i, line := range lines {
+		if i >= d.start && i < d.end {
+			continue
+		}
+		if i >= left && i < right && (right == len(lines) || left < d.start && d.end < right && i != left) {
+			continue
+		}
+		start := line.Start
+		if i == 0 && strings.HasPrefix(before, "\ufeff") {
+			start += len("\ufeff")
+		}
+		want.WriteString(before[start:line.Next])
+	}
+	if want.String() != after {
+		expected := want.String()
+		common := 0
+		for common < min(len(expected), len(after)) && expected[common] == after[common] {
+			common++
+		}
+		return fmt.Sprintf("expected only whole block [%d, %d) and its surplus blank lines to disappear, at byte %d: want %q got %q, original block and neighbours %q",
+			d.start, d.end, common, expected[common:min(len(expected), common+100)], after[common:min(len(after), common+100)],
+			before[lines[max(0, d.start-2)].Start:lines[min(len(lines)-1, d.end+2)].Next])
+	}
+	return ""
 }
 
 func (op writingOperation) commitChoice(e *Editor, kind FlowKind) int {
@@ -453,7 +602,16 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 		beforeIDs := editor.ids
 		beforeLines := editor.Script.Lines
 		flow := editor.flow
-		flowID := op.perform(editor)
+		var deletion randomBlockDeletion
+		flowID := op.perform(editor, &deletion)
+		if deletion.active {
+			if err := deletion.check(previous, editor.Text, beforeLines); err != "" {
+				return err, index
+			}
+			protected = protectedFragments(editor.Text)
+			previous = editor.Text
+			continue
+		}
 		if flowID != 0 {
 			line := editor.SourceLineIndex(flowID)
 			switch op.action {

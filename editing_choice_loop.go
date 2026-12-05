@@ -166,7 +166,7 @@ type choiceUndo struct {
 }
 
 func (e *Editor) recordChoiceToggle(temporary bool) {
-	e.CancelPairDeletion()
+	e.CancelDeletionConfirmation()
 	e.record(0, time.Time{}, false)
 	if e.choiceInput() {
 		e.past[len(e.past)-1].choice = e.choiceUndoState(temporary)

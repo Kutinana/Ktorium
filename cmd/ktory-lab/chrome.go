@@ -276,7 +276,9 @@ func (a *lab) navigationMenu() []menuItem {
 				menuItem{label: "循环出现", shortcut: shortcut("Shift+L"), checked: loop, keepOpen: true,
 					action: func() { a.toggleChoice(true) }},
 				menuItem{label: "这个选项可重复", shortcut: shortcut("Shift+R"), checked: repeat, keepOpen: true,
-					action: func() { a.toggleChoice(false) }})
+					action: func() { a.toggleChoice(false) }},
+				menuItem{label: "删除这个选项", action: func() { a.deleteChoice(false) }},
+				menuItem{label: "删除整个选项组", action: func() { a.deleteChoice(true) }})
 		}
 		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "插入"})
 		for _, candidate := range e.InsertionCandidates() {
@@ -304,6 +306,14 @@ func (a *lab) navigationMenu() []menuItem {
 		}
 	}
 	return items
+}
+
+func (a *lab) deleteChoice(wholeGroup bool) {
+	if a.doc.Editor.DeleteChoice(wholeGroup) {
+		a.paperRef.Focus()
+		a.paper.verticalSet = false
+		a.paper.userAction(a.now, true)
+	}
 }
 
 func outlineDestination(lines []ktory.Line, section int) int {

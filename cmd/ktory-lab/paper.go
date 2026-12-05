@@ -116,6 +116,7 @@ type paper struct {
 	slidingPointerRows     []*paperRow
 	transferHovers         map[int]paperFade
 	pairCues               paperPairCues
+	blockDeletion          paperBlockDeletion
 	composed               *paperText
 	composition            paperPreedit
 	composeBase            int
@@ -334,6 +335,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	moving = p.updateSelection(e, now, dt) || moving
 	moving = p.updatePopup(e, now, dt) || moving
 	moving = p.updatePairCues(c, e, dt) || moving
+	moving = p.updateBlockDeletion(e, dt) || moving
 	p.lastCursor, p.lastAnchor = e.Cursor, e.Anchor
 	p.previousTop = p.viewportTop
 	p.ready = true
