@@ -18,6 +18,7 @@ const (
 )
 
 type previewAction struct {
+	stageControl            string
 	locale, secondaryLocale string
 	changeSecondary         bool
 	menu                    previewMenu
@@ -52,6 +53,12 @@ type previewRow struct {
 }
 
 type previewPane struct {
+	modeX                      float32
+	readingStart               int
+	readingStartKnown          bool
+	lastReply                  *coreReply
+	stage                      *stageView
+	selectMode                 func(bool)
 	request, appliedRequest    coreRequest
 	waiting, requested         bool
 	rows, leaving              []*previewRow
@@ -87,6 +94,10 @@ type previewPane struct {
 
 func (p *previewPane) follow(request coreRequest) {
 	before := p.request
+	if p.stage != nil && (!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale)) {
+		p.stage.baseline = stageBaseline{}
+		p.stage.stopTyping()
+	}
 	section := previewSection(before.EntryBlock)
 	if section != previewSection(request.EntryBlock) ||
 		before.TargetLine != request.TargetLine ||
@@ -120,15 +131,25 @@ func (p *previewPane) apply(reply coreReply) {
 		return
 	}
 	p.errorBar.dismiss()
+	// The loop lookahead is present both when the last requested step landed
+	// on dialogue and when the reader explicitly continued to the choice.
+	// Count from the cursor result, before any extra steps were requested.
+	steps := p.request.ExtraSteps
+	if steps == 0 {
+		p.readingStart, p.readingStartKnown = reply.CurrentIndex, true
+	} else if p.appliedRequest.Text != p.request.Text || p.appliedRequest.TargetLine != p.request.TargetLine ||
+		!sameOptionalString(p.appliedRequest.EntryBlock, p.request.EntryBlock) {
+		p.readingStartKnown = false
+	}
+	p.lastReply = &reply
 	p.appliedRequest = p.request
 	p.current = reply.CurrentIndex
 	items := reply.Items
-	if p.request.ExtraSteps > 0 && len(items) > 0 {
-		p.current = len(items) - 1
-	} else if p.current >= 0 && p.current+2 == len(items) && items[p.current+1].Loop && items[p.current+1].Pending {
-		// The host can look one step ahead at an immediate return to a
-		// loop. Keep the target beat current until the author continues.
+	lookahead := p.current >= 0 && p.current+2 == len(items) && items[p.current+1].Loop && items[p.current+1].Pending
+	if lookahead && (steps == 0 || p.readingStartKnown && steps <= p.current-p.readingStart) {
 		items = items[:p.current+1]
+	} else if steps > 0 && len(items) > 0 {
+		p.current = len(items) - 1
 	}
 	p.ended, p.limitHit = reply.Ended, reply.StepLimitHit
 	p.locale, p.secondaryLocale, p.languages = reply.Locale, reply.SecondaryLocale, reply.Languages
@@ -138,7 +159,11 @@ func (p *previewPane) apply(reply coreReply) {
 	for common < min(len(p.rows), len(items)) && sameCoreItem(p.rows[common].item, items[common]) {
 		common++
 	}
-	p.leaving = append(p.leaving, p.rows[common:]...)
+	if p.stage == nil {
+		p.leaving = append(p.leaving, p.rows[common:]...)
+	} else {
+		p.leaving = nil
+	}
 	clear(p.rows[common:])
 	p.rows = p.rows[:common]
 	for _, item := range items[common:] {
@@ -163,6 +188,9 @@ func (p *previewPane) unavailable(message string) {
 }
 
 func (p *previewPane) showError(issue coreError) {
+	if p.stage != nil {
+		p.stage.stopTyping()
+	}
 	p.waiting = false
 	p.reflow, p.transition = true, true
 	p.errorBar.set(issue)
@@ -372,7 +400,10 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 	if reflow {
 		p.width, p.height = width, height
 		p.lastInset = p.titleRightInset
-		p.columnWidth = max(1, min(previewMaxWidth, width-2*previewSide))
+		p.columnWidth = max(1, width-2*previewSide)
+		if p.stage == nil {
+			p.columnWidth = min(previewMaxWidth, p.columnWidth)
+		}
 		p.left = (width - p.columnWidth) / 2
 		p.layoutToolbar()
 		if p.errorBar.active {
@@ -389,20 +420,31 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 		p.lastZoom != zoom || p.hintFocused != p.focused {
 		p.historyBottom = bottom
 		p.lastZoom, p.hintFocused = zoom, p.focused
-		p.layoutHistory()
-	}
-	moving = p.animateRows(dt) || moving
-	moving = p.animateScroll(c, now, dt) || moving
-	x, y, over := surface.PointerPosition()
-	over = over && interactive
-	hovered := 0
-	if over {
-		hovered = p.choiceAt(x, y)
-		if hovered != 0 || p.toolbarAction(x, y) != (previewAction{}) {
-			surface.Cursor(ui.CursorPointer)
+		if p.stage == nil {
+			p.layoutHistory()
 		}
 	}
-	moving = p.animateChoiceHover(dt, hovered) || moving
+	if p.stage == nil {
+		moving = p.animateRows(dt) || moving
+		moving = p.animateScroll(c, now, dt) || moving
+	}
+	x, y, over := surface.PointerPosition()
+	over = over && interactive
+	if p.stage != nil {
+		moving = p.stage.update(c, p, x, y, over) || moving
+		if over && (p.stage.action(p, x, y) != (previewAction{}) || p.toolbarAction(x, y) != (previewAction{})) {
+			surface.Cursor(ui.CursorPointer)
+		}
+	} else {
+		hovered := 0
+		if over {
+			hovered = p.choiceAt(x, y)
+			if hovered != 0 || p.toolbarAction(x, y) != (previewAction{}) {
+				surface.Cursor(ui.CursorPointer)
+			}
+		}
+		moving = p.animateChoiceHover(dt, hovered) || moving
+	}
 	moving = p.animateToolbar(dt, x, y, over) || moving
 	if moving {
 		c.AnimationFrame()
@@ -419,11 +461,12 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 				}
 			}
 			dragLimit := max(0, width-p.titleRightInset)
-			titleStart, titleEnd := min(p.left, dragLimit), p.left+p.title.box.W
+			titleStart, titleEnd := min(p.left, dragLimit), p.title.box.X+p.title.box.W
 			dragHandle("preview-drag-left", 0, titleStart)
 			if titleEnd < dragLimit {
 				dragHandle("preview-drag-right", titleEnd, dragLimit-titleEnd)
 			}
+			p.modeControls(c, dt)
 		})
 	}
 	surface.Draw(p.draw)
@@ -546,6 +589,10 @@ func (p *previewPane) draw(out *ui.Painter, viewport ui.Rect) {
 			return
 		}
 		out.Clip(history, 0, func() {
+			if p.stage != nil {
+				p.stage.draw(out, p, viewport)
+				return
+			}
 			originY := history.Y - p.scrollY()
 			for _, row := range p.leaving {
 				p.drawRow(out, row, history, originY)
@@ -640,6 +687,9 @@ func (p *previewPane) clickAction(x, y float32) previewAction {
 	if y < p.historyY {
 		return p.toolbarAction(x, y)
 	}
+	if p.stage != nil {
+		return p.stage.action(p, x, y)
+	}
 	if choiceLine := p.choiceAt(x, y); choiceLine > 0 {
 		return previewAction{choiceLine: choiceLine}
 	}
@@ -653,6 +703,10 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 			if p.errorBar.active && p.errorBar.expanded {
 				p.errorBar.scrollBy(ev.DY, p.height-p.historyBottom)
 			}
+			return previewAction{}, true
+		}
+		if p.stage != nil {
+			p.stage.scrollBy(ev.X, ev.Y, ev.DY)
 			return previewAction{}, true
 		}
 		if ev.DY != 0 && len(p.rows) != 0 {
@@ -701,6 +755,9 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 		}
 		switch {
 		case ev.Key == ui.KeySpace || ev.Key == ui.KeyEnter:
+			if p.stage != nil && p.stage.typing {
+				return previewAction{stageControl: "reveal"}, true
+			}
 			return previewAction{advance: p.canAdvance()}, true
 		case ev.Key >= ui.Key1 && ev.Key <= ui.Key9:
 			index := int(ev.Key - ui.Key1)

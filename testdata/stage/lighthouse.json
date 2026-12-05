@@ -1,0 +1,15 @@
+{
+  "ok": true, "locale": "zh", "languages": ["zh", "ja", "en"], "currentIndex": 2,
+  "items": [
+    {"kind": "line", "lineNumber": 12, "text": "海风从塔顶的窗缝里钻进来，带着一股潮湿的盐味。"},
+    {"kind": "line", "lineNumber": 16, "speakerId": "yue", "speakerName": "月岛", "text": "你又一个人守到这么晚。"},
+    {"kind": "line", "lineNumber": 20, "speakerId": "shiro", "speakerName": "白夜", "text": "灯不能灭。今晚有船要回来。", "actualLocale": "zh", "requestedLocale": "zh", "secondaryText": "灯りは消せないよ。", "secondaryTextLocale": "ja"}
+  ],
+  "stage": {"events": [
+    {"beat":0,"kind":"directive","lineNumber":9,"name":"bg","positionalArgs":["lighthouse_night"],"afterItem":-1,"reached":true},
+    {"beat":0,"kind":"directive","lineNumber":9,"name":"playBgm","positionalArgs":["night_sea.mp3"],"namedArgs":{"volume":0.4},"afterItem":-1,"reached":true},
+    {"beat":2,"kind":"line","lineNumber":16,"name":"portrait","positionalArgs":["tsukishima","left"],"afterItem":0,"itemIndex":1,"reached":true},
+    {"beat":3,"kind":"line","lineNumber":20,"name":"portrait","positionalArgs":["byakuya_smile","right"],"afterItem":1,"itemIndex":2,"reached":true,"atCurrent":true},
+    {"beat":4,"kind":"directive","lineNumber":32,"name":"shake","positionalArgs":[0.3],"afterItem":2,"reached":false,"atCurrent":false}
+  ]}
+}

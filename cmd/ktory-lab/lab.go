@@ -46,6 +46,8 @@ type lab struct {
 	previewClosed, splitShown, dividerDragging bool
 	previewFocused                             bool
 
+	stageMode, stageMuted bool
+
 	now, previousFrame time.Time
 	textEventTime      time.Time
 	focus, typewriter  bool
@@ -102,6 +104,7 @@ func (a *lab) view(c *ui.Context) {
 		a.windowShortcuts(c, ui.Ctrl)
 	}
 	a.syncSearch()
+	a.syncStageVisibility()
 	a.syncPreview(c, a.splitShown)
 	dark := c.Theme().Dark
 	switch a.appearance {
@@ -137,6 +140,7 @@ func (a *lab) view(c *ui.Context) {
 			a.preview.titleRightInset = c.TitleBar().Right
 			a.preview.focused = a.previewFocused
 			a.preview.onTitleDoubleClick = a.toggleWindowMaximize
+			a.preview.selectMode = a.setStageMode
 			a.preview.render(c, surface, paneWidth, height, a.splitShown)
 		}
 		if a.splitShown && a.editorWidth <= width-dividerGrip {

@@ -1,0 +1,492 @@
+package main
+
+import (
+	"bytes"
+	"image/color"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/audio"
+	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
+)
+
+func stageLab(t *testing.T) (*lab, *ui.Tester, *coreClient) {
+	t.Helper()
+	a, tt := openTestLab(t, ": 海。\n: 船靠岸了。", 1200)
+	client := &coreClient{wake: make(chan struct{}, 1)}
+	a.previewSession = previewSession{started: true, client: client}
+	tt.Frame()
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	t.Cleanup(a.closeStage)
+	return a, tt, client
+}
+func stageClick(tt *ui.Tester, a *lab, b ui.Rect) {
+	tt.ClickAt(a.editorWidth+dividerWidth+b.X+b.W/2, b.Y+b.H/2)
+}
+func deliverStage(t *testing.T, tt *ui.Tester, c *coreClient, r coreReply) {
+	t.Helper()
+	req := c.latest()
+	if req == nil {
+		t.Fatal("no current request")
+	}
+	r.ID = new(req.ID)
+	c.publish(r, nil)
+	tt.Frame()
+}
+func TestStageSwitchMemoryAndPlaceholders(t *testing.T) {
+	a, tt, client := stageLab(t)
+	a.files.location = filepath.Join(t.TempDir(), "state.json")
+	r := stageJSON(t, string(stageFixture(t, "lighthouse.json")))
+	deliverStage(t, tt, client, r)
+	p := &a.preview
+	history := slices.Clone(p.rows)
+	firstRequest := client.latest()
+	if a.stageMode {
+		t.Fatal("stage is not the default")
+	}
+	if err := tt.Click("舞台"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	s := p.stage
+	if s == nil || p.current != 2 || client.latest() != firstRequest {
+		t.Fatal("switch changed the preview request")
+	}
+	if s.layers[0].target != (stagePicture{id: "lighthouse_night"}) || s.layers[3].target != (stagePicture{id: "byakuya_smile"}) || s.layers[1].target.id != "" {
+		t.Fatal(s.layers)
+	}
+	if s.caption.item != s.line || *s.line.SpeakerName != "白夜" || s.line.Text != "灯不能灭。今晚有船要回来。" || s.caption.name.layout == nil || s.caption.secondary.layout == nil || s.typing {
+		t.Fatal(s.caption)
+	}
+	if s.frame.X != 28 || s.frame.W != p.width-56 || s.frame.Y != p.historyY || s.summary != "3 个资源找不到" {
+		t.Fatal(s.frame, s.summary)
+	}
+	stageClick(tt, a, s.issuesBox)
+	if !s.expanded || !strings.Contains(s.detail, filepath.Join("backgrounds", "lighthouse_night.webp")) || !strings.Contains(s.detail, "night_sea.mp3") {
+		t.Fatal(s.detail)
+	}
+	stageClick(tt, a, s.muteBox)
+	state, err := loadFileState(a.files.location)
+	if err != nil || !state.StageMuted || !state.StageMode {
+		t.Fatal(state, err)
+	}
+	restored := newLab(a.doc)
+	restored.applyFileState(state, "", "")
+	if !restored.stageMode || !restored.stageMuted {
+		t.Fatal("stage preferences not restored")
+	}
+	frameX := int(a.editorWidth + dividerWidth + s.frame.X + 12)
+	frameY := int(s.frame.Y + 12)
+	img := tt.Image()
+	bg := img.RGBAAt(frameX, frameY)
+	paper := img.RGBAAt(frameX-20, frameY)
+	a.appearance = mygo.ThemeDark
+	tt.Frame()
+	img = tt.Image()
+	if bg != (color.RGBA{14, 13, 12, 255}) || img.RGBAAt(frameX, frameY) != bg || img.RGBAAt(frameX-20, frameY) == paper {
+		t.Fatalf("theme colors stage %v/%v, surround %v/%v", bg, img.RGBAAt(frameX, frameY), paper, img.RGBAAt(frameX-20, frameY))
+	}
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyBackslash)
+	if a.stageMode || p.stage != nil || !slices.Equal(history, p.rows) || p.rows[2].line.layout == nil || p.current != 2 || client.latest() != firstRequest {
+		t.Fatal("text history or request changed")
+	}
+	items := a.displayMenu()
+	i := slices.IndexFunc(items, func(i menuItem) bool { return i.label == "试读区：文字" })
+	if i < 0 || !items[i].checked || items[i+1].checked {
+		t.Fatal("mode menu radio state")
+	}
+	items[i+1].action()
+	tt.Frame()
+	if p.stage == nil {
+		t.Fatal("display menu did not switch")
+	}
+	tt.Key(ui.Ctrl, ui.KeyBackslash)
+	if p.stage != nil || !a.stageMode {
+		t.Fatal("collapsed stage remained active")
+	}
+	tt.Key(ui.Ctrl, ui.KeyBackslash)
+	if p.stage == nil || !p.stage.muted {
+		t.Fatal("reopening did not restore stage")
+	}
+}
+func TestStageChoiceClickTypingAndKeys(t *testing.T) {
+	a, tt, client := stageLab(t)
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyBackslash)
+	r := stageJSON(t, `{"ok":true,"currentIndex":1,"items":[
+	{"kind":"line","speakerName":"白夜","text":"海。"},
+	{"kind":"choice","pending":true,"options":[{"lineNumber":3,"text":"去海边","canSelect":true},{"lineNumber":5,"text":"看灯塔","canSelect":true}]}],"stage":{"events":[]}}`)
+	deliverStage(t, tt, client, r)
+	s := a.preview.stage
+	if len(s.options) != 2 || s.line.Text != "海。" {
+		t.Fatal(s.options, s.line)
+	}
+	stageClick(tt, a, offsetRect(s.options[1].box, s.frame.X, s.frame.Y))
+	if req := client.latest(); !slices.Equal(req.ChoicePath, []int{5}) || req.ExtraSteps != 1 {
+		t.Fatal(req)
+	}
+	tt.SetPreferences(ui.Preferences{})
+	r = stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","text":"船靠岸了，今夜可以回家了。"}],"stage":{"events":[]}}`)
+	deliverStage(t, tt, client, r)
+	if s.typing {
+		t.Fatal("choosing an option isn't a next-line keypress")
+	}
+	tt.Key(0, ui.KeyEnter)
+	r.Items = append(r.Items, coreItem{Kind: "line", Text: "第二盏灯也亮起来了。"})
+	deliverStage(t, tt, client, r)
+	tt.Advance(100 * time.Millisecond)
+	if !s.typing || s.visible != 4 || s.caption.visible != 4 {
+		t.Fatalf("typing=%v characters=%d", s.typing, s.visible)
+	}
+	before := client.latest()
+	tt.Key(0, ui.KeySpace)
+	if s.typing || s.visible != len([]rune(r.Items[1].Text)) || client.latest() != before {
+		t.Fatal("space skipped a beat instead of revealing")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if client.latest().ExtraSteps != 3 {
+		t.Fatal("enter did not advance")
+	}
+	r.Ended = true
+	deliverStage(t, tt, client, r)
+	if s.typing {
+		t.Fatal("reaching the end retyped the last line")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.previewFocused {
+		t.Fatal("escape kept stage focus")
+	}
+}
+func TestStageBaselinesEditLanguageOpenAndStale(t *testing.T) {
+	a, tt, c := stageLab(t)
+	r := stageJSON(t, `{"ok":true,"locale":"zh","languages":["zh","ja"],"currentIndex":0,"items":[{"kind":"line","text":"海"}],"stage":{"events":[
+	{"beat":1,"kind":"directive","name":"shake","positionalArgs":[0.3,1],"afterItem":0,"reached":true,"atCurrent":true}]}}`)
+	deliverStage(t, tt, c, r)
+	tt.SetPreferences(ui.Preferences{})
+	a.setStageMode(true)
+	tt.Frame()
+	s := a.preview.stage
+	if len(s.pulses) != 0 || s.baseline.counts == nil {
+		t.Fatal("switch replayed a shot")
+	}
+	a.preview.apply(r)
+	tt.Frame()
+	if len(s.pulses) != 0 {
+		t.Fatal("same beat replayed")
+	}
+	r.Stage.Events[0].Positional[0] = .6
+	a.preview.apply(r)
+	tt.Frame()
+	if len(s.pulses) != 1 || s.pulses[0].effect.Strength != .6 {
+		t.Fatal("changed strength did not fire")
+	}
+	a.preview.apply(r)
+	tt.Frame()
+	if len(s.pulses) != 1 {
+		t.Fatal("unchanged arguments replayed")
+	}
+	old := c.latest().ID
+	a.applyPreviewAction(previewAction{locale: "ja"}, tt.Now())
+	r.Locale, r.Items[0].Text = "ja", "海だ"
+	r.Stage.Events[0].Positional[0] = .9
+	r.ID = &old
+	c.publish(r, nil)
+	tt.Frame()
+	if len(s.pulses) != 1 || s.baseline.counts != nil {
+		t.Fatal("stale reply changed baseline")
+	}
+	deliverStage(t, tt, c, r)
+	if len(s.pulses) != 1 || s.baseline.counts == nil {
+		t.Fatal("language change replayed a shot")
+	}
+	a.replaceDocument(a.doc, 0, false)
+	tt.Frame()
+	deliverStage(t, tt, c, r)
+	if next := a.preview.stage; next == s || len(next.pulses) != 0 || next.baseline.counts == nil {
+		t.Fatal("opening identical text must establish a new baseline")
+	}
+}
+func TestStageReloadsConfigAndAssetsWithoutCoreReply(t *testing.T) {
+	a, tt, client := stageLab(t)
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyBackslash)
+	r := stageJSON(t, `{"ok":true,"currentIndex":-1,"stage":{"events":[{"kind":"directive","name":"switchBgImage","positionalArgs":["sea"],"lineNumber":8,"afterItem":-1,"reached":true}]}}`)
+	deliverStage(t, tt, client, r)
+	s := a.preview.stage
+	if s.caption.item != nil || s.summary != "1 个标签没有舞台效果" {
+		t.Fatal(s.summary)
+	}
+	dir := filepath.Dir(a.doc.Path)
+	path := filepath.Join(dir, stageConfigName)
+	write := func(path string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(path, []byte(`{"aspect":"4:3","tags":{"switchBgImage":{"effect":"background","params":["id"]}}}`))
+	tt.Advance(time.Second)
+	if s.target.Background != "sea" || s.frame.W/s.frame.H != float32(4./3) || s.summary != "1 个资源找不到" {
+		t.Fatal(s.target, s.summary)
+	}
+	bg := filepath.Join(dir, "backgrounds", "sea.png")
+	if err := os.Mkdir(filepath.Dir(bg), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(bg, stageFixture(t, "sea.png"))
+	tt.Advance(time.Second)
+	waitStageFrame(t, tt, func() bool { return s.layers[0].target.bitmap != nil })
+	first := s.layers[0].target.bitmap
+	write(bg, []byte("broken image"))
+	tt.Advance(time.Second)
+	waitStageFrame(t, tt, func() bool { return strings.Contains(s.summary, "无法读取") })
+	write(bg, stageFixture(t, "sea.png"))
+	tt.Advance(time.Second)
+	waitStageFrame(t, tt, func() bool { return s.layers[0].target.bitmap != nil && s.layers[0].target.bitmap != first })
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if s.target.Background != "" || s.summary != "1 个标签没有舞台效果" || s.cfg.Aspect != "16:9" {
+		t.Fatal(s.target, s.summary)
+	}
+}
+func waitStageFrame(t *testing.T, tt *ui.Tester, ready func() bool) {
+	t.Helper()
+	end := time.Now().Add(4 * time.Second)
+	for !ready() {
+		if time.Now().After(end) {
+			t.Fatal("stage decoder did not finish")
+		}
+		time.Sleep(time.Millisecond)
+		tt.Advance(time.Second / 60)
+	}
+}
+
+func TestStageSampleStreamsAndPortraits(t *testing.T) {
+	a, tt, c := stageLab(t)
+	a.doc.Path = filepath.Join("..", "..", "samples", "phosphorescence", "phosphorescence.ktr")
+	a.stageMuted = true
+	a.setStageMode(true)
+	r := stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","speakerId":"phos","speakerName":"磷光","text":"你好。"}],"stage":{"events":[
+	{"beat":0,"kind":"directive","name":"playBgm","positionalArgs":["phosphorescence.mp3",0.6,true],"afterItem":-1,"reached":true},
+	{"beat":1,"kind":"line","name":"portrait","positionalArgs":["phos","right"],"itemIndex":0,"afterItem":-1,"reached":true}]}}`)
+	deliverStage(t, tt, c, r)
+	s := a.preview.stage
+	waitStageFrame(t, tt, func() bool { return s.audio.voice.player != nil && s.layers[3].target.bitmap != nil })
+	player := s.audio.voice.player
+	if !player.Playing() || !player.Loop() || player.Volume() != 0 || s.summary != "" {
+		t.Fatal("stream or stage assets unavailable", s.summary)
+	}
+	r.Stage.Events[0].Positional = []any{"phosphorescence.mp3", .4, false}
+	r.Stage.Events[1].Positional = []any{"hakumei", "left"}
+	a.preview.apply(r)
+	tt.Frame()
+	waitStageFrame(t, tt, func() bool { return s.layers[1].target.bitmap != nil })
+	if s.audio.voice.player != player || player.Loop() || s.audio.goal.Volume != .4 || s.layers[3].target.id != "" {
+		t.Fatal("same track restarted or failed to update")
+	}
+	r.Stage.Events = append(r.Stage.Events, stageEvent{Beat: 2, Kind: "directive", Name: "pauseBgm", AfterItem: 0, Reached: true})
+	a.preview.apply(r)
+	tt.Frame()
+	if player.Playing() {
+		t.Fatal("pause did not stop the playback clock")
+	}
+	r.Stage.Events = r.Stage.Events[:2]
+	a.preview.apply(r)
+	tt.Frame()
+	if !player.Playing() || s.audio.voice.player != player {
+		t.Fatal("resume replaced the stream")
+	}
+	a.setStageMode(false)
+	if player.Playing() || s.audio.voice.player != nil {
+		t.Fatal("leaving stage did not close the stream")
+	}
+}
+func TestStageSoundCacheAndScale(t *testing.T) {
+	var a stageAssets
+	defer func() {
+		if a.cancel != nil {
+			a.cancel()
+		}
+	}()
+	dir := filepath.Join("..", "..", "testdata", "stage")
+	for _, test := range []struct{ name, kind string }{{"sea.png", "portrait"}, {"wave.wav", "sound"}} {
+		key := stageAssetKey{existingStageFile(filepath.Join(dir, test.name)), test.kind, 4, 2}
+		a.get(key)
+		entry := a.cache[key]
+		select {
+		case <-entry.done:
+		case <-time.After(4 * time.Second):
+			t.Fatal("asset timeout")
+		}
+		cached, ready := a.get(key)
+		if !ready || cached != entry || entry.err != nil {
+			t.Fatal(ready, entry.err)
+		}
+		if test.kind == "portrait" {
+			if w, h := entry.image.Size(); w != 4 || h != 2 {
+				t.Fatalf("decode bounds %dx%d", w, h)
+			}
+		} else if entry.sound.Duration() != 50*time.Millisecond {
+			t.Fatal(entry.sound.Duration())
+		}
+	}
+	// The same registered codecs are used by streaming music and memory sounds.
+	raw, err := os.ReadFile(filepath.Join("..", "..", "third_party", "mygo", "audio", "vorbis", "testdata", "tone.ogg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sound, err := audio.DecodeSound(raw)
+	if err != nil || sound.Duration() <= 0 {
+		t.Fatal(err)
+	}
+	stream, err := audio.OpenStream(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream.Close()
+}
+
+func TestStagePerformanceEditFiresOnlyNewCurrentEffects(t *testing.T) {
+	a, tt, c := stageLab(t)
+	a.setStageMode(true)
+	tt.Key(ui.Ctrl, ui.Key2)
+	place(t, a, tt, 0, ktory.BodyField, -1)
+	base := stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","text":"海。","lineNumber":1}],"stage":{"events":[]}}`)
+	deliverStage(t, tt, c, base)
+	tt.SetPreferences(ui.Preferences{})
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("#.shake(0.3)")
+	tt.Advance(previewEditDelay + time.Millisecond)
+	if req := c.latest(); req == nil || req.TargetLine != 2 || !strings.Contains(req.Text, "#.shake(0.3)") {
+		t.Fatalf("directive target = %+v", req)
+	}
+	s := a.preview.stage
+	r := stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","text":"海。","lineNumber":1}],"stage":{"events":[
+	{"beat":1,"kind":"directive","name":"shake","positionalArgs":[0.3],"afterItem":0,"lineNumber":2,"reached":true,"atCurrent":true}]}}`)
+	deliverStage(t, tt, c, r)
+	if len(s.pulses) != 1 || s.pulses[0].effect.Strength != .3 || s.typing {
+		t.Fatal(s.pulses, s.typing)
+	}
+	original := s.pulses[0].start
+	tt.Key(0, ui.KeyLeft)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Type("6")
+	tt.Advance(previewEditDelay + time.Millisecond)
+	if req := c.latest(); req == nil || !strings.Contains(req.Text, "#.shake(0.6)") {
+		t.Fatalf("edited target = %+v", req)
+	}
+	r.Stage.Events[0].Positional[0] = .6
+	deliverStage(t, tt, c, r)
+	if s.pulses[len(s.pulses)-1].effect.Strength != .6 || s.pulses[len(s.pulses)-1].start == original {
+		t.Fatal(s.pulses)
+	}
+	// A parse failure retains the last valid scene and its shot baseline.
+	baseline := s.baseline.counts
+	a.preview.apply(stageJSON(t, `{"ok":false,"stage":null,"error":{"line":2,"message":"缺少右括号"}}`))
+	tt.Frame()
+	if !a.preview.errorBar.active || s.line.Text != "海。" || len(s.baseline.counts) != len(baseline) {
+		t.Fatal("error discarded stage")
+	}
+}
+
+func TestStageSoundWarmupAndTransitions(t *testing.T) {
+	a, tt, c := stageLab(t)
+	dir := filepath.Join(filepath.Dir(a.doc.Path), "audio")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "wave.wav")
+	if err := os.WriteFile(path, stageFixture(t, "wave.wav"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.setStageMode(true)
+	r := stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","text":"海"}],"stage":{"events":[
+	{"beat":1,"kind":"directive","afterItem":0,"name":"playSe","positionalArgs":["wave",0],"reached":false,"atCurrent":false}]}}`)
+	deliverStage(t, tt, c, r)
+	s := a.preview.stage
+	key := stageAssetKey{file: existingStageFile(path), kind: "sound"}
+	entry := s.assets.cache[key]
+	if entry == nil {
+		t.Fatal("lookahead did not preload sound")
+	}
+	select {
+	case <-entry.done:
+	case <-time.After(4 * time.Second):
+		t.Fatal("sound decode timeout")
+	}
+	if len(s.audio.sounds) != 0 || entry.sound == nil || s.summary != "" {
+		t.Fatal("lookahead played or reported a sound")
+	}
+	r.Stage.Events[0].Reached, r.Stage.Events[0].AtCurrent = true, true
+	a.preview.apply(r)
+	tt.Frame()
+	if len(s.audio.sounds) != 1 || s.audio.sounds[0].Volume() != 0 || s.assets.cache[key] != entry {
+		t.Fatal("current sound did not use cached clip")
+	}
+	player := s.audio.sounds[0]
+	a.preview.apply(r)
+	tt.Frame()
+	if len(s.audio.sounds) > 1 {
+		t.Fatal("same sound replayed")
+	}
+	a.setStageMode(false)
+	if player.Playing() {
+		t.Fatal("sound survived mode change")
+	}
+
+	var layer stageLayer
+	now := tt.Now()
+	layer.change(now, stagePicture{id: "left"}, false, 0, false)
+	if len(layer.sprites) != 1 || layer.sprites[0].rise != 12 || layer.sprites[0].alpha(now) != 0 || layer.sprites[0].alpha(now.Add(300*time.Millisecond)) != 1 {
+		t.Fatal(layer)
+	}
+	now = now.Add(time.Second)
+	layer.change(now, stagePicture{id: "center"}, false, 0, false)
+	if len(layer.sprites) != 2 || layer.sprites[0].alpha(now.Add(250*time.Millisecond)) != 0 || layer.sprites[1].alpha(now.Add(100*time.Millisecond)) != 0 || layer.sprites[1].alpha(now.Add(200*time.Millisecond)) <= 0 {
+		t.Fatal("portrait overlap", layer)
+	}
+	layer.change(now.Add(time.Second), stagePicture{id: "center"}, false, 0, false)
+	if len(layer.sprites) != 1 {
+		t.Fatal("exited sprite was retained")
+	}
+}
+
+func TestStageSettingsOpenCreateAndUnsaved(t *testing.T) {
+	a, tt, _ := stageLab(t)
+	a.setStageMode(true)
+	tt.Frame()
+	s := a.preview.stage
+	stageClick(tt, a, s.settingsBox)
+	if a.files.confirm == nil || a.files.confirm.Title != "在剧本所在的文件夹新建 ktory.stage.json？" {
+		t.Fatal("missing creation prompt")
+	}
+	tt.Key(0, ui.KeyEscape)
+	path := filepath.Join(filepath.Dir(a.doc.Path), stageConfigName)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("cancel created the config")
+	}
+	var opened []string
+	open := func(path string) error { opened = append(opened, path); return nil }
+	a.stageSettings(open)
+	a.answerFileConfirmation(fileProceed)
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), `"tags": {}`) || !slices.Equal(opened, []string{path}) {
+		t.Fatal(opened, err)
+	}
+	a.stageSettings(open)
+	if a.files.confirm != nil || !slices.Equal(opened, []string{path, path}) {
+		t.Fatal("existing config should open directly")
+	}
+	a.replaceDocument(ktory.NewDocument(), 0, false)
+	tt.Frame()
+	stageClick(tt, a, a.preview.stage.settingsBox)
+	if a.files.confirm != nil || a.files.toast.Text != "先保存剧本，舞台才知道去哪里找图片和声音" {
+		t.Fatal(a.files.toast)
+	}
+}

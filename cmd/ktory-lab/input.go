@@ -71,6 +71,11 @@ func (a *lab) windowShortcuts(c *ui.Context, mods ui.Modifiers) {
 	bind(mods, ui.KeyBracketRight, func() { a.indent(ktory.Indent) })
 	bind(mods, ui.KeyBracketLeft, func() { a.indent(ktory.Outdent) })
 	bind(mods, ui.KeyBackslash, a.togglePreview)
+	toggleStage := func() { a.setStageMode(!a.stageMode) }
+	bind(mods|ui.Shift, ui.KeyBackslash, toggleStage)
+	if mods == ui.Super && a.window != nil {
+		bind(ui.Ctrl|ui.Shift, ui.KeyBackslash, toggleStage)
+	}
 	bind(mods, ui.KeyJ, func() { a.jumpToPreview(a.now) })
 	bind(mods, ui.KeyT, a.toggleTypewriter)
 	bind(mods|ui.Shift, ui.KeyF, func() { a.focus = !a.focus })

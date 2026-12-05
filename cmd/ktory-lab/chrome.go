@@ -356,6 +356,8 @@ func (a *lab) displayMenu() []menuItem {
 	return append(items,
 		menuItem{separator: true},
 		menuItem{label: "试读区", shortcut: shortcut("\\"), checked: !a.previewClosed, keepOpen: true, action: a.togglePreview},
+		menuItem{label: "试读区：文字", checked: !a.stageMode, keepOpen: true, radio: true, action: func() { a.setStageMode(false) }},
+		menuItem{label: "试读区：舞台", shortcut: shortcut("Shift+\\"), checked: a.stageMode, keepOpen: true, radio: true, action: func() { a.setStageMode(true) }},
 		menuItem{separator: true},
 		menuItem{label: "打字机滚动", shortcut: shortcut("T"), checked: a.typewriter, keepOpen: true, action: a.toggleTypewriter},
 		menuItem{label: "专注模式", shortcut: shortcut("Shift+F"), checked: a.focus, keepOpen: true, action: func() { a.focus = !a.focus }},

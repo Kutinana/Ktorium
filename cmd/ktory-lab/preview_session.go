@@ -87,6 +87,9 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 		anchor = s.anchor
 	}
 	if !s.observed || e.Text != s.base.Text || anchor != s.anchor {
+		if a.preview.stage != nil {
+			a.preview.stage.stopTyping()
+		}
 		next := coreRequestAt(e)
 		if atSpeaker {
 			next = s.targetAtSpeaker(e)
@@ -179,6 +182,9 @@ func (a *lab) submitPreview() {
 }
 
 func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
+	if a.handleStageControl(action.stageControl) {
+		return
+	}
 	s := &a.previewSession
 	if !s.observed {
 		return
@@ -222,6 +228,9 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	default:
 		return
 	}
+	if a.preview.stage != nil {
+		a.preview.stage.readNext = action.advance
+	}
 	if s.due.IsZero() || !now.Before(s.due) {
 		a.submitPreview()
 	}
@@ -249,9 +258,10 @@ func (a *lab) setTranslationPreview(active bool, from, to string, _ time.Time) {
 }
 
 func (a *lab) resetPreview() {
+	a.closeStage()
 	s := &a.previewSession
 	if s.client != nil {
-		s.client.invalidate()
+		s.client.resetDocument()
 	}
 	s.observed, s.editing, s.recalculate = false, false, false
 	s.base, s.replay, s.anchor, s.due = coreRequest{}, nil, previewAnchor{}, time.Time{}
@@ -261,6 +271,7 @@ func (a *lab) resetPreview() {
 }
 
 func (a *lab) closePreview() {
+	a.closeStage()
 	if client := a.previewSession.client; client != nil {
 		client.close()
 		a.previewSession.client = nil

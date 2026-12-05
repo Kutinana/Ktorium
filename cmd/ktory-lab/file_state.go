@@ -22,6 +22,8 @@ type recentFile struct {
 }
 
 type fileState struct {
+	StageMode       bool                        `json:"stageMode"`
+	StageMuted      bool                        `json:"stageMuted"`
 	Recent          []recentFile                `json:"recent"`
 	LastPath        string                      `json:"lastPath"`
 	LastDirectory   string                      `json:"lastDirectory"`
@@ -148,6 +150,7 @@ func (a *lab) applyFileState(state fileState, location string, themeOverride myg
 	if a.files.themeOverride {
 		a.appearance = themeOverride
 	}
+	a.stageMode, a.stageMuted = state.StageMode, state.StageMuted
 	a.previewFraction, a.previewClosed = state.PreviewFraction, state.PreviewClosed
 	a.focus, a.typewriter, a.hideChrome, a.zoomPercent = state.Focus, state.Typewriter, state.HideChrome, state.Zoom
 	e := a.doc.Editor
@@ -161,6 +164,7 @@ func (a *lab) applyFileState(state fileState, location string, themeOverride myg
 
 func (a *lab) captureFileState() {
 	state := &a.files.state
+	state.StageMode, state.StageMuted = a.stageMode, a.stageMuted
 	state.PreviewFraction, state.PreviewClosed = a.previewFraction, a.previewClosed
 	state.Focus, state.Typewriter, state.HideChrome, state.Zoom = a.focus, a.typewriter, a.hideChrome, a.zoomPercent
 	state.Mode = a.doc.Editor.Mode

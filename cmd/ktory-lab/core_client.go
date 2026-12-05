@@ -85,6 +85,15 @@ func (c *coreClient) invalidate() {
 	c.result = nil
 }
 
+// Opening another document also clears the displayed-request deduplication
+// cache: two files may have identical scripts and different stage assets.
+func (c *coreClient) resetDocument() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.nextID++
+	c.desired, c.delivered, c.result = nil, nil, nil
+}
+
 func (c *coreClient) poll() (coreReply, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

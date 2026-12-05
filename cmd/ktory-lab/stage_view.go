@@ -1,0 +1,441 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+const stagePoll = 750 * time.Millisecond
+
+type stagePicture struct {
+	id     string
+	bitmap *ui.Bitmap
+}
+type stageSprite struct {
+	picture        stagePicture
+	at             time.Time
+	duration       float64
+	from, to, rise float32
+}
+
+func (s stageSprite) progress(now time.Time) float32 {
+	if s.duration <= 0 {
+		return 1
+	}
+	return float32(min(1, max(0, now.Sub(s.at).Seconds()/s.duration)))
+}
+func (s stageSprite) alpha(now time.Time) float32 {
+	t := s.progress(now)
+	return s.from + (s.to-s.from)*t
+}
+
+type stageLayer struct {
+	target  stagePicture
+	sprites []stageSprite
+}
+
+func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, seconds float64, reduced bool) bool {
+	if pic.id == l.target.id && pic != l.target {
+		// A sharper decode or an edited file replaces the same actor in place.
+		for i, s := range l.sprites {
+			if s.picture == l.target && s.to == 1 {
+				l.sprites[i].picture = pic
+			}
+		}
+		l.target = pic
+	}
+	if pic != l.target {
+		enter, leave, delay := .3, .25, 0.
+		if background {
+			enter, leave = seconds, seconds
+		} else if pic.id != "" && l.target.id != "" {
+			delay = .10
+		}
+		if reduced {
+			enter, leave, delay = 0, 0, 0
+		}
+		for i, s := range l.sprites {
+			if s.to == 0 {
+				continue
+			}
+			l.sprites[i] = stageSprite{picture: s.picture, at: now, from: s.alpha(now), duration: leave, rise: s.rise * (1 - s.progress(now))}
+		}
+		if pic.id != "" {
+			s := stageSprite{picture: pic, to: 1, at: now.Add(time.Duration(delay * float64(time.Second))), duration: enter}
+			if !background {
+				s.rise = 12
+			}
+			l.sprites = append(l.sprites, s)
+		}
+		l.target = pic
+	}
+	l.sprites = slices.DeleteFunc(l.sprites, func(s stageSprite) bool { return s.to == 0 && (reduced || s.progress(now) >= 1) })
+	if reduced {
+		for i := range l.sprites {
+			l.sprites[i].duration = 0
+		}
+	}
+	return slices.ContainsFunc(l.sprites, func(s stageSprite) bool { return s.progress(now) < 1 })
+}
+
+type stagePulse struct {
+	effect stageEffect
+	start  time.Time
+	phase  float64
+}
+type stageView struct {
+	dialogueScroll, dialogueLimit float32
+	prefetch                      []stageFile
+	script, base, configError     string
+	configFile                    stageFile
+	cfg                           stageConfig
+	check                         time.Time
+	reply                         *coreReply
+	target                        stageTarget
+	baseline                      stageBaseline
+	locations                     map[stageResource]stageLocation
+	assets                        stageAssets
+	audio                         stageAudio
+	pending                       []stageEffect
+	pulses                        []stagePulse
+	shakeX, shakeY, flash         float32
+	layers                        [4]stageLayer
+	scale                         float32
+	service                       ui.Services
+	muted, expanded               bool
+
+	lineIndex                              int
+	readNext, typing                       bool
+	typedAt                                time.Time
+	line, choice                           *coreItem
+	runes                                  []rune
+	visible                                int
+	frame, muteBox, settingsBox, issuesBox ui.Rect
+	scroll, scrollLimit                    float32
+	summary, detail                        string
+	caption                                stageCaption
+	options                                []stageButton
+	optionItem                             *coreItem
+	optionView                             ui.Rect
+	optionScroll, optionLimit              float32
+	hoverX, hoverY                         float32
+	over                                   bool
+}
+
+func (s *stageView) stopTyping() {
+	s.readNext, s.typing = false, false
+	s.visible = len(s.runes)
+}
+
+func (s *stageView) accept(p *previewPane, now time.Time, configChanged bool) {
+	r := p.lastReply
+	if r == nil || r == s.reply && !configChanged && (s.baseline.counts != nil || p.waiting || p.errorBar.active) {
+		return
+	}
+	fresh := r != s.reply
+	// reached and atCurrent refer to the core cursor, including when text
+	// mode exposes a trailing pending choice from a legacy reply.
+	s.target = reduceStage(s.cfg, r, r.CurrentIndex)
+	beat := stageBeatAt(r, r.CurrentIndex)
+	fire := s.baseline.diff(beat, s.target.Shots, !p.waiting && !p.errorBar.active)
+	if fresh {
+		s.pending = nil
+		s.setDialogue(p, r, now)
+	}
+	for _, f := range fire {
+		if f.Kind == "playSound" {
+			if !s.muted {
+				s.pending = append(s.pending, f)
+			}
+		} else if !p.reduced && f.Seconds > 0 {
+			s.pulses = append(s.pulses, stagePulse{f, now, rand.Float64() * 2 * math.Pi})
+		}
+	}
+	s.reply = r
+}
+
+func (s *stageView) setDialogue(p *previewPane, r *coreReply, now time.Time) {
+	previous, index := s.line, s.lineIndex
+	s.line, s.choice = nil, nil
+	s.lineIndex = -1
+	for i := min(p.current, len(r.Items)-1); i >= 0; i-- {
+		item := &r.Items[i]
+		if i == p.current && item.Kind == "choice" {
+			s.choice = item
+		}
+		if item.Kind == "line" {
+			s.line, s.lineIndex = item, i
+			break
+		}
+	}
+	if s.choice == nil && p.pending != nil {
+		s.choice = &p.pending.item
+	}
+	s.runes = nil
+	if s.line != nil {
+		s.runes = []rune(s.line.Text)
+	}
+	newLine := s.line != nil && (previous == nil || index != s.lineIndex || previous.LineNumber != s.line.LineNumber || previous.Text != s.line.Text)
+	s.typing = s.readNext && newLine && s.choice == nil && !p.reduced
+	s.readNext = false
+	s.typedAt = now
+	s.optionScroll = 0
+}
+
+func (s *stageView) locate() {
+	s.locations = map[stageResource]stageLocation{}
+	s.prefetch = s.prefetch[:0]
+	for _, id := range s.target.PrefetchSounds {
+		if loc := locateStageResource(s.base, s.cfg, stageResource{"sound", id}); loc.file.path != "" {
+			s.prefetch = append(s.prefetch, loc.file)
+		}
+	}
+	add := func(kind, id string) {
+		r := stageResource{kind, id}
+		if _, ok := s.locations[r]; !ok && id != "" {
+			s.locations[r] = locateStageResource(s.base, s.cfg, r)
+		}
+	}
+	add("background", s.target.Background)
+	for _, id := range s.target.Portraits {
+		add("portrait", id)
+	}
+	add("music", s.target.Music.Track)
+	for _, f := range s.target.Shots {
+		if f.Kind == "playSound" {
+			add("sound", f.ID)
+		}
+	}
+}
+
+func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over bool) bool {
+	s.service = c.Services()
+	s.assets.frameStart = s.assets.tick + 1
+	now := c.Now()
+	poll := !now.Before(s.check)
+	changed := false
+	if poll {
+		changed = s.readConfig(s.script)
+		s.check = now.Add(stagePoll)
+	}
+	c.After(s.check.Sub(now))
+	fresh := s.reply != p.lastReply
+	s.accept(p, now, changed)
+	if poll || fresh {
+		s.locate()
+	}
+	aspect, _ := stageAspect(s.cfg.Aspect)
+	w := max(1, p.width-2*previewSide)
+	h := w / aspect
+	s.frame = ui.Rect{X: previewSide, Y: p.historyY, W: w, H: h}
+	s.hoverX, s.hoverY, s.over = x, y, over
+	s.visible = len(s.runes)
+	if p.reduced {
+		s.typing = false
+	}
+	if s.typing {
+		s.visible = min(len(s.runes), int(max(0., now.Sub(s.typedAt).Seconds())*45))
+		s.typing = s.visible < len(s.runes) && !p.reduced
+	}
+	issues := slices.Clone(s.target.Issues)
+	resources := sortedStageResources(s.locations)
+	for _, r := range resources {
+		if msg := s.locations[r].issue; msg != "" {
+			issues = append(issues, stageIssue{"missing", msg})
+		}
+	}
+	picturesMoving, pictureIssues := s.updatePictures(now, p.reduced)
+	audioMoving, audioIssues := s.updateAudio(now, resources, !p.waiting && !p.errorBar.active)
+	issues = append(issues, pictureIssues...)
+	issues = append(issues, audioIssues...)
+	s.assets.trim()
+	s.summary, s.detail = stageIssueText(s.configError, issues)
+	s.animatePulses(now, h, p.reduced)
+	s.layout(p)
+	return s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
+}
+
+func (s *stageView) updatePictures(now time.Time, reduced bool) (bool, []stageIssue) {
+	var issues []stageIssue
+	moving := false
+	scale := 2 * s.scale
+	if scale <= 0 {
+		scale = 2
+	}
+	limit := func(size float32) int {
+		n := max(1, int(size*scale))
+		if n > 64 {
+			n = n / 64 * 64
+		}
+		return n
+	}
+	for i := range s.layers {
+		r := stageResource{"background", s.target.Background}
+		if i > 0 {
+			r = stageResource{"portrait", s.target.Portraits[i-1]}
+		}
+		pic := stagePicture{id: r.id}
+		if file := s.locations[r].file; file.path != "" {
+			entry, ok := s.assets.get(stageAssetKey{file, r.kind, limit(s.frame.W), limit(s.frame.H)})
+			if !ok {
+				moving = true
+				continue
+			}
+			if entry.err != nil {
+				issues = append(issues, stageIssue{"decode", file.path + " · " + entry.err.Error()})
+			}
+			pic.bitmap = entry.image
+		}
+		moving = s.layers[i].change(now, pic, i == 0, s.target.BackgroundSeconds, reduced) || moving
+	}
+	return moving, issues
+}
+
+func (s *stageView) updateAudio(now time.Time, resources []stageResource, latest bool) (bool, []stageIssue) {
+	var issues []stageIssue
+	music := s.locations[stageResource{"music", s.target.Music.Track}].file
+	moving := s.audio.sync(now, s.target.Music, music, s.muted)
+	if s.audio.err != nil {
+		issues = append(issues, stageIssue{"decode", music.path + " · " + s.audio.err.Error()})
+	}
+	if !latest || s.muted {
+		s.pending = nil
+	}
+	// Warm all current sound effects, including the silent first result.
+	for _, r := range resources {
+		loc := s.locations[r]
+		if r.kind != "sound" || loc.file.path == "" {
+			continue
+		}
+		entry, ok := s.assets.get(stageAssetKey{file: loc.file, kind: "sound"})
+		if !ok {
+			moving = true
+			continue
+		}
+		if entry.err != nil {
+			issues = append(issues, stageIssue{"decode", loc.file.path + " · " + entry.err.Error()})
+		}
+	}
+	s.pending = slices.DeleteFunc(s.pending, func(f stageEffect) bool {
+		file := s.locations[stageResource{"sound", f.ID}].file
+		if file.path == "" {
+			return true
+		}
+		entry, ok := s.assets.get(stageAssetKey{file: file, kind: "sound"})
+		if ok && entry.sound != nil {
+			s.audio.play(entry.sound, f.Volume)
+		}
+		return ok
+	})
+	for _, file := range s.prefetch {
+		s.assets.get(stageAssetKey{file: file, kind: "sound"})
+	}
+	return moving, issues
+}
+
+func sortedStageResources(m map[stageResource]stageLocation) []stageResource {
+	keys := make([]stageResource, 0, len(m))
+	for r := range m {
+		keys = append(keys, r)
+	}
+	slices.SortFunc(keys, func(a, b stageResource) int {
+		if a.kind != b.kind {
+			return strings.Compare(a.kind, b.kind)
+		}
+		return strings.Compare(a.id, b.id)
+	})
+	return keys
+}
+func stageIssueText(config string, issues []stageIssue) (string, string) {
+	var summary, detail []string
+	if config != "" {
+		summary = append(summary, config)
+		detail = append(detail, config)
+	}
+	counts := map[string]int{}
+	for _, i := range issues {
+		counts[i.Category]++
+		detail = append(detail, i.Detail)
+	}
+	for _, item := range []struct{ kind, caption string }{
+		{"missing", "个资源找不到"}, {"unknown", "个标签没有舞台效果"}, {"invalid", "个标签参数有误"}, {"decode", "个资源无法读取"},
+	} {
+		if n := counts[item.kind]; n > 0 {
+			summary = append(summary, fmt.Sprintf("%d %s", n, item.caption))
+		}
+	}
+	return strings.Join(summary, " · "), strings.Join(detail, "\n")
+}
+
+func (s *stageView) animatePulses(now time.Time, height float32, reduced bool) {
+	s.shakeX, s.shakeY, s.flash = 0, 0, 0
+	s.pulses = slices.DeleteFunc(s.pulses, func(p stagePulse) bool {
+		elapsed := now.Sub(p.start).Seconds()
+		left := 1 - elapsed/p.effect.Seconds
+		if reduced || left <= 0 {
+			return true
+		}
+		if p.effect.Kind == "flash" {
+			s.flash = max(s.flash, float32(left))
+		} else {
+			// A new direction at 30 Hz, with linearly decaying amplitude.
+			angle := p.phase + math.Sin(p.phase+math.Floor(elapsed*30)*17.31)*math.Pi
+			r := float64(height) * .04 * p.effect.Strength * left
+			s.shakeX += float32(r * math.Cos(angle))
+			s.shakeY += float32(r * math.Sin(angle))
+		}
+		return false
+	})
+	d := math.Hypot(float64(s.shakeX), float64(s.shakeY))
+	if limit := float64(height) * .04; d > limit {
+		s.shakeX *= float32(limit / d)
+		s.shakeY *= float32(limit / d)
+	}
+}
+
+func (s *stageView) scrollBy(x, y, dy float32) {
+	x, y = x-s.frame.X, y-s.frame.Y+s.scroll
+	if s.caption.item != nil && s.dialogueLimit > 0 && s.caption.box.Contains(x, y) {
+		s.dialogueScroll = min(s.dialogueLimit, max(0, s.dialogueScroll+dy))
+		return
+	}
+	if s.optionLimit > 0 && s.optionView.Contains(x, y) {
+		s.optionScroll = min(s.optionLimit, max(0, s.optionScroll+dy))
+		return
+	}
+	s.scroll = min(s.scrollLimit, max(0, s.scroll+dy))
+}
+
+func (s *stageView) action(p *previewPane, x, y float32) previewAction {
+	y += s.scroll
+	switch {
+	case s.muteBox.Contains(x, y):
+		return previewAction{stageControl: "mute"}
+	case s.settingsBox.Contains(x, y):
+		return previewAction{stageControl: "settings"}
+	case s.summary != "" && s.issuesBox.Contains(x, y):
+		return previewAction{stageControl: "issues"}
+	case s.frame.Contains(x, y):
+		if s.typing {
+			return previewAction{stageControl: "reveal"}
+		}
+		if p.waiting || p.errorBar.active {
+			return previewAction{}
+		}
+		if s.choice != nil && s.choice.Pending && s.optionView.Contains(x-s.frame.X, y-s.frame.Y) {
+			for i, b := range s.options {
+				if b.box.Contains(x-s.frame.X, y-s.frame.Y+s.optionScroll) && s.choice.Options[i].CanSelect {
+					return previewAction{choiceLine: s.choice.Options[i].LineNumber}
+				}
+			}
+		}
+		return previewAction{advance: p.canAdvance()}
+	}
+	return previewAction{}
+}

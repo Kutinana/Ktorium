@@ -1,0 +1,29 @@
+{
+  "tags": {
+    "playBgm": {
+      "params": [
+        {"name": "track", "type": "string", "required": true, "positional": true},
+        {"name": "volume", "type": "number"},
+        {"name": "loop", "type": "boolean"}
+      ]
+    },
+    "setBgmVolume": {
+      "params": [
+        {"name": "volume", "type": "number", "required": true, "positional": true},
+        {"name": "seconds", "type": "number"}
+      ]
+    },
+    "pauseBgm": {},
+    "stopBgm": {
+      "params": [
+        {"name": "seconds", "type": "number", "positional": true}
+      ]
+    },
+    "portrait": {
+      "params": [
+        {"name": "id", "type": "string", "required": true, "positional": true},
+        {"name": "side", "type": "string", "positional": true}
+      ]
+    }
+  }
+}
