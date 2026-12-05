@@ -27,7 +27,7 @@ sh ./run.sh samples/scarborough.ktr
 
 省略文件路径时，优先打开上次的剧本，其次打开 `samples/lab.ktr`。打开对话框支持 `.ktr` 筛选，也可把剧本拖进窗口。文件必须是 UTF-8，可带 BOM。保存保留既有换行、行尾空白和末尾换行；发生编辑时只替换该操作涉及的原文。新文件首次保存会打开另存为对话框。关闭或切换文件前会提醒保存。重新激活窗口时会检查磁盘上的内容，有冲突时可重新载入或保留本地修改。
 
-最近文件及光标行、窗口位置和大小、分隔比例、外观、显示偏好和翻译语言对保存在 `state-mygo.json`。Windows 路径为 `%APPDATA%\KtoryLab\`，macOS 路径为 `~/Library/Application Support/KtoryLab/`。复核可直接运行可执行文件并传入 `--theme=light` 或 `--theme=dark`，配合 `--snapshot` 启动时跳过状态读写。窗口小于 980 px 时自动收起试读区。
+最近文件及光标行、窗口位置和大小、分隔比例、外观、显示偏好和翻译语言对保存在 `state-mygo.json`。Windows 路径为 `%APPDATA%\KtoryLab\`，macOS 路径为 `~/Library/Application Support/KtoryLab/`。复核可直接运行可执行文件并传入 `--theme=light` 或 `--theme=dark`，配合 `--snapshot` 启动时跳过状态读写。启动选项可以放在剧本路径前面或后面，例如 `ktory-lab.exe .\samples\lab.ktr --theme=light --snapshot`。窗口小于 980 px 时自动收起试读区。
 
 ### 按键
 
@@ -48,6 +48,12 @@ macOS 用 `Cmd` 代替 `Ctrl`，用 `Option` 代替 `Alt`。输入法组字时�
 | 翻译里的 `F8` / `Shift+F8` | 下一处 / 上一处未译项 |
 | 写作分支或节末尾空拍的 `Enter`、`Shift+Tab` | 退出一层 |
 | 试读里的空格、`Enter`、数字键、`Esc` | 继续、选择或回到稿纸 |
+
+在说话人栏打字或删字时，可按任一语言的显示名或 id 联想。前缀匹配不区分大小写，候选依次按 id、显示名（平假名和片假名互通）、拼音全拼或罗马音、拼音首字母排序，同一级按声明顺序。`Alt+↓` 显示全部已声明的说话人，`↑`／`↓` 选择，`Tab` 或 `Enter` 采用，`Esc` 关闭。输入 `:` 或 `：` 时，只有完整 id、原样显示名、完整拼音或罗马音会写成对应 id，其余输入按字面写入。两种情况都进入正文。
+
+汉字名用无声调、无分隔的拼音，包括日文汉字名（`月島` 可用 `yuedao` 或 `yd`），`ü` 可打 `v` 或 `u`（`吕` 可用 `lv` 或 `lu`）。假名支持平文式和训令式，例如 `しろ` 可用 `shiro` 或 `siro`。`ん` 可打 `n` 或 `nn`，促音双写下一个辅音，`ー` 省略。要用日文训读查找汉字名，可声明假名显示名或使用罗马音 id。
+
+拼音表 `data/pinyin.txt` 由 `data/gen_pinyin.py` 从 Unicode Unihan 的 `kMandarin` 生成，取 CJK 基本区及扩展 A 中每字的第一个读音。表随程序嵌入，联想可离线使用。 [Unihan 数据来源](https://www.unicode.org/reports/tr38/#kMandarin) · [Unicode License v3](data/UNICODE-LICENSE.txt)
 
 ## 试读核心
 

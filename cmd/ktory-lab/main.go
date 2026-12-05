@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -89,13 +90,35 @@ func parseLaunchOptions(args []string) (launchOptions, error) {
 	flags.SetOutput(io.Discard)
 	flags.BoolVar(&options.snapshot, "snapshot", false, "")
 	flags.StringVar(&theme, "theme", "", "")
-	if err := flags.Parse(args); err != nil {
+
+	// FlagSet stops at the first positional argument. Keep flag values with
+	// their flags while collecting the script path from anywhere in the command.
+	var flagArgs, paths []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			paths = append(paths, args[i+1:]...)
+			break
+		}
+		if arg == "-" || !strings.HasPrefix(arg, "-") {
+			paths = append(paths, arg)
+			continue
+		}
+		flagArgs = append(flagArgs, arg)
+		if (arg == "-theme" || arg == "--theme") && i+1 < len(args) {
+			i++
+			flagArgs = append(flagArgs, args[i])
+		}
+	}
+	if err := flags.Parse(flagArgs); err != nil {
 		return options, err
 	}
-	if flags.NArg() > 1 {
+	if len(paths) > 1 {
 		return options, errors.New("只能打开一个剧本")
 	}
-	options.path = flags.Arg(0)
+	if len(paths) == 1 {
+		options.path = paths[0]
+	}
 	options.theme = mygo.ThemeSource(theme)
 	if options.theme != "" && options.theme != mygo.ThemeLight && options.theme != mygo.ThemeDark {
 		return options, errors.New("外观只接受 light 或 dark")

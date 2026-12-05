@@ -105,6 +105,38 @@ func TestTranslationPaperShowsEditableCellsAndMultilineEscape(t *testing.T) {
 	}
 }
 
+func TestFileNameDrawsBesideFileButton(t *testing.T) {
+	a, tt := openTestLab(t, ": alpha", 860)
+	button, ok := tt.Find("文件")
+	if !ok {
+		t.Fatal("file button was not laid out")
+	}
+	name, ok := tt.Find(a.fileName())
+	if !ok || name.X != button.X+button.W+12 {
+		t.Fatalf("filename begins at x=%v, want x=%v", name.X, button.X+button.W+12)
+	}
+
+	// Find reports the clickable box. Check that the text itself starts there.
+	frame := tt.Image()
+	left := int(name.X)
+	painted := false
+	for x := left; x < left+6; x++ {
+		for y := int(name.Y); y < int(name.Y+name.H); y++ {
+			if frame.RGBAAt(x, y) != frame.RGBAAt(1, y) {
+				painted = true
+			}
+		}
+	}
+	if !painted {
+		t.Fatal("filename text was not drawn at the left of its clickable box")
+	}
+
+	tt.ClickAt(name.X+4, name.Y+name.H/2)
+	if !a.menu.open || a.menu.chrome != 0 {
+		t.Fatal("clicking the filename did not open the file menu")
+	}
+}
+
 func TestWindowZoomAndChromeVisibility(t *testing.T) {
 	source := strings.Repeat(": 拍一\n", 12) + ": 锚点\n" + strings.Repeat(": 下一拍\n", 12)
 	a, tt := openTestLab(t, source, 1120)

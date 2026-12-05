@@ -244,7 +244,7 @@ func (e *Editor) SetCursor(p Position, extend bool) {
 		}
 	}
 	if old.Field == SpeakerField && (p.Field != SpeakerField || p.Block != old.Block) {
-		e.finishSpeaker("")
+		e.finishSpeaker("", false)
 	}
 	if p.Block != old.Block {
 		e.leaveBeat(old.Block)
@@ -481,17 +481,10 @@ func (e *Editor) closeCandidates() {
 
 func (e *Editor) candidates(prefix string, all bool) {
 	e.closeCandidates()
-	prefix = strings.ToLower(prefix)
-	for _, speaker := range e.Script.Speakers {
-		match := all || strings.HasPrefix(strings.ToLower(speaker.ID), prefix)
-		for _, name := range speaker.Names {
-			if strings.HasPrefix(strings.ToLower(name), prefix) {
-				match = true
-			}
-		}
-		if match {
-			e.Candidates = append(e.Candidates, speaker)
-		}
+	if all {
+		e.Candidates = slices.Clone(e.Script.Speakers)
+	} else {
+		e.Candidates = matchingSpeakers(e.Script.Speakers, prefix)
 	}
 	if len(e.Candidates) > 0 {
 		e.Candidate = 0
@@ -520,12 +513,12 @@ func (e *Editor) SetComposing(text string) {
 
 func (e *Editor) AcceptCandidate(index int) {
 	if e.Cursor.Field == SpeakerField && index >= 0 && index < len(e.Candidates) {
-		e.finishSpeaker(e.Candidates[index].ID)
+		e.finishSpeaker(e.Candidates[index].ID, false)
 		e.SetCursor(Position{Block: e.Cursor.Block, Field: BodyField}, false)
 	}
 }
 
-func (e *Editor) exactSpeaker(input string) string {
+func (e *Editor) exactSpeaker(input string, phonetic bool) string {
 	for _, speaker := range e.Script.Speakers {
 		if input == speaker.ID {
 			return speaker.ID
@@ -538,10 +531,20 @@ func (e *Editor) exactSpeaker(input string) string {
 			}
 		}
 	}
+	if phonetic && input != "" {
+		reading := strings.ToLower(input)
+		for _, speaker := range e.Script.Speakers {
+			for _, name := range speaker.Names {
+				if speakerReadingRank(strings.ToLower(name), reading, true) == speakerReadingMatch {
+					return speaker.ID
+				}
+			}
+		}
+	}
 	return input
 }
 
-func (e *Editor) finishSpeaker(explicit string) {
+func (e *Editor) finishSpeaker(explicit string, colon bool) {
 	e.closeCandidates()
 	cell, exists := e.positionCell(e.Cursor)
 	if !exists || e.Cursor.Field != SpeakerField {
@@ -551,7 +554,7 @@ func (e *Editor) finishSpeaker(explicit string) {
 	raw := e.Text[cell.Start:cell.End]
 	id := explicit
 	if explicit == "" && e.SpeakerTyping {
-		id = e.exactSpeaker(raw)
+		id = e.exactSpeaker(raw, colon)
 	}
 	if id != "" && id != raw {
 		block, _ := e.block(e.Cursor.Block)
@@ -1036,7 +1039,7 @@ func (e *Editor) typeSpeaker(block Block, cell Cell, text string, at time.Time, 
 		}
 	}
 	if enter {
-		e.finishSpeaker("")
+		e.finishSpeaker("", true)
 		e.SetCursor(Position{Block: e.Cursor.Block, Field: BodyField}, false)
 		if after != "" {
 			e.Type(after, at)

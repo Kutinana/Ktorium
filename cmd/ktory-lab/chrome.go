@@ -136,7 +136,8 @@ func chromeTooltip(c *ui.Context, x, y, windowWidth float32, label string, pal p
 }
 
 func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
-	x := float32(58)
+	fileButton := a.chromeButtonRect(0)
+	x := fileButton.X + fileButton.W + 12
 	if bar := c.TitleBar(); runtime.GOOS == "darwin" && bar.Left != 0 {
 		x = bar.Left + 12
 	}
@@ -151,7 +152,7 @@ func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
 	r := ui.Rect{X: x, Y: 13, W: room, H: 26}
 	a.menu.fileAnchor = r
 	b := ui.ButtonBase(c).Label(a.fileName()).KeepFocus().Absolute().Left(x).Top(r.Y).Size(r.W, r.H).
-		Row().Gap(6).AlignItems(ui.Center).Opacity(float32(a.chrome.opacity.Value))
+		Row().Gap(6).Justify(ui.Start).AlignItems(ui.Center).Opacity(float32(a.chrome.opacity.Value))
 	if b.Clicked() {
 		a.toggleChromeMenu(0)
 	}

@@ -378,6 +378,29 @@ func TestStartupSelectsRequestedRecentOrSample(t *testing.T) {
 	}
 }
 
+func TestLaunchOptionsAllowScriptPathBetweenFlags(t *testing.T) {
+	const script = `C:\剧本\我的 剧本.ktr`
+	want := launchOptions{path: script, theme: mygo.ThemeLight, snapshot: true}
+	for _, args := range [][]string{
+		{script, "--theme=light", "--snapshot"},
+		{"--snapshot", script, "-theme", "light"},
+	} {
+		got, err := parseLaunchOptions(args)
+		if err != nil || got != want {
+			t.Errorf("parseLaunchOptions(%q) = %+v, %v; want %+v", args, got, err, want)
+		}
+	}
+
+	wantLiteral := launchOptions{path: "--snapshot.ktr", theme: mygo.ThemeDark}
+	got, err := parseLaunchOptions([]string{"--theme=dark", "--", "--snapshot.ktr"})
+	if err != nil || got != wantLiteral {
+		t.Errorf("launch options for a path after -- = %+v, %v; want %+v", got, err, wantLiteral)
+	}
+	if _, err := parseLaunchOptions([]string{"first.ktr", "--theme=light", "second.ktr"}); err == nil || err.Error() != "只能打开一个剧本" {
+		t.Errorf("launch error for two paths = %v", err)
+	}
+}
+
 func writeTestScript(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
