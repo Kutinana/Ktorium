@@ -18,7 +18,7 @@ func TestSpeakerPhoneticCandidates(t *testing.T) {
 		{"吕吕", "zh", []string{"lulv", "lvlu"}},
 		{"しろ", "ja", []string{"shiro", "siro", "シロ"}},
 		{"シロ", "ja", []string{"しろ", "siro"}},
-		{"ちづる", "ja", []string{"chi", "ti", "chizuru", "tizuru", "chitsuru", "tituru"}},
+		{"ちづる", "ja", []string{"chi", "ti", "chizuru", "tizuru", "chiduru", "tiduru"}},
 		{"つる", "ja", []string{"tsu", "tu"}},
 		{"けんじ", "ja", []string{"kenji", "kennji", "kennzi"}},
 		{"らっきー", "ja", []string{"rakki"}},

@@ -24,7 +24,7 @@ var kanaSyllables = map[rune]string{
 	'さ': "sa", 'し': "shi|si", 'す': "su", 'せ': "se", 'そ': "so",
 	'ざ': "za", 'じ': "ji|zi", 'ず': "zu", 'ぜ': "ze", 'ぞ': "zo",
 	'た': "ta", 'ち': "chi|ti", 'つ': "tsu|tu", 'て': "te", 'と': "to",
-	'だ': "da", 'ぢ': "ji|zi|di", 'づ': "zu|du|tsu|tu", 'で': "de", 'ど': "do",
+	'だ': "da", 'ぢ': "ji|zi|di", 'づ': "zu|du", 'で': "de", 'ど': "do",
 	'な': "na", 'に': "ni", 'ぬ': "nu", 'ね': "ne", 'の': "no",
 	'は': "ha", 'ひ': "hi", 'ふ': "fu|hu", 'へ': "he", 'ほ': "ho",
 	'ば': "ba", 'び': "bi", 'ぶ': "bu", 'べ': "be", 'ぼ': "bo",
