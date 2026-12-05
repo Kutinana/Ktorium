@@ -342,7 +342,7 @@ func (e *Editor) insertFlowText(text string, at time.Time, paste bool) bool {
 		value = f.text[:start.Offset] + text + f.text[end.Offset:]
 	}
 	switch value {
-	case "、", "・", "／":
+	case "／":
 		value = "/"
 	}
 	normalized := flowPrefixRunes.Replace(value)

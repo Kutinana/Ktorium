@@ -88,7 +88,7 @@ func TestWritingChoiceShortcutsAndSharedInsertionList(t *testing.T) {
 			choiceDraft(t, e, FlowChoice, "")
 		})
 	}
-	for _, text := range []string{"/", "、", "・", "／"} {
+	for _, text := range []string{"/", "／"} {
 		t.Run(text, func(t *testing.T) {
 			e := NewEditor("")
 			e.CommitText(text, time.Time{})

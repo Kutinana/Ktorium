@@ -10,7 +10,7 @@ import (
 )
 
 func TestV8SlashKeyOpensChoiceFieldOnPaper(t *testing.T) {
-	for _, text := range []string{"/", "／", "、", "・"} {
+	for _, text := range []string{"/", "／"} {
 		t.Run(text, func(t *testing.T) {
 			a, tt := openTestLab(t, ": 前一拍", 940)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
