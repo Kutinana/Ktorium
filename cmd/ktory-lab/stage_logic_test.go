@@ -2,10 +2,8 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -27,41 +25,23 @@ func stageFixture(t *testing.T, name string) []byte {
 	}
 	return data
 }
-func TestStageConfigDefaultsMergeAndTypes(t *testing.T) {
-	defaults := defaultStageConfig()
-	cfg, err := parseStageConfig([]byte(`{}`))
-	if err != nil || !reflect.DeepEqual(cfg, defaults) || len(cfg.Tags) != 11 || cfg.Aspect != "16:9" {
-		t.Fatalf("default config %+v, %v", cfg, err)
+func TestStageSettingsAliasesAndFolders(t *testing.T) {
+	cfg := defaultStageConfig()
+	cfg.aliases[0] = "bg, SwitchBGImage、scene"
+	cfg.aliases[7] = ""
+	cfg.folderText[0] = " 场景, art/bg 、 backgrounds ， , "
+	cfg.updateNames()
+	if !slices.Equal(cfg.Folders["background"], []string{"场景", "art/bg", "backgrounds"}) {
+		t.Fatal(cfg.Folders)
 	}
-	cfg, err = parseStageConfig([]byte(`{"aspect":"4:3","folders":{"sound":[]},"tags":{
-		"bG":null, "SHAKE":{"effect":"shake","params":["SECONDS","Strength"],"names":{"POWER":"strength","seconds":"strength"}},
-		"switchBgImage":{"effect":"background","params":["ID"]}
-	}}`))
-	if err != nil || cfg.Tags["bg"] != nil || cfg.Tags["background"] == nil || cfg.Tags["switchbgimage"].Effect != "background" || len(cfg.Folders["sound"]) != 0 || !slices.Equal(cfg.Folders["music"], []string{"audio", "bgm"}) {
-		t.Fatalf("merge = %+v, %v", cfg, err)
-	}
-	r := stageJSON(t, `{"stage":{"events":[
-		{"beat":0,"name":"BG","reached":true},{"beat":0,"name":"resetClock","reached":true},
-		{"beat":0,"name":"SwitchBGImage","positionalArgs":["MiXeD"],"reached":true},
-		{"beat":1,"name":"ShAkE","namedArgs":{"pOwEr":0.6,"SECONDS":1.5},"reached":true,"atCurrent":true}
-	]}}`)
-	target := reduceStage(cfg, &r, -1)
-	if len(target.Issues) != 0 || target.Background != "MiXeD" || len(target.Shots) != 1 || target.Shots[0].Seconds != 1.5 || target.Shots[0].Strength != .6 {
-		t.Fatalf("bindings: %+v", target)
-	}
-	for _, test := range []struct{ data, line string }{
-		{"{\n\"aspect\":\"4:3\",\n\"folders\":false}", "第 3 行"},
-		{"{\n\"folders\": {\"music\":[\nnull]}}", "第 3 行"},
-		{"{\n\"tags\": {\n\"bg\":{\"effect\":123}}}", "第 3 行"},
-		{"{\n\"tags\": {\"se\":{\"effect\":\"playSound\",\"params\":null}}}", "第 2 行"},
-		{"{\n\"tags\":{\"se\":{\"effect\":\"bad\"}}}", "第 2 行"},
-		{"{\n\"aspect\":\"0:1\"}", "第 2 行"},
-		{"{\n\"aspect\":}", "第 2 行"},
-		{"null", "第 1 行"},
-	} {
-		got, err := parseStageConfig([]byte(test.data))
-		if !reflect.DeepEqual(got, defaults) || err == nil || !strings.Contains(err.Error(), test.line) {
-			t.Errorf("%s => %+v %v", test.data, got, err)
+	for _, name := range []string{"BG", "switchBgImage", "Scene"} {
+		r := coreReply{Stage: &coreStage{Events: []stageEvent{
+			{Name: name, Reached: true, Named: map[string]any{"ID": "Cliff", "sEcOnDs": 1.5}},
+			{Name: "sHaKe", Reached: true, AtCurrent: true},
+		}}}
+		target := reduceStage(cfg, &r, -1)
+		if target.Background != "Cliff" || target.BackgroundSeconds != 1.5 || len(target.Shots) != 0 || len(target.Issues) != 1 || target.Issues[0].Category != "unknown" {
+			t.Fatal(target)
 		}
 	}
 }
@@ -182,23 +162,8 @@ func TestStageEffectMultisetAndStaleResults(t *testing.T) {
 	check(beat, changed, true)
 }
 
-func TestStageFolderPrecedenceAndTemplate(t *testing.T) {
+func TestStageFolderPrecedence(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, stageConfigName)
-	if err := createStageTemplate(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := createStageTemplate(path); !errors.Is(err, os.ErrExist) {
-		t.Fatalf("overwrote template: %v", err)
-	}
-	data, _ := os.ReadFile(path)
-	if cfg, err := parseStageConfig(data); err != nil || !reflect.DeepEqual(cfg, defaultStageConfig()) || !strings.Contains(string(data), `"tags": {}`) {
-		t.Fatalf("%s, %v", data, err)
-	}
-	base, file := findStageConfig(filepath.Join(dir, "book", "chapter", "script.ktr"))
-	if base != dir || file.path != path {
-		t.Fatal(base, file)
-	}
 	cfg := defaultStageConfig()
 	for _, test := range []struct {
 		kind, id string

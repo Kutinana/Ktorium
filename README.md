@@ -86,15 +86,7 @@ macOS 用 `Cmd` 代替 `Ctrl`，用 `Option` 代替 `Alt`。输入法组字时�
 
 先保存剧本。在剧本旁建 `backgrounds` 放背景、`portraits` 放立绘、`audio` 放声音。配乐也可以放在 `bgm`，音效也可以放在 `se`。例如，把夜海图片放在 `backgrounds/night_sea.webp`，在演出看法里写 `#.bg(night_sea)` 就能换背景。可以直接打开 `samples/phosphorescence/phosphorescence.ktr` 试读带立绘和配乐的《磷光》。缺少素材时，点画面下方的提示能看到要找的文件。
 
-想换文件夹或使用自己的标签，点「舞台设置」打开或新建 `ktory.stage.json`。例如，下面的写法使用 4:3 画面，把背景放在 `场景` 文件夹，让 `#.switchBgImage(海边)` 换到海边。省略的设置沿用默认值。多个剧本共用素材时，可把配置放在它们的上级文件夹，素材路径从最近一份配置所在的文件夹算起。保存配置或替换素材后，舞台会自动更新。
-
-```json
-{
-  "aspect": "4:3",
-  "folders": { "background": ["场景"] },
-  "tags": { "switchBgImage": { "effect": "background", "params": ["id", "seconds"] } }
-}
-```
+点画面下方的「舞台设置」展开面板，再点一次收起。可以边看边调画面比例、背景移动的方向和快慢，也可以拖动滑块调整全部立绘的大小和高低，或单独调整一个角色的大小和位置。素材放在别处时，填入剧本旁的文件夹名。想用自己的标签，就把它加到对应效果后面，例如在「换背景」后加上 `switchBgImage`。改动立即生效，换剧本时沿用，关掉编辑器后恢复默认。
 
 ## 试读核心
 

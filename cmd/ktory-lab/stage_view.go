@@ -19,7 +19,7 @@ type stagePicture struct {
 }
 type stageSprite struct {
 	picture        stagePicture
-	at             time.Time
+	at, entered    time.Time
 	duration       float64
 	from, to, rise float32
 }
@@ -64,12 +64,12 @@ func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, se
 			if s.to == 0 {
 				continue
 			}
-			l.sprites[i] = stageSprite{picture: s.picture, at: now, from: s.alpha(now), duration: leave, rise: s.rise * (1 - s.progress(now))}
+			l.sprites[i] = stageSprite{picture: s.picture, entered: s.entered, at: now, from: s.alpha(now), duration: leave, rise: s.rise * (1 - s.progress(now))}
 		}
 		if pic.id != "" {
-			s := stageSprite{picture: pic, to: 1, at: now.Add(time.Duration(delay * float64(time.Second))), duration: enter}
+			s := stageSprite{picture: pic, entered: now, to: 1, at: now.Add(time.Duration(delay * float64(time.Second))), duration: enter}
 			if !background {
-				s.rise = 12
+				s.rise = portraitRise
 			}
 			l.sprites = append(l.sprites, s)
 		}
@@ -90,25 +90,27 @@ type stagePulse struct {
 	phase  float64
 }
 type stageView struct {
-	dialogueScroll, dialogueLimit float32
-	prefetch                      []stageFile
-	script, base, configError     string
-	configFile                    stageFile
-	cfg                           stageConfig
-	check                         time.Time
-	reply                         *coreReply
-	target                        stageTarget
-	baseline                      stageBaseline
-	locations                     map[stageResource]stageLocation
-	assets                        stageAssets
-	audio                         stageAudio
-	pending                       []stageEffect
-	pulses                        []stagePulse
-	shakeX, shakeY, flash         float32
-	layers                        [4]stageLayer
-	scale                         float32
-	service                       ui.Services
-	muted, expanded               bool
+	dialogueScroll, dialogueLimit           float32
+	prefetch                                []stageFile
+	thumbFiles                              map[string]stageFile
+	script, base                            string
+	cfg                                     *stageConfig
+	settingsChanged, panelOpen, revealPanel bool
+	panelBox                                ui.Rect
+	check                                   time.Time
+	reply                                   *coreReply
+	target                                  stageTarget
+	baseline                                stageBaseline
+	locations                               map[stageResource]stageLocation
+	assets                                  stageAssets
+	audio                                   stageAudio
+	pending                                 []stageEffect
+	pulses                                  []stagePulse
+	shakeX, shakeY, flash                   float32
+	layers                                  [4]stageLayer
+	scale                                   float32
+	service                                 ui.Services
+	muted, expanded                         bool
 
 	lineIndex                              int
 	readNext, typing                       bool
@@ -123,6 +125,7 @@ type stageView struct {
 	options                                []stageButton
 	optionItem                             *coreItem
 	optionView                             ui.Rect
+	optionScale                            float32
 	optionScroll, optionLimit              float32
 	hoverX, hoverY                         float32
 	over                                   bool
@@ -142,6 +145,10 @@ func (s *stageView) accept(p *previewPane, now time.Time, configChanged bool) {
 	// reached and atCurrent refer to the core cursor, including when text
 	// mode exposes a trailing pending choice from a legacy reply.
 	s.target = reduceStage(s.cfg, r, r.CurrentIndex)
+	if configChanged {
+		s.baseline = stageBaseline{}
+		s.pending = nil
+	}
 	beat := stageBeatAt(r, r.CurrentIndex)
 	fire := s.baseline.diff(beat, s.target.Shots, !p.waiting && !p.errorBar.active)
 	if fresh {
@@ -202,6 +209,12 @@ func (s *stageView) locate() {
 			s.locations[r] = locateStageResource(s.base, s.cfg, r)
 		}
 	}
+	if s.panelOpen {
+		s.thumbFiles = make(map[string]stageFile, len(s.target.PortraitIDs))
+		for _, id := range s.target.PortraitIDs {
+			s.thumbFiles[id] = locateStageResource(s.base, s.cfg, stageResource{"portrait", id}).file
+		}
+	}
 	add("background", s.target.Background)
 	for _, id := range s.target.Portraits {
 		add("portrait", id)
@@ -219,18 +232,18 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	s.assets.frameStart = s.assets.tick + 1
 	now := c.Now()
 	poll := !now.Before(s.check)
-	changed := false
+	changed := s.settingsChanged
+	s.settingsChanged = false
 	if poll {
-		changed = s.readConfig(s.script)
 		s.check = now.Add(stagePoll)
 	}
 	c.After(s.check.Sub(now))
 	fresh := s.reply != p.lastReply
 	s.accept(p, now, changed)
-	if poll || fresh {
+	if poll || fresh || changed {
 		s.locate()
 	}
-	aspect, _ := stageAspect(s.cfg.Aspect)
+	aspect := stageAspects[s.cfg.aspect]
 	w := max(1, p.width-2*previewSide)
 	h := w / aspect
 	s.frame = ui.Rect{X: previewSide, Y: p.historyY, W: w, H: h}
@@ -254,8 +267,7 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	audioMoving, audioIssues := s.updateAudio(now, resources, !p.waiting && !p.errorBar.active)
 	issues = append(issues, pictureIssues...)
 	issues = append(issues, audioIssues...)
-	s.assets.trim()
-	s.summary, s.detail = stageIssueText(s.configError, issues)
+	s.summary, s.detail = stageIssueText(issues)
 	s.animatePulses(now, h, p.reduced)
 	s.layout(p)
 	return s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
@@ -293,6 +305,13 @@ func (s *stageView) updatePictures(now time.Time, reduced bool) (bool, []stageIs
 			pic.bitmap = entry.image
 		}
 		moving = s.layers[i].change(now, pic, i == 0, s.target.BackgroundSeconds, reduced) || moving
+	}
+	for _, sprite := range s.layers[0].sprites {
+		if sprite.picture.bitmap != nil {
+			w, h := sprite.picture.bitmap.Size()
+			_, panning := backgroundCrop(s.frame, float32(w), float32(h), s.cfg.pan, now.Sub(sprite.entered), reduced)
+			moving = moving || panning
+		}
 	}
 	return moving, issues
 }
@@ -352,12 +371,8 @@ func sortedStageResources(m map[stageResource]stageLocation) []stageResource {
 	})
 	return keys
 }
-func stageIssueText(config string, issues []stageIssue) (string, string) {
+func stageIssueText(issues []stageIssue) (string, string) {
 	var summary, detail []string
-	if config != "" {
-		summary = append(summary, config)
-		detail = append(detail, config)
-	}
 	counts := map[string]int{}
 	for _, i := range issues {
 		counts[i.Category]++
@@ -386,14 +401,14 @@ func (s *stageView) animatePulses(now time.Time, height float32, reduced bool) {
 		} else {
 			// A new direction at 30 Hz, with linearly decaying amplitude.
 			angle := p.phase + math.Sin(p.phase+math.Floor(elapsed*30)*17.31)*math.Pi
-			r := float64(height) * .04 * p.effect.Strength * left
+			r := float64(height) * stageShakeDistance * p.effect.Strength * left
 			s.shakeX += float32(r * math.Cos(angle))
 			s.shakeY += float32(r * math.Sin(angle))
 		}
 		return false
 	})
 	d := math.Hypot(float64(s.shakeX), float64(s.shakeY))
-	if limit := float64(height) * .04; d > limit {
+	if limit := float64(height) * stageShakeDistance; d > limit {
 		s.shakeX *= float32(limit / d)
 		s.shakeY *= float32(limit / d)
 	}

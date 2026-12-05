@@ -5,7 +5,7 @@
 @speaker hakumei: zh="薄明" | en="Hakumei" | ja="薄明"
   .portrait(hakumei, left)
 
-#.playBgm("phosphorescence.mp3", volume=0.6, loop=true)
+#.bg(cliff).playBgm("phosphorescence.mp3", volume=0.6, loop=true)
 #.wait(seconds=2).next
 
 : 七年前，父亲说想久违地与家人度个长假。于是我离开故乡，开始在世界各处辗转。

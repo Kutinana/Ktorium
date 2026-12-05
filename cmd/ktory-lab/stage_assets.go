@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -17,8 +16,6 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-const stageConfigName = "ktory.stage.json"
-
 type stageFile struct {
 	path     string
 	modified time.Time
@@ -32,26 +29,10 @@ func existingStageFile(path string) stageFile {
 	}
 	return stageFile{}
 }
-func findStageConfig(script string) (string, stageFile) {
-	if script == "" {
-		return "", stageFile{}
-	}
-	base := filepath.Dir(script)
-	for dir := base; ; dir = filepath.Dir(dir) {
-		file := existingStageFile(filepath.Join(dir, stageConfigName))
-		if file.path != "" {
-			return dir, file
-		}
-		if filepath.Dir(dir) == dir {
-			break
-		}
-	}
-	return base, stageFile{}
-}
 
 type stageResource struct{ kind, id string }
 
-func stageCandidates(base string, cfg stageConfig, r stageResource) []string {
+func stageCandidates(base string, cfg *stageConfig, r stageResource) []string {
 	if base == "" || r.id == "" || !filepath.IsLocal(filepath.FromSlash(r.id)) {
 		return nil
 	}
@@ -76,7 +57,7 @@ type stageLocation struct {
 	issue string
 }
 
-func locateStageResource(base string, cfg stageConfig, r stageResource) stageLocation {
+func locateStageResource(base string, cfg *stageConfig, r stageResource) stageLocation {
 	paths := stageCandidates(base, cfg, r)
 	for _, path := range paths {
 		if file := existingStageFile(path); file.path != "" {
@@ -190,31 +171,15 @@ func decodeStageAsset(ctx context.Context, workers chan struct{}, key stageAsset
 		return
 	}
 	b := img.Bounds()
-	ratio := min(1, float64(key.width)/float64(b.Dx()), float64(key.height)/float64(b.Dy()))
+	widthRatio, heightRatio := float64(key.width)/float64(b.Dx()), float64(key.height)/float64(b.Dy())
+	ratio := min(widthRatio, heightRatio)
+	if key.kind == "background" {
+		ratio = max(widthRatio, heightRatio) // cover includes the part that pans into view
+	}
 	if ratio < 1 {
 		dst := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(b.Dx())*ratio)), max(1, int(float64(b.Dy())*ratio))))
 		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
 		img = dst
 	}
 	out.image = ui.NewBitmap(img)
-}
-
-func (s *stageView) readConfig(script string) bool {
-	base, file := findStageConfig(script)
-	if s.cfg.Tags != nil && s.base == base && file == s.configFile {
-		return false
-	}
-	s.base, s.configFile, s.cfg, s.configError = base, file, defaultStageConfig(), ""
-	if file.path != "" {
-		data, err := os.ReadFile(file.path)
-		if err == nil {
-			s.cfg, err = parseStageConfig(data)
-		} else {
-			err = fmt.Errorf("舞台配置有误：%w", err)
-		}
-		if err != nil {
-			s.configError = err.Error()
-		}
-	}
-	return true
 }

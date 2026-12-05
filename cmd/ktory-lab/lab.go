@@ -47,6 +47,7 @@ type lab struct {
 	previewFocused                             bool
 
 	stageMode, stageMuted bool
+	stageConfig           *stageConfig
 
 	now, previousFrame time.Time
 	textEventTime      time.Time
@@ -57,7 +58,7 @@ type lab struct {
 }
 
 func newLab(doc *ktory.Document) *lab {
-	a := &lab{doc: doc, typewriter: true, previewFraction: .44, hideChrome: true, zoomPercent: 100}
+	a := &lab{doc: doc, stageConfig: defaultStageConfig(), typewriter: true, previewFraction: .44, hideChrome: true, zoomPercent: 100}
 	a.client.lab = a
 	a.paper.search = &a.search
 	a.chrome.opacity.Snap(1)
@@ -136,6 +137,9 @@ func (a *lab) view(c *ui.Context) {
 			paneWidth -= dividerWidth
 			surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label("试读").
 				Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
+			if s := a.preview.stage; s != nil && s.panelOpen {
+				surface.OnShortcut(0, ui.KeyEscape, func() { a.paperRef.Focus() })
+			}
 			a.preview.zoom = float32(a.zoomPercent) / 100
 			a.preview.titleRightInset = c.TitleBar().Right
 			a.preview.focused = a.previewFocused

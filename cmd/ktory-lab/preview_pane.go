@@ -230,6 +230,10 @@ func positionPreviewText(layout *ui.TextLayout, x, y float32) previewText {
 }
 
 func previewSingleLine(value string, font ui.Font, width, x, y float32) previewText {
+	return fitPreviewLine(newPreviewText, value, font, width, x, y)
+}
+
+func fitPreviewLine(shape func(string, ui.Font, float32, float32, float32) previewText, value string, font ui.Font, width, x, y float32) previewText {
 	value = strings.Map(func(r rune) rune {
 		if r == '\r' || r == '\n' {
 			return ' '
@@ -237,24 +241,24 @@ func previewSingleLine(value string, font ui.Font, width, x, y float32) previewT
 		return r
 	}, value)
 	runes := []rune(value)
-	text := newPreviewText(value, font, 0, x, y)
+	text := shape(value, font, 0, x, y)
 	if text.box.W <= width {
 		return text
 	}
-	if newPreviewText("…", font, 0, 0, 0).box.W > width {
+	if shape("…", font, 0, 0, 0).box.W > width {
 		return previewText{}
 	}
 	// Trim the label to fit on one row.
 	lo, hi := 0, len(runes)
 	for lo < hi {
 		mid := (lo + hi) / 2
-		if newPreviewText(string(runes[:mid])+"…", font, 0, x, y).box.W <= width {
+		if shape(string(runes[:mid])+"…", font, 0, x, y).box.W <= width {
 			lo = mid + 1
 		} else {
 			hi = mid
 		}
 	}
-	return newPreviewText(string(runes[:max(0, lo-1)])+"…", font, 0, x, y)
+	return shape(string(runes[:max(0, lo-1)])+"…", font, 0, x, y)
 }
 
 func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
@@ -467,7 +471,13 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 				dragHandle("preview-drag-right", titleEnd, dragLimit-titleEnd)
 			}
 			p.modeControls(c, dt)
+			if s := p.stage; s != nil && s.panelOpen {
+				s.settingsPanel(c, p)
+			}
 		})
+	}
+	if p.stage != nil {
+		p.stage.assets.trim()
 	}
 	surface.Draw(p.draw)
 }
@@ -697,6 +707,13 @@ func (p *previewPane) clickAction(x, y float32) previewAction {
 }
 
 func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
+	if s := p.stage; s != nil && s.panelOpen && ev.Y >= p.historyY && ev.Y < p.historyBottom && s.panelBox.Contains(ev.X, ev.Y+s.scroll) {
+		switch ev.Kind {
+		case ui.InputScroll, ui.InputPointerDown, ui.InputPointerUp:
+			p.pointerDown = previewAction{}
+			return previewAction{}, false // native panel controls own these gestures
+		}
+	}
 	switch ev.Kind {
 	case ui.InputScroll:
 		if ev.Y >= p.historyBottom {

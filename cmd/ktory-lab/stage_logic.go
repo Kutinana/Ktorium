@@ -61,16 +61,12 @@ func normalizeStageEvent(b *stageBinding, e stageEvent) (stageEffect, error) {
 	for i, v := range e.Positional {
 		args[b.Params[i]] = v
 	}
-	params := stageParameters[b.Effect]
+	params := b.Params
 	for _, k := range slices.Sorted(maps.Keys(e.Named)) {
 		v := e.Named[k]
 		name := strings.ToLower(k)
-		if !slices.Contains(params, name) {
-			if alias, ok := b.Names[name]; ok {
-				name = alias
-			} else if name == "fade" && b.Effect == "stopMusic" {
-				name = "seconds"
-			}
+		if name == "fade" && b.Effect == "stopMusic" {
+			name = "seconds"
 		}
 		if !slices.Contains(params, name) {
 			return f, fmt.Errorf("未知参数 %s", k)
@@ -154,6 +150,7 @@ func compareStageMusic(before, after stageMusic, fileChanged bool) stageMusicCha
 type stageIssue struct{ Category, Detail string }
 type stageTarget struct {
 	PrefetchSounds    []string
+	PortraitIDs       []string
 	Background        string
 	BackgroundSeconds float64
 	Portraits         [3]string
@@ -163,7 +160,7 @@ type stageTarget struct {
 	Issues            []stageIssue
 }
 
-func (cfg stageConfig) resolve(e stageEvent, seen map[string]bool, issues *[]stageIssue) (stageEffect, bool) {
+func (cfg *stageConfig) resolve(e stageEvent, seen map[string]bool, issues *[]stageIssue) (stageEffect, bool) {
 	name := strings.ToLower(e.Name)
 	if reservedStageTag(name) {
 		return stageEffect{}, false
@@ -176,9 +173,6 @@ func (cfg stageConfig) resolve(e stageEvent, seen map[string]bool, issues *[]sta
 		}
 		return stageEffect{}, false
 	}
-	if b == nil {
-		return stageEffect{}, false
-	}
 	f, err := normalizeStageEvent(b, e)
 	if err != nil {
 		*issues = append(*issues, stageIssue{"invalid", fmt.Sprintf("%s · 第 %d 行：%v", e.Name, e.LineNumber, err)})
@@ -189,7 +183,7 @@ func (cfg stageConfig) resolve(e stageEvent, seen map[string]bool, issues *[]sta
 
 // Merge event beats with item boundaries. A line with zero tags has no event
 // of its own. afterItem places it before the next directive, even on lookahead.
-func reduceStage(cfg stageConfig, reply *coreReply, current int) stageTarget {
+func reduceStage(cfg *stageConfig, reply *coreReply, current int) stageTarget {
 	t := stageTarget{Music: stageMusic{Seconds: .3}}
 	if reply == nil {
 		return t
@@ -255,6 +249,8 @@ func reduceStage(cfg stageConfig, reply *coreReply, current int) stageTarget {
 					portraits[side] = f.ID
 					if strings.EqualFold(f.ID, "none") {
 						portraits[side] = ""
+					} else if !slices.Contains(t.PortraitIDs, f.ID) {
+						t.PortraitIDs = append(t.PortraitIDs, f.ID)
 					}
 				}
 			case "playMusic":

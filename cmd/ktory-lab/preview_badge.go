@@ -24,7 +24,11 @@ func untranslatedColor(dark bool) ui.Color {
 }
 
 func previewTextWithBadge(value string, font ui.Font, width, x, y, zoom float32, untranslated bool) (previewText, previewBadge) {
-	text := newPreviewProse(value, font, width, x, y)
+	return layoutTextWithBadge(newPreviewProse, value, font, width, x, y, zoom, untranslated)
+}
+
+func layoutTextWithBadge(shape func(string, ui.Font, float32, float32, float32) previewText, value string, font ui.Font, width, x, y, zoom float32, untranslated bool) (previewText, previewBadge) {
+	text := shape(value, font, width, x, y)
 	if !untranslated {
 		return text, previewBadge{}
 	}
@@ -32,6 +36,9 @@ func previewTextWithBadge(value string, font ui.Font, width, x, y, zoom float32,
 	gap, inset := 6*zoom, 5*zoom
 	badgeWidth := label.box.W + 2*inset
 	last := func(text previewText) ui.Rect {
+		if text.layout == nil {
+			return ui.Rect{}
+		}
 		lines := text.layout.Lines()
 		if len(lines) == 0 {
 			return ui.Rect{H: text.box.H}
@@ -41,7 +48,7 @@ func previewTextWithBadge(value string, font ui.Font, width, x, y, zoom float32,
 	line := last(text)
 	if line.X+line.W+gap+badgeWidth > width {
 		// Shape the fallback again with space for the marker at the end.
-		text = newPreviewProse(value, font, max(1, width-gap-badgeWidth), x, y)
+		text = shape(value, font, max(1, width-gap-badgeWidth), x, y)
 		line = last(text)
 	}
 	bounds := ui.Rect{X: x + line.X + line.W + gap,

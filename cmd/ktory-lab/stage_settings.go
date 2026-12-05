@@ -1,12 +1,8 @@
 package main
 
 import (
-	"encoding/json"
-	"errors"
-	"os"
 	"path/filepath"
-
-	"github.com/egoist/mygo"
+	"time"
 )
 
 func (a *lab) setStageMode(stage bool) {
@@ -28,7 +24,11 @@ func (a *lab) syncStageVisibility() {
 		a.closeStage()
 	}
 	if a.preview.stage == nil {
-		a.preview.stage = &stageView{script: a.doc.Path, muted: a.stageMuted}
+		s := &stageView{script: a.doc.Path, cfg: a.stageConfig, muted: a.stageMuted}
+		if s.script != "" {
+			s.base = filepath.Dir(s.script)
+		}
+		a.preview.stage = s
 		a.preview.reflow = true
 	}
 }
@@ -60,53 +60,9 @@ func (a *lab) handleStageControl(control string) bool {
 	case "issues":
 		s.expanded = !s.expanded
 	case "settings":
-		a.stageSettings(mygo.Shell.OpenPath)
+		s.panelOpen = !s.panelOpen
+		s.revealPanel = s.panelOpen
+		s.check = time.Time{}
 	}
 	return true
-}
-
-func (a *lab) stageSettings(openPath func(string) error) {
-	if a.doc.Path == "" {
-		a.showFileToast("先保存剧本，舞台才知道去哪里找图片和声音")
-		return
-	}
-	base, file := findStageConfig(a.doc.Path)
-	open := func(path string) {
-		if err := openPath(path); err != nil {
-			a.showFileToast("无法打开舞台配置：" + err.Error())
-		}
-	}
-	if file.path != "" {
-		open(file.path)
-		return
-	}
-	path := filepath.Join(base, stageConfigName)
-	a.files.confirm = &fileConfirmation{Title: "在剧本所在的文件夹新建 ktory.stage.json？", Primary: "新建", run: func() {
-		err := createStageTemplate(path)
-		if err != nil && !errors.Is(err, os.ErrExist) {
-			a.showFileToast("无法新建舞台配置：" + err.Error())
-			return
-		}
-		open(path)
-	}}
-	a.ui.Invalidate()
-}
-
-func createStageTemplate(path string) error {
-	cfg := defaultStageConfig()
-	cfg.Tags = map[string]*stageBinding{}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0666)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(append(data, '\n'))
-	err = errors.Join(err, f.Close())
-	if err != nil {
-		os.Remove(path)
-	}
-	return err
 }
