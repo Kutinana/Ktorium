@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -292,7 +293,7 @@ func TestStageSampleStreamsAndPortraits(t *testing.T) {
 		t.Fatal("reduced motion did not restore the starting crop")
 	}
 	stageClick(tt, a, s.settingsBox)
-	stagePanelControl(t, tt, s, a, "phos 缩放")
+	stagePanelControl(t, tt, "phos 缩放")
 	waitStageFrame(t, tt, func() bool {
 		for key, entry := range s.assets.cache {
 			if key.kind == "thumbnail" && key.file == s.thumbFiles["phos"] {
@@ -553,22 +554,129 @@ func TestStageCaptionAndChoiceMeasurements(t *testing.T) {
 	}
 }
 
-func stagePanelControl(t *testing.T, tt *ui.Tester, s *stageView, a *lab, label string) ui.Rect {
+func stagePanelRect(t *testing.T, tt *ui.Tester, label string) ui.Rect {
 	t.Helper()
 	r, ok := tt.Find(label)
 	if !ok {
-		t.Fatalf("missing panel control %s", label)
-	}
-	panel := offsetRect(s.panelBox, a.editorWidth+dividerWidth, -s.scroll)
-	center := r.Y + r.H/2
-	if center < panel.Y+40 || center > panel.Y+panel.H-12 {
-		tt.Scroll(panel.X+panel.W/2, panel.Y+panel.H/2, 0, center-(panel.Y+panel.H/2))
-		r, ok = tt.Find(label)
-	}
-	if !ok || !panel.Contains(r.X+r.W/2, r.Y+r.H/2) {
-		t.Fatalf("%s inaccessible: %v panel %v", label, r, panel)
+		t.Fatalf("missing panel element %q", label)
 	}
 	return r
+}
+
+func stagePanelControl(t *testing.T, tt *ui.Tester, label string) ui.Rect {
+	t.Helper()
+	view := stagePanelRect(t, tt, "舞台设置内容")
+	r := stagePanelRect(t, tt, label)
+	x, y := view.X+view.W/2, view.Y+view.H/2
+	// Find clips an element above the viewport to the top edge. Return to
+	// the start to get its actual distance before scrolling it into view.
+	if r.H == 0 && r.Y <= view.Y {
+		tt.Scroll(x, y, 0, -math.MaxFloat32)
+		r = stagePanelRect(t, tt, label)
+	}
+	if r.H == 0 {
+		tt.Scroll(x, y, 0, r.Y-y)
+		r = stagePanelRect(t, tt, label)
+	}
+	if r.W == 0 || r.H == 0 {
+		t.Fatalf("%s inaccessible: %v viewport %v", label, r, view)
+	}
+	return r
+}
+
+func TestStagePanelMeasurements(t *testing.T) {
+	a, tt, client := stageLab(t)
+	a.previewFraction = 1056. / 2048 // 1000 px of stage, plus the preview margins
+	tt.SetSize(2048, 1600)
+	a.setStageMode(true)
+	reply := stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","text":"海"}],"stage":{"events":[
+	{"beat":0,"kind":"line","name":"portrait","positionalArgs":["phos","right"],"reached":true,"itemIndex":0}]}}`)
+	deliverStage(t, tt, client, reply)
+	s := a.preview.stage
+	stageClick(tt, a, s.settingsBox)
+	rect := func(label string) ui.Rect { return stagePanelRect(t, tt, label) }
+	panel, aspect := rect("舞台设置面板"), rect("画面比例")
+	if panel.W != 1000 || panel.W != s.frame.W || aspect.W >= 260 || aspect.H != 26 {
+		t.Fatalf("stage %v, panel %v, aspect %v", s.frame, panel, aspect)
+	}
+	segmentEnd := aspect.X + 1
+	for _, option := range []string{"16:9", "16:10", "4:3"} {
+		part := rect(option)
+		if !nearStage(part.X, segmentEnd) || part.W <= 24 {
+			t.Fatalf("segment %q at %v, expected start %v", option, part, segmentEnd)
+		}
+		segmentEnd += part.W
+	}
+	if !nearStage(segmentEnd, aspect.X+aspect.W-1) {
+		t.Fatalf("segments end at %v, track %v", segmentEnd, aspect)
+	}
+	duration, ok := tt.AccessByRole(ui.RoleSlider, "全程时长")
+	if !ok || duration.Bounds.W != 220 {
+		t.Fatalf("duration slider %v", duration.Bounds)
+	}
+	slider, value, field := duration.Bounds, rect("40 秒"), rect("背景文件夹")
+	if field.W != 280 || field.H != 26 || field.X != aspect.X || slider.X != aspect.X ||
+		value.W != 52 || value.X != slider.X+slider.W+8 {
+		t.Fatalf("control columns: aspect %v, slider %v, value %v, field %v", aspect, slider, value, field)
+	}
+	centerY := func(r ui.Rect) float32 { return r.Y + r.H/2 }
+	for _, pair := range [][2]string{{"背景文件夹", "按剧本所在文件夹，逗号分隔"}, {"换背景标签", stageEffects[0].hint}} {
+		input, hint := rect(pair[0]), rect(pair[1])
+		if hint.X != input.X+input.W+8 || !nearStage(centerY(input), centerY(hint)) {
+			t.Fatalf("inline hint: input %v, hint %v", input, hint)
+		}
+	}
+	previous := rect("phos 缩放")
+	for _, name := range []string{"phos 上下", "phos 左右"} {
+		next := rect(name)
+		if next.X != slider.X || next.W != 220 || next.Y-previous.Y != 34 {
+			t.Fatalf("portrait rows: %v, %v", previous, next)
+		}
+		previous = next
+	}
+
+	t.Logf("1000 px panel: aspect %.2f px, slider %.0f px, field %.0f px", aspect.W, slider.W, field.W)
+}
+
+func TestStagePanelPanToggle(t *testing.T) {
+	a, tt, _ := stageLab(t)
+	a.setStageMode(true)
+	tt.Frame()
+	s := a.preview.stage
+	stageClick(tt, a, s.settingsBox)
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, "背景缓慢移动")
+	if !ok {
+		t.Fatal("missing pan switch")
+	}
+	togglePan := func() { tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2) }
+	togglePan()
+	for _, control := range []struct {
+		role ui.Role
+		name string
+	}{{ui.RoleRadio, "向上"}, {ui.RoleSlider, "全程时长"}} {
+		info, ok := tt.AccessByRole(control.role, control.name)
+		if !ok || !info.Disabled {
+			t.Fatalf("%s should be disabled: found %t, disabled %t", control.name, ok, info.Disabled)
+		}
+		r := info.Bounds
+		tt.ClickAt(r.X+r.W*.75, r.Y+r.H/2)
+	}
+	if s.cfg.pan.enabled || s.cfg.pan.direction != 0 || s.cfg.pan.seconds != 40 {
+		t.Fatalf("disabled pan changed: %+v", s.cfg.pan)
+	}
+	togglePan()
+	if err := tt.Click("向上"); err != nil {
+		t.Fatal(err)
+	}
+	duration, ok := tt.AccessByRole(ui.RoleSlider, "全程时长")
+	if !ok || duration.Disabled {
+		t.Fatal("duration slider did not re-enable")
+	}
+	r := duration.Bounds
+	tt.ClickAt(r.X+r.W*.75, r.Y+r.H/2)
+	if !s.cfg.pan.enabled || s.cfg.pan.direction != 1 || s.cfg.pan.seconds <= 40 {
+		t.Fatalf("re-enabled pan: %+v", s.cfg.pan)
+	}
 }
 
 func TestStagePanelControlsAndSessionLifetime(t *testing.T) {
@@ -589,14 +697,14 @@ func TestStagePanelControlsAndSessionLifetime(t *testing.T) {
 	if s.cfg.aspect != 2 || !nearStage(s.frame.W/s.frame.H, 4./3) {
 		t.Fatal(s.frame, s.cfg.aspect)
 	}
-	ctrl := stagePanelControl(t, tt, s, a, "换背景标签")
+	ctrl := stagePanelControl(t, tt, "换背景标签")
 	tt.ClickAt(ctrl.X+ctrl.W/2, ctrl.Y+ctrl.H/2)
 	tt.Key(0, ui.KeyEnd)
 	tt.Type(", switchBgImage")
 	if s.target.Background != "cliff" {
 		t.Fatal(s.cfg.aliases, s.target)
 	}
-	ctrl = stagePanelControl(t, tt, s, a, "phos 缩放")
+	ctrl = stagePanelControl(t, tt, "phos 缩放")
 	rect := func() ui.Rect { return portraitRect(s.frame, 2, "phos", portraitSilhouetteAspect, s.cfg) }
 	before := rect()
 	// A pixel just outside the original silhouette will be covered while
@@ -608,20 +716,20 @@ func TestStagePanelControlsAndSessionLifetime(t *testing.T) {
 	tt.Move(ctrl.X+ctrl.W*.75, ctrl.Y+ctrl.H/2)
 	after := rect()
 	if tt.Image().RGBAAt(pixelX, pixelY) == beforeColor {
-		t.Fatal("drag did not repaint the enlarged portrait")
+		t.Fatalf("drag at %v did not repaint pixel (%d, %d), portrait %v -> %v", ctrl, pixelX, pixelY, before, after)
 	}
 	tt.Release(ctrl.X+ctrl.W*.75, ctrl.Y+ctrl.H/2)
 	if after.H <= before.H || after.W <= before.W || after.Y != before.Y || len(s.layers[3].sprites) != 1 || entered != s.layers[3].sprites[0].entered {
 		t.Fatal(before, after, s.cfg.portraits["phos"])
 	}
-	stagePanelControl(t, tt, s, a, "重置 phos")
+	stagePanelControl(t, tt, "重置 phos")
 	if err := tt.Click("重置 phos"); err != nil {
 		t.Fatal(err)
 	}
 	if rect() != before {
 		t.Fatal("individual reset", rect(), before)
 	}
-	ctrl = stagePanelControl(t, tt, s, a, "phos 缩放")
+	ctrl = stagePanelControl(t, tt, "phos 缩放")
 	tt.ClickAt(ctrl.X+ctrl.W*.75, ctrl.Y+ctrl.H/2)
 	if fresh := newLab(a.doc).stageConfig; fresh.aspect != 0 || len(fresh.portraits) != 0 || fresh.Tags["switchbgimage"] != nil {
 		t.Fatal("new editor inherited settings")
