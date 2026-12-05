@@ -146,6 +146,10 @@ func (a *lab) input(ev ui.InputEvent) bool {
 		if ev.Button != 0 {
 			return false
 		}
+		a.paper.stopViewportSlide()
+		if ev.Clicks < 2 {
+			a.paper.firstClick = ktory.Position{}
+		}
 		if a.paper.previewMarkerHit(ev.X, ev.Y) {
 			a.jumpToPreview(ev.Time)
 			return true
@@ -167,11 +171,17 @@ func (a *lab) input(ev ui.InputEvent) bool {
 			}
 			a.paper.verticalSet = false
 			a.dragging = true
+			if ev.Clicks >= 2 && a.paper.firstClick.Block != 0 {
+				pos = a.paper.firstClick
+			}
 			e.SetCursor(pos, ev.Mods&ui.Shift != 0)
+			if a.paper.firstClick.Block == 0 {
+				a.paper.firstClick = e.Cursor
+			}
 			if ev.Clicks >= 2 {
 				a.selectClick(ev.Clicks)
 			}
-			a.paper.userAction(ev.Time, false)
+			a.paper.pointerAction(ev.Time)
 			a.paper.revealPairTab()
 		}
 		return true
@@ -182,10 +192,13 @@ func (a *lab) input(ev ui.InputEvent) bool {
 		a.paper.dragging = true
 		if pos, ok := a.paper.hit(ev.X, ev.Y); ok {
 			e.SetCursor(pos, true)
-			a.paper.userAction(ev.Time, false)
+			a.paper.pointerAction(ev.Time)
 		}
 		return true
 	case ui.InputPointerUp:
+		if ev.Canceled {
+			a.paper.firstClick = ktory.Position{}
+		}
 		a.dragging, a.paper.dragging = false, false
 		return ev.Button == 0
 	case ui.InputCommand:

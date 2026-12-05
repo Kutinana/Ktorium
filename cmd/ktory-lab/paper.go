@@ -68,14 +68,16 @@ type paper struct {
 	wheel                  motion.Wheel
 	edge                   motion.Spring
 	manual, wheelUntil     time.Time
-	manualTyping           bool
+	manualResume           bool
 	reveal                 bool
+	pointerPlaced          bool
 	pin                    bool
 	pinY                   float32
 	lastCaretY             float32
 	lastCursor, lastAnchor ktory.Position
 
 	dragging                   bool
+	firstClick                 ktory.Position
 	verticalX                  float32
 	verticalSet                bool
 	affinityPos                ktory.Position
@@ -113,11 +115,27 @@ func (p *paper) userAction(at time.Time, typing bool) {
 	p.lastAction = at
 	p.reveal = true
 	p.pin = false
+	// An editor action after pointer placement can reveal again once the
+	// manual scroll grace period has elapsed.
+	p.manualResume = p.manualResume || typing || p.pointerPlaced
+	p.pointerPlaced = false
+	p.firstClick = ktory.Position{}
 	if typing {
 		p.lastTyping = at
-		p.manualTyping = true
 		p.pairCues.tabReady = at.Add(pairTabIdle)
 	}
+}
+
+func (p *paper) stopViewportSlide() {
+	p.viewport.Snap(p.viewport.Value)
+	p.wheel.Reset()
+	p.pin = false
+}
+
+func (p *paper) pointerAction(at time.Time) {
+	p.lastAction = at
+	p.reveal = false
+	p.pointerPlaced = true
 }
 
 func (p *paper) inputScroll(ev ui.InputEvent) {
@@ -125,7 +143,8 @@ func (p *paper) inputScroll(ev ui.InputEvent) {
 		return
 	}
 	p.pin = false
-	p.manual, p.manualTyping = ev.Time, false
+	p.pointerPlaced = false
+	p.manual, p.manualResume = ev.Time, false
 	p.viewport.Snap(p.viewport.Value)
 	delta := float64(ev.DY)
 	if ev.Precise || p.reduced {
@@ -184,6 +203,8 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	modeChanged := p.ready && key.mode != p.layoutKey.mode
 	zoomChanged := p.ready && key.zoom != p.layoutKey.zoom
 	if modeChanged || zoomChanged {
+		p.pointerPlaced = false
+		p.firstClick = ktory.Position{}
 		if r, ok := p.caret(p.lastCursor); ok {
 			p.pin, p.pinY = true, p.previousTop+r.Y+r.H/2
 			p.wheel.Reset()
@@ -240,8 +261,8 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	if haveCaret && p.pin {
 		p.viewport.Snap(min(p.limit, max(0, float64(p.viewportTop+caretY-p.pinY))))
 		p.pin = structural || p.topMoving
-	} else if haveCaret && (cursorChanged || p.reveal || lineMid != p.lastCaretY || !p.ready) && !p.dragging {
-		allowed := p.manual.IsZero() || p.manualTyping && !now.Before(p.manual.Add(motion.ManualGrace))
+	} else if haveCaret && !p.pointerPlaced && !p.dragging && (cursorChanged || p.reveal || lineMid != p.lastCaretY || !p.ready) {
+		allowed := p.manual.IsZero() || p.manualResume && !now.Before(p.manual.Add(motion.ManualGrace))
 		if allowed || !typewriter && p.reveal {
 			p.reveal = false
 			target := p.viewport.Value
@@ -258,7 +279,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 			} else {
 				p.viewport.Retarget(target)
 			}
-		} else if p.manualTyping && now.Before(p.manual.Add(motion.ManualGrace)) {
+		} else if p.manualResume && now.Before(p.manual.Add(motion.ManualGrace)) {
 			p.reveal = true
 			c.After(p.manual.Add(motion.ManualGrace).Sub(now))
 		}

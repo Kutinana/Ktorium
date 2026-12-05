@@ -168,6 +168,172 @@ func TestLabRealPointerClicksAndCrossBeatDrag(t *testing.T) {
 	requireSource(t, a, source)
 }
 
+func TestLabPointerSelectionKeepsViewport(t *testing.T) {
+	for _, action := range []string{"type", "keyboard", "double click", "clicks across beat boundary", "drag", "shift click without typewriter"} {
+		t.Run(action, func(t *testing.T) {
+			a, tt := openTestLab(t, strings.Repeat(": alpha beta\n", 30), 1040)
+			if action == "shift click without typewriter" {
+				tt.Key(ui.Ctrl, ui.KeyT)
+			}
+			tt.Advance(2 * time.Second)
+			p, e := &a.paper, a.doc.Editor
+			clicked := positionAt(t, a, 12, ktory.BodyField, 2)
+			_, mid, ok := p.documentGeometry(clicked)
+			wantScroll := float64(mid - .8*p.viewportHeight)
+			if !ok || wantScroll <= 0 || wantScroll >= p.limit {
+				t.Fatalf("cannot position beat near the bottom of the viewport, offset %.1f, limit %.1f", wantScroll, p.limit)
+			}
+			// Position the viewport without starting manual scroll grace, which
+			// would otherwise mask unwanted typewriter scrolling on a click.
+			p.viewport.Snap(wantScroll)
+			tt.Frame()
+			point := func(pos ktory.Position) (float32, float32) {
+				t.Helper()
+				r, ok := p.caret(pos)
+				if !ok {
+					t.Fatalf("no paper geometry at %+v", pos)
+				}
+				return r.X, p.viewportTop + r.Y + r.H/2
+			}
+			assertStill := func() {
+				t.Helper()
+				if p.viewport.Active() || p.viewport.Value != wantScroll {
+					t.Fatalf("pointer moved viewport to %.2f (sliding %v), want %.2f", p.viewport.Value, p.viewport.Active(), wantScroll)
+				}
+			}
+			x, y := point(clicked)
+			switch action {
+			case "double click":
+				tt.ClickAt(x, y)
+				if e.Cursor != clicked {
+					t.Fatalf("first click placed cursor at %+v, want %+v", e.Cursor, clicked)
+				}
+				tt.Advance(80 * time.Millisecond)
+				assertStill()
+				// The tester emits a second PointerDown with Clicks=2.
+				tt.ClickAt(x, y)
+				if got := e.Copy(); got != "alpha" || e.Cursor.Block != clicked.Block {
+					t.Fatalf("double click copied %q at %+v, want alpha in block %d", got, e.Cursor, clicked.Block)
+				}
+			case "clicks across beat boundary":
+				next := positionAt(t, a, 13, ktory.BodyField, 2)
+				boundary := p.byID[next.Block].y - p.scrollY()
+				first, firstOK := p.hit(x, boundary-1)
+				second, secondOK := p.hit(x, boundary+1)
+				if !firstOK || !secondOK || first.Block != clicked.Block || second.Block != next.Block {
+					t.Fatal("fixture did not put nearby press locations in different beats")
+				}
+				tt.ClickAt(x, p.viewportTop+boundary-1)
+				tt.Advance(40 * time.Millisecond)
+				tt.ClickAt(x, p.viewportTop+boundary+1)
+				if e.Anchor == e.Cursor || e.Cursor.Block != first.Block {
+					t.Fatalf("double click selected %+v to %+v, want a word in block %d", e.Anchor, e.Cursor, first.Block)
+				}
+				tt.Advance(40 * time.Millisecond)
+				tt.ClickAt(x, p.viewportTop+boundary+1)
+				if got := e.Copy(); got != "alpha beta" || e.Cursor.Block != first.Block {
+					t.Fatalf("triple click copied %q at %+v, want alpha beta in block %d", got, e.Cursor, first.Block)
+				}
+			case "drag":
+				end := positionAt(t, a, 13, ktory.BodyField, 8)
+				endX, endY := point(end)
+				tt.Press(x, y)
+				tt.Advance(80 * time.Millisecond)
+				assertStill()
+				tt.Move(endX, endY)
+				tt.Advance(100 * time.Millisecond)
+				assertStill()
+				tt.Release(endX, endY)
+				if e.Anchor != clicked || e.Cursor != end {
+					t.Fatalf("drag selected %+v to %+v, want %+v to %+v", e.Anchor, e.Cursor, clicked, end)
+				}
+			case "shift click without typewriter":
+				anchor := e.Anchor
+				tt.ClickAtWith(ui.Shift, x, y)
+				if e.Anchor != anchor || e.Cursor != clicked {
+					t.Fatalf("shift click selected %+v to %+v, want %+v to %+v", e.Anchor, e.Cursor, anchor, clicked)
+				}
+			default:
+				tt.ClickAt(x, y)
+				if e.Cursor != clicked || e.Anchor != clicked {
+					t.Fatalf("click placed selection at %+v to %+v, want %+v", e.Anchor, e.Cursor, clicked)
+				}
+			}
+			tt.Advance(time.Second)
+			assertStill()
+			switch action {
+			case "type":
+				tt.Type("Z")
+			case "keyboard":
+				tt.Key(0, ui.KeyRight)
+			default:
+				return
+			}
+			if !p.viewport.Active() {
+				t.Fatal("editor input did not start a viewport slide")
+			}
+			tt.Advance(time.Second)
+			_, mid, ok = p.documentGeometry(e.Cursor)
+			if !ok || abs(mid-p.scrollY()-p.viewportHeight/2) > 1 {
+				t.Fatal("editor input did not bring the caret line to the viewport center")
+			}
+		})
+	}
+}
+
+func TestLabPointerPressStopsViewportSlideBeforeHit(t *testing.T) {
+	for _, kind := range []string{"typewriter", "wheel"} {
+		t.Run(kind, func(t *testing.T) {
+			a, tt := openTestLab(t, strings.Repeat(": alpha beta\n", 30), 1040)
+			tt.Advance(2 * time.Second)
+			p := &a.paper
+			if kind == "typewriter" {
+				place(t, a, tt, 20, ktory.BodyField, 0)
+			} else {
+				p.inputScroll(ui.InputEvent{Kind: ui.InputScroll, Time: tt.Now(), DY: 650})
+				tt.Frame()
+			}
+			tt.Advance(180 * time.Millisecond)
+			shown := p.viewport.Value
+			if shown <= 0 || !(p.viewport.Active() || p.wheel.Active()) {
+				t.Fatalf("fixture did not start a slide, offset %.2f", shown)
+			}
+			var want ktory.Position
+			var x, y float32
+			for line := 1; line < 20; line++ {
+				pos := positionAt(t, a, line, ktory.BodyField, 2)
+				if r, ok := p.caret(pos); ok && r.Y > 200 && r.Y < 350 {
+					want, x, y = pos, r.X, p.viewportTop+r.Y+r.H/2
+					break
+				}
+			}
+			if want.Block == 0 {
+				t.Fatal("no visible beat to hit during the slide")
+			}
+			tt.Press(x, y)
+			if got := a.doc.Editor.Cursor; got != want {
+				t.Fatalf("press hit %+v, want displayed position %+v", got, want)
+			}
+			if p.viewport.Active() || p.wheel.Active() || p.viewport.Value != shown {
+				t.Fatal("press did not stop the slide at the displayed offset")
+			}
+			tt.Release(x, y)
+			tt.Advance(time.Second)
+			if p.viewport.Value != shown {
+				t.Fatalf("viewport resumed to %.2f, want %.2f", p.viewport.Value, shown)
+			}
+			if kind == "wheel" {
+				tt.Key(0, ui.KeyRight)
+				tt.Advance(time.Second)
+				_, mid, ok := p.documentGeometry(a.doc.Editor.Cursor)
+				if !ok || abs(mid-p.scrollY()-p.viewportHeight/2) > 1 {
+					t.Fatal("keyboard navigation after a wheel scroll and click did not center the caret line")
+				}
+			}
+		})
+	}
+}
+
 func TestLabCompositionOwnsSpecialKeys(t *testing.T) {
 	const source = "@speaker yue: zh=月岛\nyue: "
 	a, tt := openTestLab(t, source, 1040)
