@@ -729,7 +729,11 @@ func (p *paper) compose(pos ktory.Position, preedit paperPreedit) {
 		if item.script != nil {
 			p.shapeScript(&item, spans)
 		} else {
-			layout := ui.ShapeRichTextWith(spans, item.font, ui.TextShape{Width: item.room, Align: item.align})
+			gaps := autospaceOffsets(nil, spans[0].Text[:min(start, item.spacingEnd)], 0)
+			if end < item.spacingEnd {
+				gaps = autospaceOffsets(gaps, spans[2].Text[:item.spacingEnd-end], ui.UTF16Len(spans[0].Text)+ui.UTF16Len(preedit.Text))
+			}
+			layout := shapeProse(spans, item.font, item.room, item.align, gaps)
 			w, h := layout.Size()
 			item.shapedText = shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
 		}

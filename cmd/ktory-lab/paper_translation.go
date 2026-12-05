@@ -57,7 +57,7 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 		row.texts = append(row.texts, name)
 		row.height = name.height
 	}
-	original := p.text(block.Original, originalFont, room, row.body, 0, ui.Start, pal.speaker.Alpha(.85), originalField)
+	original := p.manuscript(block.Original, originalFont, room, row.body, 0, pal.speaker.Alpha(.85), originalField)
 	if block.SourceFallback && block.SourceLocale != "" {
 		original, row.sourceBadge = p.translationSourceBadge(original, previewLanguageName(block.SourceLocale))
 	}
@@ -95,7 +95,7 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 			row.stop = true
 			return row
 		}
-		label := p.text(cell.Text, translatedFont, room, row.body, next, ui.Start, pal.text, ktory.TranslationField)
+		label := p.manuscript(cell.Text, translatedFont, room, row.body, next, pal.text, ktory.TranslationField)
 		row.texts = append(row.texts, label)
 		row.height = max(row.height, next+label.height)
 	}
@@ -122,7 +122,7 @@ func (p *paper) translationSourceBadge(original paperText, name string) (paperTe
 	line := lastLine(original)
 	if line.X+line.W+gap+badgeWidth > room {
 		original.room = max(1, room-gap-badgeWidth)
-		original.shapedText = p.shape(original.value, original.font, original.room, original.align)
+		original.shapedText = p.shapeThrough(original.value, original.font, original.room, original.align, original.spacingEnd)
 		line = lastLine(original)
 	}
 	x, y := line.X+line.W+gap, line.Y+(line.H-label.height)/2

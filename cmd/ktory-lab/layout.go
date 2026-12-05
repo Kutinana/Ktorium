@@ -91,10 +91,11 @@ func scriptFont(language string) ui.Font {
 }
 
 type textSpec struct {
-	text  string
-	font  ui.Font
-	width float32
-	align ui.Align
+	text       string
+	font       ui.Font
+	width      float32
+	align      ui.Align
+	spacingEnd int
 }
 
 type shapedText struct {
@@ -111,6 +112,7 @@ type paperText struct {
 	align      ui.Align
 	color      ui.Color
 	field      ktory.Field
+	spacingEnd int // byte offset where eligible prose ends
 	script     *scriptTextLayout
 	wraps      []scriptWrap
 	// origin is the offset of the display substring inside its source cell.
@@ -186,11 +188,19 @@ func (p *paper) style(font ui.Font, size, line float32, weight int) ui.Font {
 }
 
 func (p *paper) shape(value string, font ui.Font, width float32, align ui.Align) shapedText {
-	spec := textSpec{value, font, width, align}
+	return p.shapeThrough(value, font, width, align, 0)
+}
+
+func shapeProse(spans []ui.Span, font ui.Font, width float32, align ui.Align, gaps []int) *ui.TextLayout {
+	return ui.ShapeRichTextWithGaps(spans, font, width, align, gaps, font.Size*.25)
+}
+
+func (p *paper) shapeThrough(value string, font ui.Font, width float32, align ui.Align, spacingEnd int) shapedText {
+	spec := textSpec{value, font, width, align, spacingEnd}
 	if layout, ok := p.layouts[spec]; ok {
 		return layout
 	}
-	layout := ui.ShapeRichTextWith([]ui.Span{{Text: value}}, font, ui.TextShape{Width: width, Align: align})
+	layout := shapeProse([]ui.Span{{Text: value}}, font, width, align, autospaceOffsets(nil, value[:spacingEnd], 0))
 	w, h := layout.Size()
 	shape := shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
 	if len(p.layouts) > 2500 {
@@ -201,8 +211,16 @@ func (p *paper) shape(value string, font ui.Font, width float32, align ui.Align)
 }
 
 func (p *paper) text(value string, font ui.Font, width, x, y float32, align ui.Align, color ui.Color, field ktory.Field) paperText {
+	return p.textThrough(value, font, width, x, y, align, color, field, 0)
+}
+
+func (p *paper) manuscript(value string, font ui.Font, width, x, y float32, color ui.Color, field ktory.Field) paperText {
+	return p.textThrough(value, font, width, x, y, ui.Start, color, field, len(value))
+}
+
+func (p *paper) textThrough(value string, font ui.Font, width, x, y float32, align ui.Align, color ui.Color, field ktory.Field, spacingEnd int) paperText {
 	return paperText{
-		shapedText: p.shape(value, font, width, align), value: value,
+		shapedText: p.shapeThrough(value, font, width, align, spacingEnd), value: value, spacingEnd: spacingEnd,
 		x: x, y: y, room: width, font: font, align: align, color: color, field: field, sourceLen: len(value),
 	}
 }
@@ -420,7 +438,7 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 			p.addMarker(&row, lineSlice(e, line.ContentStart, line.ContentStart+1), beatLine)
 			value, start, end := e.OriginalOption(block)
 			font := italic(p.style(scriptFont(line.OriginalLocale), paperFontSize, beatLine, 400))
-			label := p.text(value, font, room, row.body, 0, ui.Start, pal.text, ktory.RawField)
+			label := p.manuscript(value, font, room, row.body, 0, pal.text, ktory.RawField)
 			label.atomic = block.OptionLine != block.LineIndex
 			if label.atomic {
 				start, end = line.BodyStart, line.BodyEnd
@@ -444,8 +462,8 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 			badgeW := badge.width + p.s(12)
 			row.chips = []paperChip{{label: badge, box: ui.Rect{X: row.body, Y: (height - p.s(20)) / 2, W: badgeW, H: p.s(20)},
 				ink: ink{pal.tint, pal.muted}, field: ktory.RawField, offset: max(0, line.BodyStart-cell.Start)}}
-			label := p.text(lineSlice(e, line.BodyStart, line.BodyEnd),
-				textFont, max(1, room-badgeW-p.s(9)), row.body+badgeW+p.s(9), 0, ui.Start, pal.muted, ktory.RawField)
+			label := p.manuscript(lineSlice(e, line.BodyStart, line.BodyEnd),
+				textFont, max(1, room-badgeW-p.s(9)), row.body+badgeW+p.s(9), 0, pal.muted, ktory.RawField)
 			label.origin = max(0, line.BodyStart-cell.Start)
 			row.texts, row.height = []paperText{label}, max(height, label.height)
 			return row
@@ -470,7 +488,7 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 func (p *paper) optionRow(block ktory.Block, row paperRowLayout, room float32) paperRowLayout {
 	cell, _ := block.Cell(ktory.OptionField)
 	font := italic(p.style(scriptFont(block.Line.OriginalLocale), paperFontSize, beatLine, 400))
-	label := p.text(cell.Text, font, room, row.body, 0, ui.Start, p.palette.text, ktory.OptionField)
+	label := p.manuscript(cell.Text, font, room, row.body, 0, p.palette.text, ktory.OptionField)
 	row.texts, row.height = []paperText{label}, max(p.s(beatLine), label.height)
 	p.addOptionTransfer(&row, label, block.Line.OptionTransfer)
 	if row.choiceInput && cell.Text == "" {
@@ -510,12 +528,12 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 		p.palette.speaker, ktory.SpeakerField)
 	name.atomic, name.sourceLen = !typing, max(0, speaker.End-speaker.Start)
 	row.texts = append(row.texts, name)
-	label := p.text(body.Text, font, room, row.body, 0, ui.Start, p.palette.text, ktory.BodyField)
+	label := p.manuscript(body.Text, font, room, row.body, 0, p.palette.text, ktory.BodyField)
 	row.height = max(lineHeight, name.height, label.height)
 	if e.Mode == ktory.Performance {
 		if tags, ok := block.Cell(ktory.TagField); ok {
 			if e.Cursor.Block == block.ID && e.Cursor.Field == ktory.TagField || p.search.rawPerformance(block.ID) {
-				label = p.text(body.Text+tags.Text, font, room, row.body, 0, ui.Start, p.palette.text, ktory.BodyField)
+				label = p.textThrough(body.Text+tags.Text, font, room, row.body, 0, ui.Start, p.palette.text, ktory.BodyField, len(body.Text))
 				label.suffix, label.hasSuffix = len(body.Text), true
 				row.raw = true
 			} else if len(block.Line.Tags) > 0 {
@@ -550,7 +568,11 @@ func (p *paper) addChips(row *paperRowLayout, e *ktory.Editor, tags []ktory.Tag,
 		spans = append(spans, ui.Span{Text: "\uFFFC", ObjectWidth: w, ObjectHeight: h - p.s(5), ObjectDescent: p.s(5)})
 		chips = append(chips, paperChip{label: label, ink: p.palette.tags[tag.Category], field: field, offset: max(0, tag.Start-start)})
 	}
-	layout := ui.ShapeRichText(spans, shapeFont, room)
+	var gaps []int
+	if body != nil {
+		gaps = autospaceOffsets(nil, body.value[:body.spacingEnd], 0)
+	}
+	layout := shapeProse(spans, shapeFont, room, ui.Start, gaps)
 	w, h := layout.Size()
 	for i, object := range layout.Objects() {
 		if i < len(chips) {

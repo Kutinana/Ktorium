@@ -185,7 +185,18 @@ func (p *previewPane) contentZoom() float32 {
 }
 
 func newPreviewText(value string, font ui.Font, width, x, y float32) previewText {
-	layout := ui.ShapeText(value, font, width)
+	return positionPreviewText(ui.ShapeText(value, font, width), x, y)
+}
+
+func newPreviewProse(value string, font ui.Font, width, x, y float32) previewText {
+	gaps := autospaceOffsets(nil, value, 0)
+	if len(gaps) == 0 {
+		return newPreviewText(value, font, width, x, y)
+	}
+	return positionPreviewText(shapeProse([]ui.Span{{Text: value}}, font, width, ui.Start, gaps), x, y)
+}
+
+func positionPreviewText(layout *ui.TextLayout, x, y float32) previewText {
 	w, h := layout.Size()
 	return previewText{layout: layout, box: ui.Rect{X: x, Y: y, W: w, H: h}}
 }
@@ -264,7 +275,7 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 				if option.SecondaryLocale != "" {
 					font = italic(styled(scriptFont(option.SecondaryLocale), 13*zoom, 13*1.7*zoom, 400))
 				}
-				label.secondary = newPreviewText(*option.SecondaryText, font, width, 28*zoom, y)
+				label.secondary = newPreviewProse(*option.SecondaryText, font, width, 28*zoom, y)
 				y += label.secondary.box.H
 			}
 		}
@@ -287,7 +298,7 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 		if row.item.SecondaryLocale != "" {
 			secondaryFont = scriptFont(row.item.SecondaryLocale)
 		}
-		row.secondary = newPreviewText(*row.item.SecondaryText, styled(secondaryFont, 14*zoom, 14*1.7*zoom, 400), p.columnWidth, 0, row.height)
+		row.secondary = newPreviewProse(*row.item.SecondaryText, styled(secondaryFont, 14*zoom, 14*1.7*zoom, 400), p.columnWidth, 0, row.height)
 		row.height += row.secondary.box.H
 	}
 }

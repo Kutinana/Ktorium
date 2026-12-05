@@ -24,7 +24,7 @@ func untranslatedColor(dark bool) ui.Color {
 }
 
 func previewTextWithBadge(value string, font ui.Font, width, x, y, zoom float32, untranslated bool) (previewText, previewBadge) {
-	text := newPreviewText(value, font, width, x, y)
+	text := newPreviewProse(value, font, width, x, y)
 	if !untranslated {
 		return text, previewBadge{}
 	}
@@ -41,7 +41,7 @@ func previewTextWithBadge(value string, font ui.Font, width, x, y, zoom float32,
 	line := last(text)
 	if line.X+line.W+gap+badgeWidth > width {
 		// Shape the fallback again with space for the marker at the end.
-		text = newPreviewText(value, font, max(1, width-gap-badgeWidth), x, y)
+		text = newPreviewProse(value, font, max(1, width-gap-badgeWidth), x, y)
 		line = last(text)
 	}
 	bounds := ui.Rect{X: x + line.X + line.W + gap,
