@@ -18,6 +18,8 @@ MyGo 固定为 `github.com/egoist/mygo v0.11.1`，通过 `go.mod` 的 `replace` 
 .\dist\ktory-lab.exe .\samples\lab.ktr
 ```
 
+Windows 图标和版本信息来自 `cmd/ktory-lab` 中随仓库提供的资源文件，换图标时修改源图后在 `cmd/ktory-lab` 运行 `go generate`。
+
 在 macOS 上从项目目录运行。
 
 ```sh
@@ -114,7 +116,7 @@ macOS 用 `Cmd` 代替 `Ctrl`，用 `Option` 代替 `Alt`。输入法组字时�
 ```sh
 go test ./...
 mkdir -p dist
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o dist/ktory-lab.exe ./cmd/ktory-lab
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui" -o dist/ktory-lab.exe ./cmd/ktory-lab
 ```
 
 ## 验证

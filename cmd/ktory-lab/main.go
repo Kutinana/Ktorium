@@ -1,9 +1,10 @@
 package main
 
+//go:generate go run ./winres/gen.go
+
 import (
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -18,12 +19,13 @@ import (
 func main() {
 	options, err := parseLaunchOptions(os.Args[1:])
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "用法：ktory-lab [--theme=light|dark] [--snapshot] [剧本.ktr]")
-		if !errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
+		const usage = "用法：ktory-lab [--theme=light|dark] [--snapshot] [剧本.ktr]"
+		if errors.Is(err, flag.ErrHelp) {
+			showStartupMessage(usage)
+			return
 		}
-		return
+		showStartupMessage(usage + "\n" + err.Error())
+		os.Exit(2)
 	}
 
 	location := ""
@@ -73,7 +75,8 @@ func main() {
 	err = mygo.App.Run()
 	lab.closePreview()
 	if err != nil {
-		log.Fatal(err)
+		reportStartupError(err)
+		os.Exit(1)
 	}
 }
 
