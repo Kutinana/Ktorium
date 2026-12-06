@@ -95,7 +95,7 @@ func TestV6WritingNameFieldPresentationAndCancellation(t *testing.T) {
 	}
 }
 
-func TestV6InsertionPopupAndNavigationMenu(t *testing.T) {
+func TestV6InsertionPopupAndEditMenu(t *testing.T) {
 	const source = ": 出发\n=== Watch ===\n  : 守望"
 	a, tt := openTestLab(t, source, 940)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -127,7 +127,7 @@ func TestV6InsertionPopupAndNavigationMenu(t *testing.T) {
 	tt.Key(ui.Alt, ui.Key2)
 	for i, entry := range a.menu.entries {
 		if entry.label == "调用某一节" {
-			if entry.shortcut != "=>" || a.menu.entries[i-5].label != "插入" {
+			if entry.detail != "=>" || a.menu.entries[i-5].label != "插入" {
 				t.Fatalf("insert menu labels: %+v", a.menu.entries)
 			}
 			tt.ClickAt(a.menu.box.X+70, a.menu.box.Y+menuPadding+a.menu.tops[i]+menuRow/2-float32(a.menu.viewport.Value))
@@ -138,7 +138,7 @@ func TestV6InsertionPopupAndNavigationMenu(t *testing.T) {
 			return
 		}
 	}
-	t.Fatal("navigation menu has no insert group")
+	t.Fatal("Edit menu has no insert group")
 }
 
 func TestV6ScriptPaperWrapSyntaxLineNumbersAndFind(t *testing.T) {
@@ -213,7 +213,7 @@ func TestV6ScriptSwitchPreviewAndIndentShortcuts(t *testing.T) {
 	a, tt := openTestLab(t, source, 1100)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	e := a.doc.Editor
-	tt.Key(ui.Alt, ui.Key3)
+	tt.Key(ui.Alt, ui.Key4)
 	var scriptItem menuItem
 	for _, item := range a.menu.entries {
 		if item.label == "脚本" {
@@ -221,7 +221,7 @@ func TestV6ScriptSwitchPreviewAndIndentShortcuts(t *testing.T) {
 			break
 		}
 	}
-	if scriptItem.shortcut != shortcut("4") || !scriptItem.radio {
+	if scriptItem.shortcut != a.shortcutText("view.script") || !scriptItem.radio {
 		t.Fatal("display menu lacks its fourth view and shortcut")
 	}
 	tt.Key(0, ui.KeyEscape)

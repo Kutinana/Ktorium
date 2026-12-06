@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
 	"ktory-lab/motion"
@@ -14,7 +13,33 @@ import (
 
 const modeSwitcherWidth = 271
 
-var chromeLabels = [4]string{"文件", "导航", "显示", "设置"}
+const (
+	chromeFile = iota
+	chromeEdit
+	chromeNavigation
+	chromeDisplay
+	chromeHelp
+	chromeSettings
+	chromeCount
+)
+
+const chromeMenuCount = chromeHelp + 1
+
+const (
+	helpIcon = autoPlayIcon + 1 + iota
+	settingsIcon
+	backIcon
+)
+
+var chromeLabels = [chromeCount]string{
+	"chromeFile", "chromeEdit", "chromeNavigation", "chromeDisplay", "chromeHelp", "chromeSettings",
+}
+
+var chromeCommandIDs = [chromeCount]string{
+	"app.menuFile", "app.menuEdit", "app.menuNavigation", "app.menuDisplay", "app.menuHelp", "app.settings",
+}
+
+var chromeIcons = [chromeCount]int{chromeFile, chromeEdit, chromeNavigation, chromeDisplay, helpIcon, settingsIcon}
 
 type circleMotion struct {
 	hover, active motion.Spring
@@ -23,9 +48,10 @@ type circleMotion struct {
 
 type editorChrome struct {
 	opacity, dirty                  motion.Spring
-	buttons                         [4]circleMotion
+	buttons                         [chromeCount]circleMotion
 	previewButtons                  [len(stagePreviewButtons)]circleMotion
 	previewOpacity                  motion.Spring
+	windowHeight                    float32
 	nameHoverSince                  time.Time
 	nameVisible                     bool
 	nameHint                        bool
@@ -53,7 +79,7 @@ func (a *lab) chromeOpacity(c *ui.Context, opacity *motion.Spring, near bool) {
 			c.After(2*time.Second - idle)
 		}
 	}
-	reduced := c.Preferences().ReduceMotion
+	reduced := a.reduceMotion(c)
 	if step(opacity, target, a.frameDelta(), period, true, reduced || near || a.menu.open || !a.hideChrome) {
 		c.AnimationFrame()
 	}
@@ -61,7 +87,7 @@ func (a *lab) chromeOpacity(c *ui.Context, opacity *motion.Spring, near bool) {
 
 func (a *lab) updateChrome(c *ui.Context, near bool) {
 	a.chromeOpacity(c, &a.chrome.opacity, near)
-	reduced := c.Preferences().ReduceMotion
+	reduced := a.reduceMotion(c)
 	dirty := 0.
 	if a.doc.Dirty() {
 		dirty = 1
@@ -72,14 +98,14 @@ func (a *lab) updateChrome(c *ui.Context, near bool) {
 }
 
 func (a *lab) chromeButtonRect(index int) ui.Rect {
+	if index >= chromeHelp {
+		return ui.Rect{X: 14, Y: a.chrome.windowHeight - 44 - float32(chromeSettings-index)*40, W: 32, H: 32}
+	}
 	top := float32(12)
 	if runtime.GOOS == "darwin" {
 		top = 52
 	}
 	top += float32(index * 40)
-	if index == 3 {
-		top += 8
-	}
 	return ui.Rect{X: 14, Y: top, W: 32, H: 32}
 }
 
@@ -116,7 +142,7 @@ func (a *lab) circleButton(c *ui.Context, r ui.Rect, label string, icon int, sel
 	if selected {
 		active = 1
 	}
-	dt, reduced := a.frameDelta(), c.Preferences().ReduceMotion
+	dt, reduced := a.frameDelta(), a.reduceMotion(c)
 	if step(&state.hover, hover, dt, period, true, reduced) {
 		c.AnimationFrame()
 	}
@@ -131,15 +157,27 @@ func (a *lab) circleButton(c *ui.Context, r ui.Rect, label string, icon int, sel
 }
 
 func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
-	for index, label := range chromeLabels {
+	a.chrome.windowHeight = height
+	for index, labelKey := range chromeLabels {
+		label := tr(labelKey)
 		r := a.chromeButtonRect(index)
 		state := &a.chrome.buttons[index]
-		b := a.circleButton(c, r, label, index, a.menu.open && a.menu.chrome == index, a.chrome.opacity.Value, state, pal)
+		b := a.circleButton(c, r, label, chromeIcons[index], a.menu.open && a.menu.chrome == index, a.chrome.opacity.Value, state, pal)
 		if b.Clicked() {
-			a.toggleChromeMenu(index)
+			if index == chromeSettings {
+				if a.client.marked == nil && !a.search.marked && a.files.confirm == nil {
+					a.menu.open = false
+					a.toggleSettingsPage()
+				}
+			} else {
+				a.toggleChromeMenu(index)
+			}
 		}
 		if a.chromeHover(c, &state.hoverSince, b.Hovered()) {
-			chromeTooltip(c, r.X+r.W+6, r.Y+2, width, label+"  "+menuChord(index), pal)
+			if chord := a.shortcutText(chromeCommandIDs[index]); chord != "" {
+				label += "  " + chord
+			}
+			chromeTooltip(c, r.X+r.W+6, r.Y+2, width, label, pal)
 		}
 	}
 	if a.chrome.nameHint {
@@ -210,27 +248,45 @@ func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
 		p.StrokePolyline([][2]float32{{x + x0, y + y0}, {x + x1, y + y1}}, 1.5, ink)
 	}
 	switch index {
-	case 0:
+	case chromeFile:
 		var path ui.Path
 		path.MoveTo(x+3, y+1).LineTo(x+9, y+1).LineTo(x+13, y+5).
 			LineTo(x+13, y+15).LineTo(x+3, y+15).Close()
 		p.StrokePath(&path, 1.5, ink)
 		line(9, 1, 9, 5)
 		line(9, 5, 13, 5)
-	case 1:
+	case chromeEdit:
+		var path ui.Path
+		path.MoveTo(x+2, y+10.5).LineTo(x+11.5, y+1).LineTo(x+15, y+4.5).
+			LineTo(x+5.5, y+14).LineTo(x+1, y+15).Close()
+		p.StrokePath(&path, 1.5, ink)
+		line(9.5, 3, 13, 6.5)
+	case chromeNavigation:
 		line(1, 3, 15, 3)
 		line(1, 8, 15, 8)
 		line(1, 13, 15, 13)
-	case 2:
+	case chromeDisplay:
 		p.Stroke(ui.Rect{X: x + 1, Y: y + 2, W: 14, H: 12}, ink, 2, 1.5)
 		line(8, 2, 8, 14)
-	case 3:
+	case settingsIcon:
 		for i, knob := range []float32{5, 11, 6} {
 			at := float32(3 + 5*i)
 			line(1, at, knob-2, at)
 			line(knob+2, at, 15, at)
 			p.Stroke(ui.Rect{X: x + knob - 2, Y: y + at - 2, W: 4, H: 4}, ink, 2, 1.5)
 		}
+	case helpIcon:
+		p.Stroke(ui.Rect{X: x + 1, Y: y + 1, W: 14, H: 14}, ink, 7, 1.5)
+		var path ui.Path
+		path.MoveTo(x+5.8, y+6).CubeTo(x+5.8, y+3.4, x+10.7, y+3.8, x+10.3, y+6).
+			CubeTo(x+10.3, y+7.5, x+8, y+7.4, x+8, y+9.4)
+		p.StrokePath(&path, 1.5, ink)
+		p.Fill(ui.Rect{X: x + 7.2, Y: y + 10.9, W: 1.6, H: 1.6}, ink, .8)
+	case backIcon:
+		line(2, 8, 14, 8)
+		var path ui.Path
+		path.MoveTo(x+7, y+3).LineTo(x+2, y+8).LineTo(x+7, y+13)
+		p.StrokePath(&path, 1.5, ink)
 	case folderIcon:
 		var path ui.Path
 		path.MoveTo(x+1, y+4).LineTo(x+6, y+4).LineTo(x+8, y+6).LineTo(x+15, y+6).LineTo(x+15, y+13).LineTo(x+1, y+13).Close()
@@ -268,110 +324,211 @@ func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
 	}
 }
 
-func menuChord(index int) string {
-	name := "Alt"
-	if runtime.GOOS == "darwin" {
-		name = "Option"
-	}
-	return fmt.Sprintf("%s+%d", name, index+1)
-}
-
-func shortcut(key string) string {
-	mod := "Ctrl"
-	if runtime.GOOS == "darwin" {
-		mod = "Cmd"
-	}
-	return mod + "+" + key
-}
-
 func (a *lab) chromeMenu(index int) []menuItem {
+	return a.chromeMenuItems(index, false)
+}
+
+func (a *lab) chromeMenuItems(index int, includeUnavailable bool) []menuItem {
 	switch index {
-	case 0:
-		return a.fileMenu()
-	case 1:
+	case chromeFile:
+		return a.fileMenuItems(includeUnavailable)
+	case chromeEdit:
+		return a.editMenu(includeUnavailable)
+	case chromeNavigation:
 		return a.navigationMenu()
-	case 2:
+	case chromeDisplay:
 		return a.displayMenu()
-	default:
-		var items []menuItem
-		items = append(items, menuItem{heading: true, label: "外观"})
-		for _, option := range []struct {
-			label string
-			theme mygo.ThemeSource
-		}{{"跟随系统", mygo.ThemeSystem}, {"浅色", mygo.ThemeLight}, {"深色", mygo.ThemeDark}} {
-			items = append(items, menuItem{label: option.label, checked: a.appearance == option.theme,
-				keepOpen: true, radio: true, action: func() { a.setAppearance(option.theme) }})
-		}
-		return append(items, menuItem{separator: true}, menuItem{label: "打字时隐藏按钮和文件名",
-			checked: a.hideChrome, keepOpen: true, action: func() { a.hideChrome = !a.hideChrome }})
+	case chromeHelp:
+		return a.helpMenu()
 	}
+	return nil
+}
+
+type categorizedMenuItem struct {
+	category string
+	menuItem
+}
+
+func (a *lab) commandMenuEntries() []categorizedMenuItem {
+	var entries []categorizedMenuItem
+	for index := range chromeMenuCount {
+		category := tr(chromeLabels[index])
+		for _, item := range a.chromeMenuItems(index, true) {
+			if !item.heading && !item.separator {
+				entries = append(entries, categorizedMenuItem{category, item})
+			}
+		}
+	}
+	return entries
+}
+
+func (a *lab) chromeCommand(id string) (menuItem, bool) {
+	for _, entry := range a.commandMenuEntries() {
+		if entry.id == id {
+			return entry.menuItem, true
+		}
+	}
+	return menuItem{}, false
+}
+
+func (a *lab) menuCommand(id string, action func()) menuItem {
+	command, _ := shortcutByID(id)
+	return menuItem{id: id, label: command.Name(), shortcut: a.shortcutText(id), action: a.trackPaletteAction(id, action)}
+}
+
+func (a *lab) trackPaletteAction(id string, action func()) func() {
+	return func() {
+		a.rememberPaletteCommand(id)
+		action()
+	}
+}
+
+func menuCommandKeywords(id string) string {
+	command, ok := shortcutByID(id)
+	if !ok {
+		return ""
+	}
+	return command.Keywords + " " + tr(command.NameKey+"Keywords")
 }
 
 func (a *lab) fileMenu() []menuItem {
+	return a.fileMenuItems(false)
+}
+
+func (a *lab) fileMenuItems(includeUnavailable bool) []menuItem {
 	items := []menuItem{
-		{label: "新建", shortcut: shortcut("N"), action: a.requestNew},
-		{label: "打开…", shortcut: shortcut("O"), action: a.requestOpen},
-		{label: "保存", shortcut: shortcut("S"), action: a.saveFile},
-		{label: "另存为…", shortcut: shortcut("Shift+S"), action: a.saveAs},
+		a.menuCommand("file.new", a.requestNew),
+		a.menuCommand("file.open", a.requestOpen),
+		a.menuCommand("file.save", a.saveFile),
+		a.menuCommand("file.saveAs", a.saveAs),
 		{separator: true},
-		{label: "导出译文表…", action: a.exportTranslationTable},
-		{label: "导入译文表…", action: a.importTranslationTable},
+		a.menuCommand("file.exportTranslations", a.exportTranslationTable),
+		a.menuCommand("file.importTranslations", a.importTranslationTable),
 	}
 	if len(a.files.state.Recent) > 0 {
-		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "最近打开"})
+		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: messages().MenuRecent()})
 		for _, entry := range a.files.state.Recent[:min(6, len(a.files.state.Recent))] {
-			items = append(items, menuItem{label: filepath.Base(entry.Path), detail: filepath.Base(filepath.Dir(entry.Path)),
-				dot: a.doc.Path == entry.Path, action: func() { a.requestRecent(entry.Path) }})
+			id := "recent." + entry.Path
+			items = append(items, menuItem{id: id, label: filepath.Base(entry.Path), detail: filepath.Base(filepath.Dir(entry.Path)),
+				dot: a.doc.Path == entry.Path, action: a.trackPaletteAction(id, func() { a.requestRecent(entry.Path) })})
 		}
-		items = append(items, menuItem{label: "清空列表", action: a.clearRecent})
 	}
-	return append(items, menuItem{separator: true}, menuItem{label: "在文件夹中显示",
-		disabled: a.doc.Path == "", action: a.revealFile})
+	if includeUnavailable || len(a.files.state.Recent) > 0 {
+		clear := a.menuCommand("file.clearRecent", a.clearRecent)
+		clear.disabled = len(a.files.state.Recent) == 0
+		items = append(items, clear)
+	}
+	reveal := a.menuCommand("file.reveal", a.revealFile)
+	reveal.disabled = a.doc.Path == ""
+	return append(items, menuItem{separator: true}, reveal)
+}
+
+func (a *lab) editMenu(includeUnavailable bool) []menuItem {
+	e := a.doc.Editor
+	edit := func(id, command string, disabled bool) menuItem {
+		item := a.menuCommand(id, func() {
+			a.command(command, a.now)
+			a.paperRef.Focus()
+		})
+		item.disabled = disabled
+		return item
+	}
+	items := []menuItem{
+		edit("edit.undo", "undo", !e.CanUndo()),
+		edit("edit.redo", "redo", !e.CanRedo()),
+		{separator: true},
+		edit("edit.cut", "cut", e.Anchor == e.Cursor),
+		edit("edit.copy", "copy", e.Anchor == e.Cursor),
+		edit("edit.paste", "paste", false),
+		edit("edit.selectAll", "selectAll", false),
+		{separator: true},
+		a.menuCommand("edit.find", a.openSearch),
+	}
+	available, loop, repeat := e.ChoiceToggles()
+	if available || includeUnavailable {
+		loopItem := a.menuCommand("edit.choiceLoop", func() { a.toggleChoice(true) })
+		loopItem.checked, loopItem.keepOpen, loopItem.disabled = loop, true, !available
+		repeatItem := a.menuCommand("edit.repeatOption", func() { a.toggleChoice(false) })
+		repeatItem.checked, repeatItem.keepOpen, repeatItem.disabled = repeat, true, !available
+		deleteOption := a.menuCommand("edit.deleteOption", func() { a.deleteChoice(false) })
+		deleteGroup := a.menuCommand("edit.deleteChoice", func() { a.deleteChoice(true) })
+		deleteOption.disabled, deleteGroup.disabled = !available, !available
+		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: messages().MenuChoices()},
+			loopItem, repeatItem, deleteOption, deleteGroup)
+	}
+	if e.Mode == ktory.Writing || includeUnavailable {
+		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: messages().MenuInsert()})
+		items = append(items, a.insertionMenu(includeUnavailable)...)
+	}
+	return items
+}
+
+func (a *lab) insertionMenu(includeUnavailable bool) []menuItem {
+	e := a.doc.Editor
+	var hints [ktory.FlowBreak + 1]string
+	var available [len(hints)]bool
+	for _, candidate := range e.InsertionCandidates() {
+		hints[candidate.Kind], available[candidate.Kind] = candidate.Hint, true
+	}
+	var items []menuItem
+	for _, entry := range []struct {
+		kind ktory.FlowKind
+		id   string
+	}{
+		{ktory.FlowChoiceOption, "edit.insertOption"},
+		{ktory.FlowRepeatOption, "edit.insertRepeatOption"},
+		{ktory.FlowChoice, "edit.insertChoice"},
+		{ktory.FlowLoopChoice, "edit.insertLoopChoice"},
+		{ktory.FlowSection, "edit.insertSection"},
+		{ktory.FlowBreak, "edit.insertBreak"},
+		{ktory.FlowJump, "edit.insertJump"},
+		{ktory.FlowCall, "edit.insertCall"},
+	} {
+		if !includeUnavailable && !available[entry.kind] {
+			continue
+		}
+		item := a.menuCommand(entry.id, func() {
+			e.BeginFlow(entry.kind)
+			a.paperRef.Focus()
+			a.paper.verticalSet = false
+			a.paper.userAction(a.now, true)
+		})
+		item.detail, item.disabled = hints[entry.kind], !available[entry.kind]
+		items = append(items, item)
+	}
+	return items
 }
 
 func (a *lab) navigationMenu() []menuItem {
 	e := a.doc.Editor
+	jump := a.menuCommand("nav.preview", func() { a.jumpToPreview(a.now) })
+	jump.disabled = a.previewPosition().Block == 0
 	items := []menuItem{
-		{label: "查找", shortcut: shortcut("F"), action: a.openSearch},
-		{label: "跳到试读位置", shortcut: shortcut("J"), disabled: a.previewPosition().Block == 0,
-			action: func() { a.jumpToPreview(a.now) }},
+		jump,
+		{separator: true},
+		{heading: true, label: messages().MenuOutline()},
+		a.menuCommand("nav.start", func() { a.goToSourceLine(outlineDestination(e.Script.Lines, -1)) }),
 	}
-	if e.Mode == ktory.Writing {
-		if available, loop, repeat := e.ChoiceToggles(); available {
-			items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "选项组"},
-				menuItem{label: "循环出现", shortcut: shortcut("Shift+L"), checked: loop, keepOpen: true,
-					action: func() { a.toggleChoice(true) }},
-				menuItem{label: "这个选项可重复", shortcut: shortcut("Shift+R"), checked: repeat, keepOpen: true,
-					action: func() { a.toggleChoice(false) }},
-				menuItem{label: "删除这个选项", action: func() { a.deleteChoice(false) }},
-				menuItem{label: "删除整个选项组", action: func() { a.deleteChoice(true) }})
-		}
-		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "插入"})
-		for _, candidate := range e.InsertionCandidates() {
-			items = append(items, menuItem{label: candidate.Label, shortcut: candidate.Hint, action: func() {
-				e.BeginFlow(candidate.Kind)
-				a.paperRef.Focus()
-				a.paper.verticalSet = false
-				a.paper.userAction(a.now, true)
-			}})
-		}
-	}
-	if e.Mode == ktory.Performance || e.Mode == ktory.ScriptMode {
-		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "编辑"},
-			menuItem{label: "缩进", shortcut: shortcut("]"), action: func() { a.indent(ktory.Indent) }},
-			menuItem{label: "退缩进", shortcut: shortcut("["), action: func() { a.indent(ktory.Outdent) }})
-	}
-	items = append(items, menuItem{separator: true}, menuItem{heading: true, label: "大纲"},
-		menuItem{label: "开头", action: func() { a.goToSourceLine(outlineDestination(e.Script.Lines, -1)) }})
 	current, _ := e.CursorBlock()
 	for i, line := range e.Script.Lines {
 		if line.Kind == ktory.Section {
-			items = append(items, menuItem{label: lineSlice(e, line.BodyStart, line.BodyEnd),
+			label := lineSlice(e, line.BodyStart, line.BodyEnd)
+			id := fmt.Sprintf("outline.%s:%d", a.doc.Path, e.SourceLineID(i))
+			items = append(items, menuItem{id: id, label: label, outlineSection: true,
 				checked: current.Line.SectionStart == i && current.ID != 0,
-				action:  func() { a.goToSourceLine(outlineDestination(e.Script.Lines, i)) }})
+				action:  a.trackPaletteAction(id, func() { a.goToSourceLine(outlineDestination(e.Script.Lines, i)) })})
 		}
 	}
 	return items
+}
+
+func (a *lab) helpMenu() []menuItem {
+	return []menuItem{
+		a.menuCommand("app.commandPalette", a.openCommandPalette),
+		a.menuCommand("app.shortcutReference", a.openShortcutReference),
+		{separator: true},
+		a.menuCommand("app.about", func() { a.openSettingsPage("about", "") }),
+	}
 }
 
 func (a *lab) deleteChoice(wholeGroup bool) {
@@ -412,25 +569,41 @@ func (a *lab) goToSourceLine(line int) {
 
 func (a *lab) displayMenu() []menuItem {
 	var items []menuItem
-	for i, option := range []struct {
-		label string
-		mode  ktory.Mode
-	}{{"写作", ktory.Writing}, {"演出", ktory.Performance}, {"翻译", ktory.TranslationMode}, {"脚本", ktory.ScriptMode}} {
-		items = append(items, menuItem{label: option.label, shortcut: shortcut(fmt.Sprint(i + 1)),
-			checked: a.doc.Editor.Mode == option.mode, keepOpen: true, radio: true, action: func() { a.setMode(option.mode) }})
+	toggle := func(id string, checked bool, action func()) menuItem {
+		item := a.menuCommand(id, action)
+		item.checked, item.keepOpen = checked, true
+		return item
+	}
+	radio := func(id string, checked bool, action func()) menuItem {
+		item := toggle(id, checked, action)
+		item.radio = true
+		return item
+	}
+	for _, option := range []struct {
+		id   string
+		mode ktory.Mode
+	}{{"view.writing", ktory.Writing}, {"view.performance", ktory.Performance},
+		{"view.translation", ktory.TranslationMode}, {"view.script", ktory.ScriptMode}} {
+		items = append(items, radio(option.id, a.doc.Editor.Mode == option.mode, func() { a.setMode(option.mode) }))
+	}
+	zoom := func(id string, percent int) menuItem {
+		item := a.menuCommand(id, func() { a.setZoom(percent) })
+		item.disabled = percent < 80 || percent > 150 || percent == a.zoomPercent
+		return item
 	}
 	return append(items,
 		menuItem{separator: true},
-		menuItem{label: "试读区", shortcut: shortcut("\\"), checked: !a.previewClosed, keepOpen: true, action: a.togglePreview},
-		menuItem{label: "试读区：文字", checked: !a.stageMode, keepOpen: true, radio: true, action: func() { a.setStageMode(false) }},
-		menuItem{label: "试读区：舞台", shortcut: shortcut("Shift+\\"), checked: a.stageMode, keepOpen: true, radio: true, action: func() { a.setStageMode(true) }},
+		toggle("view.preview", !a.previewClosed, a.togglePreview),
+		radio("view.previewText", !a.stageMode, func() { a.setStageMode(false) }),
+		radio("view.previewStage", a.stageMode, func() { a.setStageMode(true) }),
 		menuItem{separator: true},
-		menuItem{label: "打字机滚动", shortcut: shortcut("T"), checked: a.typewriter, keepOpen: true, action: a.toggleTypewriter},
-		menuItem{label: "专注模式", shortcut: shortcut("Shift+F"), checked: a.focus, keepOpen: true, action: func() { a.focus = !a.focus }},
-		menuItem{separator: true}, menuItem{heading: true, label: fmt.Sprintf("文字大小 · %d%%", a.zoomPercent)},
-		menuItem{label: "放大", shortcut: shortcut("="), disabled: a.zoomPercent == 150, action: func() { a.setZoom(a.zoomPercent + 10) }},
-		menuItem{label: "缩小", shortcut: shortcut("-"), disabled: a.zoomPercent == 80, action: func() { a.setZoom(a.zoomPercent - 10) }},
-		menuItem{label: "默认大小", shortcut: shortcut("0"), disabled: a.zoomPercent == 100, action: func() { a.setZoom(100) }},
+		toggle("view.typewriter", a.typewriter, a.toggleTypewriter),
+		toggle("view.focus", a.focus, a.toggleFocus),
+		menuItem{separator: true},
+		menuItem{heading: true, label: messages().MenuZoom(fmt.Sprintf("%d%%", a.zoomPercent))},
+		zoom("view.zoomIn", a.zoomPercent+10),
+		zoom("view.zoomOut", a.zoomPercent-10),
+		zoom("view.zoomReset", 100),
 	)
 }
 
@@ -440,8 +613,17 @@ func (a *lab) toggleTypewriter() {
 	a.typewriter = !a.typewriter
 	a.paper.manual = time.Time{}
 	a.paper.userAction(a.now, false)
+	a.persistFileState()
+}
+
+func (a *lab) toggleFocus() {
+	a.focus = !a.focus
+	a.persistFileState()
 }
 
 func (a *lab) setZoom(percent int) {
-	a.zoomPercent = min(150, max(80, percent))
+	if percent = min(150, max(80, percent)); percent != a.zoomPercent {
+		a.zoomPercent = percent
+		a.persistFileState()
+	}
 }

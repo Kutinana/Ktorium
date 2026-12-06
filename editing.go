@@ -65,6 +65,9 @@ type Editor struct {
 	performanceRaw int // Line ID of an unfinished raw draft.
 
 	pairConfirmation         deletionConfirmation
+	pairingDisabled          bool
+	suggestionsDisabled      bool
+	phoneticsDisabled        bool
 	pairComposing            bool
 	pairJumps, pairDeletions uint64
 	blockDeletion            blockDeletionConfirmation
@@ -485,6 +488,29 @@ func (e *Editor) restore(state editorState) {
 	e.Cursor, e.Anchor = e.normalize(e.Cursor), e.normalize(e.Anchor)
 }
 
+// CanUndo reports whether Undo can restore an edit in the current mode.
+func (e *Editor) CanUndo() bool {
+	return e.activeChoiceUndo(e.past) || e.hasUncommittedChoiceText() ||
+		len(e.past) > 0 && e.past[len(e.past)-1].mode.undoScope() == e.Mode.undoScope()
+}
+
+// CanRedo reports whether Redo can restore an edit in the current mode.
+func (e *Editor) CanRedo() bool {
+	if e.activeChoiceUndo(e.future) {
+		return true
+	}
+	if len(e.future) == 0 {
+		return false
+	}
+	state := e.future[len(e.future)-1]
+	return state.mode.undoScope() == e.Mode.undoScope() &&
+		(state.blockDeletion != nil || !e.hasUncommittedChoiceText())
+}
+
+func (e *Editor) hasUncommittedChoiceText() bool {
+	return e.choiceInput() && strings.TrimSpace(e.flow.text) != ""
+}
+
 func (e *Editor) Undo() bool {
 	e.CancelDeletionConfirmation()
 	if e.activeChoiceUndo(e.past) {
@@ -573,14 +599,28 @@ func (e *Editor) closeCandidates() {
 
 func (e *Editor) candidates(prefix string, all bool) {
 	e.closeCandidates()
+	if e.suggestionsDisabled {
+		return
+	}
 	if all {
 		e.Candidates = slices.Clone(e.Script.Speakers)
 	} else {
-		e.Candidates = matchingSpeakers(e.Script.Speakers, prefix)
+		e.Candidates = matchingSpeakersWithReadings(e.Script.Speakers, prefix, !e.phoneticsDisabled)
 	}
 	if len(e.Candidates) > 0 {
 		e.Candidate = 0
 	}
+}
+
+// SetSpeakerSuggestions controls the candidate list and phonetic matching
+// without changing how a colon writes a valid speaker ID.
+func (e *Editor) SetSpeakerSuggestions(enabled, phonetic bool) {
+	disableSuggestions, disablePhonetics := !enabled, !phonetic
+	if e.suggestionsDisabled == disableSuggestions && e.phoneticsDisabled == disablePhonetics {
+		return
+	}
+	e.suggestionsDisabled, e.phoneticsDisabled = disableSuggestions, disablePhonetics
+	e.closeCandidates()
 }
 
 func (e *Editor) SetComposing(text string) {
@@ -627,7 +667,7 @@ func (e *Editor) exactSpeaker(input string, phonetic bool) string {
 			}
 		}
 	}
-	if phonetic && input != "" {
+	if phonetic && !e.phoneticsDisabled && input != "" {
 		reading := strings.ToLower(input)
 		var alternate string
 		for _, speaker := range e.Script.Speakers {

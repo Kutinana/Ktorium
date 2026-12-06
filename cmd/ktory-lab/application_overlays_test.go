@@ -1,0 +1,221 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
+)
+
+func TestCommandPaletteMatchesAndRanks(t *testing.T) {
+	commands := []paletteCommand{
+		{id: "keyword", name: "另存为", keywords: "THEME ZT"},
+		{id: "interior", name: "使用主题设置"},
+		{id: "unused", name: "主题预览"},
+		{id: "recent", name: "主题设置"},
+		{id: "pinyin", name: "字体"},
+	}
+	ids := func(results []paletteResult) []string {
+		var ids []string
+		for _, result := range results {
+			ids = append(ids, result.command.id)
+		}
+		return ids
+	}
+	if got := ids(paletteResults(commands, "主题", []string{"recent"})); !slices.Equal(got, []string{"recent", "unused", "interior"}) {
+		t.Fatalf("Chinese ranking = %v", got)
+	}
+	if got := ids(paletteResults(commands, "ZT", []string{"keyword"})); !slices.Equal(got, []string{"unused", "recent", "pinyin", "keyword"}) {
+		t.Fatalf("phonetic ranking = %v", got)
+	}
+	if got := ids(paletteResults(commands, "Theme", nil)); !slices.Equal(got, []string{"keyword"}) {
+		t.Fatalf("English keyword results = %v", got)
+	}
+	results := paletteResults(commands, " ", []string{"recent", "unused", "keyword", "interior", "pinyin", "missing"})
+	if len(results) != 10 || !results[0].recent || results[0].top != paletteRecentHeight || results[5].recent || results[5].command.id != "keyword" {
+		t.Fatalf("empty-query ordering = %+v", results)
+	}
+}
+
+func TestCommandPaletteKeyboardFocusAndActions(t *testing.T) {
+	a, tt := openTestLab(t, ": 海上\n=== Section ===\n  : 风声", 1120)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	place(t, a, tt, 0, ktory.BodyField, len("海"))
+	original := a.doc.Editor.Cursor
+	for _, mods := range []ui.Modifiers{ui.Ctrl, ui.Ctrl | ui.Shift} {
+		tt.Key(mods, ui.KeyP)
+		if !a.commandPalette.open || !tt.Focused(tr("paletteTitle")) {
+			t.Fatalf("palette did not focus its input for modifiers %v", mods)
+		}
+		tt.Key(0, ui.KeyEscape)
+		if a.commandPalette.open || a.doc.Editor.Cursor != original || !tt.Focused("剧本") {
+			t.Fatal("Escape should return focus and leave the manuscript cursor in place")
+		}
+	}
+	tt.Key(ui.Ctrl, ui.KeyP)
+	tt.Type("专注模式")
+	tt.Key(0, ui.KeyEnter)
+	if !a.focus || a.commandPalette.open || len(a.commandPalette.recent) == 0 || a.commandPalette.recent[0] != "view.focus" {
+		t.Fatalf("palette did not execute and remember focus mode: %v", a.commandPalette.recent)
+	}
+	tt.Key(ui.Ctrl, ui.KeyP)
+	if len(a.commandPalette.results) == 0 || !a.commandPalette.results[0].recent || a.commandPalette.results[0].command.id != "view.focus" {
+		t.Fatal("last command did not appear first in recent results")
+	}
+	tt.Type("Section")
+	tt.Key(0, ui.KeyEnter)
+	block, _ := a.doc.Editor.CursorBlock()
+	if a.commandPalette.open || block.LineIndex != 2 {
+		t.Fatalf("outline command did not reach section: %+v", block)
+	}
+	tt.Key(ui.Ctrl, ui.KeyP)
+	tt.Type("theme")
+	tt.Key(0, ui.KeyEnter)
+	if !a.settingsPage.open || a.settingsPage.category != "appearance" || a.settingsPage.highlighted != "Theme" {
+		t.Fatalf("setting command did not reach target row: category=%q, highlight=%q", a.settingsPage.category, a.settingsPage.highlighted)
+	}
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyP)
+	if !a.commandPalette.open {
+		t.Fatal("palette should open while settings is open")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if !a.settingsPage.open || !tt.Focused(tr("settingsSearch")) {
+		t.Fatal("palette should restore the settings search field")
+	}
+}
+
+func TestShortcutReferenceLiveBindingsAndFocus(t *testing.T) {
+	a, tt := openTestLab(t, ": 正文", 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.setShortcut("file.save", 0, shortcutChord{ui.Alt, ui.KeyS})
+	tt.Key(ui.Ctrl, ui.KeySlash)
+	if !a.shortcutReference.open || !tt.Focused(tr("shortcutSearch")) {
+		t.Fatal("shortcut reference failed to open and focus search")
+	}
+	tt.Type("ALT+S")
+	entries := a.shortcutReferenceEntries(a.shortcutReference.query)
+	if !slices.ContainsFunc(entries, func(entry shortcutReferenceEntry) bool {
+		return entry.name == tr("commandFileSave") && len(entry.bindings) == 1 && strings.HasSuffix(strings.Join(entry.bindings[0], "+"), "+S")
+	}) {
+		t.Fatalf("shortcut reference did not show the current save binding: %+v", entries)
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.shortcutReference.open || !tt.Focused("剧本") {
+		t.Fatal("shortcut reference did not restore manuscript focus")
+	}
+	tt.Key(ui.Ctrl, ui.KeySlash)
+	tt.ClickAt(16, 300)
+	if a.shortcutReference.open {
+		t.Fatal("clicking outside did not close the shortcut reference")
+	}
+}
+
+func TestCommandPaletteRecordsOtherEntrancesAndRespectsComposition(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.KeyT)
+	tt.Key(ui.Ctrl, ui.KeyP)
+	p := &a.commandPalette
+	if !p.open || len(p.results) == 0 || p.results[0].command.id != "view.typewriter" || !p.results[0].recent {
+		t.Fatal("command issued through its shortcut should appear in recent results")
+	}
+	tt.Compose("bao", 3)
+	tt.Key(0, ui.KeyEnter)
+	if !p.open {
+		t.Fatal("Enter ran a command while composing")
+	}
+	tt.Compose("", 0)
+	tt.Key(0, ui.KeyEscape)
+	if p.open {
+		t.Fatal("Escape should close after composition ends")
+	}
+	tt.Key(ui.Ctrl, ui.KeySlash)
+	tt.Key(ui.Ctrl, ui.KeyP)
+	tt.Key(0, ui.KeyEscape)
+	if !a.shortcutReference.open || !tt.Focused(tr("shortcutSearch")) {
+		t.Fatal("palette should return to the shortcut reference's search when opened over it")
+	}
+}
+
+func TestCommandPaletteFiltersDuringPinyinComposition(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.KeyP)
+	p := &a.commandPalette
+	requireTheme := func() {
+		t.Helper()
+		if len(p.results) == 0 || p.results[0].command.id != "settings.item.Theme" {
+			t.Fatalf("expected appearance theme first for %q, got %+v", p.resultQuery, p.results)
+		}
+	}
+	tt.Compose("z t", 3)
+	if !slices.ContainsFunc(p.results, func(result paletteResult) bool {
+		return result.command.id == "settings.item.Theme"
+	}) {
+		t.Fatalf("theme missing from initials search %q", p.resultQuery)
+	}
+	tt.Compose("zhu'ti", 6)
+	requireTheme()
+	if p.query != "" {
+		t.Fatalf("composition became committed text: %q", p.query)
+	}
+	tt.Type("主题")
+	requireTheme()
+	if p.query != "主题" || p.resultQuery != p.query || a.overlayComposing() {
+		t.Fatalf("committed query %q, effective query %q, preedit %q", p.query, p.resultQuery, p.preedit)
+	}
+}
+
+func TestSettingsAndShortcutSearchesFilterDuringComposition(t *testing.T) {
+	for _, test := range []struct {
+		name, preedit, commit, excluded string
+		open                            func(*testing.T, *lab, *ui.Tester)
+		query                           func(*lab) string
+	}{
+		{"settings", "zhu' ti", tr("settingsTheme"), tr("settingsStartup"),
+			func(t *testing.T, a *lab, tt *ui.Tester) {
+				a.openSettingsPage("general", "")
+				tt.Frame()
+			}, func(a *lab) string { return a.settingsPage.query }},
+		{"shortcut reference", "bao' cun", tr("commandFileSave"), tr("commandFileNew"),
+			func(t *testing.T, a *lab, tt *ui.Tester) { tt.Key(ui.Ctrl, ui.KeySlash) },
+			func(a *lab) string { return a.shortcutReference.query }},
+		{"shortcut settings", "bao' cun", tr("commandFileSave"), tr("commandFileNew"),
+			func(t *testing.T, a *lab, tt *ui.Tester) {
+				a.openSettingsPage("shortcuts", "")
+				tt.Frame()
+				if err := tt.Click(tr("settingsSearchShortcuts")); err != nil {
+					t.Fatal(err)
+				}
+			}, func(a *lab) string { return a.settingsPage.shortcutQuery }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			a, tt := openTestLab(t, ": text", 1120)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			test.open(t, a, tt)
+			requireFiltered := func() {
+				t.Helper()
+				if !tt.HasText(test.commit) || tt.HasText(test.excluded) {
+					t.Fatalf("expected %q and filtered out %q, got %v", test.commit, test.excluded, tt.Texts())
+				}
+			}
+			tt.Compose(test.preedit, len(test.preedit))
+			requireFiltered()
+			if test.query(a) != "" || !a.overlayComposing() {
+				t.Fatalf("unexpected committed query %q during composition", test.query(a))
+			}
+			tt.Compose("", 0)
+			if !tt.HasText(test.excluded) || a.overlayComposing() {
+				t.Fatal("cancelling composition did not restore the unfiltered list")
+			}
+			tt.Compose(test.preedit, len(test.preedit))
+			tt.Type(test.commit)
+			requireFiltered()
+			if test.query(a) != test.commit || a.overlayComposing() {
+				t.Fatalf("unexpected committed query %q after composition", test.query(a))
+			}
+		})
+	}
+}

@@ -3,6 +3,9 @@ package main
 import (
 	"fmt"
 	"image/color"
+	"runtime"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,38 +20,45 @@ func TestChromeMenuKeysClicksAndFocusRestoration(t *testing.T) {
 	place(t, a, tt, 0, ktory.BodyField, 2)
 	cursor := a.doc.Editor.Cursor
 
-	tt.Key(ui.Alt, ui.Key3)
-	if !a.menu.open || a.menu.chrome != 2 {
-		t.Fatalf("Alt+3 opened menu %d, open = %t", a.menu.chrome, a.menu.open)
+	for index, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4} {
+		tt.Key(ui.Alt, key)
+		if !a.menu.open || a.menu.chrome != index {
+			t.Fatalf("Alt+%d opened menu %d, open = %t", index+1, a.menu.chrome, a.menu.open)
+		}
 	}
 	tt.Key(0, ui.KeyRight)
-	if a.menu.chrome != 3 {
-		t.Fatalf("Right opened menu %d, want settings", a.menu.chrome)
+	if a.menu.chrome != chromeHelp {
+		t.Fatalf("Right opened menu %d, want help", a.menu.chrome)
+	}
+	anchor := a.chromeButtonRect(chromeHelp)
+	if box := a.menu.box; box.X != anchor.X+anchor.W+8 || box.Y+box.H != anchor.Y+anchor.H {
+		t.Fatalf("help menu %+v is not right-aligned with the bottom of its button %+v", box, anchor)
+	}
+	tt.Key(0, ui.KeyRight)
+	if a.menu.chrome != chromeFile {
+		t.Fatalf("Right opened menu %d, want file", a.menu.chrome)
+	}
+	tt.Key(0, ui.KeyLeft)
+	if a.menu.chrome != chromeHelp {
+		t.Fatalf("Left opened menu %d, want help", a.menu.chrome)
 	}
 	requireFill := func(want color.RGBA) {
 		t.Helper()
 		box := a.menu.box
 		got := tt.Image().RGBAAt(int(box.X+box.W/2), int(box.Y+3))
 		if got != want {
-			t.Fatalf("settings menu fill = %v, want %v", got, want)
+			t.Fatalf("help menu fill = %v, want %v", got, want)
 		}
 	}
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeySpace)
-	if a.appearance != mygo.ThemeLight || !a.menu.open {
-		t.Fatalf("selecting light appearance closed the settings menu or didn't change the theme: %v", a.appearance)
-	}
+	a.setAppearance(mygo.ThemeLight)
+	tt.Frame()
 	requireFill(color.RGBA{R: 0xff, G: 0xfc, B: 0xf6, A: 0xff})
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyEnter)
-	if a.appearance != mygo.ThemeDark || !a.menu.open {
-		t.Fatalf("selecting dark appearance closed the settings menu or didn't change the theme: %v", a.appearance)
-	}
+	a.setAppearance(mygo.ThemeDark)
+	tt.Frame()
 	requireFill(color.RGBA{R: 0x2c, G: 0x29, B: 0x25, A: 0xff})
 	tt.Key(0, ui.KeyEscape)
 	if a.menu.open || a.doc.Editor.Cursor != cursor {
-		t.Fatal("Escape should close settings without changing the manuscript caret")
+		t.Fatal("Escape should close help without changing the manuscript caret")
 	}
 	tt.Type("!")
 	requireSource(t, a, ": al!pha\n: omega")
@@ -57,6 +67,22 @@ func TestChromeMenuKeysClicksAndFocusRestoration(t *testing.T) {
 		r := a.chromeButtonRect(index)
 		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	}
+	clickChrome(chromeHelp)
+	if !a.menu.open || a.menu.chrome != chromeHelp {
+		t.Fatal("clicking Help did not open its menu")
+	}
+	if err := tt.Click("关于 Ktory"); err != nil {
+		t.Fatal(err)
+	}
+	if a.menu.open || !a.settingsPage.open || a.settingsPage.category != "about" {
+		t.Fatal("About did not open its category in the settings page")
+	}
+	tt.Key(0, ui.KeyEscape)
+	clickChrome(chromeSettings)
+	if a.menu.open || !a.settingsPage.open {
+		t.Fatal("Settings did not open the page directly")
+	}
+	tt.Key(0, ui.KeyEscape)
 	clickChrome(0)
 	clickChrome(1)
 	if !a.menu.open || a.menu.chrome != 1 {
@@ -71,6 +97,106 @@ func TestChromeMenuKeysClicksAndFocusRestoration(t *testing.T) {
 	tt.ClickAt(700, 300)
 	if a.menu.open || a.doc.Editor.Cursor != before {
 		t.Fatal("clicking outside should close the menu and preserve the manuscript caret")
+	}
+}
+
+func TestChromeButtonLocationsAndMenuGroups(t *testing.T) {
+	const source = "#choice\n  * [第一项]\n    : 分支"
+	a, tt := openTestLab(t, source, 860)
+	place(t, a, tt, 2, ktory.BodyField, 0)
+	top := float32(12)
+	if runtime.GOOS == "darwin" {
+		top = 52
+	}
+	for index, want := range []struct {
+		label string
+		y     float32
+	}{
+		{"文件", top}, {"编辑", top + 40}, {"导航", top + 80}, {"显示", top + 120},
+		{"帮助", 640 - 84}, {"设置", 640 - 44},
+	} {
+		box := a.chromeButtonRect(index)
+		if got := tr(chromeLabels[index]); got != want.label || box != (ui.Rect{X: 14, Y: want.y, W: 32, H: 32}) {
+			t.Fatalf("button %d = %s %+v, want %s at y=%v", index, got, box, want.label, want.y)
+		}
+	}
+	tt.SetSize(900, 520)
+	if got := a.chromeButtonRect(chromeSettings); got.Y+got.H != 508 {
+		t.Fatalf("settings button did not stay 12 px above the bottom: %+v", got)
+	}
+	for _, group := range []string{"选项组", "插入"} {
+		has := func(items []menuItem) bool {
+			return slices.ContainsFunc(items, func(item menuItem) bool { return item.heading && item.label == group })
+		}
+		if !has(a.chromeMenu(chromeEdit)) || has(a.chromeMenu(chromeNavigation)) {
+			t.Fatalf("group %q should only appear in the Edit menu", group)
+		}
+	}
+}
+
+func TestEditMenuClipboardAndUndoReturnFocusToPaper(t *testing.T) {
+	a, tt := openTestLab(t, ": alpha", 860)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	place(t, a, tt, 0, ktory.BodyField, 1)
+	a.doc.Editor.SetCursor(positionAt(t, a, 0, ktory.BodyField, 3), true)
+	tt.Frame()
+	invoke := func(label string) {
+		t.Helper()
+		tt.Key(ui.Alt, ui.Key2)
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		if a.menu.open || !a.paper.focused {
+			t.Fatalf("%s did not return focus to the manuscript", label)
+		}
+	}
+	invoke("复制")
+	if got := tt.Clipboard(); got != "lp" {
+		t.Fatalf("copy wrote %q, want lp", got)
+	}
+	invoke("剪切")
+	requireSource(t, a, ": aha")
+	invoke("粘贴")
+	requireSource(t, a, ": alpha")
+	invoke("撤销")
+	requireSource(t, a, ": aha")
+	invoke("重做")
+	requireSource(t, a, ": alpha")
+	invoke("全选")
+	if a.doc.Editor.Anchor == a.doc.Editor.Cursor {
+		t.Fatal("Select All did not select manuscript text")
+	}
+}
+
+func TestCommandMenuEntriesKeepOutlineAndRecentOrder(t *testing.T) {
+	const source = ": Start\n=== One ===\n  : First\n=== One ===\n  : Second\n=== End ==="
+	a, _ := openTestLab(t, source, 860)
+	for i := range 8 {
+		a.files.state.Recent = append(a.files.state.Recent, recentFile{Path: fmt.Sprintf("script-%d.ktr", i)})
+	}
+	var recent, sections []string
+	sectionIDs := make(map[string]bool)
+	for _, entry := range a.commandMenuEntries() {
+		if entry.outlineSection {
+			sections = append(sections, entry.label)
+			if sectionIDs[entry.id] {
+				t.Fatalf("outline commands shared an identity: %+v", entry)
+			}
+			sectionIDs[entry.id] = true
+		}
+		if strings.HasPrefix(entry.id, "recent.") {
+			recent = append(recent, entry.label)
+		}
+	}
+	if want := []string{"One", "One", "End"}; !slices.Equal(sections, want) {
+		t.Fatalf("outline commands = %v, want %v", sections, want)
+	}
+	if len(recent) != 6 || recent[0] != "script-0.ktr" || recent[5] != "script-5.ktr" {
+		t.Fatalf("expected the first six recent files in menu order, got %v", recent)
+	}
+	item, ok := a.chromeCommand("edit.insertBreak")
+	if !ok || !item.disabled || item.available() {
+		t.Fatalf("unavailable insertion was missing or enabled: %+v", item)
 	}
 }
 

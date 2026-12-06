@@ -38,6 +38,10 @@ type lab struct {
 	hideChrome           bool
 	zoomPercent          int
 	chrome               editorChrome
+	settingsPage         settingsPage
+	commandPalette       commandPaletteState
+	shortcutReference    shortcutReferenceState
+	overlayFocus         *ui.Handle
 
 	split                                      motion.Spring
 	previewFraction                            float32
@@ -59,7 +63,14 @@ type lab struct {
 }
 
 func newLab(doc *ktory.Document) *lab {
-	a := &lab{doc: doc, stageConfig: defaultStageConfig(), typewriter: true, previewFraction: .44, hideChrome: true, zoomPercent: 100}
+	defaults := defaultFileState()
+	a := &lab{
+		doc: doc, stageConfig: defaultStageConfig(),
+		appearance: defaults.Appearance, typewriter: defaults.Typewriter,
+		previewFraction: defaults.PreviewFraction, hideChrome: defaults.HideChrome, zoomPercent: defaults.Zoom,
+	}
+	a.files.state = defaults
+	a.applyEditingSettings()
 	a.client.lab = a
 	a.paper.search = &a.search
 	a.chrome.opacity.Snap(1)
@@ -88,6 +99,8 @@ func (a *lab) setMode(mode ktory.Mode) {
 func (a *lab) view(c *ui.Context) {
 	a.previousFrame, a.now = a.now, c.Now()
 	a.ui = c.Services()
+	a.applyEditingSettings()
+	a.rememberOverlayFocus(c)
 	if a.window != nil {
 		if title := a.title(); title != a.lastTitle {
 			a.lastTitle = title
@@ -108,6 +121,7 @@ func (a *lab) view(c *ui.Context) {
 	}
 	a.syncSearch()
 	a.syncStageVisibility()
+	a.preview.settings = &a.files.state.Settings
 	a.syncPreview(c, a.splitShown)
 	dark := c.Theme().Dark
 	switch a.appearance {
@@ -134,31 +148,51 @@ func (a *lab) view(c *ui.Context) {
 		a.chromeOpacity(c, &a.chrome.previewOpacity, over && x >= width-96)
 	}
 	root.Children(func() {
-		ui.Column(c).Size(a.editorWidth, height).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
-			a.editorView(c, a.editorWidth, height, pal)
-		})
-		if paneWidth := width - a.editorWidth; paneWidth > dividerWidth {
-			ui.Box(c).Size(dividerWidth, height).Shrink(0).Background(pal.text.Alpha(.10))
-			paneWidth -= dividerWidth
-			surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label("试读").
-				Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
-			a.preview.zoom = float32(a.zoomPercent) / 100
-			a.preview.titleRightInset = c.TitleBar().Right
-			a.preview.focused = a.previewFocused
-			a.preview.onTitleDoubleClick = a.toggleWindowMaximize
-			a.preview.selectMode = a.setStageMode
-			a.preview.render(c, surface, paneWidth, height, a.splitShown)
+		if !a.settingsPage.open {
+			a.renderWorkspace(c, width, height, pal)
 		}
-		if a.splitShown && a.editorWidth <= width-dividerGrip {
-			ui.Box(c).Absolute().Left(a.editorWidth-dividerInset).Top(0).Size(dividerGrip, height).
-				Role(ui.RoleNone).KeepFocus().Cursor(ui.CursorResizeEW).HandleInput(a.dividerInput)
+		a.renderSettingsPage(c, width, height, pal)
+		if a.settingsPage.open {
+			if a.files.notice != nil {
+				ui.Box(c).Absolute().Left(16).Top(28).Size(width-32, 32).Children(func() {
+					a.renderFileNotice(c, width, 32, pal)
+				})
+			}
+			a.renderToastAt(c, width, height, pal)
 		}
-		a.renderChrome(c, width, height, pal)
-		a.renderPreviewButtons(c, width, pal)
-		a.renderMenu(c, width, height, pal)
+		a.renderShortcutReference(c, width, height, pal)
+		a.renderCommandPalette(c, width, height, pal)
 		a.renderFileConfirmation(c, width, height, pal)
 	})
-	a.tickPreviewTiming(c)
+	if !a.settingsPage.open {
+		a.tickPreviewTiming(c)
+	}
+	a.tickAutoSave(c)
+}
+
+func (a *lab) renderWorkspace(c *ui.Context, width, height float32, pal palette) {
+	ui.Column(c).Size(a.editorWidth, height).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
+		a.editorView(c, a.editorWidth, height, pal)
+	})
+	if paneWidth := width - a.editorWidth; paneWidth > dividerWidth {
+		ui.Box(c).Size(dividerWidth, height).Shrink(0).Background(pal.text.Alpha(.10))
+		paneWidth -= dividerWidth
+		surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label("试读").
+			Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
+		a.preview.zoom = float32(a.zoomPercent) / 100
+		a.preview.titleRightInset = c.TitleBar().Right
+		a.preview.focused = a.previewFocused
+		a.preview.onTitleDoubleClick = a.toggleWindowMaximize
+		a.preview.selectMode = a.setStageMode
+		a.preview.render(c, surface, paneWidth, height, a.splitShown)
+	}
+	if a.splitShown && a.editorWidth <= width-dividerGrip {
+		ui.Box(c).Absolute().Left(a.editorWidth-dividerInset).Top(0).Size(dividerGrip, height).
+			Role(ui.RoleNone).KeepFocus().Cursor(ui.CursorResizeEW).HandleInput(a.dividerInput)
+	}
+	a.renderChrome(c, width, height, pal)
+	a.renderPreviewButtons(c, width, pal)
+	a.renderMenu(c, width, height, pal)
 }
 
 func (a *lab) layoutSplit(c *ui.Context, width float32) {
@@ -177,14 +211,14 @@ func (a *lab) layoutSplit(c *ui.Context, width float32) {
 	}
 	resized := a.windowWidth != width && !changed && a.split.Value == a.split.Target
 	if step(&a.split, float64(target), dt, motion.Control, false,
-		c.Preferences().ReduceMotion || a.previousFrame.IsZero() || a.dividerDragging || resized) {
+		a.reduceMotion(c) || a.previousFrame.IsZero() || a.dividerDragging || resized) {
 		c.AnimationFrame()
 	}
 	a.windowWidth, a.editorWidth, a.splitShown = width, min(width, float32(a.split.Value)), shown
 }
 
 func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
-	contentWidth := manuscriptWidthFor(width, a.doc.Editor.Mode)
+	contentWidth := manuscriptWidthFor(width, a.doc.Editor.Mode, a.files.state.Settings.PaperWidth)
 	top := ui.Box(c).Width(width).Height(toolbarHeight).Shrink(0)
 	top.Children(func() {
 		bar := c.TitleBar()
@@ -217,8 +251,8 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	if !active || a.menu.open || a.files.confirm != nil {
 		a.doc.Editor.CancelDeletionConfirmation()
 	}
-	navigating := c.WindowActive() && a.menu.open && a.menu.chrome == 1 && a.pendingOption()
-	if !active && a.paper.focused && a.client.marked == nil && !navigating {
+	navigating := c.WindowActive() && a.menu.open && (a.menu.chrome == chromeEdit || a.menu.chrome == chromeHelp) && a.pendingOption()
+	if !active && a.paper.focused && a.client.marked == nil && !navigating && !a.applicationOverlayOpen() {
 		a.doc.Editor.FinishWritingInput()
 	}
 	a.paper.zoom, a.paper.search = float32(a.zoomPercent)/100, &a.search
@@ -228,6 +262,7 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	}
 	a.paper.viewportTop = toolbarHeight + bars
 	a.paper.topMoving = a.chrome.translationHeight.Value != a.chrome.translationHeight.Target
+	a.paper.settings = a.files.state.Settings
 	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewTarget())
 	a.paper.revealSearch(c)
 	surface.Draw(a.paper.draw)
@@ -283,7 +318,7 @@ func (a *lab) modeButton(c *ui.Context, label string, mode ktory.Mode, index int
 		target, period = .55, motion.Press
 	}
 	m := &a.switcher[index]
-	if c.Preferences().ReduceMotion {
+	if a.reduceMotion(c) {
 		m.Snap(target)
 	} else {
 		m.Target = target

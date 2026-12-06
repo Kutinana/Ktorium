@@ -31,7 +31,7 @@ type stageCaption struct {
 	visible                    int
 	box, bodyClip              ui.Rect
 	bodyScroll                 float32
-	compare                    bool
+	compare, markUntranslated  bool
 	body, name, secondary      previewText
 	badge                      previewBadge
 }
@@ -105,14 +105,16 @@ func (s *stageView) layoutCaption(p *previewPane) {
 		return
 	}
 	compare := p.secondaryLocale != nil
+	mark := p.settings.showUntranslated()
 	x := s.pixel(w * .12)
 	width := max(1, w-2*x)
 	nameY := s.pixel(h * .69)
 	if compare {
 		nameY = s.pixel(h * .595)
 	}
-	if c.item != item || c.width != w || c.height != h || c.scale != s.scale || c.compare != compare {
-		*c = stageCaption{item: item, width: w, height: h, scale: s.scale, compare: compare, visible: -1, size: max(dialogueMinFont/s.pixelScale(), h*dialogueFontSize), box: s.dialogueRect(compare)}
+	if c.item != item || c.width != w || c.height != h || c.scale != s.scale || c.compare != compare || c.markUntranslated != mark {
+		*c = stageCaption{item: item, width: w, height: h, scale: s.scale, compare: compare, markUntranslated: mark,
+			visible: -1, size: max(dialogueMinFont/s.pixelScale(), h*dialogueFontSize), box: s.dialogueRect(compare)}
 		if compare && item.SecondaryText != nil {
 			font := stageFont(item.SecondaryLocale, p.activeSecondaryLocale(), h*translationFontSize)
 			font.LineHeight = translationLeading
@@ -131,7 +133,8 @@ func (s *stageView) layoutCaption(p *previewPane) {
 	font := stageFont(item.ActualLocale, p.locale, c.size)
 	font.LineHeight = dialogueLeading
 	y := nameY + s.pixel(h*.05)
-	c.body, c.badge = layoutTextWithBadge(s.captionText, string(s.runes[:s.visible]), font, width, x, y, c.size/17, !s.typing && untranslatedLocale(item.ActualLocale, item.RequestedLocale))
+	c.body, c.badge = layoutTextWithBadge(s.captionText, string(s.runes[:s.visible]), font, width, x, y, c.size/17,
+		mark && !s.typing && untranslatedLocale(item.ActualLocale, item.RequestedLocale))
 	gap := s.pixel(h * translationGap)
 	available := h - y
 	if c.secondary.layout != nil {
@@ -157,10 +160,12 @@ func (s *stageView) layoutOptions(p *previewPane) {
 	width := s.pixel(w * optionWidthW)
 	compare := p.secondaryLocale != nil
 	area := ui.Rect{X: s.pixel((w - width) / 2), W: width, H: s.dialogueRect(compare).Y}
-	if area == s.optionView && s.optionItem == s.choice && s.optionScale == s.scale {
+	mark := p.settings.showUntranslated()
+	if area == s.optionView && s.optionItem == s.choice && s.optionScale == s.scale && s.optionMarkUntranslated == mark {
 		return
 	}
 	s.optionItem, s.optionView, s.optionScale = s.choice, area, s.scale
+	s.optionMarkUntranslated = mark
 	s.options, s.optionLimit = nil, 0
 	if s.choice == nil {
 		return
@@ -173,7 +178,8 @@ func (s *stageView) layoutOptions(p *previewPane) {
 	}
 	for _, o := range s.choice.Options {
 		var b stageButton
-		b.main, b.badge = layoutTextWithBadge(previewSingleLine, o.Text, stageFont(o.ActualLocale, p.locale, size), textWidth, 0, 0, size/17, untranslatedLocale(o.ActualLocale, o.RequestedLocale))
+		b.main, b.badge = layoutTextWithBadge(previewSingleLine, o.Text, stageFont(o.ActualLocale, p.locale, size), textWidth, 0, 0, size/17,
+			mark && untranslatedLocale(o.ActualLocale, o.RequestedLocale))
 		if compare && o.SecondaryText != nil {
 			b.secondary = previewSingleLine(*o.SecondaryText, stageFont(o.SecondaryLocale, p.activeSecondaryLocale(), h*.022), textWidth, 0, 0)
 		}

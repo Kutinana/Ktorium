@@ -67,12 +67,12 @@ func TestV8InsertionMenuMatchesSlashAtBranchEnd(t *testing.T) {
 		first++
 	}
 	if first+len(rows) >= len(a.menu.entries) {
-		t.Fatalf("navigation menu has no matching insert group: %v", a.menu.entries)
+		t.Fatalf("Edit menu has no matching insert group: %v", a.menu.entries)
 	}
 	for i, row := range rows {
 		item := a.menu.entries[first+i+1]
-		if item.label != row.Label || item.shortcut != row.Hint {
-			t.Fatalf("menu row %d = %q %q, want %q %q", i, item.label, item.shortcut, row.Label, row.Hint)
+		if item.label != row.Label || item.detail != row.Hint {
+			t.Fatalf("menu row %d = %q %q, want %q %q", i, item.label, item.detail, row.Label, row.Hint)
 		}
 	}
 	index := first + 1

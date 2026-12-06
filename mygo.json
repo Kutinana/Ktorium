@@ -1,0 +1,5 @@
+{
+  "name": "Ktory",
+  "main": "./cmd/ktory-lab",
+  "i18n": { "dir": "locales", "source": "zh-Hans" }
+}

@@ -15,9 +15,10 @@ const (
 )
 
 type menuItem struct {
-	label, detail, shortcut        string
+	id, label, detail, shortcut    string
 	checked, disabled, keepOpen    bool
 	heading, separator, dot, radio bool
+	outlineSection                 bool
 	action                         func()
 }
 
@@ -71,11 +72,11 @@ func (a *lab) toggleChromeMenu(index int) {
 }
 
 func (a *lab) showChromeMenu(index int) {
-	if index < 0 || index >= 4 || a.client.marked != nil || a.search.marked || a.files.confirm != nil ||
+	if index < 0 || index >= chromeMenuCount || a.client.marked != nil || a.search.marked || a.files.confirm != nil ||
 		a.menu.open && a.menu.chrome == index {
 		return
 	}
-	if index != 1 || !a.pendingOption() {
+	if (index != chromeEdit && index != chromeHelp) || !a.pendingOption() {
 		a.doc.Editor.FinishWritingInput()
 	}
 	a.menu.start(index, "", a.chromeButtonRect(index), a.chromeMenu(index))
@@ -112,7 +113,7 @@ func (m *popupMenu) stagePopup() bool {
 
 func (m *popupMenu) start(chrome int, id string, anchor ui.Rect, entries []menuItem) {
 	if !m.open && m.fade.Value == 0 {
-		if id == folderMenu || id == aspectMenu {
+		if chrome == chromeHelp || id == folderMenu || id == aspectMenu {
 			m.slide.Snap(4)
 		} else {
 			m.slide.Snap(-4)
@@ -163,17 +164,6 @@ func (m *popupMenu) invoke(index int) {
 	item.action()
 }
 
-// Handle Option+number at a native text field before AppKit inserts the
-// character that chord types. Other focus scopes use window shortcuts.
-func (a *lab) menuShortcut(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputKeyDown || ev.Mods != ui.Alt || ev.Key < ui.Key1 || ev.Key > ui.Key4 ||
-		a.client.marked != nil || a.search.marked || a.files.confirm != nil {
-		return false
-	}
-	a.showChromeMenu(int(ev.Key - ui.Key1))
-	return true
-}
-
 func (a *lab) menuKey(ev ui.InputEvent) bool {
 	if !a.menu.open || ev.Kind != ui.InputKeyDown || ev.Mods != 0 || a.client.marked != nil {
 		return false
@@ -202,7 +192,7 @@ func (a *lab) menuKey(ev ui.InputEvent) bool {
 			if ev.Key == ui.KeyLeft {
 				direction = -1
 			}
-			a.showChromeMenu((m.chrome + direction + 4) % 4)
+			a.showChromeMenu((m.chrome + direction + chromeMenuCount) % chromeMenuCount)
 		}
 	default:
 		return false
@@ -240,6 +230,9 @@ func (m *popupMenu) place(c *ui.Context, width, height float32) {
 	}
 	if m.chrome >= 0 {
 		x, y = m.anchor.X+m.anchor.W+8, m.anchor.Y
+		if m.chrome == chromeHelp {
+			y += m.anchor.H - h
+		}
 	}
 	m.box = ui.Rect{X: min(max(menuMargin, x), max(menuMargin, width-menuMargin-w)),
 		Y: min(max(menuMargin, y), max(menuMargin, height-menuMargin-h)), W: w, H: h}
@@ -302,11 +295,11 @@ func (m *popupMenu) applyScroll(delta float64, wheel bool) {
 	}
 }
 
-func (m *popupMenu) update(c *ui.Context) time.Duration {
+func (m *popupMenu) update(c *ui.Context, reduced bool) time.Duration {
 	now := c.Now()
 	dt := min(50*time.Millisecond, max(0, now.Sub(m.lastFrame)))
 	m.lastFrame = now
-	m.reduced = c.Preferences().ReduceMotion
+	m.reduced = reduced
 	alpha, period := 0.0, motion.Press
 	if m.open {
 		alpha, period = 1, motion.Control
@@ -342,11 +335,6 @@ func (m *popupMenu) update(c *ui.Context) time.Duration {
 }
 
 func (a *lab) renderMenu(c *ui.Context, width, height float32, pal palette) {
-	if !a.paperRef.Focused(c) && !a.search.input.Focused(c) {
-		for index, key := range [...]ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4} {
-			c.OnWindowShortcut(ui.Alt, key, func() { a.showChromeMenu(index) })
-		}
-	}
 	m := &a.menu
 	if a.files.confirm != nil || !c.WindowActive() || c.WindowHidden() {
 		m.open = false
@@ -369,7 +357,7 @@ func (a *lab) renderMenu(c *ui.Context, width, height float32, pal palette) {
 	if m.open || m.fade.Value > 0 {
 		m.place(c, width, height)
 	}
-	dt := m.update(c)
+	dt := m.update(c, a.reduceMotion(c))
 	if !m.open && m.fade.Value == 0 {
 		m.entries = nil
 		return
@@ -384,20 +372,20 @@ func (a *lab) renderMenu(c *ui.Context, width, height float32, pal palette) {
 
 func (a *lab) menuBackdrop(c *ui.Context) {
 	m := &a.menu
-	var anchors [7 + len(stagePreviewButtons)]ui.Rect
-	for i := range 4 {
+	var anchors [chromeCount + 3 + len(stagePreviewButtons)]ui.Rect
+	for i := range chromeLabels {
 		anchors[i] = a.chromeButtonRect(i)
 	}
 	if a.splitShown {
 		buttons := previewButtonLists[a.stageMode]
 		for i := range buttons {
-			anchors[7+i] = a.previewButtonRect(i, len(buttons))
+			anchors[chromeCount+3+i] = a.previewButtonRect(i, len(buttons))
 		}
 	}
-	anchors[4], anchors[5] = m.fileAnchor, m.anchor
+	anchors[chromeCount], anchors[chromeCount+1] = m.fileAnchor, m.anchor
 	bar := c.TitleBar()
 	ww, _ := c.Size()
-	anchors[6] = ui.Rect{X: ww - bar.Right, W: bar.Right, H: bar.Height}
+	anchors[chromeCount+2] = ui.Rect{X: ww - bar.Right, W: bar.Right, H: bar.Height}
 	ui.Box(c).Key("menu-backdrop").Absolute().Left(0).Top(0).Right(0).Bottom(0).KeepFocus().Role(ui.RoleNone).
 		HitTest(func(x, y float32, _ ui.Rect) bool {
 			if x < bar.Left && y < bar.Bottom {
@@ -424,8 +412,12 @@ func (a *lab) menuPanel(c *ui.Context, pal palette, dt time.Duration) {
 	if m.open {
 		key = "open-menu"
 	}
+	x, y := float32(m.slide.Value), float32(0)
+	if m.chrome == chromeHelp {
+		x, y = y, x
+	}
 	panel := ui.Box(c).Key(key).Absolute().Left(m.box.X).Top(m.box.Y).Size(m.box.W, m.box.H).
-		Translate(float32(m.slide.Value), 0).Opacity(max(.001, float32(m.fade.Value))).Background(popupFill(pal)).Radius(11).
+		Translate(x, y).Opacity(max(.001, float32(m.fade.Value))).Background(popupFill(pal)).Radius(11).
 		Border(1, pal.text.Alpha(.10)).Shadow(0, 2, 10, 0, ui.Hex("#000000").Alpha(.14))
 	if m.id == folderMenu {
 		if m.open {
@@ -441,13 +433,13 @@ func (a *lab) menuPanel(c *ui.Context, pal palette, dt time.Duration) {
 			if ev.Kind == ui.InputScroll {
 				return m.inputScroll(ev)
 			}
-			return a.menuKey(ev)
+			return a.applicationShortcut(ev) || a.menuKey(ev)
 		})
 	} else {
 		panel.IgnoreInput(true).AccessHidden(true)
 	}
-	x, y, over := panel.PointerPosition()
-	m.updateHighlight(c, x, y, over && m.open, dt)
+	pointerX, pointerY, over := panel.PointerPosition()
+	m.updateHighlight(c, pointerX, pointerY, over && m.open, dt)
 	panel.Children(func() {
 		ui.Box(c).Absolute().Left(menuPadding).Top(menuPadding).Right(menuPadding).Bottom(menuPadding).Clip().Children(func() {
 			width, height := m.box.W-2*menuPadding, m.box.H-2*menuPadding

@@ -286,7 +286,7 @@ func (a *lab) tickPreviewTiming(c *ui.Context) {
 	case t.AutoAdvance != nil:
 		seconds = *t.AutoAdvance
 	case t.Kind == "line" && a.previewAutoPlay:
-		seconds = max(t.Reading, t.MinimumHold)
+		seconds = autoPlayLineHold(t, a.files.state.Settings.AutoPlayHold)
 	case backgroundUntil.IsZero():
 		return
 	}
@@ -297,6 +297,17 @@ func (a *lab) tickPreviewTiming(c *ui.Context) {
 		a.applyPreviewAction(previewAction{advance: true}, now)
 		c.Invalidate()
 	}
+}
+
+func autoPlayLineHold(t *coreTiming, preference string) float64 {
+	multiplier := 1.
+	switch preference {
+	case "short":
+		multiplier = .75
+	case "long":
+		multiplier = 1.5
+	}
+	return max(t.Reading*multiplier, t.MinimumHold)
 }
 
 func (a *lab) submitPreview() {

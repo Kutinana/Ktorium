@@ -5,7 +5,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/go-text/typesetting/segmenter"
 	ktory "ktory-lab"
@@ -18,12 +17,17 @@ func (a *lab) observeInput(ev ui.InputEvent) {
 }
 
 func (a *lab) observeDeletionConfirmation(ev ui.InputEvent) {
+	if a.applicationOverlayOpen() {
+		return
+	}
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		a.doc.Editor.CancelDeletionConfirmation()
-		navigation := a.pendingOption() && (a.chromeButtonRect(1).Contains(ev.X, ev.Y) ||
-			a.menu.open && a.menu.chrome == 1 && a.menu.box.Contains(ev.X, ev.Y))
-		if !navigation && a.client.marked == nil && (ev.X >= a.editorWidth || ev.Y < a.paper.viewportTop ||
+		preserveWriting := a.chromeButtonRect(chromeSettings).Contains(ev.X, ev.Y) ||
+			a.chromeButtonRect(chromeHelp).Contains(ev.X, ev.Y) ||
+			a.pendingOption() && (a.chromeButtonRect(chromeEdit).Contains(ev.X, ev.Y) ||
+				a.menu.open && a.menu.chrome == chromeEdit && a.menu.box.Contains(ev.X, ev.Y))
+		if !preserveWriting && a.client.marked == nil && (ev.X >= a.editorWidth || ev.Y < a.paper.viewportTop ||
 			ev.Y >= a.paper.viewportTop+a.paper.viewportHeight) {
 			a.doc.Editor.FinishWritingInput()
 		}
@@ -45,62 +49,33 @@ func (a *lab) observeDeletionConfirmation(ev ui.InputEvent) {
 	}
 }
 
-func (a *lab) windowShortcuts(c *ui.Context, mods ui.Modifiers) {
-	available := func() bool {
-		return a.client.marked == nil && !a.search.marked && a.files.confirm == nil && !a.files.selecting
+func (a *lab) windowShortcuts(c *ui.Context, primary ui.Modifiers) {
+	// Native text input must see a chord before some platforms translate
+	// Option+key into text. Focused inputs dispatch through the same registry.
+	if a.applicationOverlayOpen() || a.paperRef.Focused(c) ||
+		a.search.input.Focused(c) || a.previewRef.Focused(c) {
+		return
 	}
-	bind := func(mods ui.Modifiers, key ui.Key, action func()) {
-		c.OnWindowShortcut(mods, key, func() {
-			if available() {
-				if key != ui.KeyComma {
-					a.menu.open = false
-				}
-				action()
+	for _, cmd := range shortcutCommands {
+		for _, chord := range a.commandBindings(cmd) {
+			mods := chord.Mods
+			if mods&ui.Ctrl != 0 {
+				mods = (mods &^ ui.Ctrl) | primary
+			} else if runtime.GOOS == "darwin" && primary == ui.Ctrl {
+				// The headless fallback needs only the different modifier.
+				continue
 			}
-		})
-	}
-	bind(mods, ui.KeyN, a.requestNew)
-	bind(mods, ui.KeyO, a.requestOpen)
-	bind(mods, ui.KeyS, a.saveFile)
-	bind(mods|ui.Shift, ui.KeyS, a.saveAs)
-	bind(mods, ui.KeyF, a.openSearch)
-	bind(mods, ui.Key1, func() { a.setMode(ktory.Writing) })
-	bind(mods, ui.Key2, func() { a.setMode(ktory.Performance) })
-	bind(mods, ui.Key3, func() { a.setMode(ktory.TranslationMode) })
-	bind(mods, ui.Key4, func() { a.setMode(ktory.ScriptMode) })
-	bind(mods, ui.KeyBracketRight, func() { a.indent(ktory.Indent) })
-	bind(mods, ui.KeyBracketLeft, func() { a.indent(ktory.Outdent) })
-	bind(mods, ui.KeyBackslash, a.togglePreview)
-	toggleStage := func() { a.setStageMode(!a.stageMode) }
-	bind(mods|ui.Shift, ui.KeyBackslash, toggleStage)
-	if mods == ui.Super && a.window != nil {
-		bind(ui.Ctrl|ui.Shift, ui.KeyBackslash, toggleStage)
-	}
-	bind(mods, ui.KeyJ, func() { a.jumpToPreview(a.now) })
-	bind(mods, ui.KeyT, a.toggleTypewriter)
-	bind(mods|ui.Shift, ui.KeyF, func() { a.focus = !a.focus })
-	c.OnWindowShortcut(mods|ui.Shift, ui.KeyL, func() {
-		if available() {
-			a.toggleChoice(true)
+			c.OnWindowShortcut(mods, chord.Key, func() {
+				a.invokeShortcut(cmd.ID, c.ShortcutRepeated())
+			})
 		}
-	})
-	c.OnWindowShortcut(mods|ui.Shift, ui.KeyR, func() {
-		if available() {
-			a.toggleChoice(false)
+	}
+	if primary == ui.Super {
+		for _, key := range []ui.Key{ui.KeyQ, ui.KeyW} {
+			c.OnWindowShortcut(primary, key, func() {
+				a.applicationShortcut(ui.InputEvent{Kind: ui.InputKeyDown, Key: key, Mods: primary})
+			})
 		}
-	})
-	bind(mods, ui.KeyEqual, func() { a.setZoom(a.zoomPercent + 10) })
-	bind(mods|ui.Shift, ui.KeyEqual, func() { a.setZoom(a.zoomPercent + 10) })
-	bind(mods, ui.KeyMinus, func() { a.setZoom(a.zoomPercent - 10) })
-	bind(mods, ui.Key0, func() { a.setZoom(100) })
-	bind(mods, ui.KeyComma, func() { a.toggleChromeMenu(3) })
-	if mods == ui.Super {
-		bind(mods, ui.KeyQ, mygo.App.Quit)
-		bind(mods, ui.KeyW, func() {
-			if a.window != nil {
-				a.window.Close()
-			}
-		})
 	}
 }
 
@@ -117,11 +92,11 @@ func (a *lab) overlayKey(ev ui.InputEvent) bool {
 		}
 		return true
 	}
-	return false
+	return a.handleApplicationOverlayKey(ev)
 }
 
 func (a *lab) previewInput(ev ui.InputEvent) bool {
-	if a.overlayKey(ev) || a.menuShortcut(ev) || a.searchKey(ev) {
+	if a.overlayKey(ev) || a.applicationShortcut(ev) || a.searchKey(ev) {
 		return true
 	}
 	if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape && ev.Mods == 0 {
@@ -162,7 +137,7 @@ func (a *lab) dividerInput(ev ui.InputEvent) bool {
 }
 
 func (a *lab) input(ev ui.InputEvent) bool {
-	if a.overlayKey(ev) || a.menuShortcut(ev) || a.searchKey(ev) {
+	if a.overlayKey(ev) || a.searchKey(ev) {
 		return true
 	}
 	e := a.doc.Editor
@@ -330,27 +305,11 @@ func (a *lab) key(ev ui.InputEvent) bool {
 	if runtime.GOOS == "darwin" && mods&ui.Super != 0 {
 		mods = (mods &^ ui.Super) | ui.Ctrl
 	}
-	switch mods {
-	case ui.Ctrl | ui.Shift:
-		switch ev.Key {
-		case ui.KeyZ:
-			return a.command("redo", ev.Time)
-		}
-	case ui.Ctrl:
-		switch ev.Key {
-		case ui.KeyZ:
-			return a.command("undo", ev.Time)
-		case ui.KeyY:
-			return a.command("redo", ev.Time)
-		case ui.KeyC:
-			return a.command("copy", ev.Time)
-		case ui.KeyX:
-			return a.command("cut", ev.Time)
-		case ui.KeyV:
-			return a.command("paste", ev.Time)
-		case ui.KeyA:
-			return a.command("selectAll", ev.Time)
-		}
+	contextual := mods == 0 && ev.Key == ui.KeyF2 ||
+		ev.Key == ui.KeyF8 && e.Mode == ktory.TranslationMode && (mods == 0 || mods == ui.Shift) ||
+		ev.Key == ui.KeyDown && mods == ui.Alt && e.Cursor.Field == ktory.SpeakerField
+	if !contextual && a.applicationShortcut(ev) {
+		return true
 	}
 	input := ktory.KeyInput{
 		Shift: mods&ui.Shift != 0, Ctrl: mods&ui.Ctrl != 0,
@@ -424,7 +383,7 @@ func (a *lab) key(ev ui.InputEvent) bool {
 			}
 		}
 	}
-	return handled
+	return handled || contextual && a.applicationShortcut(ev)
 }
 
 func (a *lab) selectClick(clicks int) {

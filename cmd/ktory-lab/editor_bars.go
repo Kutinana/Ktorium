@@ -12,13 +12,14 @@ import (
 
 func (a *lab) renderEditorBars(c *ui.Context, width float32, pal palette) float32 {
 	var bars float32
+	reduced := a.reduceMotion(c)
 	translation := a.doc.Editor.Mode == ktory.TranslationMode
 	translationTarget := 0.
 	if translation {
 		translationTarget = 42
 	}
 	if step(&a.chrome.translationHeight, translationTarget, a.frameDelta(), motion.Control, false,
-		c.Preferences().ReduceMotion || a.previousFrame.IsZero()) {
+		reduced || a.previousFrame.IsZero()) {
 		c.AnimationFrame()
 	}
 	if h := float32(a.chrome.translationHeight.Value); h > 0 {
@@ -33,14 +34,14 @@ func (a *lab) renderEditorBars(c *ui.Context, width float32, pal palette) float3
 	if a.files.notice != nil {
 		noticeTarget = 40
 	}
-	if step(&a.chrome.noticeHeight, noticeTarget, a.frameDelta(), motion.Control, false, c.Preferences().ReduceMotion) {
+	if step(&a.chrome.noticeHeight, noticeTarget, a.frameDelta(), motion.Control, false, reduced) {
 		c.AnimationFrame()
 	}
 	if h := float32(a.chrome.noticeHeight.Value); h > 0 {
 		a.renderFileNotice(c, width, h, pal)
 		bars += h
 	}
-	if h := a.search.height(c, a.frameDelta()); h > 0 {
+	if h := a.search.height(c, a.frameDelta(), reduced); h > 0 {
 		ui.Box(c).Width(width).Height(h).Shrink(0).Clip().Children(func() {
 			a.searchBar(c, width, pal)
 		})
@@ -89,17 +90,27 @@ func barButton(c *ui.Context, label string, pal palette, primary bool, action fu
 }
 
 func (a *lab) renderToast(c *ui.Context, height float32, pal palette) {
+	a.renderToastAt(c, a.editorWidth, height, pal)
+}
+
+func (a *lab) renderToastAt(c *ui.Context, width, height float32, pal palette) {
 	toast := a.files.toast
 	if toast.Text == "" {
 		return
 	}
 	elapsed := max(time.Duration(0), a.now.Sub(toast.At))
-	duration := toast.Hold + 2*motion.Control
+	duration := toast.Hold
+	reduced := a.reduceMotion(c)
+	if !reduced {
+		duration += 2 * motion.Control
+	}
 	if elapsed >= duration {
 		return
 	}
 	opacity, slide := 1., 0.
-	if elapsed < motion.Control && !c.Preferences().ReduceMotion {
+	if reduced {
+		c.After(duration - elapsed)
+	} else if elapsed < motion.Control {
 		opacity = motion.EaseOut(elapsed, motion.Control)
 		slide = 6 * (1 - opacity)
 		c.AnimationFrame()
@@ -109,9 +120,9 @@ func (a *lab) renderToast(c *ui.Context, height float32, pal palette) {
 	} else {
 		c.After(duration - motion.Control - elapsed)
 	}
-	ui.Row(c).Absolute().Top(height - statusHeight - 12 - 30 + float32(slide)).Left(0).Width(a.editorWidth).
+	ui.Row(c).Absolute().Top(height - statusHeight - 12 - 30 + float32(slide)).Left(0).Width(width).
 		Height(30).Justify(ui.Center).Role(ui.RoleNone).Children(func() {
-		ui.Row(c).Height(30).MaxWidth(max(0, a.editorWidth-32)).Padding(0, 12).Radius(8).AlignItems(ui.Center).
+		ui.Row(c).Height(30).MaxWidth(max(0, width-32)).Padding(0, 12).Radius(8).AlignItems(ui.Center).
 			Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).Opacity(float32(opacity)).Children(func() {
 			ui.Text(c, toast.Text).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0)
 		})
@@ -127,7 +138,7 @@ func (a *lab) renderFileConfirmation(c *ui.Context, width, height float32, pal p
 	if n != nil {
 		target, period = 1, motion.Control
 	}
-	if step(&a.chrome.dialogMotion, target, a.frameDelta(), period, true, c.Preferences().ReduceMotion) {
+	if step(&a.chrome.dialogMotion, target, a.frameDelta(), period, true, a.reduceMotion(c)) {
 		c.AnimationFrame()
 	}
 	if a.chrome.dialog == nil || n == nil && a.chrome.dialogMotion.Value == 0 {
@@ -160,7 +171,7 @@ func (a *lab) renderFileConfirmation(c *ui.Context, width, height float32, pal p
 					barButton(c, "不保存", pal, false, func() { a.answerFileConfirmation(fileDiscard) })
 				}
 				ui.Box(c).Grow(1)
-				barButton(c, "取消", pal, false, func() { a.answerFileConfirmation(fileCancel) })
+				barButton(c, messages().SettingsCancel(), pal, false, func() { a.answerFileConfirmation(fileCancel) })
 				barButton(c, model.Primary, pal, true, func() { a.answerFileConfirmation(fileProceed) })
 			})
 		})
@@ -168,7 +179,7 @@ func (a *lab) renderFileConfirmation(c *ui.Context, width, height float32, pal p
 }
 
 func (a *lab) renderTranslationBar(c *ui.Context, width float32, pal palette) {
-	content := manuscriptWidth(width)
+	content := manuscriptWidthFor(width, ktory.TranslationMode, a.files.state.Settings.PaperWidth)
 	from, to := a.doc.Editor.TranslationLanguages()
 	progress, total := a.doc.Editor.TranslationProgress()
 	color := pal.speaker

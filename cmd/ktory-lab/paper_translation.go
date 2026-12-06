@@ -8,16 +8,16 @@ import (
 func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowLayout) paperRowLayout {
 	_, to := e.TranslationLanguages()
 	pal := p.palette
-	originalFont := p.style(scriptFont(block.SourceLocale), 15, 25, 400)
-	translatedFont := p.style(scriptFont(to), 19, 34, 400)
+	originalFont := p.proseStyle(block.SourceLocale, 15, 25, 400)
+	translatedFont := p.proseStyle(to, 19, 34, 400)
 	if block.Depth > 0 && block.Kind != ktory.Option {
-		originalFont = p.style(scriptFont(block.SourceLocale), 13, 21, 400)
-		translatedFont = p.style(scriptFont(to), 16, 29, 400)
+		originalFont = p.proseStyle(block.SourceLocale, 13, 21, 400)
+		translatedFont = p.proseStyle(to, 16, 29, 400)
 	}
 	if block.Kind == ktory.Option {
 		originalFont, translatedFont = italic(originalFont), italic(translatedFont)
 	}
-	row.spacing = p.s(16)
+	row.spacing = p.leading(16)
 	row.missing = block.Untranslated
 	if block.Kind == ktory.SpeakerDeclaration {
 		row.x, row.body = p.left, p.left
@@ -52,7 +52,7 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 		if nameLocale == "" {
 			nameLocale = block.Line.OriginalLocale
 		}
-		name := p.text(block.SpeakerName, p.style(scriptFont(nameLocale), 15, 25, 600), p.width*.22, row.x, 0,
+		name := p.text(block.SpeakerName, p.proseStyle(nameLocale, 15, 25, 600), p.width*.22, row.x, 0,
 			ui.End, pal.speaker, ktory.StopField)
 		row.texts = append(row.texts, name)
 		row.height = name.height

@@ -26,6 +26,9 @@ type PairHints struct {
 
 // PairHints locates the active pair decoration in editable source positions.
 func (e *Editor) PairHints() PairHints {
+	if e.pairingDisabled {
+		return PairHints{}
+	}
 	_, cell, ok := e.pairCell()
 	if !ok || cell.anchor != cell.cursor {
 		return PairHints{}
@@ -55,6 +58,14 @@ func (e *Editor) PairHints() PairHints {
 		}
 	}
 	return PairHints{}
+}
+
+// SetPairing controls automatic insertion, deletion and navigation of paired symbols.
+func (e *Editor) SetPairing(enabled bool) {
+	if !enabled && !e.pairingDisabled {
+		e.CancelPairDeletion()
+	}
+	e.pairingDisabled = !enabled
 }
 
 // PairActions counts actions whose old decorations disappear immediately.
@@ -102,6 +113,9 @@ func (e *Editor) pairCell() (Cell, pairCell, bool) {
 }
 
 func (e *Editor) handlePairKey(input KeyInput) bool {
+	if e.pairingDisabled {
+		return false
+	}
 	source, cell, ok := e.pairCell()
 	e.CancelPairDeletion()
 	if !ok || input.Ctrl || input.Alt || input.Shift {
@@ -164,7 +178,10 @@ func (e *Editor) handlePairText(text string, at time.Time, ime bool) (string, bo
 			input.text = strings.ReplaceAll(input.text, "|", "")
 		}
 	}
-	result := resolvePairs(cell, input)
+	var result pairResult
+	if !e.pairingDisabled {
+		result = resolvePairs(cell, input)
+	}
 	if result.text != "" {
 		text = result.text
 	}

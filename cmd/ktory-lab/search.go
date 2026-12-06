@@ -179,12 +179,12 @@ func (s *searchState) rawPerformance(id int) bool {
 	return ok
 }
 
-func (s *searchState) height(c *ui.Context, dt time.Duration) float32 {
+func (s *searchState) height(c *ui.Context, dt time.Duration, reduced bool) float32 {
 	target := 0.0
 	if s.open {
 		target = 1
 	}
-	if step(&s.appearance, target, min(50*time.Millisecond, max(time.Duration(0), dt)), motion.Control, true, c.Preferences().ReduceMotion) {
+	if step(&s.appearance, target, min(50*time.Millisecond, max(time.Duration(0), dt)), motion.Control, true, reduced) {
 		c.AnimationFrame()
 	}
 	return (searchHeight + 8) * float32(s.appearance.Value)
@@ -250,7 +250,7 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 		AlignItems(ui.Center).Gap(3).Opacity(alpha).Translate(0, -4*(1-alpha)).Disabled(!s.open).Children(func() {
 		input := ui.TextInputBase(c, &s.query).Label("查找").Placeholder("查找").PlaceholderColor(pal.speaker).
 			FontSize(13).TextColor(pal.text).Height(28).Grow(1).MinWidth(0).PaddingX(4).FocusRing(false).Bind(&s.input).
-			HandleInput(a.menuShortcut).
+			HandleInput(a.searchApplicationShortcut).
 			ObserveInput(func(ev ui.InputEvent) {
 				switch ev.Kind {
 				case ui.InputCompose:

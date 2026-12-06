@@ -51,10 +51,12 @@ type previewRow struct {
 	width                   float32
 	zoom                    float32
 	locale, secondaryLocale string
+	markUntranslated        bool
 	opacity, rise, dim      motion.Spring
 }
 
 type previewPane struct {
+	settings                   *programSettings
 	speakers                   []ktory.Speaker // declarations paired with the last successful reply
 	modeX                      float32
 	readingStart               int
@@ -84,6 +86,7 @@ type previewPane struct {
 	edge                       motion.Spring
 	limit                      float64
 	manual, reduced            bool
+	markUntranslated           bool
 	focused, hintFocused       bool
 	active                     bool
 	reflow, transition         bool
@@ -320,11 +323,14 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 		secondaryLocale = *p.secondaryLocale
 	}
 	zoom := p.contentZoom()
-	if row.width == p.columnWidth && row.locale == p.locale && row.secondaryLocale == secondaryLocale && row.zoom == zoom {
+	mark := p.settings.showUntranslated()
+	if row.width == p.columnWidth && row.locale == p.locale && row.secondaryLocale == secondaryLocale && row.zoom == zoom &&
+		row.markUntranslated == mark {
 		return
 	}
 	row.width, row.locale, row.secondaryLocale = p.columnWidth, p.locale, secondaryLocale
 	row.zoom = zoom
+	row.markUntranslated = mark
 	secondaryFont := scriptFont(secondaryLocale)
 	if row.item.Kind == "choice" {
 		secondaryFont = italic(styled(secondaryFont, 13*zoom, 13*1.7*zoom, 400))
@@ -348,7 +354,7 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 			}
 			label := &row.options[i]
 			optionFont := font
-			untranslated := untranslatedLocale(option.ActualLocale, option.RequestedLocale)
+			untranslated := mark && untranslatedLocale(option.ActualLocale, option.RequestedLocale)
 			if option.ActualLocale != "" {
 				optionFont = scriptFont(option.ActualLocale)
 			}
@@ -372,7 +378,7 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 		row.name = newPreviewText(*row.item.SpeakerName, styled(font, 13*zoom, 18*zoom, 500), p.columnWidth, 0, 0)
 		y = row.name.box.H
 	}
-	untranslated := untranslatedLocale(row.item.ActualLocale, row.item.RequestedLocale)
+	untranslated := mark && untranslatedLocale(row.item.ActualLocale, row.item.RequestedLocale)
 	if row.item.ActualLocale != "" {
 		font = scriptFont(row.item.ActualLocale)
 	}
@@ -445,7 +451,11 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 		dt = 0
 	}
 	p.lastFrame = now
-	p.reduced = c.Preferences().ReduceMotion
+	motionChoice := ""
+	if p.settings != nil {
+		motionChoice = p.settings.ReduceMotion
+	}
+	p.reduced = reduceMotion(c, motionChoice)
 	p.updateBackground(now)
 	endingMoving := p.updateEnding(now)
 	dark := c.Theme().Dark
@@ -475,10 +485,12 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 		p.transition = false
 	}
 	moving := p.errorBar.animate(c, height, dt, p.reduced)
+	mark := p.settings.showUntranslated()
 	if bottom := p.errorBar.rect(width, height).Y; bottom != p.historyBottom || reflow ||
-		p.lastZoom != zoom || p.hintFocused != p.focused {
+		p.lastZoom != zoom || p.hintFocused != p.focused || p.markUntranslated != mark {
 		p.historyBottom = bottom
 		p.lastZoom, p.hintFocused = zoom, p.focused
+		p.markUntranslated = mark
 		if p.stage == nil {
 			p.layoutHistory()
 		}

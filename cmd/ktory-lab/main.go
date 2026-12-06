@@ -30,50 +30,70 @@ func main() {
 
 	location := ""
 	if !options.snapshot {
-		if dir, err := os.UserConfigDir(); err == nil {
-			location = filepath.Join(dir, "KtoryLab", "state-mygo.json")
+		if dir, err := defaultSettingsDirectory(); err == nil {
+			location = filepath.Join(dir, "state-mygo.json")
 		}
 	}
 	state, err := loadFileState(location)
 	if err != nil {
 		log.Printf("没能读取上次的状态：%v", err)
 	}
-	doc, openError := startupDocument(options.path, state.LastPath, defaultScriptPath())
-	lab := newLab(doc)
-	lab.applyFileState(state, location, options.theme)
+	requested := options.path
+	var editor *lab
 	mygo.App.SetName("Ktory")
 	mygo.App.SetMenu(nil)
-	mygo.Theme.SetSource(lab.appearance)
-	windowStateKey := ""
-	if location != "" {
-		mygo.App.SetWindowStateStore(&lab.files)
-		windowStateKey = "main"
-	}
+	mygo.App.OnOpenFile(func(path string) {
+		if !strings.EqualFold(filepath.Ext(path), ".ktr") {
+			return
+		}
+		if editor == nil {
+			if requested == "" {
+				requested = path
+			}
+			return
+		}
+		if !sameFilePath(editor.doc.Path, path) {
+			editor.requestFileDrop([]string{path})
+		}
+	})
 	mygo.App.OnReady(func() {
-		lab.window = mygo.NewWindow(mygo.WindowOptions{
-			Title: lab.title(), Width: 1120, Height: 820,
+		doc, openError := startupDocumentWithSettings(requested, state, defaultScriptPath())
+		editor = newLab(doc)
+		editor.applyFileState(state, location, options.theme)
+		editor.refreshLanguage()
+		mygo.Theme.SetSource(editor.appearance)
+		windowStateKey := ""
+		if location != "" {
+			mygo.App.SetWindowStateStore(&editor.files)
+			windowStateKey = "main"
+		}
+		editor.window = mygo.NewWindow(mygo.WindowOptions{
+			Title: editor.title(), Width: 1120, Height: 820,
 			MinWidth: 760, MinHeight: 520, UseContentSize: true,
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 32, TrafficLightPosition: &mygo.Point{X: 14, Y: 14},
 			StateKey: windowStateKey,
-			Content:  ui.View(lab.view),
+			Content:  ui.View(editor.view),
 		})
-		lab.window.SetWindowButtonsTheme(lab.appearance)
-		lab.files.close = lab.window.Destroy
-		lab.window.OnClose(func(event *mygo.CloseEvent) {
-			if !lab.requestFileClose() {
+		editor.window.SetWindowButtonsTheme(editor.appearance)
+		editor.files.close = editor.window.Destroy
+		editor.window.OnClose(func(event *mygo.CloseEvent) {
+			if !editor.requestFileClose() {
 				event.PreventDefault()
 			}
 		})
-		lab.window.OnFocus(lab.checkExternalFile)
-		lab.window.OnFileDrop(func(event *mygo.FileDropEvent) { lab.requestFileDrop(event.Paths) })
-		lab.window.OnClosed(lab.closePreview)
+		editor.window.OnFocus(editor.checkExternalFile)
+		editor.window.OnBlur(editor.autoSaveOnBlur)
+		editor.window.OnFileDrop(func(event *mygo.FileDropEvent) { editor.requestFileDrop(event.Paths) })
+		editor.window.OnClosed(editor.closePreview)
 		if openError != nil {
-			lab.showFileToast(openErrorMessage(openError))
+			editor.showFileToast(openErrorMessage(openError))
 		}
 	})
 	mygo.App.OnWindowAllClosed(mygo.App.Quit)
 	err = mygo.App.Run()
-	lab.closePreview()
+	if editor != nil {
+		editor.closePreview()
+	}
 	if err != nil {
 		reportStartupError(err)
 		os.Exit(1)

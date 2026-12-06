@@ -38,10 +38,12 @@ type fileState struct {
 	Zoom            int                         `json:"zoom"`
 	TranslateFrom   string                      `json:"translateFrom"`
 	TranslateTo     string                      `json:"translateTo"`
+	Settings        programSettings             `json:"settings"`
 }
 
 func defaultFileState() fileState {
-	return fileState{PreviewFraction: .44, Appearance: mygo.ThemeSystem, Typewriter: true, HideChrome: true, Zoom: 100}
+	return fileState{PreviewFraction: .44, Appearance: mygo.ThemeSystem, Typewriter: true, HideChrome: true, Zoom: 100,
+		Settings: defaultProgramSettings()}
 }
 
 func loadFileState(location string) (fileState, error) {
@@ -71,6 +73,7 @@ func loadFileState(location string) (fileState, error) {
 	if state.Zoom < 80 || state.Zoom > 150 || state.Zoom%10 != 0 {
 		state.Zoom = 100
 	}
+	state.Settings.normalize()
 	state.Recent = state.Recent[:min(recentLimit, len(state.Recent))]
 	return state, nil
 }
@@ -153,6 +156,7 @@ func (a *lab) applyFileState(state fileState, location string, themeOverride myg
 	a.stageMode, a.stageMuted = state.StageMode, state.StageMuted
 	a.previewFraction, a.previewClosed = state.PreviewFraction, state.PreviewClosed
 	a.focus, a.typewriter, a.hideChrome, a.zoomPercent = state.Focus, state.Typewriter, state.HideChrome, state.Zoom
+	a.applyEditingSettings()
 	e := a.doc.Editor
 	restoreTranslationPreferences(e, state.TranslateFrom, state.TranslateTo)
 	a.setMode(state.Mode)
@@ -176,13 +180,17 @@ func (a *lab) captureFileState() {
 }
 
 func (a *lab) setAppearance(source mygo.ThemeSource) {
+	a.applyAppearance(source)
+	a.persistFileState()
+	a.ui.Invalidate()
+}
+
+func (a *lab) applyAppearance(source mygo.ThemeSource) {
 	a.appearance, a.files.themeOverride = source, false
 	if a.window != nil {
 		mygo.Theme.SetSource(source)
 		a.window.SetWindowButtonsTheme(source)
 	}
-	a.persistFileState()
-	a.ui.Invalidate()
 }
 
 func (a *lab) persistFileState() {

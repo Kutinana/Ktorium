@@ -16,7 +16,7 @@ func (e *Editor) choiceInput() bool {
 	return false
 }
 
-// InsertionCandidates is shared by the navigation menu and the slash list.
+// InsertionCandidates is shared by the Edit menu and the slash list.
 func (e *Editor) InsertionCandidates() []FlowCandidate {
 	if e.Mode != Writing {
 		return nil

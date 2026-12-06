@@ -47,6 +47,7 @@ type paperLayoutKey struct {
 	draftLoop, draftRepeat              bool
 	width, left, zoom                   float32
 	from, to                            string
+	fontPreference, lineSpacing         string
 	searchVersion                       int
 	draftLine, draftDepth, draftSection int
 	draftIndent, errorLine              int
@@ -70,6 +71,7 @@ type paper struct {
 	flowShakeAt                                time.Time
 	layoutKey                                  paperLayoutKey
 	zoom                                       float32
+	settings                                   programSettings
 	search                                     *searchState
 	speakersFirst, speakersLast                *paperRow
 	ready                                      bool
@@ -206,11 +208,11 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		p.lastAction = now
 	}
 	p.lastFrame = now
-	p.reduced = c.Preferences().ReduceMotion
+	p.reduced = reduceMotion(c, p.settings.ReduceMotion)
 	focusChanged := p.focused != focused
 	p.focused = focused
 	p.viewportWidth, p.viewportHeight = width, height
-	p.width = manuscriptWidthFor(width, e.Mode)
+	p.width = manuscriptWidthFor(width, e.Mode, p.settings.PaperWidth)
 	p.left = manuscriptLeft(width, p.width)
 	if p.layouts == nil {
 		p.layouts = make(map[textSpec]shapedText)
@@ -219,9 +221,11 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	from, to := e.TranslationLanguages()
 	key := paperLayoutKey{source: e.Text, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
 		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left, zoom: p.zoom,
-		from: from, to: to, searchVersion: p.search.version(), errorLine: p.errorLine}
+		from: from, to: to, searchVersion: p.search.version(), errorLine: p.errorLine,
+		fontPreference: p.settings.PaperFont, lineSpacing: p.settings.LineSpacing}
 	if e.Mode == ktory.ScriptMode {
 		key.block, key.cell = 0, 0
+		key.fontPreference, key.lineSpacing = "", ""
 	}
 	if block, ok := e.CursorBlock(); ok && block.Draft {
 		key.draftLine, key.draftDepth, key.draftSection = block.LineIndex, block.Depth, block.Line.SectionStart

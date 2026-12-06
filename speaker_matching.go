@@ -60,11 +60,18 @@ const (
 )
 
 func matchingSpeakers(speakers []Speaker, input string) []Speaker {
+	return matchingSpeakersWithReadings(speakers, input, true)
+}
+
+func matchingSpeakersWithReadings(speakers []Speaker, input string, phonetic bool) []Speaker {
 	input = strings.ToLower(input)
-	folded := foldKana(input)
+	folded := input
+	if phonetic {
+		folded = foldKana(input)
+	}
 	var matches [speakerIDMatch + 1][]Speaker
 	for _, speaker := range speakers {
-		rank := rankSpeaker(speaker, input, folded)
+		rank := rankSpeaker(speaker, input, folded, phonetic)
 		if rank != noSpeakerMatch {
 			matches[rank] = append(matches[rank], speaker)
 		}
@@ -76,19 +83,31 @@ func matchingSpeakers(speakers []Speaker, input string) []Speaker {
 	return candidates
 }
 
-func rankSpeaker(speaker Speaker, input, folded string) speakerMatch {
+func rankSpeaker(speaker Speaker, input, folded string, phonetic bool) speakerMatch {
 	if strings.HasPrefix(strings.ToLower(speaker.ID), input) {
 		return speakerIDMatch
 	}
 	rank := noSpeakerMatch
 	for _, name := range speaker.Names {
 		name = strings.ToLower(name)
-		if strings.HasPrefix(foldKana(name), folded) {
+		literal := name
+		if phonetic {
+			literal = foldKana(literal)
+		}
+		if strings.HasPrefix(literal, folded) {
 			return speakerNameMatch
 		}
-		rank = max(rank, speakerReadingRank(name, input, false))
+		if phonetic {
+			rank = max(rank, speakerReadingRank(name, input, false))
+		}
 	}
 	return rank
+}
+
+// PhoneticPrefix reports a match against pinyin, initials or romanized kana.
+func PhoneticPrefix(name, query string) bool {
+	query = strings.ToLower(strings.Join(strings.Fields(query), ""))
+	return query != "" && speakerReadingRank(strings.ToLower(name), query, false) != noSpeakerMatch
 }
 
 func speakerReadingRank(name, input string, exact bool) speakerMatch {

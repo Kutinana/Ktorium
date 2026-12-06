@@ -293,7 +293,7 @@ func TestNavigationOutlineAndDarkChrome(t *testing.T) {
 		label string
 		line  int
 	}{{"Watch", 3}, {"Empty", 4}, {"开头", 0}} {
-		a.showChromeMenu(1)
+		a.showChromeMenu(chromeNavigation)
 		tt.Frame()
 		if err := tt.Click(destination.label); err != nil {
 			t.Fatal(err)

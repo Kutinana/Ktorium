@@ -221,7 +221,7 @@ func TestChoiceMenuAndShortcutsShareWritingScope(t *testing.T) {
 	tt.Key(ui.Alt, ui.Key2)
 	repeat = item("这个选项可重复")
 	if repeat < 0 {
-		t.Fatal("opening navigation discarded the uncommitted option")
+		t.Fatal("opening the Edit menu discarded the uncommitted option")
 	}
 	clickItem(repeat)
 	tt.Key(0, ui.KeyEscape)

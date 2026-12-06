@@ -29,6 +29,8 @@ type fileController struct {
 	confirm           *fileConfirmation
 	notice            *fileNotice
 	toast             fileToast
+	idleSave          idleAutoSave
+	saveAfterBlur     bool
 }
 
 type fileConfirmation struct {
@@ -196,6 +198,7 @@ func (a *lab) replaceDocument(doc *ktory.Document, line int, remember bool) {
 	e.SetMode(before.Mode)
 	placeFileCursor(e, line)
 	a.doc = doc
+	a.applyEditingSettings()
 	a.files.notice, a.files.toast = nil, fileToast{}
 	a.files.allowedUnreadable = nil
 	a.client.marked, a.textEventTime = nil, time.Time{}
@@ -341,6 +344,20 @@ func (a *lab) writeSaveAs(path string, retry func()) bool {
 }
 
 func (a *lab) writeFile(path string, retry func()) bool {
+	if a.files.state.Settings.Backup && (a.window != nil || a.files.location != "") {
+		target := path
+		if target == "" {
+			target = a.doc.Path
+		}
+		root, err := a.settingsDirectory()
+		if err == nil {
+			err = writeScriptBackup(root, target, a.fileNow())
+		}
+		if err != nil {
+			a.showSaveError(scriptBackupError{err}, retry)
+			return false
+		}
+	}
 	var err error
 	if path == "" {
 		err = a.doc.Save()
@@ -526,6 +543,7 @@ func (a *lab) keepLocalChanges() {
 		}
 	}
 	a.files.notice = nil
+	a.files.idleSave = idleAutoSave{}
 	a.ui.Invalidate()
 }
 
@@ -559,6 +577,10 @@ func openErrorMessage(err error) string {
 }
 
 func saveErrorMessage(err error) string {
+	var backupError scriptBackupError
+	if errors.As(err, &backupError) {
+		return messages().BackupWriteError()
+	}
 	switch {
 	case errors.Is(err, syscall.EBUSY), errors.Is(err, syscall.ETXTBSY),
 		runtime.GOOS == "windows" && (errors.Is(err, syscall.Errno(32)) || errors.Is(err, syscall.Errno(33))):

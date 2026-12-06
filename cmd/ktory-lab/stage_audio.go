@@ -59,13 +59,22 @@ func (v *stageVoice) fade(now time.Time, to, seconds float64) {
 	v.from, _ = v.gain(now)
 	v.start, v.to, v.seconds = now, to, seconds
 }
-func (v stageVoice) update(now time.Time, muted bool) bool {
+func (v stageVoice) update(now time.Time, muted bool, gain float64) bool {
 	volume, moving := v.gain(now)
 	if muted {
 		volume = 0
 	}
-	v.player.SetVolume(volume)
+	v.player.SetVolume(volume * gain)
 	return moving
+}
+
+func (a *stageAudio) setMusicGain(now time.Time, gain float64, muted bool) {
+	if a.voice.player != nil {
+		a.voice.update(now, muted, gain)
+	}
+	for _, v := range a.leaving {
+		v.update(now, muted, gain)
+	}
 }
 
 func (v *stageVoice) setFrozen(frozen bool) {
@@ -133,7 +142,7 @@ func (a *stageAudio) setFrozen(frozen bool) {
 
 // The decoder's identity is the track and its resolved file revision. An
 // unchanged target never calls Play again on a naturally finished stream.
-func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, muted, frozen bool) bool {
+func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, muted, frozen bool, gain float64) bool {
 	a.setFrozen(frozen)
 	change := compareStageMusic(a.goal, target, file != a.file)
 	if change.replace {
@@ -182,7 +191,7 @@ func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, mute
 		if !fresh && change.volume {
 			v.fade(now, target.Volume, target.Seconds)
 		}
-		moving = v.update(now, muted) && !frozen || moving
+		moving = v.update(now, muted, gain) && !frozen || moving
 		if fresh || change.loop {
 			v.player.SetLoop(target.Loop)
 		}
@@ -198,7 +207,7 @@ func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, mute
 	}
 	a.goal = target
 	a.leaving = slices.DeleteFunc(a.leaving, func(v stageVoice) bool {
-		if v.update(now, muted) {
+		if v.update(now, muted, gain) {
 			moving = moving || !frozen
 			return false
 		}

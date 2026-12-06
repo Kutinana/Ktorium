@@ -31,14 +31,23 @@ const (
 )
 
 func manuscriptWidth(viewport float32) float32 {
-	return max(0, min(680, viewport-2*paperMargin))
+	return manuscriptWidthFor(viewport, ktory.Writing)
 }
 
-func manuscriptWidthFor(viewport float32, mode ktory.Mode) float32 {
+func manuscriptWidthFor(viewport float32, mode ktory.Mode, widths ...string) float32 {
+	limit := float32(680)
 	if mode == ktory.ScriptMode {
-		return max(0, min(880, viewport-2*paperMargin))
+		limit = 880
 	}
-	return manuscriptWidth(viewport)
+	if len(widths) > 0 {
+		switch widths[0] {
+		case "narrow":
+			limit -= 80
+		case "wide":
+			limit += 120
+		}
+	}
+	return max(0, min(limit, viewport-2*paperMargin))
 }
 
 func manuscriptLeft(viewport, width float32) float32 { return (viewport - width) / 2 }
@@ -88,6 +97,18 @@ func scriptFont(language string) ui.Font {
 		family = "Noto Serif JP, Source Han Serif, Yu Mincho, SimSun, serif"
 	}
 	return ui.Font{Family: family, Lang: language, Size: paperFontSize, Weight: 400, LineHeight: beatLine / paperFontSize}
+}
+
+func (p *paper) manuscriptFont(language string) ui.Font {
+	font := scriptFont(language)
+	if p.settings.PaperFont == "sans" {
+		font.Family = "Noto Sans SC, Source Han Sans SC, Microsoft YaHei UI, PingFang SC, sans-serif"
+		base, _, _ := strings.Cut(language, "-")
+		if strings.EqualFold(base, "ja") {
+			font.Family = "Noto Sans JP, Source Han Sans, Yu Gothic UI, Meiryo, sans-serif"
+		}
+	}
+	return font
 }
 
 type textSpec struct {
@@ -185,6 +206,21 @@ func (p *paper) s(px float32) float32 {
 
 func (p *paper) style(font ui.Font, size, line float32, weight int) ui.Font {
 	return styled(font, p.s(size), p.s(line), weight)
+}
+
+func (p *paper) leading(px float32) float32 {
+	switch p.settings.LineSpacing {
+	case "compact":
+		return p.s(px) * .9
+	case "loose":
+		return p.s(px) * 1.12
+	default:
+		return p.s(px)
+	}
+}
+
+func (p *paper) proseStyle(locale string, size, line float32, weight int) ui.Font {
+	return styled(p.manuscriptFont(locale), p.s(size), p.leading(line), weight)
 }
 
 func (p *paper) shape(value string, font ui.Font, width float32, align ui.Align) shapedText {
@@ -441,14 +477,14 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		case ktory.Option:
 			p.addMarker(&row, lineSlice(e, line.ContentStart, line.ContentStart+1), beatLine)
 			value, start, end := e.OriginalOption(block)
-			font := italic(p.style(scriptFont(line.OriginalLocale), paperFontSize, beatLine, 400))
+			font := italic(p.proseStyle(line.OriginalLocale, paperFontSize, beatLine, 400))
 			label := p.manuscript(value, font, room, row.body, 0, pal.text, ktory.RawField)
 			label.atomic = block.OptionLine != block.LineIndex
 			if label.atomic {
 				start, end = line.BodyStart, line.BodyEnd
 			}
 			label.origin, label.sourceLen = start-cell.Start, end-start
-			row.height = max(p.s(beatLine), label.height)
+			row.height = max(p.leading(beatLine), label.height)
 			if len(line.Tags) > 0 {
 				p.addChips(&row, e, line.Tags, &label, cell.Start, ktory.RawField)
 			} else {
@@ -458,9 +494,9 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		case ktory.Translation, ktory.OptionTranslation:
 			code := line.Language
 			font := p.style(p.font, 11, 21, 600)
-			textFont, height := p.style(p.font, 14, 24, 400), p.s(24)
+			textFont, height := p.proseStyle(code, 14, 24, 400), p.leading(24)
 			if block.Kind == ktory.OptionTranslation {
-				textFont, height = italic(p.style(p.font, branchSize, branchLine, 400)), p.s(branchLine)
+				textFont, height = italic(p.proseStyle(code, branchSize, branchLine, 400)), p.leading(branchLine)
 			}
 			badge := p.shape(code, font, 0, ui.Start)
 			badgeW := badge.width + p.s(12)
@@ -491,9 +527,9 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 
 func (p *paper) optionRow(block ktory.Block, row paperRowLayout, room float32) paperRowLayout {
 	cell, _ := block.Cell(ktory.OptionField)
-	font := italic(p.style(scriptFont(block.Line.OriginalLocale), paperFontSize, beatLine, 400))
+	font := italic(p.proseStyle(block.Line.OriginalLocale, paperFontSize, beatLine, 400))
 	label := p.manuscript(cell.Text, font, room, row.body, 0, p.palette.text, ktory.OptionField)
-	row.texts, row.height = []paperText{label}, max(p.s(beatLine), label.height)
+	row.texts, row.height = []paperText{label}, max(p.leading(beatLine), label.height)
 	p.addOptionTransfer(&row, label, block.Line.OptionTransfer)
 	if row.choiceInput && cell.Text == "" {
 		placeholder := p.text(block.Flow.Placeholder(), font, room, row.body, 0, ui.Start,
@@ -521,12 +557,12 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 	speaker, _ := block.Cell(ktory.SpeakerField)
 	body, _ := block.Cell(ktory.BodyField)
 	typing := e.SpeakerTyping && e.Cursor.Block == block.ID && e.Cursor.Field == ktory.SpeakerField
-	baseFont := scriptFont(block.Line.OriginalLocale)
-	font, lineHeight := p.style(baseFont, paperFontSize, beatLine, 400), p.s(beatLine)
-	row.spacing = p.s(beatSpacing)
+	locale := block.Line.OriginalLocale
+	font, lineHeight := p.proseStyle(locale, paperFontSize, beatLine, 400), p.leading(beatLine)
+	row.spacing = p.leading(beatSpacing)
 	if block.Depth > 0 {
-		font, lineHeight = p.style(baseFont, branchSize, branchLine, 400), p.s(branchLine)
-		row.spacing = p.s(branchSpacing)
+		font, lineHeight = p.proseStyle(locale, branchSize, branchLine, 400), p.leading(branchLine)
+		row.spacing = p.leading(branchSpacing)
 	}
 	name := p.text(speaker.Text, styled(font, font.Size, lineHeight, 600), p.width*.22, row.x, 0, ui.End,
 		p.palette.speaker, ktory.SpeakerField)

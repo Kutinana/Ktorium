@@ -171,6 +171,7 @@ type stageView struct {
 	lineIndex                  int
 	readNext, typing           bool
 	typedAt                    time.Time
+	typingSpeed                float64
 	line, choice               *coreItem
 	runes                      []rune
 	visible                    int
@@ -182,6 +183,7 @@ type stageView struct {
 	optionItem                 *coreItem
 	optionView                 ui.Rect
 	optionScale                float32
+	optionMarkUntranslated     bool
 	optionScroll, optionLimit  float32
 	hoverX, hoverY             float32
 	over                       bool
@@ -288,6 +290,7 @@ func (s *stageView) setDialogue(p *previewPane, r *coreReply, now time.Time) {
 	s.typing = p.active && s.readNext && newLine && s.choice == nil && !p.reduced
 	s.readNext = false
 	s.typedAt = now
+	s.typingSpeed = p.settings.stageTypeSpeed()
 	s.optionScroll = 0
 }
 
@@ -349,14 +352,7 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	aspect := stageAspects[s.cfg.aspect]
 	s.frame = stageFrame(p.width, p.height, p.historyY, p.height-p.historyBottom, aspect, stageButtonColumn(p.width, p.historyBottom))
 	s.hoverX, s.hoverY, s.over = x, y, over
-	s.visible = len(s.runes)
-	if p.reduced {
-		s.typing = false
-	}
-	if s.typing {
-		s.visible = min(len(s.runes), int(max(0., now.Sub(s.typedAt).Seconds())*45))
-		s.typing = s.visible < len(s.runes) && !p.reduced
-	}
+	s.updateTyping(now, p.settings.stageTypeSpeed(), p.reduced)
 	issues := slices.Clone(s.target.Issues)
 	resources := sortedStageResources(s.locations)
 	for _, r := range resources {
@@ -365,13 +361,29 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 		}
 	}
 	picturesMoving, pictureIssues := s.updatePictures(now, p.reduced, !p.active)
-	audioMoving, audioIssues := s.updateAudio(now, resources, !p.waiting && !p.errorBar.active, !p.active)
+	audioMoving, audioIssues := s.updateAudio(now, resources, !p.waiting && !p.errorBar.active, !p.active, p.settings)
 	issues = append(issues, pictureIssues...)
 	issues = append(issues, audioIssues...)
 	s.summary, s.detail = stageIssueText(issues)
 	s.animatePulses(now, s.frame.H, p.reduced)
 	s.layout(p)
 	return s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
+}
+
+func (s *stageView) updateTyping(now time.Time, speed float64, reduced bool) {
+	if !s.typing || reduced || speed == 0 {
+		s.typing = false
+		s.visible = len(s.runes)
+		return
+	}
+	if s.typingSpeed != speed {
+		// Keep the already visible part when the speed changes mid-line.
+		elapsed := float64(now.Sub(s.typedAt))
+		s.typedAt = now.Add(-time.Duration(math.Ceil(elapsed * s.typingSpeed / speed)))
+		s.typingSpeed = speed
+	}
+	s.visible = min(len(s.runes), int(max(0., now.Sub(s.typedAt).Seconds())*speed))
+	s.typing = s.visible < len(s.runes)
 }
 
 func (s *stageView) updateBackgroundMotion(start, wallTime time.Time) {
@@ -475,10 +487,10 @@ func (s *stageView) updatePictures(now time.Time, reduced, frozen bool) (bool, [
 	return moving, issues
 }
 
-func (s *stageView) updateAudio(now time.Time, resources []stageResource, latest, frozen bool) (bool, []stageIssue) {
+func (s *stageView) updateAudio(now time.Time, resources []stageResource, latest, frozen bool, settings *programSettings) (bool, []stageIssue) {
 	var issues []stageIssue
 	music := s.locations[stageResource{"music", s.target.Music.Track}].file
-	moving := s.audio.sync(now, s.target.Music, music, s.muted, frozen)
+	moving := s.audio.sync(now, s.target.Music, music, s.muted, frozen, settings.musicGain())
 	if s.audio.err != nil {
 		issues = append(issues, stageIssue{"decode", music.path + " · " + s.audio.err.Error()})
 	}
@@ -507,7 +519,7 @@ func (s *stageView) updateAudio(now time.Time, resources []stageResource, latest
 		}
 		entry, ok := s.assets.get(stageAssetKey{file: file, kind: "sound"})
 		if ok && entry.sound != nil {
-			s.audio.play(entry.sound, f.Volume)
+			s.audio.play(entry.sound, f.Volume*settings.effectsGain())
 		}
 		return ok
 	})
