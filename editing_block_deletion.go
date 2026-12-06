@@ -42,10 +42,7 @@ func (e *Editor) handleBlockDeletionKey(input KeyInput) bool {
 		return false
 	}
 	if e.Mode == Writing && e.Anchor.Block != e.Cursor.Block {
-		plan := e.selectionDeletionPlan(input.Key)
-		if e.confirmBlockDeletion(input, pending, plan.ranges, false) {
-			e.applyDeletionPlan(plan)
-		}
+		e.handleSelectionDeletion(input, pending)
 		return true
 	}
 	if e.Anchor != e.Cursor {
@@ -186,39 +183,26 @@ func (e *Editor) DeleteChoice(wholeGroup bool) bool {
 	return true
 }
 
-type deletionPlan struct {
-	ranges  []LineRange
-	edits   []sourceEdit
-	partial []Block
-	landing Position
-}
-
 func (e *Editor) deleteWritingBlock(target LineRange, key Key) {
-	ranges := []LineRange{e.blockDeletionBlanks(target)}
-	e.applyDeletionPlan(deletionPlan{ranges: ranges, landing: e.stopOutside(ranges, key)})
+	e.deleteLineRanges([]LineRange{e.blockDeletionBlanks(target)}, key)
 }
 
-func (e *Editor) applyDeletionPlan(plan deletionPlan) {
-	if len(plan.ranges) == 0 && len(plan.edits) == 0 {
-		e.place(plan.landing, false)
-		return
-	}
-	for _, r := range plan.ranges {
-		plan.edits = append(plan.edits, e.blockDeletionEdit(r))
+func (e *Editor) deleteLineRanges(ranges []LineRange, key Key) {
+	landing := e.stopOutside(ranges, key)
+	edits := make([]sourceEdit, 0, len(ranges))
+	for _, r := range ranges {
+		edits = append(edits, e.blockDeletionEdit(r))
 	}
 	e.recordBlockDeletion()
 	e.flow, e.draft = nil, nil
 	e.emptyBeat, e.SpeakerTyping = 0, false
 	e.closeCandidates()
-	for _, block := range plan.partial {
-		e.keepSeparator(block)
-	}
-	e.apply(plan.edits...)
+	e.apply(edits...)
 	if strings.TrimSpace(strings.TrimPrefix(e.Text, "\ufeff")) == "" {
 		e.makeDraft(0, "", 0, -1)
 		return
 	}
-	e.place(plan.landing, false)
+	e.place(landing, false)
 }
 
 func (e *Editor) blockDeletionBlanks(r LineRange) LineRange {

@@ -525,6 +525,28 @@ func (op writingOperation) checkSelectionKey(e *Editor) string {
 	head, _ := e.block(first.Block)
 	tail, _ := e.block(last.Block)
 	original, ids, lines := e.Text, e.ids, e.Script.Lines
+	lo, hi := head.LineIndex, tail.LineIndex+1
+	if first == e.atEnd(first) {
+		lo++
+	}
+	if last.Offset == 0 {
+		hi--
+	}
+	touched, singleBeat := 0, -1
+	for i := lo; i < hi; i++ {
+		line := lines[i]
+		switch {
+		case line.IsBeat():
+			singleBeat = i
+		case line.Kind == Option, line.Kind == Section, line.IsTransfer(), line.Kind == Command && !isChoice(original, line):
+		default:
+			continue
+		}
+		touched++
+	}
+	if touched != 1 {
+		singleBeat = -1
+	}
 	anchor, cursor := e.Anchor, e.Cursor
 	key := writingKeys[op.b%2].key
 	e.Handle(KeyInput{Key: key})
@@ -532,6 +554,9 @@ func (op writingOperation) checkSelectionKey(e *Editor) string {
 	removed := make([]bool, len(lines))
 	var excluded []int
 	if hint.Key != 0 {
+		if singleBeat >= 0 {
+			return fmt.Sprintf("single touched beat %d was framed", singleBeat)
+		}
 		if hint.Key != key || e.Text != original || anchor != e.Anchor || cursor != e.Cursor {
 			return "first selection press changed source or selection, or framed the wrong key"
 		}
@@ -574,9 +599,8 @@ func (op writingOperation) checkSelectionKey(e *Editor) string {
 			switch {
 			case structural[i], line.Kind == Blank:
 			case line.IsBeat():
-				if i < head.LineIndex || i > tail.LineIndex || i == head.LineIndex && first.Offset != 0 ||
-					i == tail.LineIndex && last != e.atEnd(last) {
-					return fmt.Sprintf("frame included a partially selected beat on line %d", i)
+				if i < lo || i >= hi {
+					return fmt.Sprintf("frame included untouched beat %d", i)
 				}
 			case (line.Kind == Command && !isChoice(original, line) || line.IsTransfer()) && i > head.LineIndex && i < tail.LineIndex:
 			case line.Kind == Translation || line.Kind == RawContinuation || line.Kind == Attachment:
@@ -593,6 +617,12 @@ func (op writingOperation) checkSelectionKey(e *Editor) string {
 		}
 		e.ReleaseKey(key)
 		e.Handle(KeyInput{Key: key})
+	}
+	for i := lo; i < hi; i++ {
+		line := lines[i]
+		if i != singleBeat && (line.IsBeat() || line.IsTransfer() || line.Kind == Command && !isChoice(original, line)) && !removed[i] {
+			return fmt.Sprintf("touched beat or stop %d missing from frame", i)
+		}
 	}
 	e.ReleaseKey(key)
 	if err := changedFragment(protectedFragmentsExcept(original, excluded...), protectedFragments(e.Text)); err != "" {
@@ -614,7 +644,7 @@ func (op writingOperation) checkSelectionKey(e *Editor) string {
 			return fmt.Sprintf("unframed line %d moved or vanished", i)
 		}
 		previousLine = j
-		if i != head.LineIndex && i != tail.LineIndex {
+		if i != singleBeat {
 			next := e.Script.Lines[j]
 			want := original[line.Start:line.Next]
 			got := e.Text[next.Start:next.Next]
@@ -1294,7 +1324,7 @@ func TestWritingProtectsNewRawPaste(t *testing.T) {
 }
 
 func TestWritingSelectionCannotSplitQuotedOptionEscape(t *testing.T) {
-	const source = "#choice\n  * [@zh: \"请\\\\他\"]\n    [@ja: \"別の言語\"]\n    : 分支\n"
+	const source = "#choice\n  * [@zh: \"请\\\\他\"]\n    [@ja: \"別の言語\"]\n    : 分支\n    -> break\n"
 	editor := NewEditor(source)
 	var option, body Position
 	for _, block := range editor.Blocks {
@@ -1311,5 +1341,5 @@ func TestWritingSelectionCannotSplitQuotedOptionEscape(t *testing.T) {
 	editor.SetCursor(option, false)
 	editor.SetCursor(body, true)
 	confirmWritingDeletion(t, editor, Delete, 3, 4)
-	wantText(t, editor, strings.TrimSuffix(source, "    : 分支\n"))
+	wantText(t, editor, strings.Replace(source, "    : 分支\n", "", 1))
 }

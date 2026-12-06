@@ -29,17 +29,24 @@ func TestWritingSelectionDeletion(t *testing.T) {
 		key                                 Key
 	}{
 		{"whole beats", beats, 0, 4, 0, len("丁戊"), []LineRange{{0, 5}}, "d: 己\n", 5, 0, Backspace},
-		{"partial ends", beats, 0, 4, len("甲"), len("丁"), []LineRange{{1, 4}}, "a: 甲\n: 戊\nd: 己\n", 0, len("甲"), Backspace},
-		{"only partial end", beats, 0, 4, 0, len("丁"), []LineRange{{0, 4}}, ": 戊\nd: 己\n", 4, 0, Delete},
-		{"adjacent partial beats", "a: 甲乙\nb: 丙丁 .wait(1)\n  @ja: 訳\n", 0, 1, len("甲"), len("丙"), nil,
-			"a: 甲\n: 丁 .wait(1)\n  @ja: 訳\n", 0, len("甲"), Backspace},
+		{"partial ends", beats, 0, 4, len("甲"), len("丁"), []LineRange{{0, 5}}, "d: 己\n", 5, 0, Backspace},
+		{"only partial end", beats, 0, 4, 0, len("丁"), []LineRange{{0, 5}}, "d: 己\n", 5, 0, Delete},
+		{"adjacent partial beats", "a: 甲乙\nb: 丙丁 .wait(1)\n  @ja: 訳\n  .voice(x)\n", 0, 1, len("甲"), len("丙"),
+			[]LineRange{{0, 4}}, "", -1, 0, Backspace},
+		{"end at next beat start", beats, 0, 4, 0, 0, []LineRange{{0, 4}}, "c: 丁戊\nd: 己\n", 4, 0, Delete},
+		{"start at previous beat end", beats, 0, 4, len("甲乙"), len("丁"), []LineRange{{1, 5}}, "a: 甲乙\nd: 己\n", 0, len("甲乙"), Backspace},
+		{"only first beat touched", beats, 0, 1, len("甲"), 0, nil, "a: 甲\nb: 丙\n  @ja: 訳\n  @en: text\nc: 丁戊\nd: 己\n", 0, len("甲"), Backspace},
+		{"only last beat touched", beats, 1, 4, len("丙"), len("丁"), nil, "a: 甲乙\nb: 丙\n  @ja: 訳\n  @en: text\nc: 戊\nd: 己\n", 4, 0, Delete},
+		{"only middle beat touched", beats, 0, 4, len("甲乙"), 0, nil, "a: 甲乙\nb: \n  @ja: 訳\n  @en: text\nc: 丁戊\nd: 己\n", 1, 0, Delete},
+		{"empty beat between touched ends", "a: 甲乙\n: \n  @ja: 訳\nb: 丙丁", 0, 3, len("甲"), len("丙"),
+			[]LineRange{{0, 4}}, "", -1, 0, Delete},
 		{"crossed stops", "-> Keep\na: 甲\n#.wait(1)\n=> S\n-> S\n-> break\nb: 乙\n#.after", 1, 6, 0, len("乙"),
 			[]LineRange{{1, 7}}, "-> Keep\n#.after", 0, 0, Backspace},
 		{"delete lands forward", "a: 前\nb: 甲\nc: 乙\nd: 后", 1, 2, 0, len("乙"), []LineRange{{1, 3}}, "a: 前\nd: 后", 3, 0, Delete},
-		{"whole group", "a: 前\n" + group + "b: 后\n", 0, 8, len("前"), 0, []LineRange{{1, 8}}, "a: 前\n: 后\n", 8, 0, Delete},
-		{"into branch", "a: 前\n" + group + "b: 后\n", 0, 5, 0, len("支"), []LineRange{{0, 1}, {4, 5}},
-			"#choice.loop\n  + [甲]\n    [@ja: \"A\"]\n    : 尾\n  * [乙]\n    -> break\nb: 后\n", 5, 0, Backspace},
-		{"whole section", "a: 前\n" + section + "b: 后\n", 0, 5, len("前"), 0, []LineRange{{1, 5}}, "a: 前\n: 后\n", 5, 0, Backspace},
+		{"whole group", "a: 前\n" + group + "b: 后\n", 0, 8, len("前"), 0, []LineRange{{1, 8}}, "a: 前\nb: 后\n", 8, 0, Delete},
+		{"into branch", "a: 前\n" + group + "b: 后\n", 0, 4, 0, len("分"), []LineRange{{0, 1}, {4, 5}},
+			"#choice.loop\n  + [甲]\n    [@ja: \"A\"]\n    : 支尾\n  * [乙]\n    -> break\nb: 后\n", 5, 0, Backspace},
+		{"whole section", "a: 前\n" + section + "b: 后\n", 0, 5, len("前"), 0, []LineRange{{1, 5}}, "a: 前\nb: 后\n", 0, len("前"), Backspace},
 		{"section tail", section + "a: 后\nb: 保留\n", 3, 4, 0, len("后"), []LineRange{{3, 5}},
 			"=== S ===\n  @defaultLang: ja\n  : 节内\nb: 保留\n", 2, len("节内"), Backspace},
 		{"BOM mixed endings and raw ownership", "\ufeffa: 前\r\n \t\r\nb: 甲\n  @ja: '''\n訳\r\n'''\n  .voice(x)\r\n: .wait(1)\n// keep\r\nc: 乙\n\nd: 后",
@@ -232,16 +239,48 @@ func TestSelectionDeletesOnlyWholeOption(t *testing.T) {
 	checkSelectionUndo(t, e, head+middle+tail, a, b)
 }
 
-func TestSelectionBetweenTwoStops(t *testing.T) {
-	const source = "#.keep\n=> S\n: 中间\n-> S"
-	e := NewEditor(source)
-	a := Position{Block: e.SourceLineID(0), Field: StopField}
-	b := Position{Block: e.SourceLineID(3), Field: StopField}
+func TestSelectionTouchesFirstAndLastLinesOfOption(t *testing.T) {
+	const head = "#choice\n  * [留下]\n    : 苹果\n"
+	const option = "  * [选这个]\n    [@ja: \"訳\"]\n    : 香蕉\n"
+	e := NewEditor(head + option)
+	a := Position{e.SourceLineID(3), OptionField, len("选")}
+	b := Position{e.SourceLineID(5), BodyField, len("香")}
 	e.SetCursor(a, false)
 	e.SetCursor(b, true)
-	confirmWritingDeletion(t, e, Delete, 1, 3)
-	wantText(t, e, "#.keep\n-> S")
+	confirmWritingDeletion(t, e, Backspace, 3, 6)
+	wantText(t, e, head)
+	checkSelectionUndo(t, e, head+option, a, b)
+}
+
+func TestSelectionShiftDownStopsAtBodyStart(t *testing.T) {
+	const source = "a: 甲\nb: 乙\n  @ja: 訳\nc: 丙"
+	e := NewEditor(source)
+	a := Position{Block: e.SourceLineID(0), Field: BodyField}
+	b := Position{Block: e.SourceLineID(3), Field: BodyField}
+	e.SetCursor(a, false)
+	for range 2 {
+		e.Handle(KeyInput{Key: Down, Shift: true})
+	}
+	if e.Anchor != a || e.Cursor != b {
+		t.Fatalf("Shift+Down selection = %+v → %+v", e.Anchor, e.Cursor)
+	}
+	confirmWritingDeletion(t, e, Backspace, 0, 3)
+	wantText(t, e, "c: 丙")
 	wantCaret(t, e, b)
+	checkSelectionUndo(t, e, source, a, b)
+}
+
+func TestSelectionBetweenTwoStops(t *testing.T) {
+	const source = "#.keep\n#.wait(1)\n=> S\n: 中间\n-> S\n-> Keep"
+	e := NewEditor(source)
+	a := Position{Block: e.SourceLineID(1), Field: StopField}
+	b := Position{Block: e.SourceLineID(4), Field: StopField}
+	landing := Position{Block: e.SourceLineID(5), Field: StopField}
+	e.SetCursor(a, false)
+	e.SetCursor(b, true)
+	confirmWritingDeletion(t, e, Delete, 1, 5)
+	wantText(t, e, "#.keep\n-> Keep")
+	wantCaret(t, e, landing)
 	checkSelectionUndo(t, e, source, a, b)
 }
 

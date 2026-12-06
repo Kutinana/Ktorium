@@ -834,6 +834,12 @@ func (e *Editor) eraseSelectionKeepingStart(keepStart bool) bool {
 		return true
 	}
 	start, end := e.orderedSelection()
+	return e.eraseProjectedSelection(start, end, keepStart)
+}
+
+// Bounds may be clipped to the only touched beat. The original anchor and
+// cursor stay in place until the edit is recorded for undo.
+func (e *Editor) eraseProjectedSelection(start, end Position, keepStart bool) bool {
 	first, last := e.slotIndex(start), e.slotIndex(end)
 	if first < 0 || last < 0 {
 		return false
@@ -867,7 +873,11 @@ func (e *Editor) eraseSelectionKeepingStart(keepStart bool) bool {
 		return true
 	}
 
-	e.record(0, time.Time{}, false)
+	if start.Block == end.Block && e.Anchor.Block != e.Cursor.Block {
+		e.recordBlockDeletion()
+	} else {
+		e.record(0, time.Time{}, false)
+	}
 	for _, block := range erased {
 		e.keepSeparator(block)
 	}

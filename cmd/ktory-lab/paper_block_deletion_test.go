@@ -230,7 +230,7 @@ func TestPaperFramesEmptyBeatVisibleRows(t *testing.T) {
 }
 
 func TestPaperSelectionDeletionFramesAndVisibleKeycap(t *testing.T) {
-	const source = "a: 前\n#choice\n  * [甲]\n    : 分支\n    : 支尾\n  * [乙]\n    : 留下"
+	const source = "a: 前\n#choice\n  * [甲]\n    : 分支\n    : 支尾\n    : 保留\n  * [乙]\n    : 留下"
 	a, tt := openTestLab(t, source, 900)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	place(t, a, tt, 0, ktory.BodyField, 0)
@@ -239,16 +239,16 @@ func TestPaperSelectionDeletionFramesAndVisibleKeycap(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyDelete)
 	requireSource(t, a, source)
-	if !slices.Equal(e.BlockDeletionHint().Ranges, []ktory.LineRange{{StartLine: 0, EndLine: 1}, {StartLine: 3, EndLine: 4}}) {
+	if !slices.Equal(e.BlockDeletionHint().Ranges, []ktory.LineRange{{StartLine: 0, EndLine: 1}, {StartLine: 3, EndLine: 5}}) {
 		t.Fatalf("unexpected source ranges %+v", e.BlockDeletionHint())
 	}
 	state := &p.blockDeletion
 	if len(state.frames) != 2 || len(p.selection) == 0 || state.key != ktory.Delete {
 		t.Fatalf("expected selection, two frames, and Del; got %+v", state)
 	}
-	for index, line := range []int{0, 3} {
+	for index, lines := range [][2]int{{0, 0}, {3, 4}} {
 		f := state.frames[index]
-		if f.first != p.byID[e.SourceLineID(line)] || f.last != f.first {
+		if f.first != p.byID[e.SourceLineID(lines[0])] || f.last != p.byID[e.SourceLineID(lines[1])] {
 			t.Fatalf("frame %d covers the wrong rows", index)
 		}
 	}

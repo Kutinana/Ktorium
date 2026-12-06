@@ -1,44 +1,65 @@
 package ktory
 
-// The selection is ordered on the paper. Its source-line bounds include a
-// fully selected final beat's hidden annotations, but exclude a partial beat.
-func (e *Editor) selectionDeletionPlan(key Key) deletionPlan {
+// Work in source lines for deletion, but count touched blocks on the paper:
+// translations and other hidden rows never turn a one-beat edit into a frame.
+func (e *Editor) handleSelectionDeletion(input KeyInput, pending blockDeletionConfirmation) {
 	start, end := e.orderedSelection()
 	first, _ := e.block(start.Block)
 	last, _ := e.block(end.Block)
 	lo, hi := first.LineIndex, last.LineIndex
-	firstFull := !first.Draft && first.Line.IsBeat() && (start.Field == SpeakerField || start.Offset == 0)
+	body, _ := first.Cell(BodyField)
 	switch {
 	case first.Draft:
 		// The draft occupies no source lines.
-	case first.Kind == Option && start.Offset == 0:
+	case start.Field != StopField && start == e.atEnd(start) && (start.Field != SpeakerField || body.Start == body.End):
+		lo++
+	case first.Kind == Option:
 		// The first option is the first selectable field of its group.
 		option := e.structure.options[lo]
 		if option.group >= 0 && e.structure.groups[option.group].options[0] == lo {
 			lo = e.structure.groups[option.group].start
 		}
-	case first.Line.IsTransfer() || first.Kind == Command || !firstFull && start.Offset > 0:
-		lo++
 	}
-	body, hasBody := last.Cell(BodyField)
-	lastFull := !last.Draft && hasBody && end.Field == BodyField && end.Offset == body.End-body.Start
-	if lastFull {
-		hi = e.structure.lastOwned[hi] + 1
-	} else if !last.Draft && end.Field == OptionField && end == e.atEnd(end) {
-		hi = e.structure.options[hi].afterText + 1
+	if !last.Draft && (end.Field == StopField || end.Offset > 0) {
+		if last.Kind == Option {
+			hi = e.structure.options[hi].afterText + 1
+		} else {
+			hi = e.structure.lastOwned[hi] + 1
+		}
 	}
-	plan := deletionPlan{ranges: e.selectionLineRanges(lo, hi), landing: start}
-	firstEdited := !firstFull && e.appendPartialBeat(&plan, first, start, end)
-	lastEdited := !lastFull && e.appendPartialBeat(&plan, last, start, end)
-	switch {
-	case firstEdited:
-		plan.landing = start
-	case lastEdited:
-		plan.landing = Position{Block: last.ID, Field: BodyField}
-	case len(plan.ranges) > 0:
-		plan.landing = e.stopOutside(plan.ranges, key)
+
+	var touched int
+	var only Block
+	for _, block := range e.Blocks[e.blockIndex[first.ID] : e.blockIndex[last.ID]+1] {
+		if !block.Draft && len(block.Fields) > 0 && lo <= block.LineIndex && block.LineIndex < hi {
+			touched++
+			if touched > 1 {
+				break
+			}
+			only = block
+		}
 	}
-	return plan
+	if touched == 1 && only.Line.IsBeat() {
+		if start.Block != only.ID {
+			start = Position{Block: only.ID, Field: BodyField}
+			if end.Block == only.ID {
+				start.Field = end.Field
+			}
+		}
+		if end.Block != only.ID {
+			end = e.atEnd(Position{Block: only.ID, Field: BodyField})
+		}
+		e.eraseProjectedSelection(start, end, true)
+		return
+	}
+	ranges := e.selectionLineRanges(lo, hi)
+	if len(ranges) == 0 {
+		e.place(start, false)
+		return
+	}
+	if e.confirmBlockDeletion(input, pending, ranges, false) {
+		e.deleteLineRanges(ranges, input.Key)
+	}
 }
 
 // Scan in source order. A whole structure consumes its children in one step;
@@ -105,24 +126,4 @@ func (e *Editor) selectionLineRanges(lo, hi int) []LineRange {
 		ranges[i] = r
 	}
 	return ranges
-}
-
-func (e *Editor) appendPartialBeat(plan *deletionPlan, block Block, start, end Position) bool {
-	if block.Draft || !block.Line.IsBeat() {
-		return false
-	}
-	before := len(plan.edits)
-	for _, cell := range block.Fields {
-		if block.ID == start.Block && cell.Field < start.Field || block.ID == end.Block && cell.Field > end.Field {
-			continue
-		}
-		if edit, ok := e.selectedFieldEdit(block, cell, start, end); ok {
-			plan.edits = append(plan.edits, edit)
-		}
-	}
-	if len(plan.edits) == before {
-		return false
-	}
-	plan.partial = append(plan.partial, block)
-	return true
 }
