@@ -183,28 +183,20 @@ func (a *lab) renderTranslationBar(c *ui.Context, width float32, pal palette) {
 				return
 			}
 			ui.Box(c).Grow(1)
-			stale := a.doc.Editor.StaleCount(to)
-			complete := progress == total && stale == 0
-			room := content
-			var suffix string
-			if stale > 0 {
-				suffix = fmt.Sprintf(" · 原文改过 %d", stale)
-				room -= languageLabel(suffix, 0).box.W
-			}
 			label := fmt.Sprintf("已译 %d / %d", progress, total)
-			if complete {
+			if progress == total {
 				label = "全部译完"
-			} else if room < 400 {
+			} else if content < 400 {
 				label = fmt.Sprintf("%d/%d", progress, total)
 			}
-			ui.Text(c, label+suffix).FontSize(13).TextColor(color).SingleLine().MinWidth(0)
-			if room >= 400 {
-				button, hint := "下一处待译", "F8"
-				if room < 490 {
-					button, hint = "↓", "下一处待译  F8"
+			ui.Text(c, label).FontSize(13).TextColor(color).SingleLine().MinWidth(0)
+			if content >= 400 {
+				button, hint := "下一处未译", "F8"
+				if content < 490 {
+					button, hint = "↓", "下一处未译  F8"
 				}
 				barButton(c, button, pal, false, func() { a.moveUntranslated(false) }).
-					Disabled(complete).Tooltip(hint)
+					Disabled(progress == total).Tooltip(hint)
 			}
 		})
 	})

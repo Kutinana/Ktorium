@@ -150,8 +150,6 @@ type paperRowLayout struct {
 	flow                      paperFlow
 	transfer                  paperTransfer
 	multilineLink             ui.Rect
-	acknowledge               ui.Rect
-	staleHint                 string
 	loopCaption               paperText
 	loop, repeat              bool
 	repeatIcon                ui.Rect
@@ -360,17 +358,7 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		row.repeatIcon = ui.Rect{X: row.body - p.s(paperGap+12), Y: p.s(11), W: p.s(12), H: p.s(12)}
 	}
 	if e.Mode == ktory.TranslationMode && (line.IsBeat() || block.Kind == ktory.Option || block.Kind == ktory.SpeakerDeclaration) {
-		row = p.translationRow(e, block, row)
-		_, to := e.TranslationLanguages()
-		if old, stale := e.StaleOriginal(block.ID, to); stale {
-			p.addTranslationReview(&row, old, block.Line.OriginalLocale)
-		}
-		return row
-	}
-	if (e.Mode == ktory.Writing || e.Mode == ktory.Performance) && (line.IsBeat() || block.Kind == ktory.Option) {
-		if locales := e.StaleLanguages(block.ID); len(locales) != 0 {
-			row.staleHint = "原文改过，" + strings.Join(locales, "、") + " 译文还没跟上"
-		}
+		return p.translationRow(e, block, row)
 	}
 	if block.Draft && block.Kind == ktory.Option {
 		row.choiceInput = true

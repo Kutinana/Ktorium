@@ -197,11 +197,6 @@ func (a *lab) input(ev ui.InputEvent) bool {
 			a.paper.userAction(ev.Time, true)
 			return true
 		}
-		if hit := a.paper.pointerTargetAt(ev.X, ev.Y); hit.acknowledge && e.Mode == ktory.TranslationMode {
-			_, target := e.TranslationLanguages()
-			e.NotNeeded(hit.row.id, target)
-			return true
-		}
 		if pos, ok := a.paper.hit(ev.X, ev.Y); ok {
 			if pos.Field == multilineHintField {
 				a.setMode(ktory.Performance)

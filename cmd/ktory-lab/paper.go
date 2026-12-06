@@ -26,7 +26,7 @@ type paperRow struct {
 	swap, widthSpring motion.Spring
 	oldName           *paperText
 	nameSwap          motion.Spring
-	translationMark   paperFade
+	untranslated      motion.Spring
 	loopStyle         paperFade
 	repeatStyle       paperFade
 	lastLoopCaption   paperText
@@ -39,7 +39,6 @@ type paperChoice struct {
 }
 
 type paperLayoutKey struct {
-	reviewVersion                       uint64
 	source                              string
 	mode                                ktory.Mode
 	block, count                        int
@@ -220,7 +219,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	from, to := e.TranslationLanguages()
 	key := paperLayoutKey{source: e.Text, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
 		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left, zoom: p.zoom,
-		from: from, to: to, reviewVersion: e.TranslationReviewVersion(), searchVersion: p.search.version(), errorLine: p.errorLine}
+		from: from, to: to, searchVersion: p.search.version(), errorLine: p.errorLine}
 	if e.Mode == ktory.ScriptMode {
 		key.block, key.cell = 0, 0
 	}
@@ -463,7 +462,6 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 				row.old = &last
 			}
 			if !modeChanged && !indentChanged && last.spacing == next.spacing && last.loop == next.loop &&
-				(last.acknowledge.W > 0) == (next.acknowledge.W > 0) &&
 				!rawChange && !row.exiting && row.heightSpring.Value == row.heightSpring.Target {
 				// Ordinary line wrapping is immediate. Structural height
 				// differences alone move the rows below a block.
@@ -589,8 +587,11 @@ func (p *paper) placeRows(current, focusRow *paperRow, groupStart, groupEnd int,
 		moving = row.repeatStyle.step(row.repeat, p.lastFrame, choiceStyleFade, p.reduced || !p.ready) || moving
 		moving = step(&row.slide, 0, dt, motion.Layout, false, p.reduced) || moving
 		moving = step(&row.opacity, opacity, dt, period, true, p.reduced) || moving
-		marked := row.missing || row.staleHint != "" || row.acknowledge.W > 0
-		moving = row.translationMark.step(marked, p.lastFrame, motion.Control, p.reduced || !p.ready) || moving
+		untranslated := 0.
+		if row.missing {
+			untranslated = 1
+		}
+		moving = step(&row.untranslated, untranslated, dt, motion.Control, true, p.reduced || !p.ready) || moving
 		if row.exiting && row.heightSpring.Value == 0 && row.opacity.Value == 0 {
 			continue
 		}
@@ -602,7 +603,7 @@ func (p *paper) placeRows(current, focusRow *paperRow, groupStart, groupEnd int,
 		row.y = y + float32(row.flowSlide.Value)
 		y += float32(max(0, row.heightSpring.Value))
 		if !row.exiting && row.heightSpring.Value > 0 &&
-			(row.transfer.target != 0 || row.flow.description != "" || row.multilineLink.W > 0 || row.repeat || row.staleHint != "" || row.acknowledge.W > 0) {
+			(row.transfer.target != 0 || row.flow.description != "" || row.multilineLink.W > 0 || row.repeat) {
 			if row.flowSlide.Value == 0 {
 				p.pointerRows = append(p.pointerRows, row)
 			} else {

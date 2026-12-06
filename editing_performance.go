@@ -82,7 +82,8 @@ func (e *Editor) finishPerformanceRaw() {
 	}
 	e.performanceRaw = 0
 	e.Script = Parse(e.Text)
-	e.rebuildProjection(false)
+	e.structure = buildStructure(e.Text, e.Script)
+	e.project()
 }
 
 // optionBranchEnd also recognizes a branch under an unmatched option while

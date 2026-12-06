@@ -356,7 +356,7 @@ func TestAutospaceWrappedTranslationKeepsRowAndTypewriterGeometry(t *testing.T) 
 	row := a.paper.byID[e.Cursor.Block]
 	original, translated := autospaceField(t, row, originalField), autospaceField(t, row, ktory.TranslationField)
 	plain := ui.ShapeText(value, original.font, original.room)
-	if len(plain.Lines()) != 1 || len(original.lines) != 2 || row.translationMark.value != 1 {
+	if len(plain.Lines()) != 1 || len(original.lines) != 2 || row.untranslated.Value != 1 {
 		t.Fatalf("untranslated row should have one additional visual line: plain %v, original %v", plain.Lines(), original.lines)
 	}
 	for _, line := range original.lines {

@@ -49,7 +49,7 @@ type tableItem struct {
 func (e *Editor) tableProjection() *Editor {
 	return &Editor{
 		Text: e.Text, Script: e.Script, Mode: TranslationMode,
-		ids: e.ids, nextID: e.nextID, structure: e.structure, localized: e.localized,
+		ids: e.ids, nextID: e.nextID, structure: e.structure,
 		separators: maps.Clone(e.separators), performanceRaw: e.performanceRaw,
 		blockIndex: make(map[int]int), translationSlots: make(map[int]translationSlot),
 	}
@@ -275,8 +275,6 @@ func (e *Editor) commitTranslationTable(view *Editor) {
 	}
 	e.Text, e.ids, e.nextID = view.Text, view.ids, view.nextID
 	e.Script, e.structure, e.separators = view.Script, view.structure, view.separators
-	e.localized = view.localized
-	e.refreshTranslationReview(false)
 	e.project()
 	e.Cursor, e.Anchor = e.normalize(e.Cursor), e.normalize(e.Anchor)
 }

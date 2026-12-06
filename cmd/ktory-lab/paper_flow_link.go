@@ -53,9 +53,9 @@ func (p *paper) transferLink(block ktory.Block, row paperRowLayout, target int) 
 }
 
 type paperPointerHit struct {
-	row                        *paperRow
-	transfer, call, multiline  bool
-	repeat, stale, acknowledge bool
+	row                       *paperRow
+	transfer, call, multiline bool
+	repeat                    bool
 }
 
 func (p *paper) pointerTargetAt(x, y float32) paperPointerHit {
@@ -63,7 +63,7 @@ func (p *paper) pointerTargetAt(x, y float32) paperPointerHit {
 	// Rows that are sliding out of their document position are indexed
 	// separately so the remaining hit areas stay ordered by height.
 	for i := len(p.slidingPointerRows) - 1; i >= 0; i-- {
-		if hit := p.slidingPointerRows[i].pointerTargetAt(x, y, p.left-p.s(8)); hit.row != nil {
+		if hit := p.slidingPointerRows[i].pointerTargetAt(x, y); hit.row != nil {
 			return hit
 		}
 	}
@@ -72,19 +72,17 @@ func (p *paper) pointerTargetAt(x, y float32) paperPointerHit {
 		return y < row.y+float32(row.heightSpring.Value)
 	})
 	if i < len(p.pointerRows) {
-		return p.pointerRows[i].pointerTargetAt(x, y, p.left-p.s(8))
+		return p.pointerRows[i].pointerTargetAt(x, y)
 	}
 	return paperPointerHit{}
 }
 
-func (r *paperRow) pointerTargetAt(x, y, left float32) paperPointerHit {
+func (r *paperRow) pointerTargetAt(x, y float32) paperPointerHit {
 	x, y = x-r.shiftX(), y-r.y
 	if y < 0 || y >= float32(r.heightSpring.Value) {
 		return paperPointerHit{}
 	}
 	hit := paperPointerHit{row: r}
-	hit.stale = r.staleHint != "" && x >= left && x <= r.right && y < float32(r.heightSpring.Value)-r.trailing
-	hit.acknowledge = contains(r.acknowledge, x, y)
 	hit.call = r.flow.description != "" && contains(r.flow.box, x, y)
 	hit.repeat = r.repeat && contains(r.repeatIcon, x, y)
 	hit.multiline = contains(r.multilineLink, x, y)
@@ -94,7 +92,7 @@ func (r *paperRow) pointerTargetAt(x, y, left float32) paperPointerHit {
 			break
 		}
 	}
-	if hit.call || hit.repeat || hit.multiline || hit.transfer || hit.stale || hit.acknowledge {
+	if hit.call || hit.repeat || hit.multiline || hit.transfer {
 		return hit
 	}
 	return paperPointerHit{}
@@ -130,7 +128,7 @@ func (a *lab) paperPointer(x, y float32, over bool, mods ui.Modifiers) (ui.Curso
 	}
 	hit := p.pointerTargetAt(x, y)
 	hit.transfer = hit.transfer && a.client.marked == nil && a.transferLinksEnabled(mods)
-	if hit.transfer || hit.multiline || hit.acknowledge {
+	if hit.transfer || hit.multiline {
 		return ui.CursorPointer, hit
 	}
 	return ui.CursorText, hit

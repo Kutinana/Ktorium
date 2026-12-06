@@ -70,13 +70,11 @@ type Editor struct {
 	blockDeletion            blockDeletionConfirmation
 	confirmedBlockDeletions  uint64
 
-	localized                      map[int]localizedItem // By SourceLineID, shared by every language pair.
 	translationFrom, translationTo string
 	translationDefaultTo           string
 	translationSlots               map[int]translationSlot
 	translationEmpty               int
 	translationSpaces              string
-	review                         *translationReview
 
 	flow         *flowInput
 	flowRejected uint64
@@ -116,7 +114,7 @@ type sourceEdit struct {
 
 func NewEditor(text string) *Editor {
 	e := &Editor{Text: text, Candidate: -1, separators: make(map[int]int), blockIndex: make(map[int]int),
-		translationSlots: make(map[int]translationSlot), review: newTranslationReview()}
+		translationSlots: make(map[int]translationSlot)}
 	e.reparse(nil)
 	if e.prepareEmptyDraft() {
 		return e
@@ -177,13 +175,7 @@ func (e *Editor) reparse(lineIDs map[int]int) {
 		}
 		e.ids[i] = id
 	}
-	e.rebuildProjection(false)
-}
-
-func (e *Editor) rebuildProjection(restoring bool) {
 	e.structure = buildStructure(e.Text, e.Script)
-	e.indexTranslations()
-	e.refreshTranslationReview(restoring)
 	e.project()
 }
 
@@ -482,10 +474,11 @@ func (e *Editor) restore(state editorState) {
 		e.performanceRaw, rawStart = state.cursor.Block, state.performanceRawStart
 	}
 	e.Script = parse(e.Text, rawStart)
+	e.structure = buildStructure(e.Text, e.Script)
 	if saved := state.blockDeletion; saved != nil && e.Mode == state.mode {
 		e.draft, e.flow, e.SpeakerTyping = saved.draft, saved.flow, saved.speakerTyping
 	}
-	e.rebuildProjection(true)
+	e.project()
 	if e.draft == nil && e.prepareEmptyDraft() {
 		return
 	}

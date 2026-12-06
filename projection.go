@@ -93,8 +93,6 @@ type choiceGroup struct {
 }
 
 type choiceOption struct {
-	labels    []optionLabel
-	remainder string
 	group     int
 	textLine  int
 	textStart int
@@ -222,8 +220,8 @@ func optionFields(source string, sc Script, index, end, group int) choiceOption 
 	if line.Language == "" || strings.EqualFold(line.Language, originalLocale) {
 		option.textLine, option.textStart, option.textEnd = index, line.BodyStart, line.BodyEnd
 	}
-	option.labels, option.remainder = inlineOptionLabels(source, line)
-	for _, label := range option.labels {
+	labels, _ := inlineOptionLabels(source, line)
+	for _, label := range labels {
 		if strings.EqualFold(label.language, originalLocale) {
 			option.textLine, option.textStart, option.textEnd = index, label.start, label.end
 		}
@@ -357,7 +355,7 @@ func (e *Editor) project() {
 		switch {
 		case line.IsBeat():
 			if translation != nil {
-				translation.item(&block)
+				translation.beat(&block)
 				break
 			}
 			speaker := e.cell(SpeakerField, line.ContentStart, line.ContentStart+len(line.Speaker))
@@ -396,7 +394,7 @@ func (e *Editor) project() {
 			}
 			block.OptionLine = option.textLine
 			if translation != nil {
-				translation.item(&block)
+				translation.option(&block, option)
 			} else if option.textLine >= 0 {
 				block.Fields = []Cell{e.cell(OptionField, option.textStart, option.textEnd)}
 			} else {
