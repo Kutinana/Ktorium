@@ -260,26 +260,30 @@ func TestStageReloadsAssetsWithoutCoreReply(t *testing.T) {
 
 }
 
+func writeStageBackground(t *testing.T, a *lab, id string, ink color.RGBA) {
+	t.Helper()
+	dir := filepath.Join(filepath.Dir(a.doc.Path), "backgrounds")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 320, 80))
+	draw.Draw(img, img.Bounds(), image.NewUniform(ink), image.Point{}, draw.Src)
+	var data bytes.Buffer
+	if err := png.Encode(&data, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, id+".png"), data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStageBackgroundTransitionFrames(t *testing.T) {
 	a, tt, client := stageLab(t)
 	a.setStageMode(true)
 	tt.SetPreferences(ui.Preferences{})
-	dir := filepath.Join(filepath.Dir(a.doc.Path), "backgrounds")
-	if err := os.Mkdir(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
 	oldInk, newInk := color.RGBA{R: 240, A: 255}, color.RGBA{B: 240, A: 255}
-	for id, ink := range map[string]color.RGBA{"old": oldInk, "new": newInk} {
-		img := image.NewRGBA(image.Rect(0, 0, 320, 80))
-		draw.Draw(img, img.Bounds(), image.NewUniform(ink), image.Point{}, draw.Src)
-		var data bytes.Buffer
-		if err := png.Encode(&data, img); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, id+".png"), data.Bytes(), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeStageBackground(t, a, "old", oldInk)
+	writeStageBackground(t, a, "new", newInk)
 	tt.Frame()
 	transition := stageJSON(t, `{"ok":true,"currentIndex":-1,"stopLine":3,"stage":{"events":[
 		{"beat":0,"kind":"directive","name":"bg","positionalArgs":["old"],"afterItem":-1,"reached":true},
@@ -371,6 +375,188 @@ func TestStageBackgroundTransitionFrames(t *testing.T) {
 	deliverStage(t, tt, client, cut)
 	if sample(.2) != oldInk || !s.backgroundAt.IsZero() {
 		t.Fatal("a zero-second transition did not cut to the new background", sample(.2))
+	}
+}
+
+func TestStageBackgroundClearFramesAndTiming(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		frozen, reduced bool
+		seconds         float64
+	}{
+		{"active arrival", false, false, 1.5},
+		{"play from frozen", true, false, 1.5},
+		{"reduced motion", false, true, 1.5},
+		{"zero seconds", false, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt, client := stageLab(t)
+			a.setStageMode(true)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: tc.reduced})
+			oldInk := color.RGBA{R: 240, A: 255}
+			writeStageBackground(t, a, "old", oldInk)
+			tt.Frame()
+			old := stageJSON(t, `{"ok":true,"currentIndex":-1,"stopLine":1,"stage":{"events":[
+				{"beat":0,"kind":"directive","name":"bg","positionalArgs":["old"],"afterItem":-1,"reached":true},
+				{"beat":0,"kind":"directive","name":"bgPan","positionalArgs":["left"],"afterItem":-1,"reached":true},
+				{"beat":0,"kind":"directive","name":"portrait","positionalArgs":["a","right"],"afterItem":-1,"reached":true}]}}`)
+			deliverStage(t, tt, client, old)
+			s := a.preview.stage
+			waitStageFrame(t, tt, func() bool { return s.layers[0].target.bitmap != nil })
+			sample := func() color.RGBA {
+				return tt.Image().RGBAAt(int(a.editorWidth+dividerWidth+s.frame.X+.2*s.frame.W), int(s.frame.Y+.025*s.frame.H))
+			}
+			if sample() != oldInk {
+				t.Fatal("old background was not painted", sample())
+			}
+			if !tc.frozen {
+				a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+			}
+			request := client.latest()
+			clear := old
+			clear.StopLine = new(2)
+			clear.Timing = &coreTiming{Kind: "directive", AutoAdvance: new(0.0)}
+			clear.Stage = &coreStage{Events: append(slices.Clone(old.Stage.Events), stageEvent{
+				Beat: 1, Kind: "directive", Name: "bgClear", Named: map[string]any{"seconds": tc.seconds}, AfterItem: -1, Reached: true, AtCurrent: true,
+			})}
+			deliverStage(t, tt, client, clear)
+			empty := color.RGBA{R: 14, G: 13, B: 12, A: 255}
+			if tc.frozen {
+				if sample() != empty || !s.backgroundAt.IsZero() || client.latest() != request {
+					t.Fatal("frozen clear should be immediate and hold the beat", sample(), client.latest())
+				}
+				timingClick(t, tt, "播放")
+			}
+			if tc.seconds > 0 && !tc.reduced {
+				start := a.preview.backgroundAt
+				seek := func(elapsed time.Duration) {
+					tt.Advance(start.Add(elapsed).Sub(tt.Now()))
+					tt.Frame()
+				}
+				if start.IsZero() || sample() != oldInk {
+					t.Fatal("clear did not start from the old background", start, sample())
+				}
+				seek(750 * time.Millisecond)
+				if pixel := sample(); pixel.R < 120 || pixel.R > 135 || pixel.G > 9 || pixel.B > 9 {
+					t.Fatal("old background was not half transparent", pixel)
+				}
+				seek(1499 * time.Millisecond)
+				if client.latest() != request {
+					t.Fatal("clear advanced before the fade finished", client.latest())
+				}
+				seek(1500 * time.Millisecond)
+			}
+			if sample() != empty || s.layers[0].target.id != "" || len(s.outgoing.sprites) != 0 || !s.backgroundAt.IsZero() || s.layers[3].target.id != "a" {
+				t.Fatal("clear did not leave an empty background and keep the portrait", sample(), s.layers[0], s.layers[3])
+			}
+			if client.latest().ExtraSteps != request.ExtraSteps+1 {
+				t.Fatal("did not advance when the clear finished", client.latest())
+			}
+		})
+	}
+}
+
+func TestStageEndingFrames(t *testing.T) {
+	for _, tc := range []struct {
+		name, play string
+		reduced    bool
+	}{
+		{"play from frozen", "播放", false},
+		{"play from start", "从头播放", false},
+		{"frozen", "", false},
+		{"reduced motion", "播放", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt, client := stageLab(t)
+			a.setStageMode(true)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: tc.reduced})
+			oldInk := color.RGBA{R: 240, A: 255}
+			writeStageBackground(t, a, "old", oldInk)
+			tt.Frame()
+			scene := stageJSON(t, `{"ok":true,"locale":"zh","currentIndex":1,"items":[
+				{"kind":"line","text":"最后一句","lineNumber":1},
+				{"kind":"choice","options":[{"text":"离开","chosen":true}],"lineNumber":2}],"stage":{"events":[
+				{"beat":0,"kind":"line","name":"bg","positionalArgs":["old"],"itemIndex":0,"afterItem":-1,"reached":true},
+				{"beat":0,"kind":"line","name":"portrait","positionalArgs":["a","right"],"itemIndex":0,"afterItem":-1,"reached":true}]}}`)
+			if tc.play == "从头播放" {
+				timingClick(t, tt, tc.play)
+			}
+			deliverStage(t, tt, client, scene)
+			s := a.preview.stage
+			waitStageFrame(t, tt, func() bool { return s.layers[0].target.bitmap != nil })
+			if tc.play == "播放" {
+				timingClick(t, tt, tc.play)
+			}
+			if tc.play != "" {
+				a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+				tt.Advance(300 * time.Millisecond)
+			}
+			x := int(a.editorWidth + dividerWidth + s.frame.X)
+			y := int(s.frame.Y)
+			bounds := image.Rect(x+10, y+10, x+int(s.frame.W)-10, y+int(s.frame.H)-10)
+			frame := func() *image.RGBA {
+				im := image.NewRGBA(bounds)
+				draw.Draw(im, bounds, tt.Image(), bounds.Min, draw.Src)
+				return im
+			}
+			peak := func(im *image.RGBA) uint8 {
+				var value uint8
+				for i := 0; i < len(im.Pix); i += 4 {
+					value = max(value, im.Pix[i], im.Pix[i+1], im.Pix[i+2])
+				}
+				return value
+			}
+			if s.caption.item == nil || len(s.options) != 1 || s.layers[3].target.id != "a" || frame().RGBAAt(x+10, y+10) != oldInk {
+				t.Fatal("scene needs a background, portrait, dialogue and choice")
+			}
+			end := scene
+			end.Ended = true
+			deliverStage(t, tt, client, end)
+			first := frame()
+			if tc.play == "" || tc.reduced {
+				tt.Advance(3 * time.Second)
+				tt.Frame()
+				if brightness := peak(first); brightness == 0 || brightness > 160 ||
+					first.RGBAAt(x+10, y+10) != (color.RGBA{A: 255}) || !bytes.Equal(first.Pix, frame().Pix) {
+					t.Fatal("first frame should show the fully visible title on black", first.RGBAAt(x+10, y+10), brightness)
+				}
+				return
+			}
+
+			start := tt.Now()
+			seek := func(elapsed time.Duration) *image.RGBA {
+				tt.Advance(start.Add(elapsed).Sub(tt.Now()))
+				tt.Frame()
+				return frame()
+			}
+			quarter := seek(300*time.Millisecond).RGBAAt(x+10, y+10)
+			if quarter.R < 200 || quarter.R > 204 {
+				t.Fatal("ending fade did not ease in", quarter)
+			}
+			half := seek(600 * time.Millisecond)
+			for i, original := range first.Pix {
+				if delta := int(original) - 2*int(half.Pix[i]); i%4 != 3 && (delta < -2 || delta > 2) {
+					t.Fatalf("stage pixel channel %d at 0.6s = %d, want half of %d", i, half.Pix[i], original)
+				}
+			}
+			for _, at := range []time.Duration{1200 * time.Millisecond, 1350 * time.Millisecond, 1500 * time.Millisecond} {
+				if brightness := peak(seek(at)); brightness != 0 {
+					t.Fatalf("stage at %v should be pure black, brightest channel = %d", at, brightness)
+				}
+			}
+			midTitle := seek(1800 * time.Millisecond)
+			fullTitle := seek(2100 * time.Millisecond)
+			if mid, full := int(peak(midTitle)), int(peak(fullTitle)); mid == 0 || full <= mid || full > 160 || 2*mid < full-2 || 2*mid > full+2 {
+				t.Fatal("title should fade in over the black stage", mid, full)
+			}
+			if !bytes.Equal(fullTitle.Pix, seek(3*time.Second).Pix) {
+				t.Fatal("ending did not stay visible")
+			}
+			timingClick(t, tt, "从头播放")
+			if a.preview.ended || !a.preview.active || !a.preview.endingAt.IsZero() || frame().RGBAAt(x+10, y+10) != (color.RGBA{R: 14, G: 13, B: 12, A: 255}) {
+				t.Fatal("restarting from the ending should clear the black stage")
+			}
+		})
 	}
 }
 

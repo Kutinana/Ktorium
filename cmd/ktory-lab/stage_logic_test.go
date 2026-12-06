@@ -104,6 +104,43 @@ func TestStageBackgroundTransitionArguments(t *testing.T) {
 	}
 }
 
+func TestStageBackgroundClearArguments(t *testing.T) {
+	for _, tc := range []struct {
+		name, args string
+		seconds    float64
+		issue      string
+	}{
+		{"default", ``, .5, ""},
+		{"positional", `,"positionalArgs":[1.5]`, 1.5, ""},
+		{"named", `,"namedArgs":{"sEcOnDs":0}`, 0, ""},
+		{"negative", `,"positionalArgs":[-1]`, 0, "seconds 需要非负数"},
+		{"non-numeric", `,"namedArgs":{"seconds":"1"}`, 0, "seconds 需要数值"},
+		{"extra positional", `,"positionalArgs":[0,1]`, 0, "位置参数过多"},
+		{"extra named", `,"namedArgs":{"transition":"fade"}`, 0, "未知参数 transition"},
+		{"duplicate", `,"positionalArgs":[0],"namedArgs":{"seconds":1}`, 0, "参数 seconds 重复"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := stageJSON(t, `{"stage":{"events":[
+				{"beat":0,"kind":"directive","name":"bg","positionalArgs":["sea"],"reached":true},
+				{"beat":0,"kind":"directive","name":"bgPan","positionalArgs":["down"],"reached":true},
+				{"beat":0,"kind":"directive","name":"portrait","positionalArgs":["a","right"],"reached":true},
+				{"beat":1,"kind":"directive","name":"BGCLEAR","lineNumber":2,"reached":true,"atCurrent":true`+tc.args+`}]}}`)
+			got := reduceStage(&r, -1)
+			if tc.issue != "" {
+				if got.Background != "sea" || got.BackgroundChange || !slices.Equal(got.Issues, []stageIssue{{"invalid", "BGCLEAR · 第 2 行：" + tc.issue}}) {
+					t.Fatalf("got %+v", got)
+				}
+				return
+			}
+			if got.Background != "" || !got.BackgroundChange || got.BackgroundSeconds != tc.seconds || got.Transition != "fade" ||
+				got.Pan != (stagePan{}) || got.PanStopped || got.Before.Background != "sea" || got.Before.Pan.direction != "down" ||
+				got.Portraits[2].id != "a" || len(got.Shots) != 0 || len(got.Issues) != 0 {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}
+
 // Core includes the @speaker declaration's effective tags on each line.
 // An explicit portrait on a later line supersedes the declaration for that line.
 func TestStageEffectivePortraitPlacement(t *testing.T) {

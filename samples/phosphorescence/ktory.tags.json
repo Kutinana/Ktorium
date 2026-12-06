@@ -8,6 +8,11 @@
         {"name": "from", "type": "string"}
       ]
     },
+    "bgClear": {
+      "params": [
+        {"name": "seconds", "type": "number", "positional": true}
+      ]
+    },
     "bgPan": {
       "params": [
         {"name": "direction", "type": "string", "required": true, "positional": true},

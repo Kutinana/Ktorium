@@ -63,6 +63,7 @@ type previewPane struct {
 	stageReply                 *coreReply
 	stageTarget                stageTarget
 	backgroundAt               time.Time
+	endingAt                   time.Time
 	playBackground             bool
 	stage                      *stageView
 	selectMode                 func(bool)
@@ -220,6 +221,19 @@ func (p *previewPane) updateBackground(now time.Time) {
 			p.backgroundAt = now
 		}
 	}
+}
+
+func (p *previewPane) updateEnding(now time.Time) bool {
+	if !p.ended {
+		p.endingAt = time.Time{}
+		return false
+	}
+	if !p.active || p.reduced {
+		p.endingAt = now.Add(-stageEndingDuration)
+	} else if p.endingAt.IsZero() {
+		p.endingAt = now
+	}
+	return now.Sub(p.endingAt) < stageEndingDuration
 }
 
 func (p *previewPane) unavailable(message string) {
@@ -433,6 +447,7 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 	p.lastFrame = now
 	p.reduced = c.Preferences().ReduceMotion
 	p.updateBackground(now)
+	endingMoving := p.updateEnding(now)
 	dark := c.Theme().Dark
 	p.palette = colors(dark)
 	p.choiceFill = .04
@@ -475,7 +490,7 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 	x, y, over := surface.PointerPosition()
 	over = over && interactive
 	if p.stage != nil {
-		moving = p.stage.update(c, p, x, y, over) || moving
+		moving = p.stage.update(c, p, x, y, over) || endingMoving || moving
 		moving = p.stage.animateOptions(p, dt) || moving
 		if over && (p.stage.action(p, x, y) != (previewAction{}) || p.toolbarAction(x, y) != (previewAction{})) {
 			surface.Cursor(ui.CursorPointer)

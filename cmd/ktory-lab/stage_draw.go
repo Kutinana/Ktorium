@@ -11,6 +11,13 @@ import (
 	"ktory-lab/motion"
 )
 
+const (
+	stageEndingFade     = 1200 * time.Millisecond
+	stageEndingTitleAt  = stageEndingFade + 300*time.Millisecond
+	stageEndingTitleIn  = 600 * time.Millisecond
+	stageEndingDuration = stageEndingTitleAt + stageEndingTitleIn
+)
+
 var (
 	stageBlack = ui.Hex("#0E0D0C")
 	stageInk   = ui.Hex("#F4EFE7")
@@ -254,7 +261,17 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 		}
 		s.drawDialogue(out, frame)
 		s.drawOptions(out, frame)
+		if s.flash > 0 {
+			out.Fill(frame, ui.RGB(255, 255, 255).Alpha(s.flash), 0)
+		}
 		if p.ended {
+			elapsed := p.lastFrame.Sub(p.endingAt)
+			black := smoothstep(min(1, max(0, float32(elapsed)/float32(stageEndingFade))))
+			out.Fill(frame, ui.RGB(0, 0, 0).Alpha(black), 0)
+			title := min(1, max(0, float32(elapsed-stageEndingTitleAt)/float32(stageEndingTitleIn)))
+			if title == 0 {
+				return
+			}
 			end := "— 完 —"
 			switch strings.ToLower(strings.Split(p.locale, "-")[0]) {
 			case "ja":
@@ -262,10 +279,7 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 			case "en":
 				end = "— The End —"
 			}
-			stageCentered(out, end, frame, stageFont(p.locale, "", frame.H*endFontSize), stageInk.Alpha(.65))
-		}
-		if s.flash > 0 {
-			out.Fill(frame, ui.RGB(255, 255, 255).Alpha(s.flash), 0)
+			stageCentered(out, end, frame, stageFont(p.locale, "", frame.H*endFontSize), stageInk.Alpha(.65*title))
 		}
 	})
 	font := interfaceFont(12, 16, 400)

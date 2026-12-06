@@ -48,6 +48,7 @@ type stagePan struct {
 
 var stageParams = map[string][]string{
 	"bg":           {"id", "seconds", "transition", "from"},
+	"bgclear":      {"seconds"},
 	"bgpan":        {"direction", "seconds"},
 	"portrait":     {"id", "side", "x", "y", "scale"},
 	"playbgm":      {"track", "volume", "loop"},
@@ -64,6 +65,8 @@ func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
 	switch f.Kind {
 	case "bg":
 		f.Transition, f.From = "fade", "left"
+	case "bgclear":
+		f.ID, f.Transition, f.From, f.Seconds = "none", "fade", "left", .5
 	case "bgpan":
 		f.Seconds = 40
 	case "portrait":
@@ -311,7 +314,7 @@ func reduceStage(reply *coreReply, current int) stageTarget {
 				continue
 			}
 			switch f.Kind {
-			case "bg":
+			case "bg", "bgclear":
 				t.Background, t.BackgroundSeconds = f.ID, f.Seconds
 				t.Transition, t.From = f.Transition, f.From
 				t.BackgroundChange, t.Before = e.AtCurrent, before

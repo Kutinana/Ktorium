@@ -684,6 +684,9 @@ func quotedEnd(text string, start, end int) int {
 }
 
 func tagCategory(name string) TagCategory {
+	if strings.EqualFold(name, "bgClear") || strings.EqualFold(name, "bgPan") {
+		return Visual
+	}
 	switch name {
 	case "portrait", "bg", "cg", "shake":
 		return Visual

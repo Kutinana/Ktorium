@@ -88,7 +88,7 @@ macOS 用 `Cmd` 代替 `Ctrl`，用 `Option` 代替 `Alt`。输入法组字时�
 
 先保存剧本。在剧本旁建 `backgrounds` 放背景、`portraits` 放立绘、`audio` 放声音。配乐也可以放在 `bgm`，音效也可以放在 `se`。例如，把夜海图片放在 `backgrounds/night_sea.webp`，在演出看法里写 `#.bg(night_sea)` 就能换背景。可以直接打开 `samples/phosphorescence/phosphorescence.ktr` 试读带立绘和配乐的《磷光》。缺少素材时，点画面下方的提示能看到要找的文件。
 
-舞台识别十个固定标签，名称不分大小写。用 `bg` 换背景，默认交叉淡化 0.5 秒，新背景静止。可以用 `transition=black` 或 `transition=white` 经全黑或全白切换，也可以写 `#.bg(cliff, transition=wipe, from=right)` 让新背景从右侧扫入。`#.bg(cliff).bgPan(down, seconds=40)` 让悬崖图在 40 秒内向下移。省略 `bgPan` 的 `seconds` 时，全程也是 40 秒。可选方向有 `down`、`up`、`left`、`right`，`bgPan(none)` 停在当前位置，`bg(none)` 清掉背景。移动光标、改字或切语言时，同一张图的同一段移动会继续。
+舞台识别十一个固定标签，名称不分大小写。用 `bg` 换背景，默认交叉淡化 0.5 秒，新背景静止。可以用 `transition=black` 或 `transition=white` 经全黑或全白切换，也可以写 `#.bg(cliff, transition=wipe, from=right)` 让新背景从右侧扫入。`#.bg(cliff).bgPan(down, seconds=40)` 让悬崖图在 40 秒内向下移。省略 `bgPan` 的 `seconds` 时，全程也是 40 秒。可选方向有 `down`、`up`、`left`、`right`，`bgPan(none)` 停在当前位置。移动光标、改字或切语言时，同一张图的同一段移动会继续。`#.bgClear(seconds=1.5)` 在 1.5 秒内淡出背景，默认 0.5 秒，等同于用 `bg(none, seconds)` 交叉淡化到空画面。
 
 用 `portrait` 放立绘。把默认标签写在 `@speaker` 声明下一行，角色说话时就会使用这个位置。某一句可以用自己的 `portrait` 覆盖默认值。
 

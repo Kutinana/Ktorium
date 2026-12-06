@@ -213,6 +213,7 @@ func (a *lab) restartPreview(now time.Time) {
 	p.edge.Snap(0)
 	p.errorBar.dismiss()
 	p.backgroundAt, p.playBackground = time.Time{}, false
+	p.endingAt = time.Time{}
 	if stage := p.stage; stage != nil {
 		stage.resetPlayback()
 	}
