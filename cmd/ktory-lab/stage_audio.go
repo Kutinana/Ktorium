@@ -45,6 +45,7 @@ type stageVoice struct {
 	player            *audio.Player
 	start             time.Time
 	from, to, seconds float64
+	resume            bool
 }
 
 func (v stageVoice) gain(now time.Time) (float64, bool) {
@@ -67,6 +68,19 @@ func (v stageVoice) update(now time.Time, muted bool) bool {
 	return moving
 }
 
+func (v *stageVoice) setFrozen(frozen bool) {
+	if v.player == nil {
+		return
+	}
+	if frozen {
+		v.resume = v.player.Playing()
+		v.player.Pause()
+	} else if v.resume {
+		v.resume = false
+		v.player.Play()
+	}
+}
+
 type stageAudio struct {
 	goal    stageMusic
 	file    stageFile
@@ -75,6 +89,7 @@ type stageAudio struct {
 	voice   stageVoice
 	leaving []stageVoice
 	sounds  []*audio.Player
+	frozen  bool
 }
 
 func (a *stageAudio) close() {
@@ -99,9 +114,27 @@ func (a *stageAudio) play(s *audio.Sound, volume float64) {
 	a.sounds = append(a.sounds, p)
 }
 
+func (a *stageAudio) setFrozen(frozen bool) {
+	if a.frozen == frozen {
+		return
+	}
+	a.frozen = frozen
+	a.voice.setFrozen(frozen)
+	for i := range a.leaving {
+		a.leaving[i].setFrozen(frozen)
+	}
+	if frozen {
+		for _, p := range a.sounds {
+			p.Close()
+		}
+		a.sounds = nil
+	}
+}
+
 // The decoder's identity is the track and its resolved file revision. An
 // unchanged target never calls Play again on a naturally finished stream.
-func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, muted bool) bool {
+func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, muted, frozen bool) bool {
+	a.setFrozen(frozen)
 	change := compareStageMusic(a.goal, target, file != a.file)
 	if change.replace {
 		if a.open != nil {
@@ -109,8 +142,18 @@ func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, mute
 			a.open = nil
 		}
 		if v := a.voice; v.player != nil {
-			v.fade(now, 0, change.fadeOut)
-			a.leaving = append(a.leaving, v)
+			if frozen {
+				v.player.Close()
+			} else {
+				v.fade(now, 0, change.fadeOut)
+				a.leaving = append(a.leaving, v)
+			}
+		}
+		if frozen {
+			for _, v := range a.leaving {
+				v.player.Close()
+			}
+			a.leaving = nil
 		}
 		a.voice, a.file, a.err = stageVoice{}, file, nil
 		if file.path != "" {
@@ -139,12 +182,14 @@ func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, mute
 		if !fresh && change.volume {
 			v.fade(now, target.Volume, target.Seconds)
 		}
-		moving = v.update(now, muted) || moving
+		moving = v.update(now, muted) && !frozen || moving
 		if fresh || change.loop {
 			v.player.SetLoop(target.Loop)
 		}
 		if fresh || change.pause {
-			if target.Paused {
+			if frozen {
+				v.resume = !target.Paused
+			} else if target.Paused {
 				v.player.Pause()
 			} else {
 				v.player.Play()
@@ -154,7 +199,7 @@ func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, mute
 	a.goal = target
 	a.leaving = slices.DeleteFunc(a.leaving, func(v stageVoice) bool {
 		if v.update(now, muted) {
-			moving = true
+			moving = moving || !frozen
 			return false
 		}
 		v.player.Close()

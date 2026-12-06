@@ -7,6 +7,8 @@ const (
 	aspectIcon
 	soundIcon
 	mutedIcon
+	playIcon
+	pauseIcon
 )
 
 const (
@@ -20,9 +22,16 @@ type previewCircle struct {
 	icon        int
 }
 
+var previewPlayButton = previewCircle{"播放", "", playIcon}
+var stagePreviewButtons = [...]previewCircle{
+	previewPlayButton,
+	{"素材文件夹", folderMenu, folderIcon},
+	{"画面比例", aspectMenu, aspectIcon},
+	{"声音：开", "", soundIcon},
+}
 var previewButtonLists = map[bool][]previewCircle{
-	false: {},
-	true:  {{"素材文件夹", folderMenu, folderIcon}, {"画面比例", aspectMenu, aspectIcon}, {"声音：开", "", soundIcon}},
+	false: {previewPlayButton},
+	true:  stagePreviewButtons[:],
 }
 
 func (a *lab) previewButtonRect(i, count int) ui.Rect {
@@ -50,6 +59,9 @@ func (a *lab) renderPreviewButtons(c *ui.Context, width float32, pal palette) {
 		if item.icon == soundIcon && a.stageMuted {
 			item.label, item.icon = "已静音", mutedIcon
 		}
+		if item.icon == playIcon && a.preview.active {
+			item.label, item.icon = "暂停", pauseIcon
+		}
 		active := item.menu != "" && a.menu.open && a.menu.id == item.menu
 		if active {
 			a.menu.anchor = r
@@ -64,7 +76,14 @@ func (a *lab) renderPreviewButtons(c *ui.Context, width float32, pal palette) {
 				a.openDropdown(aspectMenu, r, a.aspectMenuItems())
 			default:
 				a.menu.open = false
-				a.handleStageControl("mute")
+				switch item.icon {
+				case playIcon:
+					a.playPreviewBeat(c.Now())
+				case pauseIcon:
+					a.setPreviewActive(false, c.Now())
+				case soundIcon, mutedIcon:
+					a.handleStageControl("mute")
+				}
 			}
 		}
 		if a.chromeHover(c, &state.hoverSince, b.Hovered()) {

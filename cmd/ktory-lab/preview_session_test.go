@@ -179,9 +179,10 @@ func TestTranslationPreviewUsesTemporaryLocalesAndSpeakerKeepsTarget(t *testing.
 		!sameOptionalString(first.SecondaryLocale, new("zh")) {
 		t.Fatalf("translation did not adopt editor language pair: %+v", first)
 	}
+	a.playPreviewBeat(tt.Now())
 	place(t, a, tt, 0, ktory.TranslationField, 0)
-	if got := client.latest(); got != first {
-		t.Fatalf("moving into speaker card changed the request: %+v", got)
+	if got := client.latest(); got != first || a.preview.active {
+		t.Fatalf("moving into speaker card must freeze and keep the request: %+v", got)
 	}
 	tt.Type("Moon")
 	tt.Advance(previewEditDelay)

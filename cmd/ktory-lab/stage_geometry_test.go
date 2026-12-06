@@ -56,8 +56,8 @@ func TestStageFrame(t *testing.T) {
 
 func TestStageFrameStatusAloneNeedsClearance(t *testing.T) {
 	// The centered picture clears the buttons at this height, but its strip doesn't.
-	buttons := stageButtonColumn(1134, 940)
-	f := stageFrame(1134, 940, 72, 0, 16./9, buttons)
+	buttons := stageButtonColumn(1134, 1020)
+	f := stageFrame(1134, 1020, 72, 0, 16./9, buttons)
 	if f.X != 28 || f.W != 1078 || f.Y != 80 || f.Y+f.H+28 > buttons.Y-8 {
 		t.Fatal(f, buttons)
 	}
@@ -140,7 +140,7 @@ func TestStageBackgroundClockChangesAndFreeze(t *testing.T) {
 		if !s.target.PanStopped {
 			s.target.Pan = stagePan{dir, seconds}
 		}
-		s.updatePictures(start.Add(elapsed), false)
+		s.updatePictures(start.Add(elapsed), false, false)
 		sprites := s.layers[0].sprites
 		return sprites[len(sprites)-1].pan
 	}
@@ -173,13 +173,13 @@ func TestStagePortraitMovesWithoutFading(t *testing.T) {
 	var layer stageLayer
 	start := time.Unix(1, 0)
 	pic := stagePicture{id: "phos"}
-	layer.change(start, pic, false, 0, stagePlacement{scale: 100}, false)
+	layer.change(start, pic, false, 0, stagePlacement{scale: 100}, false, false)
 	now := start.Add(time.Second)
 	target := stagePlacement{x: 8, y: -4, scale: 110}
-	layer.change(now, pic, false, 0, target, false)
+	layer.change(now, pic, false, 0, target, false, false)
 	mid := now.Add(150 * time.Millisecond)
 	pic.bitmap = new(ui.Bitmap)
-	layer.change(mid, pic, false, 0, target, false)
+	layer.change(mid, pic, false, 0, target, false, false)
 	if len(layer.sprites) != 1 {
 		t.Fatal(layer)
 	}
@@ -193,7 +193,7 @@ func TestStageSettingsRebuildSilentBaseline(t *testing.T) {
 	cfg := defaultStageConfig()
 	s := stageView{cfg: cfg}
 	r := stageJSON(t, `{"currentIndex":-1,"stage":{"events":[{"kind":"directive","name":"shake","reached":true,"atCurrent":true}]}}`)
-	p := previewPane{lastReply: &r, current: -1}
+	p := previewPane{lastReply: &r, current: -1, active: true}
 	s.accept(&p, time.Time{}, false)
 	s.accept(&p, time.Time{}, true)
 	if len(s.target.Shots) != 1 || len(s.pulses) != 0 || s.baseline.counts[s.target.Shots[0]] != 1 {

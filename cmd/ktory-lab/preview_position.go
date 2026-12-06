@@ -113,6 +113,7 @@ func (a *lab) jumpToPreview(now time.Time) {
 	if pos.Block == 0 || a.client.marked != nil {
 		return
 	}
+	a.setPreviewActive(false, now)
 	a.paperRef.Focus()
 	a.dragging, a.paper.dragging, a.paper.verticalSet = false, false, false
 	a.paper.affinity = ui.TextDownstream
@@ -127,6 +128,7 @@ func (a *lab) jumpToPreview(now time.Time) {
 		return
 	}
 	s.base, s.anchor = coreRequestAt(e), previewAnchorAt(e)
+	s.cursor = e.Cursor
 	s.rememberTarget(e)
 	replay := a.preview.requestAtJump(s.base)
 	replay.Locale, replay.SecondaryLocale = nil, nil

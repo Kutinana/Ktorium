@@ -384,7 +384,7 @@ func (a *lab) renderMenu(c *ui.Context, width, height float32, pal palette) {
 
 func (a *lab) menuBackdrop(c *ui.Context) {
 	m := &a.menu
-	var anchors [10]ui.Rect
+	var anchors [7 + len(stagePreviewButtons)]ui.Rect
 	for i := range 4 {
 		anchors[i] = a.chromeButtonRect(i)
 	}

@@ -188,10 +188,10 @@ func (s *stageView) layoutOptions(p *previewPane) {
 }
 
 func (s *stageView) musicLabel() string {
-	if s.audio.voice.player == nil || !s.audio.voice.player.Playing() {
+	id := s.target.Music.Track
+	if id == "" || !s.audio.frozen && (s.audio.voice.player == nil || !s.audio.voice.player.Playing()) {
 		return ""
 	}
-	id := s.target.Music.Track
 	return "♪ " + strings.TrimSuffix(id, filepath.Ext(id))
 }
 
@@ -269,7 +269,7 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 }
 
 func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i int, sprite stageSprite) {
-	now := p.lastFrame
+	now := s.now
 	alpha := sprite.alpha(now)
 	if alpha <= 0 {
 		return

@@ -24,7 +24,7 @@ type circleMotion struct {
 type editorChrome struct {
 	opacity, dirty                  motion.Spring
 	buttons                         [4]circleMotion
-	previewButtons                  [3]circleMotion
+	previewButtons                  [len(stagePreviewButtons)]circleMotion
 	previewOpacity                  motion.Spring
 	nameHoverSince                  time.Time
 	nameVisible                     bool
@@ -101,8 +101,11 @@ func (a *lab) chromeHover(c *ui.Context, since *time.Time, hovered bool) bool {
 
 func (a *lab) circleButton(c *ui.Context, r ui.Rect, label string, icon int, selected bool, opacity float64, state *circleMotion, pal palette) ui.Element {
 	key := icon
-	if icon == mutedIcon {
+	switch icon {
+	case mutedIcon:
 		key = soundIcon
+	case pauseIcon:
+		key = playIcon
 	}
 	b := ui.ButtonBase(c).Key(key).Label(label).KeepFocus().Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(r.H / 2)
 	hover, active := 0., 0.
@@ -244,7 +247,13 @@ func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
 		if index == mutedIcon {
 			line(2, 1, 15, 15)
 		}
-
+	case playIcon:
+		var path ui.Path
+		path.MoveTo(x+5.5, y+2).LineTo(x+16, y+8).LineTo(x+5.5, y+14).Close()
+		p.FillPath(&path, ink)
+	case pauseIcon:
+		line(5, 2, 5, 14)
+		line(11, 2, 11, 14)
 	}
 }
 

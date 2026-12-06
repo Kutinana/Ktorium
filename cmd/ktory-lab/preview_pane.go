@@ -24,7 +24,8 @@ type previewAction struct {
 	changeSecondary         bool
 	menu                    previewMenu
 	choiceLine              int
-	advance, toggleError    bool
+	advance, activate       bool
+	toggleError             bool
 	copyError               bool
 }
 
@@ -79,6 +80,7 @@ type previewPane struct {
 	limit                      float64
 	manual, reduced            bool
 	focused, hintFocused       bool
+	active                     bool
 	reflow, transition         bool
 	pointerDown                previewAction
 	palette                    palette
@@ -700,10 +702,10 @@ func (p *previewPane) clickAction(x, y float32) previewAction {
 	if p.stage != nil {
 		return p.stage.action(p, x, y)
 	}
-	if choiceLine := p.choiceAt(x, y); choiceLine > 0 {
-		return previewAction{choiceLine: choiceLine}
+	if p.pending != nil {
+		return previewAction{choiceLine: p.choiceAt(x, y)}
 	}
-	return previewAction{advance: p.canAdvance()}
+	return previewAction{advance: p.canAdvance(), activate: !p.active}
 }
 
 func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
@@ -768,7 +770,7 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 			if p.stage != nil && p.stage.typing {
 				return previewAction{stageControl: "reveal"}, true
 			}
-			return previewAction{advance: p.canAdvance()}, true
+			return previewAction{advance: p.canAdvance(), activate: !p.active}, true
 		case ev.Key >= ui.Key1 && ev.Key <= ui.Key9:
 			index := int(ev.Key - ui.Key1)
 			if p.pending != nil && !p.waiting && !p.errorBar.active && index < len(p.pending.item.Options) {

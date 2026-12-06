@@ -77,7 +77,7 @@ type stageLayer struct {
 	sprites []stageSprite
 }
 
-func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, seconds float64, placement stagePlacement, reduced bool) bool {
+func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, seconds float64, placement stagePlacement, reduced, frozen bool) bool {
 	if pic.id == l.target.id && pic != l.target {
 		// A sharper decode or an edited file replaces the same actor in place.
 		for i, s := range l.sprites {
@@ -94,8 +94,11 @@ func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, se
 		} else if pic.id != "" && l.target.id != "" {
 			delay = .10
 		}
-		if reduced {
+		if reduced || frozen {
 			enter, leave, delay = 0, 0, 0
+		}
+		if frozen {
+			l.sprites = nil
 		}
 		for i, s := range l.sprites {
 			if s.to == 0 {
@@ -120,6 +123,9 @@ func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, se
 		s := &l.sprites[i]
 		if s.to == 1 && s.placement != placement {
 			s.previousPlacement, s.placement, s.movedAt = s.position(now), placement, now
+			if frozen {
+				s.movedAt = time.Time{}
+			}
 		}
 		if reduced {
 			s.duration = 0
@@ -141,6 +147,7 @@ type stageView struct {
 	cfg                   *stageConfig
 	settingsChanged       bool
 	check                 time.Time
+	now, clockAt          time.Time
 	reply                 *coreReply
 	target                stageTarget
 	baseline              stageBaseline
@@ -154,6 +161,7 @@ type stageView struct {
 	scale                 float32
 	service               ui.Services
 	muted, expanded       bool
+	playCurrent           bool
 
 	lineIndex                  int
 	readNext, typing           bool
@@ -174,6 +182,20 @@ type stageView struct {
 	over                       bool
 }
 
+func (s *stageView) advanceClock(wallTime time.Time, active bool) {
+	// Stage motion uses elapsed active time. Asset polling uses wall time.
+	if s.clockAt.IsZero() {
+		s.now, s.clockAt = wallTime, wallTime
+		return
+	}
+	if wallTime.After(s.clockAt) {
+		if active {
+			s.now = s.now.Add(wallTime.Sub(s.clockAt))
+		}
+		s.clockAt = wallTime
+	}
+}
+
 func (s *stageView) stopTyping() {
 	s.readNext, s.typing = false, false
 	s.visible = len(s.runes)
@@ -181,7 +203,9 @@ func (s *stageView) stopTyping() {
 
 func (s *stageView) accept(p *previewPane, now time.Time, configChanged bool) {
 	r := p.lastReply
-	if r == nil || r == s.reply && !configChanged && (s.baseline.counts != nil || p.waiting || p.errorBar.active) {
+	latest := !p.waiting && !p.errorBar.active
+	playCurrent := s.playCurrent && latest
+	if r == nil || r == s.reply && !configChanged && !playCurrent && (s.baseline.counts != nil || !latest) {
 		return
 	}
 	fresh := r != s.reply
@@ -193,10 +217,18 @@ func (s *stageView) accept(p *previewPane, now time.Time, configChanged bool) {
 		s.pending = nil
 	}
 	beat := stageBeatAt(r, r.CurrentIndex)
-	fire := s.baseline.diff(beat, s.target.Shots, !p.waiting && !p.errorBar.active)
+	fire := s.baseline.diff(beat, s.target.Shots, latest)
 	if fresh {
 		s.pending = nil
 		s.setDialogue(p, r, now)
+	}
+	s.reply = r
+	if !p.active {
+		return
+	}
+	if playCurrent {
+		fire = s.target.Shots
+		s.playCurrent = false
 	}
 	for _, f := range fire {
 		if f.Kind == "playse" {
@@ -207,7 +239,6 @@ func (s *stageView) accept(p *previewPane, now time.Time, configChanged bool) {
 			s.pulses = append(s.pulses, stagePulse{f, now, rand.Float64() * 2 * math.Pi})
 		}
 	}
-	s.reply = r
 }
 
 func (s *stageView) setDialogue(p *previewPane, r *coreReply, now time.Time) {
@@ -232,7 +263,7 @@ func (s *stageView) setDialogue(p *previewPane, r *coreReply, now time.Time) {
 		s.runes = []rune(s.line.Text)
 	}
 	newLine := s.line != nil && (previous == nil || index != s.lineIndex || previous.LineNumber != s.line.LineNumber || previous.Text != s.line.Text)
-	s.typing = s.readNext && newLine && s.choice == nil && !p.reduced
+	s.typing = p.active && s.readNext && newLine && s.choice == nil && !p.reduced
 	s.readNext = false
 	s.typedAt = now
 	s.optionScroll = 0
@@ -267,14 +298,16 @@ func (s *stageView) locate() {
 func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over bool) bool {
 	s.service = c.Services()
 	s.assets.frameStart = s.assets.tick + 1
-	now := c.Now()
-	poll := !now.Before(s.check)
+	wallTime := c.Now()
+	s.advanceClock(wallTime, p.active)
+	now := s.now
+	poll := !wallTime.Before(s.check)
 	changed := s.settingsChanged
 	s.settingsChanged = false
 	if poll {
-		s.check = now.Add(stagePoll)
+		s.check = wallTime.Add(stagePoll)
 	}
-	c.After(s.check.Sub(now))
+	c.After(s.check.Sub(wallTime))
 	fresh := s.reply != p.lastReply
 	s.accept(p, now, changed)
 	if poll || fresh || changed {
@@ -298,8 +331,8 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 			issues = append(issues, stageIssue{"missing", msg})
 		}
 	}
-	picturesMoving, pictureIssues := s.updatePictures(now, p.reduced)
-	audioMoving, audioIssues := s.updateAudio(now, resources, !p.waiting && !p.errorBar.active)
+	picturesMoving, pictureIssues := s.updatePictures(now, p.reduced, !p.active)
+	audioMoving, audioIssues := s.updateAudio(now, resources, !p.waiting && !p.errorBar.active, !p.active)
 	issues = append(issues, pictureIssues...)
 	issues = append(issues, audioIssues...)
 	s.summary, s.detail = stageIssueText(issues)
@@ -308,7 +341,7 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	return s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
 }
 
-func (s *stageView) updatePictures(now time.Time, reduced bool) (bool, []stageIssue) {
+func (s *stageView) updatePictures(now time.Time, reduced, frozen bool) (bool, []stageIssue) {
 	var issues []stageIssue
 	moving := false
 	scale := 2 * s.scale
@@ -334,14 +367,21 @@ func (s *stageView) updatePictures(now time.Time, reduced bool) (bool, []stageIs
 			entry, ok := s.assets.get(stageAssetKey{file, r.kind, limit(s.frame.W), limit(s.frame.H)})
 			if !ok {
 				moving = true
-				continue
+				if !frozen {
+					continue
+				}
+				if r.id == s.layers[i].target.id {
+					pic = s.layers[i].target
+				}
+			} else {
+				if entry.err != nil {
+					issues = append(issues, stageIssue{"decode", file.path + " · " + entry.err.Error()})
+				}
+				pic.bitmap = entry.image
 			}
-			if entry.err != nil {
-				issues = append(issues, stageIssue{"decode", file.path + " · " + entry.err.Error()})
-			}
-			pic.bitmap = entry.image
 		}
-		moving = s.layers[i].change(now, pic, i == 0, s.target.BackgroundSeconds, placement, reduced) || moving
+		layerMoving := s.layers[i].change(now, pic, i == 0, s.target.BackgroundSeconds, placement, reduced, frozen)
+		moving = moving || layerMoving && !frozen
 	}
 	for i := range s.layers[0].sprites {
 		sprite := &s.layers[0].sprites[i]
@@ -351,20 +391,20 @@ func (s *stageView) updatePictures(now time.Time, reduced bool) (bool, []stageIs
 		if sprite.picture.bitmap != nil {
 			w, h := sprite.picture.bitmap.Size()
 			_, panning := sprite.pan.crop(s.frame, float32(w), float32(h), now, reduced)
-			moving = moving || panning
+			moving = moving || panning && !frozen
 		}
 	}
 	return moving, issues
 }
 
-func (s *stageView) updateAudio(now time.Time, resources []stageResource, latest bool) (bool, []stageIssue) {
+func (s *stageView) updateAudio(now time.Time, resources []stageResource, latest, frozen bool) (bool, []stageIssue) {
 	var issues []stageIssue
 	music := s.locations[stageResource{"music", s.target.Music.Track}].file
-	moving := s.audio.sync(now, s.target.Music, music, s.muted)
+	moving := s.audio.sync(now, s.target.Music, music, s.muted, frozen)
 	if s.audio.err != nil {
 		issues = append(issues, stageIssue{"decode", music.path + " · " + s.audio.err.Error()})
 	}
-	if !latest || s.muted {
+	if !latest || s.muted || frozen {
 		s.pending = nil
 	}
 	// Warm all current sound effects, including the silent first result.
@@ -474,7 +514,7 @@ func (s *stageView) action(p *previewPane, x, y float32) previewAction {
 			return previewAction{stageControl: "reveal"}
 		}
 		if p.waiting || p.errorBar.active {
-			return previewAction{}
+			return previewAction{activate: !p.active}
 		}
 		if s.choice != nil && s.choice.Pending && s.optionView.Contains(x-s.frame.X, y-s.frame.Y) {
 			for i, b := range s.options {
@@ -482,8 +522,9 @@ func (s *stageView) action(p *previewPane, x, y float32) previewAction {
 					return previewAction{choiceLine: s.choice.Options[i].LineNumber}
 				}
 			}
+			return previewAction{}
 		}
-		return previewAction{advance: p.canAdvance()}
+		return previewAction{advance: p.canAdvance(), activate: !p.active}
 	}
 	return previewAction{}
 }

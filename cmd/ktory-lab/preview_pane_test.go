@@ -18,6 +18,72 @@ func previewTester(pane *previewPane) *ui.Tester {
 	}, 700, 640, ui.TesterOptions{Now: time.Unix(1, 0)})
 }
 
+func TestPreviewActivityFollowsManuscriptAndKeepsPausedBeat(t *testing.T) {
+	a, tt, client := stageLab(t)
+	first := coreReply{OK: true, CurrentIndex: 0, Items: []coreItem{{Kind: "line", Text: "海。", LineNumber: 1}}}
+	next := coreReply{OK: true, CurrentIndex: 1, Items: []coreItem{first.Items[0], {Kind: "line", Text: "船靠岸了。", LineNumber: 2}}}
+	deliverStage(t, tt, client, first)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a.preview.active {
+		t.Fatal("text preview started active")
+	}
+	tt.ClickAt(a.editorWidth+dividerWidth+a.preview.left+20, a.preview.historyY+100)
+	if !a.preview.active || !a.previewFocused || client.latest().ExtraSteps != 1 {
+		t.Fatal("frozen text click did not activate and advance")
+	}
+	deliverStage(t, tt, client, next)
+	req := client.latest()
+	tt.Advance(time.Second)
+	if a.preview.current != 1 || client.latest() != req {
+		t.Fatal("active preview advanced without input")
+	}
+	click("暂停")
+	if a.preview.active || a.preview.current != 1 || client.latest() != req {
+		t.Fatal("pause moved the preview away from the current beat")
+	}
+	for i, key := range []ui.Key{ui.KeySpace, ui.KeyEnter} {
+		if i != 0 {
+			click("暂停")
+		}
+		tt.Key(0, key)
+		if !a.preview.active || client.latest().ExtraSteps != i+2 {
+			t.Fatalf("key %v did not activate and advance", key)
+		}
+		deliverStage(t, tt, client, next)
+	}
+	click("舞台")
+	if !a.preview.active {
+		t.Fatal("switching to stage froze preview")
+	}
+	click("文字")
+	if !a.preview.active {
+		t.Fatal("switching to text froze preview")
+	}
+	cursor := a.doc.Editor.Cursor
+	tt.ClickAt(a.editorWidth/2, a.paper.viewportTop+a.paper.viewportHeight-20)
+	if a.preview.active || a.doc.Editor.Cursor != cursor || client.latest().ExtraSteps != 0 {
+		t.Fatal("manuscript click did not freeze and return to the cursor")
+	}
+	deliverStage(t, tt, client, first)
+	click("播放")
+	tt.Type("字")
+	if a.preview.active || !strings.Contains(a.doc.Editor.Text, "字") {
+		t.Fatal("manuscript typing did not freeze preview")
+	}
+	tt.Advance(previewEditDelay + time.Millisecond)
+	deliverStage(t, tt, client, first)
+	click("播放")
+	tt.Key(0, ui.KeyLeft)
+	if a.preview.active {
+		t.Fatal("moving within the same beat did not freeze preview")
+	}
+}
+
 func TestPreviewPanePreservesHistoryOnEditsAndErrors(t *testing.T) {
 	var pane previewPane
 	tt := previewTester(&pane)

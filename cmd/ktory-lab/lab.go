@@ -129,7 +129,7 @@ func (a *lab) view(c *ui.Context) {
 	root := ui.Row(c).Fill().Background(pal.paper).Clip().ObserveInput(a.observeDeletionConfirmation)
 	x, _, over := root.PointerPosition()
 	a.updateChrome(c, over && x <= 96)
-	if a.preview.stage != nil {
+	if a.splitShown {
 		a.chromeOpacity(c, &a.chrome.previewOpacity, over && x >= width-96)
 	}
 	root.Children(func() {

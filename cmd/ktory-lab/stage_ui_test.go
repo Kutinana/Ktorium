@@ -65,8 +65,9 @@ func TestStageSwitchMemoryAndPlaceholders(t *testing.T) {
 	if s.caption.item != s.line || *s.line.SpeakerName != "白夜" || s.line.Text != "灯不能灭。今晚有船要回来。" || s.caption.name.layout == nil || s.caption.secondary.layout == nil || s.typing {
 		t.Fatal(s.caption)
 	}
-	if s.frame.X != 28 || s.frame.W != p.width-56 ||
-		!nearStage(s.frame.Y-(p.historyY+8), p.historyBottom-12-(s.frame.Y+s.frame.H+28)) || s.summary != "3 个资源找不到" {
+	if s.frame.X != 28 || s.frame.W != p.width-56 || s.frame.Y != p.historyY+8 ||
+		s.frame.Y+s.frame.H+stageStatusHeight > stageButtonColumn(p.width, p.historyBottom).Y-8 ||
+		s.summary != "3 个资源找不到" {
 		t.Fatal(s.frame, s.summary)
 	}
 	stageClick(tt, a, s.issuesBox)
@@ -167,8 +168,8 @@ func TestStageChoiceClickTypingAndKeys(t *testing.T) {
 		t.Fatal("reaching the end retyped the last line")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.previewFocused {
-		t.Fatal("escape kept stage focus")
+	if a.previewFocused || a.preview.active || client.latest().ExtraSteps != 0 {
+		t.Fatal("escape did not freeze and return to the manuscript cursor")
 	}
 }
 func TestStageBaselinesEditLanguageOpenAndStale(t *testing.T) {
@@ -177,6 +178,9 @@ func TestStageBaselinesEditLanguageOpenAndStale(t *testing.T) {
 	{"beat":1,"kind":"directive","name":"shake","positionalArgs":[0.3,1],"afterItem":0,"reached":true,"atCurrent":true}]}}`)
 	deliverStage(t, tt, c, r)
 	tt.SetPreferences(ui.Preferences{})
+	if err := tt.Click("播放"); err != nil {
+		t.Fatal(err)
+	}
 	a.setStageMode(true)
 	tt.Frame()
 	s := a.preview.stage
@@ -292,16 +296,42 @@ func TestStageSampleStreamsAndPortraits(t *testing.T) {
 	}
 	startPixels := imageSample()
 	tt.SetPreferences(ui.Preferences{})
+	player := s.audio.voice.player
+	if a.preview.active || player.Playing() || s.musicLabel() == "" || s.typing {
+		t.Fatal("initial stage is not showing the frozen beat")
+	}
+	tt.Advance(500 * time.Millisecond)
+	if !slices.Equal(startPixels, imageSample()) {
+		t.Fatal("cliff crop moved while initially frozen")
+	}
+	if err := tt.Click("播放"); err != nil {
+		t.Fatal(err)
+	}
 	start := s.layers[0].sprites[0].pan.started
 	tt.Advance(500 * time.Millisecond)
 	if slices.Equal(startPixels, imageSample()) {
 		t.Fatal("cliff crop did not move on screen")
 	}
+	player.Seek(2 * time.Second)
+	if err := tt.Click("暂停"); err != nil {
+		t.Fatal(err)
+	}
+	stillPixels := imageSample()
+	tt.Advance(time.Second)
+	if a.preview.active || player.Playing() || player.Position() < 2*time.Second || !slices.Equal(stillPixels, imageSample()) {
+		t.Fatal("pause changed the crop or playback position")
+	}
+	if err := tt.Click("播放"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if slices.Equal(stillPixels, imageSample()) || player.Position() < 2*time.Second {
+		t.Fatal("play did not resume the crop and music")
+	}
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	if !slices.Equal(startPixels, imageSample()) {
 		t.Fatal("reduced motion did not restore the starting crop")
 	}
-	player := s.audio.voice.player
 	if !player.Playing() || !player.Loop() || player.Volume() != 0 || s.summary != "" {
 		t.Fatal("stream or stage assets unavailable", s.summary)
 	}
@@ -324,6 +354,21 @@ func TestStageSampleStreamsAndPortraits(t *testing.T) {
 	tt.Frame()
 	if !player.Playing() || s.audio.voice.player != player {
 		t.Fatal("resume replaced the stream")
+	}
+	if err := tt.Click("暂停"); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetPreferences(ui.Preferences{})
+	r.Stage.Events[3].Positional = []any{"up"}
+	a.preview.apply(r)
+	tt.Frame()
+	newPan := s.layers[0].sprites[0].pan
+	got, _ := newPan.crop(s.frame, float32(bw), float32(bh), s.now, false)
+	want, _ := backgroundCrop(s.frame, float32(bw), float32(bh), stagePan{"up", 40}, 0, false)
+	tt.Advance(time.Second)
+	still, _ := s.layers[0].sprites[0].pan.crop(s.frame, float32(bw), float32(bh), s.now, false)
+	if got != want || still != want {
+		t.Fatal("a new pan did not stay at its starting crop while frozen", got, still, want)
 	}
 	a.setStageMode(false)
 	if player.Playing() || s.audio.voice.player != nil {
@@ -375,7 +420,7 @@ func TestStageSoundCacheAndScale(t *testing.T) {
 	stream.Close()
 }
 
-func TestStagePerformanceEditFiresOnlyNewCurrentEffects(t *testing.T) {
+func TestStagePerformanceEditFreezesCurrentEffects(t *testing.T) {
 	a, tt, c := stageLab(t)
 	a.setStageMode(true)
 	tt.Key(ui.Ctrl, ui.Key2)
@@ -393,10 +438,15 @@ func TestStagePerformanceEditFiresOnlyNewCurrentEffects(t *testing.T) {
 	r := stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","text":"海。","lineNumber":1}],"stage":{"events":[
 	{"beat":1,"kind":"directive","name":"shake","positionalArgs":[0.3],"afterItem":0,"lineNumber":2,"reached":true,"atCurrent":true}]}}`)
 	deliverStage(t, tt, c, r)
-	if len(s.pulses) != 1 || s.pulses[0].effect.Strength != .3 || s.typing {
+	if a.preview.active || len(s.pulses) != 0 || s.typing {
 		t.Fatal(s.pulses, s.typing)
 	}
-	original := s.pulses[0].start
+	if err := tt.Click("播放"); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.pulses) != 1 || s.pulses[0].effect.Strength != .3 || s.typing {
+		t.Fatal("playing did not fire the current shake once", s.pulses, s.typing)
+	}
 	tt.Key(0, ui.KeyLeft)
 	tt.Key(0, ui.KeyBackspace)
 	tt.Type("6")
@@ -406,8 +456,8 @@ func TestStagePerformanceEditFiresOnlyNewCurrentEffects(t *testing.T) {
 	}
 	r.Stage.Events[0].Positional[0] = .6
 	deliverStage(t, tt, c, r)
-	if s.pulses[len(s.pulses)-1].effect.Strength != .6 || s.pulses[len(s.pulses)-1].start == original {
-		t.Fatal(s.pulses)
+	if a.preview.active || len(s.pulses) != 0 || s.visible != len(s.runes) {
+		t.Fatal("manuscript editing left the stage active", s.pulses)
 	}
 	// A parse failure retains the last valid scene and its shot baseline.
 	baseline := s.baseline.counts
@@ -449,13 +499,20 @@ func TestStageSoundWarmupAndTransitions(t *testing.T) {
 	r.Stage.Events[0].Reached, r.Stage.Events[0].AtCurrent = true, true
 	a.preview.apply(r)
 	tt.Frame()
+	tt.Advance(100 * time.Millisecond)
+	if len(s.pending) != 0 || len(s.audio.sounds) != 0 {
+		t.Fatal("the current sound was queued or played while frozen")
+	}
+	if err := tt.Click("播放"); err != nil {
+		t.Fatal(err)
+	}
 	if len(s.audio.sounds) != 1 || s.audio.sounds[0].Volume() != 0 || s.assets.cache[key] != entry {
 		t.Fatal("current sound did not use cached clip")
 	}
 	player := s.audio.sounds[0]
 	a.preview.apply(r)
 	tt.Frame()
-	if len(s.audio.sounds) > 1 {
+	if len(s.audio.sounds) > 1 || len(s.audio.sounds) == 1 && s.audio.sounds[0] != player {
 		t.Fatal("same sound replayed")
 	}
 	a.setStageMode(false)
@@ -465,16 +522,16 @@ func TestStageSoundWarmupAndTransitions(t *testing.T) {
 
 	var layer stageLayer
 	now := tt.Now()
-	layer.change(now, stagePicture{id: "left"}, false, 0, stagePlacement{scale: 100}, false)
+	layer.change(now, stagePicture{id: "left"}, false, 0, stagePlacement{scale: 100}, false, false)
 	if len(layer.sprites) != 1 || layer.sprites[0].rise != portraitRise || layer.sprites[0].alpha(now) != 0 || layer.sprites[0].alpha(now.Add(300*time.Millisecond)) != 1 {
 		t.Fatal(layer)
 	}
 	now = now.Add(time.Second)
-	layer.change(now, stagePicture{id: "center"}, false, 0, stagePlacement{scale: 100}, false)
+	layer.change(now, stagePicture{id: "center"}, false, 0, stagePlacement{scale: 100}, false, false)
 	if len(layer.sprites) != 2 || layer.sprites[0].alpha(now.Add(250*time.Millisecond)) != 0 || layer.sprites[1].alpha(now.Add(100*time.Millisecond)) != 0 || layer.sprites[1].alpha(now.Add(200*time.Millisecond)) <= 0 {
 		t.Fatal("portrait overlap", layer)
 	}
-	layer.change(now.Add(time.Second), stagePicture{id: "center"}, false, 0, stagePlacement{scale: 100}, false)
+	layer.change(now.Add(time.Second), stagePicture{id: "center"}, false, 0, stagePlacement{scale: 100}, false, false)
 	if len(layer.sprites) != 1 {
 		t.Fatal("exited sprite was retained")
 	}
@@ -601,6 +658,9 @@ func TestPreviewCirclesAndPopups(t *testing.T) {
 		}
 	}
 	checkAbsent()
+	if got, want := rect("播放"), a.previewButtonRect(0, 1); got != want {
+		t.Fatal("text preview button", got, want)
+	}
 	secondary := func() {
 		t.Helper()
 		stageClick(tt, a, a.preview.toolbar.secondary.hit)
@@ -617,8 +677,8 @@ func TestPreviewCirclesAndPopups(t *testing.T) {
 		t.Fatal(mode, rect("舞台"))
 	}
 	secondary()
-	for i, label := range []string{"素材文件夹", "画面比例", "声音：开"} {
-		want := ui.Rect{X: 1800 - 14 - 32, Y: 680 - 12 - 32 - float32(2-i)*40, W: 32, H: 32}
+	for i, label := range []string{"播放", "素材文件夹", "画面比例", "声音：开"} {
+		want := ui.Rect{X: 1800 - 14 - 32, Y: 680 - 12 - 32 - float32(3-i)*40, W: 32, H: 32}
 		if got := rect(label); got != want {
 			t.Fatal(label, got, want)
 		}
@@ -669,7 +729,7 @@ func TestPreviewCirclesAndPopups(t *testing.T) {
 		t.Fatal(mute, a.preview.historyBottom)
 	}
 	f, status := a.preview.stage.frame, a.preview.stage.issuesBox
-	first := rect("素材文件夹")
+	first := rect("播放")
 	if status.X != f.X || status.W != f.W || status.Y != f.Y+f.H || status.H != 28 ||
 		status.Y+status.H > a.preview.historyBottom-12 ||
 		(a.editorWidth+dividerWidth+f.X+f.W > first.X-8 && status.Y+status.H > first.Y-8) {
@@ -725,7 +785,7 @@ func TestPreviewCirclesTypingAndHover(t *testing.T) {
 	if a.chrome.previewOpacity.Value != .35 {
 		t.Fatal(a.chrome.previewOpacity)
 	}
-	r := a.previewButtonRect(0, 3)
+	r := a.previewButtonRect(1, len(stagePreviewButtons))
 	tt.Move(r.X+16, r.Y+16)
 	if a.chrome.previewOpacity.Value != 1 || a.chrome.opacity.Value != .35 {
 		t.Fatal("wrong edge revealed controls")
@@ -770,7 +830,7 @@ func TestStageAdvancesFromEmptyHistory(t *testing.T) {
 	tt.Frame()
 	deliverStage(t, tt, c, coreReply{OK: true, CurrentIndex: -1, StopLine: new(2)})
 	stageClick(tt, a, a.preview.stage.frame)
-	if req := c.latest(); req.ExtraSteps != 1 {
+	if req := c.latest(); req.ExtraSteps != 1 || !a.preview.active {
 		t.Fatalf("stage click = %+v", req)
 	}
 }

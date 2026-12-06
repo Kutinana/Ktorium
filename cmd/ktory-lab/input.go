@@ -125,6 +125,7 @@ func (a *lab) previewInput(ev ui.InputEvent) bool {
 		return true
 	}
 	if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape && ev.Mods == 0 {
+		a.freezePreviewAtCursor(ev.Time)
 		a.paperRef.Focus()
 		return true
 	}
@@ -173,6 +174,7 @@ func (a *lab) input(ev ui.InputEvent) bool {
 		if ev.Button != 0 {
 			return false
 		}
+		a.freezePreviewAtCursor(ev.Time)
 		a.paper.stopViewportSlide()
 		if ev.Clicks < 2 {
 			a.paper.firstClick = ktory.Position{}

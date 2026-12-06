@@ -19,6 +19,7 @@ type previewSession struct {
 	replay   *coreRequest
 	lineID   int
 	anchor   previewAnchor
+	cursor   ktory.Position
 	due      time.Time
 	editing  bool
 
@@ -67,7 +68,11 @@ func (s *previewSession) targetAtSpeaker(e *ktory.Editor) coreRequest {
 
 func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	s := &a.previewSession
+	e := a.doc.Editor
 	if !visible {
+		if s.observed && (s.cursor != e.Cursor || s.base.Text != e.Text) {
+			a.setPreviewActive(false, c.Now())
+		}
 		return
 	}
 	if !s.started {
@@ -79,17 +84,16 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 		}
 	}
 
-	e := a.doc.Editor
 	anchor := previewAnchorAt(e)
+	cursorMoved := e.Cursor != s.cursor
+	s.cursor = e.Cursor
 	block, _ := e.CursorBlock()
 	atSpeaker := s.observed && s.translating && block.Kind == ktory.SpeakerDeclaration
 	if atSpeaker {
 		anchor = s.anchor
 	}
-	if !s.observed || e.Text != s.base.Text || anchor != s.anchor {
-		if a.preview.stage != nil {
-			a.preview.stage.stopTyping()
-		}
+	if !s.observed || e.Text != s.base.Text || anchor != s.anchor || cursorMoved {
+		a.setPreviewActive(false, c.Now())
 		next := coreRequestAt(e)
 		if atSpeaker {
 			next = s.targetAtSpeaker(e)
@@ -144,6 +148,43 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	}
 }
 
+func (a *lab) setPreviewActive(active bool, now time.Time) {
+	p := &a.preview
+	if p.active == active {
+		return
+	}
+	if s := p.stage; s != nil {
+		s.advanceClock(now, p.active)
+		s.audio.setFrozen(!active)
+		if !active {
+			s.stopTyping()
+			s.playCurrent = false
+			s.pending, s.pulses = nil, nil
+			s.shakeX, s.shakeY, s.flash = 0, 0, 0
+		}
+	}
+	p.active = active
+	a.ui.Invalidate()
+}
+
+func (a *lab) playPreviewBeat(now time.Time) {
+	if !a.preview.active {
+		a.setPreviewActive(true, now)
+		if s := a.preview.stage; s != nil {
+			s.playCurrent = true
+		}
+	}
+}
+
+func (a *lab) freezePreviewAtCursor(now time.Time) {
+	a.setPreviewActive(false, now)
+	s := &a.previewSession
+	if s.replay != nil || s.extraSteps != 0 || len(s.choicePath) != 0 {
+		s.replay, s.choicePath, s.extraSteps = nil, nil, 0
+		s.recalculate = true
+	}
+}
+
 func samePreviewTarget(a, b coreRequest) bool {
 	return sameOptionalString(a.EntryBlock, b.EntryBlock) &&
 		a.TargetLine == b.TargetLine && slices.Equal(a.ChoicePath, b.ChoicePath)
@@ -185,6 +226,11 @@ func (a *lab) submitPreview() {
 func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	if a.handleStageControl(action.stageControl) {
 		return
+	}
+	if action.advance || action.choiceLine > 0 {
+		a.setPreviewActive(true, now)
+	} else if action.activate {
+		a.playPreviewBeat(now)
 	}
 	s := &a.previewSession
 	if !s.observed {
