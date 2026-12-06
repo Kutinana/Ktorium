@@ -80,11 +80,11 @@ func TestTranslationPaperShowsEditableCellsAndMultilineEscape(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyF8)
 	block, ok := a.doc.Editor.CursorBlock()
-	if !ok || block.LineIndex != 9 || !block.Untranslated || a.paper.byID[block.ID].untranslated.Value != 1 {
+	if !ok || block.LineIndex != 9 || !block.Untranslated || a.paper.byID[block.ID].translationMark.value != 1 {
 		t.Fatalf("second F8 did not reach missing translation: %+v", block)
 	}
 	tt.Type("夕暮れ")
-	if !strings.HasSuffix(a.doc.Editor.Text, ": 傍晚\n  @ja: 夕暮れ") || a.paper.byID[block.ID].untranslated.Value != 0 {
+	if !strings.HasSuffix(a.doc.Editor.Text, ": 傍晚\n  @ja: 夕暮れ") || a.paper.byID[block.ID].translationMark.value != 0 {
 		t.Fatalf("the translation was not written and marked complete: %q", a.doc.Editor.Text)
 	}
 	place(t, a, tt, 5, ktory.StopField, 0)
@@ -189,7 +189,7 @@ func TestTranslationParagraphHintsBadgesAndNavigation(t *testing.T) {
 	row := a.paper.byID[lyrics]
 	if len(row.texts) != 2 || row.texts[1].value != "原文就是 English" ||
 		row.texts[1].font.Size != 12 || row.texts[1].color != a.paper.palette.speaker.Alpha(.60) ||
-		row.missing || row.untranslated.Value != 0 {
+		row.missing || row.translationMark.value != 0 {
 		t.Fatalf("English lyrics exposed translation controls: %+v", row)
 	}
 	place(t, a, tt, 1, ktory.TranslationField, 0)

@@ -160,20 +160,28 @@ type callHover struct {
 
 func (a *lab) renderPaperTooltip(c *ui.Context, width float32, pal palette) {
 	hit := a.chrome.paperHover
-	if (!hit.call && !hit.repeat) || a.menu.open || a.files.confirm != nil {
+	if (!hit.call && !hit.repeat && !hit.stale) || a.menu.open || a.files.confirm != nil {
 		a.chrome.call = callHover{}
 		return
 	}
 	row := hit.row
 	anchor, text := row.flow.box, row.flow.description
-	if hit.repeat {
+	delay := 600 * time.Millisecond
+	if hit.stale {
+		anchor, text = ui.Rect{X: a.paper.left}, row.staleHint
+		delay = 500 * time.Millisecond
+	} else if hit.repeat {
 		anchor, text = row.repeatIcon, "可重复选"
 	}
 	if a.chrome.call.block != row.id || a.chrome.call.text != text {
 		a.chrome.call = callHover{row.id, a.now, text}
 	}
-	if remain := 600*time.Millisecond - a.now.Sub(a.chrome.call.at); remain > 0 {
+	if remain := delay - a.now.Sub(a.chrome.call.at); remain > 0 {
 		c.After(remain)
+	} else if hit.stale {
+		// Sit in the empty margin right of the beat so the hint never covers any text.
+		y := a.paper.viewportTop + row.y - a.paper.scrollY()
+		chromeTooltip(c, row.shiftX()+row.right+12, y, width, text, pal)
 	} else {
 		chromeTooltip(c, row.shiftX()+anchor.X+anchor.W+6, a.chrome.paperHoverY+a.paper.viewportTop, width, text, pal)
 	}

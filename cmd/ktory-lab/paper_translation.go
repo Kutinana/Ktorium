@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
 )
@@ -102,6 +104,42 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 	return row
 }
 
+// The review occupies one line even for a fenced original. Reserve the button
+// before fitting the two labels so its hit area survives a narrow manuscript.
+func (p *paper) addTranslationReview(row *paperRowLayout, old, locale string) {
+	left, right := row.body, row.right
+	bottom := row.height
+	if row.kind == ktory.SpeakerDeclaration {
+		left, right = row.x+p.s(16), right-p.s(16)
+		bottom = 0
+		for _, label := range row.texts {
+			bottom = max(bottom, label.y+label.height)
+		}
+	}
+	y := bottom + p.s(4)
+	font := interfaceFont(p.s(12), p.s(20), 400)
+	button := p.text("不用改", font, 0, 0, y, ui.Start, p.palette.text, ktory.StopField)
+	button.x = right - button.width
+	row.acknowledge = ui.Rect{X: button.x, Y: y, W: button.width, H: button.height}
+	room := max(0, button.x-p.s(8)-left)
+	prefix := p.ellipsize("原文改过，原来是：", font, room)
+	label := p.text(prefix, font, 0, left, y, ui.Start, p.palette.speaker, ktory.StopField)
+	if label.width <= room {
+		row.texts = append(row.texts, label)
+	}
+	room -= label.width
+	oldFont := p.style(scriptFont(locale), 13, 20, 400)
+	if room >= p.shape("…", oldFont, 0, ui.Start).width {
+		if i := strings.IndexAny(old, "\r\n"); i >= 0 {
+			old = old[:i] + "…"
+		}
+		value := p.ellipsize(old, oldFont, room)
+		row.texts = append(row.texts, p.text(value, oldFont, 0, left+label.width, y, ui.Start, p.palette.speaker.Alpha(.70), ktory.StopField))
+	}
+	row.texts = append(row.texts, button)
+	row.height = max(row.height, y+button.height)
+}
+
 type paperSourceBadge struct {
 	label  paperText
 	bounds ui.Rect
@@ -175,6 +213,9 @@ func (p *paper) shiftTranslationRow(row *paperRowLayout, pad float32) {
 	for i := range row.texts {
 		row.texts[i].y += pad
 	}
+	if row.acknowledge.W > 0 {
+		row.acknowledge.Y += pad
+	}
 	row.height += pad
 }
 
@@ -189,10 +230,10 @@ func (p *paper) drawTranslationCard(out *ui.Painter, viewport ui.Rect, y float32
 }
 
 func (p *paper) drawTranslationMark(out *ui.Painter, viewport ui.Rect, row *paperRow, y, height, opacity float32) {
-	if row.untranslated.Value <= 0 {
+	if row.translationMark.value <= 0 {
 		return
 	}
-	color := untranslatedColor(p.palette.dark).Alpha(float32(row.untranslated.Value) * opacity)
+	color := untranslatedColor(p.palette.dark).Alpha(float32(row.translationMark.value) * opacity)
 	out.Fill(ui.Rect{X: viewport.X + p.left - p.s(8), Y: y, W: p.s(2), H: max(0, height-row.trailing)}, color, p.s(1))
 }
 

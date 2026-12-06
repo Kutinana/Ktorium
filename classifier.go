@@ -106,6 +106,10 @@ func (line Line) HiddenInWriting() bool {
 type Speaker struct {
 	ID    string
 	Names map[string]string
+
+	// Translation edits address the last declaration of this speaker.
+	lineIndex, head int
+	parts           []speakerPart
 }
 
 type Script struct {
@@ -129,16 +133,20 @@ func (script Script) DisplayName(id string) string {
 func (script Script) displayName(id, language string) string {
 	for _, speaker := range script.Speakers {
 		if speaker.ID == id {
-			if name := speaker.Names[strings.ToLower(language)]; name != "" {
-				return name
-			}
-			if name := speaker.Names[strings.ToLower(script.Language)]; name != "" {
-				return name
-			}
-			break
+			return speaker.displayName(language, script.Language)
 		}
 	}
 	return id
+}
+
+func (s Speaker) displayName(language, fallback string) string {
+	if name := s.Names[strings.ToLower(language)]; name != "" {
+		return name
+	}
+	if name := s.Names[strings.ToLower(fallback)]; name != "" {
+		return name
+	}
+	return s.ID
 }
 
 // Parse builds a projection of the source. All ranges refer to byte offsets in
@@ -234,13 +242,15 @@ func parse(text string, provisionalStart int) Script {
 		case SpeakerDeclaration:
 			speaker := parseSpeaker(text, line)
 			if speaker.ID != "" {
-				_, _, parts := speakerParts(text, line)
-				for _, part := range parts {
+				speaker.lineIndex = index
+				for _, part := range speaker.parts {
 					languages = addLanguage(languages, part.language)
 				}
 				if existing, ok := speakerIndices[speaker.ID]; ok {
+					previous := &script.Speakers[existing]
+					previous.lineIndex, previous.head, previous.parts = index, speaker.head, speaker.parts
 					for language, name := range speaker.Names {
-						script.Speakers[existing].Names[language] = name
+						previous.Names[language] = name
 					}
 				} else {
 					speakerIndices[speaker.ID] = len(script.Speakers)
@@ -542,11 +552,11 @@ func indentColumns(indent string) int {
 }
 
 func parseSpeaker(text string, line Line) Speaker {
-	id, _, parts := speakerParts(text, line)
+	id, head, parts := speakerParts(text, line)
 	if id == "" {
 		return Speaker{}
 	}
-	speaker := Speaker{ID: id, Names: make(map[string]string)}
+	speaker := Speaker{ID: id, Names: make(map[string]string), head: head, parts: parts}
 	for _, part := range parts {
 		speaker.Names[strings.ToLower(part.language)] = text[part.valueStart:part.valueEnd]
 	}
