@@ -152,7 +152,7 @@ func (p *previewPane) apply(reply coreReply) {
 	lookahead := p.current >= 0 && p.current+2 == len(items) && items[p.current+1].Loop && items[p.current+1].Pending
 	if lookahead && (steps == 0 || p.readingStartKnown && steps <= p.current-p.readingStart) {
 		items = items[:p.current+1]
-	} else if steps > 0 && len(items) > 0 {
+	} else if steps > 0 && len(items) > 0 && reply.StopLine == nil {
 		p.current = len(items) - 1
 	}
 	p.ended, p.limitHit = reply.Ended, reply.StepLimitHit
@@ -206,7 +206,7 @@ func (p *previewPane) canAdvance() bool {
 
 func (p *previewPane) showHint() bool {
 	return !p.errorBar.active && !p.ended && !p.limitHit && p.pending == nil &&
-		(p.current >= 0 && p.current < len(p.rows) || p.stage != nil && p.lastReply != nil)
+		(p.current >= 0 && p.current < len(p.rows) || p.lastReply != nil && (p.lastReply.StopLine != nil || p.stage != nil))
 }
 
 func (p *previewPane) contentZoom() float32 {

@@ -31,6 +31,8 @@ type previewSession struct {
 	targetLineID             int
 	targetChoiceIDs          []int
 	extraSteps               int
+	timingReply              *coreReply
+	holdSince                time.Time
 }
 
 type previewAnchor struct {
@@ -163,6 +165,7 @@ func (a *lab) setPreviewActive(active bool, now time.Time) {
 			s.shakeX, s.shakeY, s.flash = 0, 0, 0
 		}
 	}
+	a.previewSession.resetTiming()
 	p.active = active
 	a.ui.Invalidate()
 }
@@ -190,9 +193,69 @@ func samePreviewTarget(a, b coreRequest) bool {
 		a.TargetLine == b.TargetLine && slices.Equal(a.ChoicePath, b.ChoicePath)
 }
 
+func (s *previewSession) resetTiming() {
+	s.timingReply = nil
+	s.holdSince = time.Time{}
+}
+
+func (a *lab) togglePreviewAutoPlay(now time.Time) {
+	a.previewAutoPlay = !a.previewAutoPlay
+	if a.previewAutoPlay {
+		a.playPreviewBeat(now)
+	}
+	a.ui.Invalidate()
+}
+
+// Called after the stage has accepted the latest reply and updated its typing
+// state. One request at a time: even a zero hold yields to the host reply.
+func (a *lab) tickPreviewTiming(c *ui.Context) {
+	p, s := &a.preview, &a.previewSession
+	r := p.lastReply
+	if !a.splitShown || !p.active || !p.canAdvance() || r == nil || r.Timing == nil || s.client == nil {
+		s.resetTiming()
+		return
+	}
+	if s.timingReply != r {
+		s.resetTiming()
+		s.timingReply = r
+	}
+	// A play-button click is handled after the stage rendered this frame.
+	// Give the current beat its effects before issuing a zero-delay advance.
+	if p.stage != nil && (p.stage.playCurrent || p.stage.reply != r) {
+		c.Invalidate()
+		return
+	}
+	t := r.Timing
+	if t.Kind == "line" && p.stage != nil && p.stage.typing {
+		s.holdSince = time.Time{}
+		return
+	}
+	now := c.Now()
+	if s.holdSince.IsZero() {
+		s.holdSince = now
+	}
+	var seconds float64
+	switch {
+	case t.AutoAdvance != nil:
+		seconds = *t.AutoAdvance
+	case t.Kind == "line" && a.previewAutoPlay:
+		seconds = max(t.Reading, t.MinimumHold)
+	default:
+		return
+	}
+	wait := time.Duration(seconds*float64(time.Second)) - now.Sub(s.holdSince)
+	if wait > 0 {
+		c.After(wait)
+	} else {
+		a.applyPreviewAction(previewAction{advance: true}, now)
+		c.Invalidate()
+	}
+}
+
 func (a *lab) submitPreview() {
 	s := &a.previewSession
 	s.due = time.Time{}
+	s.resetTiming()
 	req := s.base
 	if s.replay != nil {
 		req = *s.replay
@@ -310,6 +373,7 @@ func (a *lab) resetPreview() {
 	if s.client != nil {
 		s.client.resetDocument()
 	}
+	s.resetTiming()
 	s.observed, s.editing, s.recalculate = false, false, false
 	s.base, s.replay, s.anchor, s.due = coreRequest{}, nil, previewAnchor{}, time.Time{}
 	s.lineID, s.targetLineID, s.extraSteps = 0, 0, 0

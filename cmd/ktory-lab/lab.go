@@ -47,6 +47,7 @@ type lab struct {
 	previewFocused                             bool
 
 	stageMode, stageMuted bool
+	previewAutoPlay       bool
 	stageConfig           *stageConfig
 
 	now, previousFrame time.Time
@@ -157,6 +158,7 @@ func (a *lab) view(c *ui.Context) {
 		a.renderMenu(c, width, height, pal)
 		a.renderFileConfirmation(c, width, height, pal)
 	})
+	a.tickPreviewTiming(c)
 }
 
 func (a *lab) layoutSplit(c *ui.Context, width float32) {

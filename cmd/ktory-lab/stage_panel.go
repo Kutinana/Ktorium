@@ -9,6 +9,7 @@ const (
 	mutedIcon
 	playIcon
 	pauseIcon
+	autoPlayIcon
 )
 
 const (
@@ -23,14 +24,16 @@ type previewCircle struct {
 }
 
 var previewPlayButton = previewCircle{"播放", "", playIcon}
+var previewAutoButton = previewCircle{"自动播放：关", "", autoPlayIcon}
 var stagePreviewButtons = [...]previewCircle{
 	previewPlayButton,
+	previewAutoButton,
 	{"素材文件夹", folderMenu, folderIcon},
 	{"画面比例", aspectMenu, aspectIcon},
 	{"声音：开", "", soundIcon},
 }
 var previewButtonLists = map[bool][]previewCircle{
-	false: {previewPlayButton},
+	false: {previewPlayButton, previewAutoButton},
 	true:  stagePreviewButtons[:],
 }
 
@@ -66,6 +69,10 @@ func (a *lab) renderPreviewButtons(c *ui.Context, width float32, pal palette) {
 		if active {
 			a.menu.anchor = r
 		}
+		if item.icon == autoPlayIcon && a.previewAutoPlay {
+			item.label = "自动播放：开"
+			active = true
+		}
 		state := &a.chrome.previewButtons[i]
 		b := a.circleButton(c, r, item.label, item.icon, active, a.chrome.previewOpacity.Value, state, pal)
 		if b.Clicked() {
@@ -81,6 +88,8 @@ func (a *lab) renderPreviewButtons(c *ui.Context, width float32, pal palette) {
 					a.playPreviewBeat(c.Now())
 				case pauseIcon:
 					a.setPreviewActive(false, c.Now())
+				case autoPlayIcon:
+					a.togglePreviewAutoPlay(c.Now())
 				case soundIcon, mutedIcon:
 					a.handleStageControl("mute")
 				}

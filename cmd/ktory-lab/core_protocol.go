@@ -18,18 +18,26 @@ type coreRequest struct {
 }
 
 type coreReply struct {
-	Stage           *coreStage `json:"stage"`
-	ID              *uint64    `json:"id"`
-	OK              bool       `json:"ok"`
-	Items           []coreItem `json:"items"`
-	CurrentIndex    int        `json:"currentIndex"`
-	StopLine        *int       `json:"stopLine"`
-	Ended           bool       `json:"ended"`
-	StepLimitHit    bool       `json:"stepLimitHit"`
-	Languages       []string   `json:"languages"`
-	Locale          string     `json:"locale"`
-	SecondaryLocale *string    `json:"secondaryLocale"`
-	Error           *coreError `json:"error"`
+	Stage           *coreStage  `json:"stage"`
+	ID              *uint64     `json:"id"`
+	OK              bool        `json:"ok"`
+	Items           []coreItem  `json:"items"`
+	CurrentIndex    int         `json:"currentIndex"`
+	StopLine        *int        `json:"stopLine"`
+	Timing          *coreTiming `json:"timing"`
+	Ended           bool        `json:"ended"`
+	StepLimitHit    bool        `json:"stepLimitHit"`
+	Languages       []string    `json:"languages"`
+	Locale          string      `json:"locale"`
+	SecondaryLocale *string     `json:"secondaryLocale"`
+	Error           *coreError  `json:"error"`
+}
+
+type coreTiming struct {
+	Kind        string   `json:"kind"`
+	MinimumHold float64  `json:"minimumHold"`
+	AutoAdvance *float64 `json:"autoAdvance"`
+	Reading     float64  `json:"reading"`
 }
 
 type coreItem struct {
