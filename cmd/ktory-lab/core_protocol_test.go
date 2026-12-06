@@ -418,20 +418,7 @@ func TestCoreRequestOnBlankLineInsideSectionUsesThatSection(t *testing.T) {
 	}
 }
 
-func TestDirectiveStepProtocol(t *testing.T) {
-	req := coreRequest{TargetLine: 1, ExtraSteps: 1}
-	stage := req
-	stage.StepDirectives = true
-	if sameCoreRequest(req, stage) || !sameCoreRequest(stage, stage) {
-		t.Fatal("request comparison ignored stepDirectives")
-	}
-	for _, r := range []coreRequest{req, stage} {
-		data, err := json.Marshal(r)
-		var fields map[string]any
-		if err != nil || json.Unmarshal(data, &fields) != nil || fields["stepDirectives"] != r.StepDirectives {
-			t.Fatalf("request JSON = %s (%v)", data, err)
-		}
-	}
+func TestReplyStopLine(t *testing.T) {
 	for _, wire := range []string{`{"stopLine":2}`, `{"stopLine":null}`, `{}`} {
 		var reply coreReply
 		if err := json.Unmarshal([]byte(wire), &reply); err != nil {

@@ -15,7 +15,6 @@ type coreRequest struct {
 	Locale          *string `json:"locale"`
 	SecondaryLocale *string `json:"secondaryLocale"`
 	ExtraSteps      int     `json:"extraSteps"`
-	StepDirectives  bool    `json:"stepDirectives"`
 }
 
 type coreReply struct {
@@ -71,7 +70,7 @@ func sameOptionalString(a, b *string) bool {
 }
 
 func sameCoreRequest(a, b coreRequest) bool {
-	return a.TargetLine == b.TargetLine && a.ExtraSteps == b.ExtraSteps && a.StepDirectives == b.StepDirectives &&
+	return a.TargetLine == b.TargetLine && a.ExtraSteps == b.ExtraSteps &&
 		sameOptionalString(a.EntryBlock, b.EntryBlock) && sameOptionalString(a.Locale, b.Locale) &&
 		sameOptionalString(a.SecondaryLocale, b.SecondaryLocale) &&
 		a.Text == b.Text && slices.Equal(a.ChoicePath, b.ChoicePath)

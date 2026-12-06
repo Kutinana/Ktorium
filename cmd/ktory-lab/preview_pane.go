@@ -104,7 +104,7 @@ func (p *previewPane) follow(request coreRequest) {
 	if section != previewSection(request.EntryBlock) ||
 		before.TargetLine != request.TargetLine ||
 		!slices.Equal(before.ChoicePath, request.ChoicePath) ||
-		before.ExtraSteps != request.ExtraSteps || before.StepDirectives != request.StepDirectives {
+		before.ExtraSteps != request.ExtraSteps {
 		p.manual = false
 		p.wheel.Reset()
 		p.edge.Snap(0)
@@ -140,8 +140,7 @@ func (p *previewPane) apply(reply coreReply) {
 	if steps == 0 {
 		p.readingStart, p.readingStartKnown = reply.CurrentIndex, true
 	} else if p.appliedRequest.Text != p.request.Text || p.appliedRequest.TargetLine != p.request.TargetLine ||
-		!sameOptionalString(p.appliedRequest.EntryBlock, p.request.EntryBlock) ||
-		p.appliedRequest.StepDirectives != p.request.StepDirectives {
+		!sameOptionalString(p.appliedRequest.EntryBlock, p.request.EntryBlock) {
 		p.readingStartKnown = false
 	}
 	p.lastReply = &reply
@@ -151,7 +150,7 @@ func (p *previewPane) apply(reply coreReply) {
 	lookahead := p.current >= 0 && p.current+2 == len(items) && items[p.current+1].Loop && items[p.current+1].Pending
 	if lookahead && (steps == 0 || p.readingStartKnown && steps <= p.current-p.readingStart) {
 		items = items[:p.current+1]
-	} else if steps > 0 && len(items) > 0 && reply.StopLine == nil {
+	} else if steps > 0 && len(items) > 0 {
 		p.current = len(items) - 1
 	}
 	p.ended, p.limitHit = reply.Ended, reply.StepLimitHit

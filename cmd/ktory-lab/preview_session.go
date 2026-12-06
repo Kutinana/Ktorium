@@ -165,7 +165,6 @@ func (a *lab) submitPreview() {
 		req.SecondaryLocale = new(s.secondaryLocale)
 	}
 	req.ExtraSteps = s.extraSteps
-	req.StepDirectives = a.stageMode
 	if len(s.choicePath) != 0 {
 		req.ChoicePath = append(slices.Clone(req.ChoicePath), s.choicePath...)
 	}
