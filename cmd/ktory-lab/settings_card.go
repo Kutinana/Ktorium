@@ -10,7 +10,10 @@ import (
 	"ktory-lab/motion"
 )
 
-const settingsRevealDuration = 1200 * time.Millisecond
+const (
+	settingsRevealDuration = 1200 * time.Millisecond
+	settingsContentInset   = 16
+)
 
 type settingsTarget struct {
 	category, item string
@@ -641,7 +644,7 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 		a.settingsHeader(c, pal, width, title)
 		firstControl := len(s.focusOrder)
 		var content settingsContent
-		left, top := float32(16), float32(settingsHeaderHeight+12)
+		left, top := float32(settingsContentInset), float32(settingsHeaderHeight+12)
 		contentWidth := width - 2*left
 		switch s.category {
 		case "":
@@ -742,7 +745,7 @@ func (a *lab) settingsHeader(c *ui.Context, pal palette, width float32, title st
 	})
 }
 
-func (a *lab) settingsArrow(c *ui.Context, pal palette, key, label string, direction ui.Key, disabled bool, run func()) {
+func (a *lab) settingsArrow(c *ui.Context, pal palette, key, label string, direction ui.Key, disabled bool, run func()) ui.Element {
 	b := ui.ButtonBase(c).Key(key).Label(label).Tooltip(label).Size(28, 28).Shrink(0).Radius(6).
 		Disabled(disabled).Bind(a.settingsPage.focusControl(key, disabled)).OnClick(run)
 	if disabled {
@@ -750,7 +753,7 @@ func (a *lab) settingsArrow(c *ui.Context, pal palette, key, label string, direc
 	} else if b.Hovered() {
 		b.Background(pal.text.Alpha(.08))
 	}
-	b.Draw(func(p *ui.Painter, box ui.Rect) {
+	return b.Draw(func(p *ui.Painter, box ui.Rect) {
 		drawSettingsChevron(p, box.X+box.W/2, box.Y+box.H/2, direction, pal.speaker)
 	})
 }

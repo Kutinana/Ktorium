@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"maps"
 	"os"
@@ -407,6 +409,8 @@ func TestAssetInsertionUsesOriginalBeatAndEOL(t *testing.T) {
 func TestAssetHoverPreviewAndVirtualRows(t *testing.T) {
 	a, tt := openTestLab(t, ": text", 1050)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.SetScale(1.6)
+	tt.SetZoom(1.25)
 	base := filepath.Dir(a.doc.Path)
 	for i := range 40 {
 		writeOverviewFile(t, base, fmt.Sprintf("backgrounds/item%02d.png", i), "")
@@ -422,20 +426,45 @@ func TestAssetHoverPreviewAndVirtualRows(t *testing.T) {
 	if a.assetBrowser.hoverSince.IsZero() || a.assetBrowser.hoverAnchor.W == 0 {
 		t.Fatal("hovered tile did not start its preview timer")
 	}
+	hasPreviewSize := func(key stageAssetKey) bool {
+		return key.width == 460 && key.height == 259
+	}
 	for key := range a.assetBrowser.cache.cache {
-		if key.width == 320 {
+		if hasPreviewSize(key) {
 			t.Fatal("hover preview started before the delay")
 		}
 	}
 	tt.Advance(time.Millisecond)
-	if !slices.ContainsFunc(slices.Collect(maps.Keys(a.assetBrowser.cache.cache)), func(key stageAssetKey) bool {
-		return key.width == 320
-	}) {
-		t.Fatal("hover preview did not request its larger thumbnail")
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(a.assetBrowser.cache.cache)), hasPreviewSize) {
+		t.Fatal("hover preview did not request a thumbnail at its device-pixel size")
 	}
-	tt.Move(800, 200)
+	tt.Move(5, 5)
 	if !a.assetBrowser.hoverSince.IsZero() {
 		t.Fatal("hover preview did not clear on exit")
+	}
+}
+
+func TestAssetThumbnailAveragesFineDetails(t *testing.T) {
+	src := image.NewGray(image.Rect(0, 0, 32, 16))
+	crop := image.Rect(8, 0, 24, 16)
+	for y := crop.Min.Y; y < crop.Max.Y; y++ {
+		for x := crop.Min.X; x < crop.Max.X; x++ {
+			if x%8 == 0 {
+				src.SetGray(x, y, color.Gray{Y: 255})
+			}
+		}
+	}
+	got := scaleStageThumbnail(context.Background(), src, crop, 2, 2)
+	if got.Bounds() != image.Rect(0, 0, 2, 2) {
+		t.Fatalf("thumbnail dimensions = %v", got.Bounds())
+	}
+	for y := range 2 {
+		for x := range 2 {
+			pixel := color.GrayModel.Convert(got.At(x, y)).(color.Gray)
+			if pixel.Y < 31 || pixel.Y > 32 {
+				t.Fatalf("thumbnail pixel (%d,%d) = %d, want the average of all eight source columns", x, y, pixel.Y)
+			}
+		}
 	}
 }
 
@@ -553,11 +582,72 @@ func TestAssetAudioMenuAndTranslationInsertion(t *testing.T) {
 	}
 	tt.Move(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
 	clickOverview(t, tt, "…")
-	clickOverview(t, tt, tr("assetsInsertMusic"))
-	requireSource(t, a, strings.Replace(source, ": Another beat", "#.playBgm(ocean)\n: Another beat", 1))
+	if _, ok := tt.Find(tr("assetsInsertMusic")); ok {
+		t.Fatal("sound-only file offers a music insertion")
+	}
+	clickOverview(t, tt, tr("assetsInsertSound"))
+	requireSource(t, a, strings.Replace(source, ": Another beat", "#.playSe(ocean)\n: Another beat", 1))
 	if !a.settingsPage.open || a.doc.Editor.Mode != ktory.Performance ||
 		a.doc.Editor.Cursor.Block != a.doc.Editor.SourceLineID(3) || len(a.files.toast.Actions) != 1 {
 		t.Fatal("insertion must reveal the original line and offer to restore the previous view")
+	}
+}
+
+func TestAssetAudioMenuOffersOnlyTypesThatResolveToTheSelectedFile(t *testing.T) {
+	for _, tc := range []struct {
+		path         string
+		music, sound bool
+	}{
+		{path: "bgm/theme.ogg", music: true},
+		{path: "se/theme.ogg", sound: true},
+		{path: "audio/theme.wav", music: true, sound: true},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			a, tt := openTestLab(t, ": text", 1050)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			base := filepath.Dir(a.doc.Path)
+			path := writeOverviewFile(t, base, tc.path, "")
+			if tc.path == "bgm/theme.ogg" {
+				writeOverviewFile(t, base, "se/theme.ogg", "")
+			}
+			if tc.path == "audio/theme.wav" {
+				writeOverviewFile(t, base, "audio/theme.ogg", "")
+			}
+			a.openSettingsPage("assets", "")
+			tt.Frame()
+			clickOverview(t, tt, tr("assetsAudio"))
+			for _, row := range a.settingsPage.assetRows {
+				if row.file.file.path != path {
+					continue
+				}
+				target := row.file.id
+				if tc.path == "bgm/theme.ogg" {
+					target = row.file.folder // Its sound counterpart has the same ID.
+				}
+				box, ok := tt.Find(target)
+				if !ok {
+					t.Fatalf("audio row label %q is missing", target)
+				}
+				tt.Move(box.X+box.W/2, box.Y+box.H/2)
+				clickOverview(t, tt, "…")
+				for _, option := range []struct {
+					kind, id, label string
+					want            bool
+				}{
+					{"music", row.file.musicID, tr("assetsInsertMusic"), tc.music},
+					{"sound", row.file.soundID, tr("assetsInsertSound"), tc.sound},
+				} {
+					if _, shown := tt.Find(option.label); shown != option.want {
+						t.Fatalf("%s insertion shown=%v, want %v", option.kind, shown, option.want)
+					}
+					if option.want && locateStageResource(base, a.stageConfig, stageResource{option.kind, option.id}).file.path != path {
+						t.Fatalf("%s insertion ID %q resolves to another file", option.kind, option.id)
+					}
+				}
+				return
+			}
+			t.Fatal("file is missing from the asset browser")
+		})
 	}
 }
 

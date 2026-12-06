@@ -307,7 +307,11 @@ func (a *lab) shortcutRowActions(c *ui.Context, pal palette, id string, addable,
 		if button.Hovered() {
 			button.Background(pal.text.Alpha(.08))
 		}
-		button.Children(func() { ui.Text(c, "+").FontSize(15).TextColor(pal.speaker) }).
+		button.Draw(func(p *ui.Painter, box ui.Rect) {
+			x, y := box.X+box.W/2, box.Y+box.H/2
+			p.StrokePolyline([][2]float32{{x - 4, y}, {x + 4, y}}, 1.5, pal.speaker)
+			p.StrokePolyline([][2]float32{{x, y - 4}, {x, y + 4}}, 1.5, pal.speaker)
+		}).
 			OnClick(func() { a.startSettingsRecording(id, 1) })
 	}
 	if changed {

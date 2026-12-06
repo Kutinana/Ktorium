@@ -54,6 +54,7 @@ type scriptAsset struct {
 	id, stem, folder string
 	kind             string
 	music, sound     bool
+	musicID, soundID string
 	lines            []int
 }
 
@@ -100,30 +101,43 @@ func scanScriptAssets(base string, config *stageConfig, refs scriptReferences) m
 					if file.path == "" {
 						return nil
 					}
+					rel, err := filepath.Rel(root, path)
+					if err != nil {
+						return nil
+					}
+					stem := filepath.ToSlash(strings.TrimSuffix(rel, ext))
+					explicit := filepath.ToSlash(rel)
+					id := stem
+					resolved := false
+					// Keep the extension when the shorter spelling resolves elsewhere.
+					switch {
+					case ext != strings.ToLower(ext), category != "audio" && strings.EqualFold(stem, "none"):
+						id = explicit
+						resolved = category == "audio" && locateStageResource(base, config, stageResource{kind, explicit}).file.path == path
+					case locateStageResource(base, config, stageResource{kind, stem}).file.path == path:
+						resolved = true
+					case locateStageResource(base, config, stageResource{kind, explicit}).file.path == path:
+						id, resolved = explicit, true
+					}
 					index, exists := paths[path]
 					if !exists {
-						rel, err := filepath.Rel(root, path)
-						if err != nil {
-							return nil
-						}
-						stem := filepath.ToSlash(strings.TrimSuffix(rel, ext))
-						id := stem
-						// Keep the extension when the shorter spelling resolves elsewhere.
-						explicit := filepath.ToSlash(rel)
-						switch {
-						case ext != strings.ToLower(ext), category != "audio" && strings.EqualFold(stem, "none"):
-							id = explicit
-						case locateStageResource(base, config, stageResource{kind, stem}).file.path != path:
-							if locateStageResource(base, config, stageResource{kind, explicit}).file.path == path {
-								id = explicit
-							}
-						}
 						index = len(assets)
 						paths[path] = index
 						assets = append(assets, scriptAsset{file: file, id: id, stem: stem, folder: dir, kind: category})
 					}
-					assets[index].music = assets[index].music || kind == "music"
-					assets[index].sound = assets[index].sound || kind == "sound"
+					asset := &assets[index]
+					switch kind {
+					case "music":
+						asset.music = true
+						if asset.musicID == "" && resolved {
+							asset.musicID = id
+						}
+					case "sound":
+						asset.sound = true
+						if asset.soundID == "" && resolved {
+							asset.soundID = id
+						}
+					}
 					return nil
 				})
 			}

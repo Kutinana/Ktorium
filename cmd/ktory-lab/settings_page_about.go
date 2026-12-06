@@ -86,11 +86,13 @@ func (a *lab) aboutSettings(c *ui.Context, pal palette, width float32, content *
 				button.BorderWidth(1, 0, 0, 0).BorderColor(pal.text.Alpha(.08))
 			}
 			button.Children(func() {
-				mark := "›"
+				direction := ui.KeyRight
 				if isOpen {
-					mark = "⌄"
+					direction = ui.KeyDown
 				}
-				ui.Text(c, mark).FontSize(15).TextColor(pal.speaker)
+				ui.Box(c).Size(10, 16).Shrink(0).Draw(func(p *ui.Painter, box ui.Rect) {
+					drawSettingsChevron(p, box.X+box.W/2, box.Y+box.H/2, direction, pal.speaker)
+				})
 				ui.Text(c, name).FontSize(13).TextColor(pal.text).MinWidth(0).SingleLine()
 			}).OnClick(func() { panel.open = !panel.open })
 		})

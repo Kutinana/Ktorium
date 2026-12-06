@@ -291,19 +291,21 @@ func (a *lab) tagParameter(c *ui.Context, pal palette, width float32, content *s
 	content.add(key, 32, func() {
 		ui.Row(c).Width(width).Height(32).Gap(5).AlignItems(ui.Center).Children(func() {
 			deleteLabel := tr("tagsDeleteParameter")
-			buttonWidths := settingLabelWidth(c, deleteLabel, 11) + 2*(settingLabelWidth(c, "↑", 11)+12) + 12
+			const moveWidth = 24
+			buttonWidths := settingLabelWidth(c, deleteLabel, 11) + 2*moveWidth + 12
 			a.tagNameInput(c, pal, key, tr("tagsParameterName"), name, max(1, width-buttonWidths-15),
 				validate, func(value string) { change("name", value) })
 			for i, arrow := range []struct {
-				icon, label string
-				delta       int
+				direction ui.Key
+				label     string
+				delta     int
 			}{
-				{"↑", tr("tagsMoveUp"), -1}, {"↓", tr("tagsMoveDown"), 1},
+				{ui.KeyUp, tr("tagsMoveUp"), -1}, {ui.KeyDown, tr("tagsMoveDown"), 1},
 			} {
 				destination := index + arrow.delta
 				disabled := destination < 0 || destination >= len(params)
-				button := a.settingActionButton(c, pal, fmt.Sprintf("%s-move-%d", key, i),
-					settingAction{name: arrow.icon, run: func() {
+				a.settingsArrow(c, pal, fmt.Sprintf("%s-move-%d", key, i), arrow.label, arrow.direction, disabled,
+					func() {
 						a.editTagParameter(tag, name, index, func(params []tagObject, at int) ([]tagObject, error) {
 							to := at + arrow.delta
 							if to >= 0 && to < len(params) {
@@ -311,8 +313,7 @@ func (a *lab) tagParameter(c *ui.Context, pal palette, width float32, content *s
 							}
 							return params, nil
 						})
-					}}, 24, 5, 11, disabled)
-				button.Label(arrow.label)
+					}).Size(moveWidth, 24).HandleInput(a.handleApplicationOverlayKey)
 			}
 			a.settingActionButton(c, pal, key+"-delete", settingAction{name: deleteLabel, run: func() {
 				a.editTagParameter(tag, name, index, func(params []tagObject, at int) ([]tagObject, error) {

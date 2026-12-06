@@ -147,7 +147,15 @@ func TestSpeakerSettingsPortraitPickerWriteback(t *testing.T) {
 	a.openSettingsPage("speakers", "")
 	tt.Frame()
 	clickSpeakerSetting(t, tt, "Pilot")
-	clickSpeakerSetting(t, tt, tr("scriptSpeakerUnsetPortrait"))
+	portraitLabel := tr("scriptSpeakerUnsetPortrait")
+	picker, hasPicker := tt.Find(portraitLabel)
+	nameLabel := speakerMessage("scriptSpeakerNameForLanguage", map[string]any{"language": scriptLanguageLabel("zh")})
+	name, hasName := tt.Find(nameLabel)
+	right := name.X + name.W
+	if edge := picker.X + picker.W; !hasPicker || !hasName || edge < right-.5 || edge > right+.5 {
+		t.Fatalf("portrait dropdown right edge = %.1f, want %.1f", picker.X+picker.W, right)
+	}
+	clickSpeakerSetting(t, tt, portraitLabel)
 	if !tt.HasText(tr("scriptSpeakerMissingPortraitFolder")) {
 		t.Fatalf("the picker did not explain the missing portraits folder: %v", tt.Texts())
 	}

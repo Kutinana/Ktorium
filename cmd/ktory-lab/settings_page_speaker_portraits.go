@@ -70,13 +70,13 @@ func speakerAvatarBounds(b image.Rectangle) image.Rectangle {
 	return image.Rect(left, top, left+side, top+side)
 }
 
-func (a *lab) speakerAsset(c *ui.Context, file stageFile, kind string, width, height int) *ui.Bitmap {
+func (a *lab) speakerAsset(c *ui.Context, file stageFile, kind string, width, height float32) *ui.Bitmap {
 	if file.path == "" {
 		return nil
 	}
 	s := &a.settingsPage.speakers
 	s.assets.onReady = c.Services().Invalidate
-	img, ready := s.assets.get(stageAssetKey{file: file, kind: kind, width: width, height: height})
+	img, ready := s.assets.get(thumbnailKey(c, file, kind, width, height))
 	if !ready {
 		return nil
 	}
@@ -94,7 +94,7 @@ func (a *lab) speakerAvatar(c *ui.Context, pal palette, name, portrait string, s
 	var bitmap *ui.Bitmap
 	if portrait != "" {
 		file := locateStageResource(a.speakerPortraitBase(), a.stageConfig, stageResource{"portrait", portrait}).file
-		bitmap = a.speakerAsset(c, file, "portrait-avatar", 112, 112)
+		bitmap = a.speakerAsset(c, file, "portrait-avatar", size, size)
 	}
 	node := ui.Box(c).Size(size, size).Shrink(0).Radius(6).Clip().Center()
 	switch {
@@ -130,7 +130,7 @@ func (a *lab) speakerPortraitControls(c *ui.Context, pal palette, s *speakerSett
 		if label == "" {
 			label = tr("scriptSpeakerUnsetPortrait")
 		}
-		button := speakerDropdown(c, pal, "script-speaker-portrait-picker", label, min(250, max(1, width-66))).
+		button := speakerDropdown(c, pal, "script-speaker-portrait-picker", label, max(1, width-66)).
 			HasPopup(ui.PopupDialog).Bind(a.settingsPage.focusControl("script-speaker-portrait-picker")).
 			HandleInput(a.handleApplicationOverlayKey).
 			OnClick(func() {
@@ -217,7 +217,7 @@ func (a *lab) speakerPortraitTile(c *ui.Context, pal palette, s *speakerSettings
 			if id == "" {
 				ui.Text(c, tr("scriptSpeakerNoPortrait")).FontSize(13).TextColor(pal.speaker)
 			} else if visible {
-				if image := a.speakerAsset(c, portrait.file, "portrait-tile", 136, 148); image != nil {
+				if image := a.speakerAsset(c, portrait.file, "portrait-tile", 68, 74); image != nil {
 					ui.Image(c, image).Size(68, 74).Fit(ui.Contain)
 				}
 			}

@@ -283,7 +283,10 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 		a.centerAssetState(c, pal, width, content, tr("assetsNoResults"), settingAction{})
 		return
 	}
-	columns, rowHeight, imageHeight := assetGrid(category, width)
+	columns, rowHeight, cellWidth, imageHeight := assetGrid(category, width)
+	// Use the settled grid size for the cache while the card animates its width.
+	settledWidth := float32(s.width.Target) - 2*settingsContentInset
+	_, _, thumbWidth, thumbHeight := assetGrid(category, settledWidth)
 	if !s.paintingOutgoing {
 		s.assetRows = make([]assetFocusRow, len(filtered))
 	}
@@ -297,7 +300,8 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 					if category == "audio" {
 						a.assetAudioRow(c, pal, width, file, showFolder, i+j)
 					} else {
-						a.assetTile(c, pal, (width-float32(columns-1)*8)/float32(columns), imageHeight, file, i+j)
+						key := assetThumbnailKey(c, file, thumbWidth, thumbHeight)
+						a.assetTile(c, pal, cellWidth, imageHeight, file, i+j, key)
 					}
 				}
 			})
@@ -321,20 +325,20 @@ func (a *lab) centerAssetState(c *ui.Context, pal palette, width float32, conten
 	a.overviewEmpty(c, pal, width, content, label, action)
 }
 
-func assetGrid(category string, width float32) (columns int, rowHeight, imageHeight float32) {
+func assetGrid(category string, width float32) (columns int, rowHeight, cellWidth, imageHeight float32) {
 	if category == "audio" {
-		return 1, 44, 0
+		return 1, 44, 0, 0
 	}
 	columns = 3
 	if width < 420 {
 		columns = 2
 	}
-	cell := (width - float32(columns-1)*8) / float32(columns)
-	imageHeight = cell * 9 / 16
+	cellWidth = (width - float32(columns-1)*8) / float32(columns)
+	imageHeight = cellWidth * 9 / 16
 	if category == "portrait" {
-		imageHeight = cell * 4 / 3
+		imageHeight = cellWidth * 4 / 3
 	}
-	return columns, imageHeight + 34, imageHeight
+	return columns, imageHeight + 34, cellWidth, imageHeight
 }
 
 func (a *lab) assetMissingSection(c *ui.Context, pal palette, width float32, content *settingsContent, count int) {
@@ -499,7 +503,7 @@ func (a *lab) assetInput(ev ui.InputEvent, index int) bool {
 	return a.handleApplicationOverlayKey(ev)
 }
 
-func (a *lab) assetTile(c *ui.Context, pal palette, width, height float32, file scriptAsset, index int) {
+func (a *lab) assetTile(c *ui.Context, pal palette, width, height float32, file scriptAsset, index int, thumbnail stageAssetKey) {
 	s := a.settingsPage
 	key := assetKey(file)
 	frame := ui.Box(c).Key(key+"-frame").Size(width, height+34)
@@ -516,7 +520,7 @@ func (a *lab) assetTile(c *ui.Context, pal palette, width, height float32, file 
 				a.insertAsset(file, file.kind)
 			})
 			tile.Children(func() {
-				a.assetBitmap(c, pal, file, width, height)
+				a.assetBitmap(c, pal, thumbnail, width, height)
 				ui.Text(c, file.id).Size(width, 17).FontSize(11).TextColor(pal.text).SingleLine().Ellipsis("…")
 			})
 			a.assetUseButton(c, pal, key, file, 11, 17, width)
@@ -555,27 +559,27 @@ func (a *lab) renderAssetHover(c *ui.Context, pal palette, width, height float32
 	if y < 8 {
 		y = min(height-cardHeight-8, anchor.Y+anchor.H+6)
 	}
+	key := assetThumbnailKey(c, file, imgWidth, imgHeight)
 	ui.Overlay(c, func() {
 		ui.Box(c).Key("asset-hover-preview").Absolute().Left(x).Top(max(8, y)).Size(cardWidth, cardHeight).
 			IgnoreInput(true).Role(ui.RoleTooltip).Padding(5).Radius(8).Background(popupFill(pal)).
 			Border(1, pal.text.Alpha(.10)).Shadow(0, 3, 16, 0, ui.Hex("#000000").Alpha(.20)).
-			Children(func() { a.assetBitmap(c, pal, file, imgWidth, imgHeight) })
+			Children(func() { a.assetBitmap(c, pal, key, imgWidth, imgHeight) })
 	})
 }
 
-func (a *lab) assetBitmap(c *ui.Context, pal palette, file scriptAsset, width, height float32) {
+func assetThumbnailKey(c *ui.Context, file scriptAsset, width, height float32) stageAssetKey {
+	kind := "asset-background"
+	if file.kind == "portrait" {
+		kind = "asset-portrait"
+	}
+	return thumbnailKey(c, file.file, kind, width, height)
+}
+
+func (a *lab) assetBitmap(c *ui.Context, pal palette, key stageAssetKey, width, height float32) {
 	slot := ui.Box(c).Size(width, height).Radius(6).Clip().Background(pal.text.Alpha(.06))
 	if a.settingsPage.paintingOutgoing || !a.settingsPage.open {
 		return
-	}
-	// Decode to fixed buckets so a spring-driven resize does not replace work every frame.
-	size := 192
-	if width > 200 {
-		size = 320
-	}
-	key := stageAssetKey{file: file.file, kind: "asset-background", width: size, height: size * 9 / 16}
-	if file.kind == "portrait" {
-		key.kind, key.height = "asset-portrait", size*4/3
 	}
 	if asset, ready := a.assetBrowser.cache.get(key); ready && asset.image != nil {
 		slot.Children(func() { ui.Image(c, asset.image).Size(width, height).Fit(ui.Cover).ObjectPosition(.5, 0) })
@@ -708,8 +712,15 @@ func (a *lab) assetMenuButton(c *ui.Context, pal palette, file scriptAsset, hove
 	if !hover && a.menu.id != key && !s.control(key).Focused(c) {
 		return
 	}
-	b := a.settingActionButton(c, pal, key, settingAction{name: "…"}, 24, 5, 12).
-		Absolute().Left(x).Top(y).Background(popupFill(pal)).HasPopup(ui.PopupMenu)
+	b := ui.ButtonBase(c).Key(key).Label("…").Size(24, 24).Radius(8).
+		Border(1, pal.text.Alpha(.15)).Absolute().Left(x).Top(y).Background(popupFill(pal)).
+		HasPopup(ui.PopupMenu).Bind(s.focusControl(key)).HandleInput(a.handleApplicationOverlayKey).
+		Draw(func(p *ui.Painter, box ui.Rect) {
+			x, y := box.X+box.W/2, box.Y+box.H/2
+			for _, dx := range []float32{-4, 0, 4} {
+				p.Fill(ui.Rect{X: x + dx - 1, Y: y - 1, W: 2, H: 2}, pal.speaker, 1)
+			}
+		})
 	a.bindSettingsMenu(key, b, a.assetMenuItems(c, file))
 }
 
@@ -723,19 +734,21 @@ func (a *lab) openAssetMenu(key string, anchor ui.Rect, menu []menuItem) {
 
 func (a *lab) assetMenuItems(c *ui.Context, file scriptAsset) []menuItem {
 	var entries []menuItem
-	insert := func(key, kind string) menuItem {
+	insert := func(key, kind, id string) menuItem {
+		file := file
+		file.id = id
 		return menuItem{label: tr(key), action: func() { a.insertAsset(file, kind) }}
 	}
 	switch file.kind {
 	case "background":
-		entries = append(entries, insert("assetsInsertBackground", "background"))
+		entries = append(entries, insert("assetsInsertBackground", "background", file.id))
 	case "portrait":
 		index, _, exists := a.doc.Editor.DialoguePortrait()
 		label := "assetsInsertPortrait"
 		if exists {
 			label = "assetsReplacePortrait"
 		}
-		entry := insert(label, "portrait")
+		entry := insert(label, "portrait", file.id)
 		entry.disabled = index < 0
 		entries = append(entries, entry, menuItem{label: tr("assetsSetDefault"), action: func() {
 			anchor := a.menu.anchor
@@ -767,10 +780,11 @@ func (a *lab) assetMenuItems(c *ui.Context, file scriptAsset) []menuItem {
 			a.openAssetMenu(assetKey(file)+"-speakers", anchor, choices)
 		}})
 	case "audio":
-		if file.music {
-			entries = append(entries, insert("assetsInsertSound", "sound"))
-		} else {
-			entries = append(entries, insert("assetsInsertMusic", "music"))
+		if file.musicID != "" {
+			entries = append(entries, insert("assetsInsertMusic", "music", file.musicID))
+		}
+		if file.soundID != "" {
+			entries = append(entries, insert("assetsInsertSound", "sound", file.soundID))
 		}
 	}
 	services := c.Services()

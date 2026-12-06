@@ -6,6 +6,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,6 +86,13 @@ type stageAssetKey struct {
 	kind          string
 	width, height int
 }
+
+func thumbnailKey(c *ui.Context, file stageFile, kind string, width, height float32) stageAssetKey {
+	scale := float64(c.PixelScale())
+	return stageAssetKey{file: file, kind: kind,
+		width: max(1, int(math.Ceil(float64(width)*scale))), height: max(1, int(math.Ceil(float64(height)*scale)))}
+}
+
 type stageAsset struct {
 	cancel   context.CancelFunc
 	duration time.Duration
@@ -219,30 +227,48 @@ func decodeStageAsset(ctx context.Context, workers chan struct{}, key stageAsset
 		return
 	}
 	b := img.Bounds()
-	if key.kind == "portrait-avatar" {
-		dst := image.NewRGBA(image.Rect(0, 0, key.width, key.height))
-		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, speakerAvatarBounds(b), draw.Src, nil)
-		out.image = ui.NewBitmap(dst)
-		return
-	}
-	if key.kind == "asset-background" || key.kind == "asset-portrait" {
+	switch key.kind {
+	case "portrait-avatar":
+		img = scaleStageThumbnail(ctx, img, speakerAvatarBounds(b), key.width, key.height)
+	case "asset-background", "asset-portrait":
 		crop := stageAssetCrop(b, key.width, key.height, key.kind == "asset-portrait")
-		dst := image.NewRGBA(image.Rect(0, 0, key.width, key.height))
-		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, crop, draw.Src, nil)
-		out.image = ui.NewBitmap(dst)
-		return
+		img = scaleStageThumbnail(ctx, img, crop, key.width, key.height)
+	default:
+		widthRatio, heightRatio := float64(key.width)/float64(b.Dx()), float64(key.height)/float64(b.Dy())
+		ratio := min(widthRatio, heightRatio)
+		if key.kind == "background" {
+			ratio = max(widthRatio, heightRatio) // cover includes the part that pans into view
+		}
+		width, height := max(1, int(float64(b.Dx())*ratio)), max(1, int(float64(b.Dy())*ratio))
+		if key.kind == "portrait-tile" {
+			img = scaleStageThumbnail(ctx, img, b, width, height)
+		} else if ratio < 1 {
+			dst := image.NewRGBA(image.Rect(0, 0, width, height))
+			draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
+			img = dst
+		}
 	}
-	widthRatio, heightRatio := float64(key.width)/float64(b.Dx()), float64(key.height)/float64(b.Dy())
-	ratio := min(widthRatio, heightRatio)
-	if key.kind == "background" {
-		ratio = max(widthRatio, heightRatio) // cover includes the part that pans into view
+	if img != nil && ctx.Err() == nil {
+		out.image = ui.NewBitmap(img)
 	}
-	if ratio < 1 {
-		dst := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(b.Dx())*ratio)), max(1, int(float64(b.Dy())*ratio))))
-		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
-		img = dst
+}
+
+func scaleStageThumbnail(ctx context.Context, src image.Image, crop image.Rectangle, width, height int) image.Image {
+	// Each pass reduces either axis by at most half, so fine source details
+	// contribute to the thumbnail instead of falling between bilinear samples.
+	for crop.Dx() > 2*width || crop.Dy() > 2*height {
+		if ctx.Err() != nil {
+			return nil
+		}
+		w := max(min(width, crop.Dx()), (crop.Dx()+1)/2)
+		h := max(min(height, crop.Dy()), (crop.Dy()+1)/2)
+		next := image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.ApproxBiLinear.Scale(next, next.Bounds(), src, crop, draw.Src, nil)
+		src, crop = next, next.Bounds()
 	}
-	out.image = ui.NewBitmap(img)
+	dst := image.NewRGBA(image.Rect(0, 0, width, height))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, crop, draw.Src, nil)
+	return dst
 }
 
 func stageAssetCrop(bounds image.Rectangle, width, height int, top bool) image.Rectangle {
