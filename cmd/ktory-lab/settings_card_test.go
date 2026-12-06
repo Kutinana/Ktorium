@@ -183,13 +183,15 @@ func TestSettingsCardSearchNavigationAndInlineActions(t *testing.T) {
 func TestSettingsCardDropdownFitsAndFlips(t *testing.T) {
 	a, tt := openTestLab(t, ": text", 1000)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	tt.SetSize(1000, 280)
+	a.openSettingsPage("appearance", "Theme")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleRadio, messages().SettingsLight()); !ok {
+		t.Fatal("theme options fit and should be segmented")
+	}
+
+	tt.SetSize(360, 240)
 	a.openSettingsPage("files", "AutoSave")
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleRadio, tr("settingsAutosaveIdle")); !ok {
-		t.Fatal("wide card should contain AutoSave segments")
-	}
-	tt.SetSize(360, 280)
 	if _, ok := tt.AccessByRole(ui.RoleRadio, tr("settingsAutosaveIdle")); ok {
 		t.Fatal("narrow card kept overwide segments")
 	}

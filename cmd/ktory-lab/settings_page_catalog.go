@@ -1,7 +1,6 @@
 package main
 
 import (
-	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -24,15 +23,14 @@ type settingsSection struct {
 }
 
 type settingRow struct {
-	id, name, detail, keywords string
-	status                     string
-	disabled                   bool
-	options                    []settingChoice
-	toggle                     func()
-	on                         bool
-	slider                     *settingRange
-	buttons                    []settingAction
-	footer                     settingAction
+	id, name, keywords string
+	disabled           bool
+	options            []settingChoice
+	toggle             func()
+	on                 bool
+	slider             *settingRange
+	buttons            []settingAction
+	footer             settingAction
 }
 
 type settingChoice struct {
@@ -86,9 +84,6 @@ func (a *lab) settingsCatalog() []settingsCategory {
 	}
 	startup := []settingRow{
 		choice("Startup", &s.Startup, settingOption{"last", "settingsLastScript"}, settingOption{"blank", "settingsBlankScript"}),
-	}
-	if runtime.GOOS == "windows" {
-		startup = append(startup, settingRow{id: "Association"})
 	}
 	theme := settingRow{id: "Theme"}
 	for _, option := range []struct {
@@ -178,7 +173,6 @@ func (a *lab) settingsCatalog() []settingsCategory {
 			for k := range categories[i].sections[j].rows {
 				row := &categories[i].sections[j].rows[k]
 				row.name = tr("settings" + row.id)
-				row.detail = tr("settings" + row.id + "Detail")
 				row.keywords = tr("settings" + row.id + "Keywords")
 			}
 		}
@@ -228,7 +222,7 @@ func searchSettings(catalog []settingsCategory, query string) []settingsSection 
 		group := settingsSection{heading: category.label}
 		for _, section := range category.sections {
 			for _, row := range section.rows {
-				terms := []string{row.name, row.detail, tr(category.label), row.keywords, row.footer.name}
+				terms := []string{row.name, tr(category.label), row.keywords, row.footer.name}
 				for _, button := range row.buttons {
 					terms = append(terms, button.name)
 				}
@@ -284,28 +278,4 @@ func (a *lab) confirmRestoreShortcuts() {
 		run: a.restoreAllShortcuts,
 	}
 	a.ui.Invalidate()
-}
-
-func (a *lab) settingAssociationRow(row settingRow) settingRow {
-	s := a.settingsPage
-	if s.association == nil {
-		status := a.associationStatus()
-		s.association = &status
-	}
-	status, registration := "settingsAssociationUnregistered", "settingsRegisterAssociation"
-	switch *s.association {
-	case associationRegistered:
-		status = "settingsAssociationRegistered"
-	case associationElsewhere:
-		status, registration = "settingsAssociationElsewhere", "settingsRegisterHere"
-	}
-	row.status = tr(status)
-	row.buttons = []settingAction{
-		{name: tr(registration), run: func() {
-			a.registerFileAssociation()
-			s.association = nil
-		}},
-		{name: messages().SettingsOpenSystemSettings(), run: a.openDefaultApps},
-	}
-	return row
 }

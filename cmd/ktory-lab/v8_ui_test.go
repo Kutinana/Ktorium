@@ -30,7 +30,7 @@ func TestV8SlashKeyOpensChoiceFieldOnPaper(t *testing.T) {
 			tt.ClickAt(x, a.paper.viewportTop+y)
 			e := a.doc.Editor
 			row := a.paper.byID[e.Cursor.Block]
-			if row == nil || !row.choiceInput || len(row.texts) != 2 || row.texts[1].value != "选项文字" ||
+			if row == nil || !row.choiceInput || len(row.texts) != 2 || row.texts[1].value != "选项内容…" ||
 				row.texts[0].font.Size != 19 || !row.texts[0].font.Italic || len(a.paper.choices) != 1 ||
 				a.client.InputScope() != ui.InputScopeDefault {
 				t.Fatalf("choice field did not use §4 geometry and normal input scope: %+v", row)
@@ -57,7 +57,7 @@ func TestV8InsertionMenuMatchesSlashAtBranchEnd(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Type("/")
 	rows, _ := a.doc.Editor.FlowCandidates()
-	if len(rows) != 7 || rows[0].Label != "再加一个选项" || rows[0].Hint != "*" || rows[2].Label != "新建选项组" || rows[2].Hint != "" {
+	if len(rows) != 7 || rows[0].Label != "添加新选项" || rows[0].Hint != "*" || rows[2].Label != "新建选项组" || rows[2].Hint != "" {
 		t.Fatalf("branch-end list = %v", rows)
 	}
 	tt.Key(0, ui.KeyEscape)

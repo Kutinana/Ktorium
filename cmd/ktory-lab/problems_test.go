@@ -24,14 +24,20 @@ func TestProblemSourcesCountsAndFilters(t *testing.T) {
 	if errors != 4 || warnings != 1 || hints != 1 {
 		t.Fatalf("errors=%d warnings=%d hints=%d, issues=%+v", errors, warnings, hints, a.problems.visible)
 	}
-	want := []string{"找不到要跳转的节“gone”", "找不到要调用的节“missing”", "bg：seconds 要填数字",
-		"Core diagnostic", "找不到背景“sea”（2 处）", "说话人“shop”未声明（2 句）"}
+	want := []string{
+		messages().ProblemMissingJump("gone"),
+		messages().ProblemMissingCall("missing"),
+		messages().ProblemTag("bg", messages().StageArgumentNumber("seconds")),
+		"Core diagnostic",
+		messages().ProblemOccurrences(messages().ProblemMissingBackground("sea"), "2"),
+		messages().ProblemSpeaker("shop", "2"),
+	}
 	for i, p := range a.problems.visible {
 		if p.reason != want[i] {
 			t.Fatalf("problem %d: %+v instead of %q", i, p, want[i])
 		}
 	}
-	if got := a.preview.stage.summary; !strings.Contains(got, "1 个素材找不到") || !strings.Contains(got, "1 个标签参数有误") {
+	if got := a.preview.stage.summary; !strings.Contains(got, messages().StageMissingAssets("1")) || !strings.Contains(got, messages().StageInvalidTags("1")) {
 		t.Fatal(got)
 	}
 	if a.settingsCategorySummary("problems") != "5 个" {
@@ -41,7 +47,7 @@ func TestProblemSourcesCountsAndFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a.settingsPage.category != "problems" || a.settingsPage.width.Value != 520 ||
-		!tt.Focused(want[0]) || !tt.HasText("全部 6") || !tt.HasText("第 8 行 · Here · 改好后可能还会出现下一处") {
+		!tt.Focused(want[0]) || !tt.HasText("全部 6") || !tt.HasText(messages().ProblemLine("8")+" · Here · "+messages().ProblemCoreNext()) {
 		t.Fatalf("problem page opened with wrong focus or totals: %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyTab)
@@ -107,10 +113,10 @@ func TestProblemJumpCycleAndDeclareReturn(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	if a.settingsPage.open || a.doc.Editor.Mode != ktory.Performance || a.doc.Editor.Cursor.Block != a.doc.Editor.SourceLineID(1) ||
 		a.paper.problemLine != a.doc.Editor.SourceLineID(1) || a.paper.problemAlpha.Value != 1 ||
-		!strings.Contains(a.files.toast.Text, "已切到演出看法") || !strings.Contains(a.files.toast.Text, "问题 1 / 2") {
+		!strings.Contains(a.files.toast.Text, messages().ProblemSwitched(messages().ViewPerformance())) || !strings.Contains(a.files.toast.Text, "问题 1 / 2") {
 		t.Fatalf("invalid jump result: %+v, %+v", a.doc.Editor.Cursor, a.files.toast)
 	}
-	if err := tt.Click("切回写作"); err != nil {
+	if err := tt.Click(messages().ProblemSwitchBack(messages().ViewWriting())); err != nil {
 		t.Fatal(err)
 	}
 	if a.doc.Editor.Mode != ktory.Writing {
@@ -133,7 +139,7 @@ func TestProblemJumpCycleAndDeclareReturn(t *testing.T) {
 	}
 	a.openProblems()
 	tt.Frame()
-	if err := tt.Click("去声明"); err != nil {
+	if err := tt.Click("前往声明"); err != nil {
 		t.Fatal(err)
 	}
 	if a.settingsPage.category != "speakers" || a.settingsPage.highlighted != speakerUseKey("shop") {
@@ -154,8 +160,8 @@ func TestProblemManifestAndUnsavedScript(t *testing.T) {
 	const source = "#.custom(\"1\")\n#.custom()\n#.custom(1, 2)\n#.bg(sea)"
 	cfg := defaultStageConfig()
 	hits := scanScriptProblems(ktory.NewEditor(source), path, cfg)
-	if len(hits) != 4 || hits[0].reason != "custom：seconds 要填数字" || hits[1].reason != "custom：缺少参数 seconds" ||
-		hits[2].reason != "custom：参数填多了" || hits[3].level != problemWarning {
+	if len(hits) != 4 || hits[0].reason != messages().ProblemTag("custom", messages().StageArgumentNumber("seconds")) || hits[1].reason != messages().ProblemTag("custom", messages().StageMissingArgument("seconds")) ||
+		hits[2].reason != messages().ProblemTag("custom", messages().StageExtraArguments()) || hits[3].level != problemWarning {
 		t.Fatalf("unexpected manifest diagnostics: %+v", hits)
 	}
 	hits = scanScriptProblems(ktory.NewEditor("@tagCheck: off\n"+source), path, cfg)
@@ -172,12 +178,12 @@ func TestProblemHintsAloneDoNotCountAndEmptyNotes(t *testing.T) {
 	a.doc.Path = ""
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
-	if tt.HasText("1 个问题") || a.settingsCategorySummary("problems") != "没有问题" {
+	if tt.HasText("1 个问题") || a.settingsCategorySummary("problems") != "无问题" {
 		t.Fatal("a speaker hint appeared in the status or card summary")
 	}
 	a.openProblems()
 	tt.Frame()
-	for _, label := range []string{"全部 1", "提醒 1", "试读程序没有运行，暂时查不到剧本写法错误。", "保存剧本后才会检查素材文件。"} {
+	for _, label := range []string{"全部 1", "提醒 1", "试读程序未运行，暂无法检查剧本语法错误。", "保存剧本后方可检查素材文件。"} {
 		if !tt.HasText(label) {
 			t.Errorf("missing %q", label)
 		}
@@ -196,7 +202,7 @@ func TestCoreAndLocalMissingTargetAreOneProblem(t *testing.T) {
 	a.preview.errorSource = source
 	a.preview.errorBar.set(coreError{Line: 1, Message: "Target section '=== missing ===' not found in file (referenced by jump at line 1)."})
 	tt.Frame()
-	if len(a.problems.visible) != 1 || !a.problems.visible[0].core || a.problems.visible[0].reason != "找不到要跳转的节“missing”" {
+	if len(a.problems.visible) != 1 || !a.problems.visible[0].core || a.problems.visible[0].reason != messages().ProblemMissingJump("missing") {
 		t.Fatalf("duplicate missing jump or unrecognized section: %+v", a.problems.visible)
 	}
 }

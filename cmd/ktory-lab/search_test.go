@@ -129,7 +129,7 @@ func TestSearchNoMatchCloseLeavesManuscriptCursor(t *testing.T) {
 	start := a.doc.Editor.Cursor
 	tt.Key(ui.Ctrl, ui.KeyF)
 	tt.Type("没有这段文字")
-	if _, ok := tt.Find("没有找到"); !ok || len(a.search.matches) != 0 {
+	if _, ok := tt.Find("未找到匹配项"); !ok || len(a.search.matches) != 0 {
 		t.Fatal("an unmatched query did not show the no-results state")
 	}
 	if err := tt.Click("关闭查找"); err != nil {
@@ -203,10 +203,10 @@ func TestReplaceTranslationScopeAndScriptExplanation(t *testing.T) {
 	a.setMode(ktory.ScriptMode)
 	tt.Frame()
 	tt.Key(ui.Ctrl, ui.KeyH)
-	if a.search.replaceOriginal || !tt.HasText("脚本看法里不能替换") || tt.HasText("全部替换") || tt.Focused("替换为") {
+	if a.search.replaceOriginal || !tt.HasText("脚本视图中不支持替换") || tt.HasText("全部替换") || tt.Focused("替换为") {
 		t.Fatal("script mode did not show only the explanation and action")
 	}
-	if err := tt.Click("切到演出看法"); err != nil {
+	if err := tt.Click("切换至演出视图"); err != nil {
 		t.Fatal(err)
 	}
 	if a.doc.Editor.Mode != ktory.Performance || a.search.query != "rose" || !a.search.replaceOpen {

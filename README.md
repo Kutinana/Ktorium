@@ -31,7 +31,7 @@ sh ./run.sh samples/scarborough.ktr
 
 「设置 → 文件与保存」可以选择停手 2 秒后自动保存，或切到别的窗口时自动保存。自动保存只处理已经存过且有改动的剧本。默认在覆盖文件前把磁盘上的上一版留在用户数据文件夹的 `backups` 中，每个剧本最多保留 20 份，内容相同的备份会跳过。可在该页打开备份文件夹或清空最近打开的列表。
 
-在 Windows 上，要用双击打开 `.ktr`，先在「设置 → 通用 → 剧本文件的打开方式」点击「登记 Ktory」，再点「打开系统设置」，将 `.ktr` 的默认应用选成 Ktory。登记只写当前用户的设置。移过程序时，可用「改为登记这一个」更新路径。
+Windows 上双击打开 `.ktr` 由安装包负责登记。程序接收剧本路径作为启动参数，例如 `ktory-lab.exe "C:\剧本\我的 剧本.ktr"`。已运行时再双击另一份剧本会打开第二个窗口。
 
 左下角设置按钮或 `Ctrl+,` 打开设置卡片。可以按分类进入，也可以搜索设置；调节主题、字体和行距时可直接看稿纸变化。
 
@@ -92,7 +92,7 @@ macOS 用 `Cmd` 代替 `Ctrl`，用 `Option` 代替 `Alt`。输入法组字时�
 
 汉字名用无声调、无分隔的拼音，包括日文汉字名（`月島` 可用 `yuedao` 或 `yd`），`ü` 可打 `v` 或 `u`（`吕` 可用 `lv` 或 `lu`）。假名支持平文式和训令式，例如 `しろ` 可用 `shiro` 或 `siro`。`ん` 可打 `n` 或 `nn`，促音双写下一个辅音，`ー` 省略。要用日文训读查找汉字名，可声明假名显示名或使用罗马音 id。
 
-拼音表 `data/pinyin.txt` 由 `data/gen_pinyin.py` 合并 Unicode Unihan 的 `kMandarin`、`kHanyuPinyin`、`kXHC1983` 和 `kTGHZ2013`，收录 CJK 基本区及扩展 A 中每字去声调后的读音。`kMandarin` 的首个读音用于同级候选的排序。表随程序嵌入，联想可离线使用。 [Unihan 数据来源](https://www.unicode.org/reports/tr38/#Readings) · [Unicode License v3](data/UNICODE-LICENSE.txt)
+拼音表 `data/pinyin.txt` 由 `data/gen_pinyin.py` 合并 Unicode Unihan 的 `kMandarin`、`kHanyuPinyin`、`kXHC1983` 和 `kTGHZ2013`，收录 CJK 基本区及扩展 A 中每字去声调后的读音。`kMandarin` 的首个读音用于同级候选的排序。表随程序嵌入，联想可离线使用。 [Unihan 数据来源](https://www.unicode.org/reports/tr38/#Readings) · [Unicode License v3](data/licenses/unicode.txt)
 
 ### 成对符号
 
@@ -144,6 +144,8 @@ go test ./...
 mkdir -p dist
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui" -o dist/ktory-lab.exe ./cmd/ktory-lab
 ```
+
+开源许可文本位于 [data/licenses/](data/licenses/)，随发布包和发布页提供。
 
 ## 开发
 

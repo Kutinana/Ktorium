@@ -116,15 +116,15 @@ func TestLoopChoicePaperAcrossViews(t *testing.T) {
 			y := p.viewportTop + repeat.y - p.scrollY() + repeat.repeatIcon.Y + 6
 			tt.Move(x, y)
 			tt.Advance(599 * time.Millisecond)
-			if _, shown := tt.Find("可重复选"); shown {
+			if _, shown := tt.Find("可重复"); shown {
 				t.Fatal("repeat tooltip showed before 600 ms")
 			}
 			tt.Advance(time.Millisecond)
-			if _, shown := tt.Find("可重复选"); !shown {
+			if _, shown := tt.Find("可重复"); !shown {
 				t.Fatal("repeat tooltip missing at 600 ms")
 			}
 			tt.Move(x-15, y)
-			if _, shown := tt.Find("可重复选"); shown {
+			if _, shown := tt.Find("可重复"); shown {
 				t.Fatal("repeat tooltip is still visible outside the icon")
 			}
 		}
@@ -173,7 +173,7 @@ func TestChoiceMenuAndShortcutsShareWritingScope(t *testing.T) {
 	}
 	tt.Key(ui.Alt, ui.Key2)
 	group, insert := item("选项组"), item("插入")
-	loop, repeat := item("循环出现"), item("这个选项可重复")
+	loop, repeat := item("循环出现"), item("设为可重复选项")
 	if group < 0 || loop != group+1 || repeat != group+2 || repeat >= insert ||
 		a.menu.entries[loop].checked || a.menu.entries[repeat].checked {
 		t.Fatalf("expected the choice toggles before Insert: %+v", a.menu.entries)
@@ -220,7 +220,7 @@ func TestChoiceMenuAndShortcutsShareWritingScope(t *testing.T) {
 		t.Fatal("a new loop must show its decoration before commit")
 	}
 	tt.Key(ui.Alt, ui.Key2)
-	repeat = item("这个选项可重复")
+	repeat = item("设为可重复选项")
 	if repeat < 0 {
 		t.Fatal("opening the Edit menu discarded the uncommitted option")
 	}

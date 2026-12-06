@@ -66,8 +66,6 @@ type settingsPage struct {
 	reveal, highlighted               string
 	highlightUntil                    time.Time
 	recording                         shortcutRecording
-	licenses                          map[string]*licensePanel
-	association                       *fileAssociationStatus
 	speakers                          speakerSettingsState
 	languages                         scriptLanguagePage
 	tags                              tagSettingsPage
@@ -130,7 +128,7 @@ func (a *lab) openSettingsPage(category, item string) {
 		s.selection = motion.Spring{}
 		s.selectedHeight, s.revealSelection = 0, true
 		s.scroll.reset()
-		s.outgoing, s.association = nil, nil
+		s.outgoing = nil
 		s.problemReturn = false
 		s.focusSearch = true
 	}

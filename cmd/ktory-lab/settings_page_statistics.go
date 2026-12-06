@@ -127,7 +127,6 @@ func (a *lab) statisticsSettings(c *ui.Context, pal palette, width float32, cont
 	} {
 		content.add("", 26, func() { overviewValueRow(c, pal, width, 26, row.label, row.value) })
 	}
-	overviewNote(c, pal, width, content, tr("statsWordDetail"))
 	content.space(14)
 	content.heading(c, pal, tr("settingsScriptSpeakers"))
 	if len(stats.Speakers) == 0 {

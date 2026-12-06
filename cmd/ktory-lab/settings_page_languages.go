@@ -125,14 +125,11 @@ func (a *lab) scriptLanguageSettings(c *ui.Context, pal palette, width float32, 
 		a.scriptTranslationRow(c, pal, width, content, translation)
 	}
 	const buttonKey = "script-add-translation"
-	label, help := tr("scriptLanguageAddTranslation"), tr("scriptLanguageAddHelp")
-	text := newPreviewText(help, interfaceFont(12, 18, 400), width, 0, 0)
-	content.add(buttonKey, 38+text.box.H, func() {
+	label := tr("scriptLanguageAddTranslation")
+	content.add(buttonKey, 32, func() {
 		button := a.scriptLanguageButton(c, pal, buttonKey, label, label, settingButtonWidth(c, settingAction{name: label}), false, false, false)
 		button.AlignSelf(ui.End)
 		a.bindSettingsMenu(buttonKey, button, a.scriptAddTranslationMenu())
-		ui.Box(c).Height(6)
-		settingsFormText(c, help, text, width, pal.speaker.Alpha(.75))
 	})
 }
 
@@ -162,25 +159,11 @@ func (a *lab) scriptLanguageRow(c *ui.Context, pal palette, width float32, conte
 	scope *scriptLanguageScope, sectionID int, field scriptLanguageField, resolved string) {
 	name := tr(scriptLanguageFields[field].label)
 	value := scope.value(field)
-	detail := ""
 	key := "script-language-file-" + scriptLanguageFields[field].name
 	implicit := sectionID == 0 && field == scriptOriginalLanguage && value == "" && !a.doc.Editor.Script.HasDefaultLanguage &&
 		strings.EqualFold(a.doc.Editor.Script.Language, "zh")
 	if sectionID != 0 {
 		key = fmt.Sprintf("script-language-section-%d-%s", sectionID, scriptLanguageFields[field].name)
-	} else {
-		switch {
-		case field == scriptPrimaryLanguage:
-			detail = tr("scriptLanguagePrimaryHelp")
-		case field == scriptSecondaryLanguage:
-			detail = tr("scriptLanguageSecondaryHelp")
-		case implicit:
-			detail = tr("scriptLanguageOriginalImplicit")
-		case value == "":
-			detail = tr("scriptLanguageOriginalNone")
-		default:
-			detail = tr("scriptLanguageOriginalDeclared")
-		}
 	}
 	disabled := scope.hasIssue(field)
 	inherited := sectionID != 0 && value == ""
@@ -200,8 +183,8 @@ func (a *lab) scriptLanguageRow(c *ui.Context, pal palette, width float32, conte
 			})
 		}
 	}
-	a.settingsFormRow(c, pal, width, content, settingRow{id: key, name: name, detail: detail}, dropdownWidth, 28,
-		width < 320, false, field != scriptOriginalLanguage, func() {
+	a.settingsFormRow(c, pal, width, content, settingRow{id: key, name: name}, dropdownWidth, 28,
+		field != scriptOriginalLanguage, func() {
 			a.settingsDropdown(c, pal, key, name, label, dropdownWidth, inherited, disabled,
 				a.scriptLanguageMenu(sectionID, field, value, resolved))
 		}, footer)

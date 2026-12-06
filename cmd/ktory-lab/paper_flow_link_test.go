@@ -101,11 +101,11 @@ func TestWritingTransferHoverDrawsUnderlineAndKeepsCallTooltip(t *testing.T) {
 	if a.paper.transferHovers[id].Value != 1 || tt.Image().RGBAAt(targetX, targetY) == before {
 		t.Fatal("underline was not drawn at full hover")
 	}
-	if _, ok := tt.Find("进入 Watch，演完回到这里"); ok {
+	if _, ok := tt.Find(messages().PaperCallDescription("Watch")); ok {
 		t.Fatal("call tooltip appeared before 600 ms")
 	}
 	tt.Advance(600*time.Millisecond - 2*motion.Press)
-	if _, ok := tt.Find("进入 Watch，演完回到这里"); !ok {
+	if _, ok := tt.Find(messages().PaperCallDescription("Watch")); !ok {
 		t.Fatal("call tooltip was missing after 600 ms")
 	}
 	tt.Move(a.paper.left+8, y)
@@ -139,7 +139,7 @@ func TestCallTooltipIgnoresPointerOverSuggestions(t *testing.T) {
 	if a.chrome.call.block != 0 || a.paper.transferHovers[callID].Value != 0 {
 		t.Fatal("covered call showed a link or tooltip through suggestions")
 	}
-	if _, ok := tt.Find("进入 Watch，演完回到这里"); ok {
+	if _, ok := tt.Find(messages().PaperCallDescription("Watch")); ok {
 		t.Fatal("call tooltip was drawn above suggestions")
 	}
 }

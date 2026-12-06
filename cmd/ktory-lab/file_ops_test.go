@@ -146,7 +146,7 @@ func TestSaveErrorKeepsChangesAndRetryUsesSamePath(t *testing.T) {
 	tt.Key(ui.Ctrl, ui.KeyS)
 	notice := a.files.notice
 	if !a.doc.Dirty() || notice == nil || !notice.Error || !notice.Dismissible || len(notice.Actions) != 2 ||
-		notice.Text != "没能保存：原来的文件夹不在了，改用“另存为”。" {
+		notice.Text != "未能保存：原文件夹不存在，请改用“另存为”。" {
 		t.Fatalf("wrong save failure state: %+v", notice)
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -165,7 +165,7 @@ func TestExternalFileChangesUntilReloadKeepOrRecreate(t *testing.T) {
 	writeTestScript(t, path, ": 外部改稿\n: 第二句")
 	a.checkExternalFile()
 	if a.doc.Editor.Text != ": 外部改稿\n: 第二句" || fileCursorLine(a.doc.Editor) != 2 ||
-		a.files.toast.Text != "剧本在别处改过，已重新载入" {
+		a.files.toast.Text != "剧本有更改，已重新载入" {
 		t.Fatalf("clean reload: line %v, toast %+v", fileCursorLine(a.doc.Editor), a.files.toast)
 	}
 
@@ -289,8 +289,8 @@ func TestRecentFilesPersistCursorAndMissingFileIsRemoved(t *testing.T) {
 	}
 	relaunched.requestRecent(firstPath)
 	if len(relaunched.files.state.Recent) != 0 ||
-		relaunched.files.toast.Text != "找不到“script.ktr”，已从列表里去掉。" {
-		t.Fatalf("missing recent was not pruned: %+v", relaunched.files.state.Recent)
+		relaunched.files.toast.Text != messages().FileMissingRecent(filepath.Base(firstPath)) {
+		t.Fatalf("missing recent: list = %+v, toast = %q", relaunched.files.state.Recent, relaunched.files.toast.Text)
 	}
 	for i := range recentLimit + 2 {
 		state.recordFile(filepath.Join(t.TempDir(), strconv.Itoa(i)+".ktr"), i+1)
@@ -311,7 +311,7 @@ func TestDropAndOpenFailureDoNotReplaceDocument(t *testing.T) {
 	writeTestScript(t, valid, ": 拖入")
 
 	a.requestFileDrop([]string{noScript, bad})
-	if a.doc != original || a.files.toast.Text != "没能打开：这不是文本文件。" {
+	if a.doc != original || a.files.toast.Text != "未能打开：该文件不是文本文件。" {
 		t.Fatal("binary file drop replaced the script or gave the wrong error")
 	}
 	tt.Type("改")
@@ -396,7 +396,7 @@ func TestLaunchOptionsAllowScriptPathBetweenFlags(t *testing.T) {
 	if err != nil || got != wantLiteral {
 		t.Errorf("launch options for a path after -- = %+v, %v; want %+v", got, err, wantLiteral)
 	}
-	if _, err := parseLaunchOptions([]string{"first.ktr", "--theme=light", "second.ktr"}); err == nil || err.Error() != "只能打开一个剧本" {
+	if _, err := parseLaunchOptions([]string{"first.ktr", "--theme=light", "second.ktr"}); err == nil || err.Error() != messages().CliSingleScript() {
 		t.Errorf("launch error for two paths = %v", err)
 	}
 }

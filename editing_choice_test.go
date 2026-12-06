@@ -135,13 +135,13 @@ func TestWritingChoiceShortcutsAndSharedInsertionList(t *testing.T) {
 	typed(e, "/")
 	popup, selected := e.FlowCandidates()
 	if selected != 0 || !slices.Equal(menu, popup) || !slices.Equal(popup, []FlowCandidate{
-		{Label: "再加一个选项", Hint: "*", Kind: FlowChoiceOption},
-		{Label: "再加可重复选项", Hint: "+", Kind: FlowRepeatOption},
+		{Label: "添加新选项", Hint: "*", Kind: FlowChoiceOption},
+		{Label: "添加新可重复选项", Hint: "+", Kind: FlowRepeatOption},
 		{Label: "新建选项组", Kind: FlowChoice},
 		{Label: "新建循环选项组", Kind: FlowLoopChoice},
 		{Label: "新建节", Hint: "===", Kind: FlowSection},
-		{Label: "跳到某一节", Hint: "->", Kind: FlowJump},
-		{Label: "调用某一节", Hint: "=>", Kind: FlowCall},
+		{Label: "跳转至目标节", Hint: "->", Kind: FlowJump},
+		{Label: "调用目标节", Hint: "=>", Kind: FlowCall},
 	}) {
 		t.Fatalf("menu = %#v, popup = %#v, selected %d", menu, popup, selected)
 	}

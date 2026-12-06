@@ -185,7 +185,6 @@ func (a *lab) tagDetails(c *ui.Context, pal palette, width float32, content *set
 		return tagNameError(catalog.tags, name, value)
 	})
 	content.space(4)
-	overviewNote(c, pal, width, content, tr("tagsRenameNote"))
 	content.add("tag-example", 23, func() {
 		previewName := name
 		if field := s.tags.inputs["tag-name"]; field != nil && tagNameError(catalog.tags, name, field.value) == "" {

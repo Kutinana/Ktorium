@@ -32,9 +32,9 @@ func TestV6WritingNameFieldPresentationAndCancellation(t *testing.T) {
 	}
 	for _, invalid := range []struct{ name, message string }{
 		{"中文", "节名只能用英文字母、数字、下划线和 -"},
-		{"wAtCh", "已经有叫这个名字的节"},
-		{"Root", "root 不能用作节名"},
-		{"end", "return、end、break 不能用作节名"},
+		{"wAtCh", "已存在重名节"},
+		{"Root", "root 不得用作节名"},
+		{"end", "return、end、break 不得用作节名"},
 	} {
 		openName()
 		tt.Type(invalid.name)
@@ -112,7 +112,7 @@ func TestV6InsertionPopupAndEditMenu(t *testing.T) {
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyTab)
 	row := a.paper.byID[e.Cursor.Block]
-	if row.flowName.kind != ktory.FlowJump || row.flowName.placeholder.value != "跳到哪一节" || !popup.open {
+	if row.flowName.kind != ktory.FlowJump || row.flowName.placeholder.value != "目标节" || !popup.open {
 		t.Fatalf("jump prompt and automatic popup: %+v, %+v", row.flowName, popup)
 	}
 	tt.Type("wAt")
@@ -126,13 +126,13 @@ func TestV6InsertionPopupAndEditMenu(t *testing.T) {
 	}
 	tt.Key(ui.Alt, ui.Key2)
 	for i, entry := range a.menu.entries {
-		if entry.label == "调用某一节" {
+		if entry.label == "调用目标节" {
 			if entry.detail != "=>" || a.menu.entries[i-5].label != "插入" {
 				t.Fatalf("insert menu labels: %+v", a.menu.entries)
 			}
 			tt.ClickAt(a.menu.box.X+70, a.menu.box.Y+menuPadding+a.menu.tops[i]+menuRow/2-float32(a.menu.viewport.Value))
 			row = a.paper.byID[e.Cursor.Block]
-			if row.flowName.kind != ktory.FlowCall || row.flowName.placeholder.value != "调用哪一节" {
+			if row.flowName.kind != ktory.FlowCall || row.flowName.placeholder.value != "目标节" {
 				t.Fatalf("menu did not activate call name field: cursor %+v, field %+v, open %v", e.Cursor, row.flowName, a.menu.open)
 			}
 			return

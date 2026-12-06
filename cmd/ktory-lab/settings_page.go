@@ -134,17 +134,12 @@ func (a *lab) settingSections(c *ui.Context, pal palette, width float32, content
 }
 
 func (a *lab) settingRow(c *ui.Context, pal palette, width float32, content *settingsContent, row settingRow, separator bool) {
-	if row.id == "Association" {
-		row = a.settingAssociationRow(row)
-	}
 	controlWidth := measureSettingControl(c, row)
 	nameWidth := settingLabelWidth(c, row.name, 14)
 	dropdown := len(row.options) != 0 && (len(row.options) > 3 || nameWidth+16+controlWidth > width)
 	if dropdown {
 		controlWidth = settingsDropdownWidth(c, activeSettingChoice(row))
 	}
-	stack := width < 320 && (dropdown || row.slider != nil)
-	buttonsBelow := len(row.buttons) != 0 && nameWidth+16+controlWidth > width
 	var footer func()
 	if row.footer.run != nil {
 		footer = func() { a.settingButton(c, pal, row.id+".footer", row.footer) }
@@ -159,32 +154,18 @@ func (a *lab) settingRow(c *ui.Context, pal palette, width float32, content *set
 	case controlWidth != 0:
 		height = 28
 	}
-	a.settingsFormRow(c, pal, width, content, row, controlWidth, height, stack, buttonsBelow, separator, control, footer)
+	a.settingsFormRow(c, pal, width, content, row, controlWidth, height, separator, control, footer)
 }
 
 func (a *lab) settingsFormRow(c *ui.Context, pal palette, width float32, content *settingsContent,
-	row settingRow, controlWidth, controlHeight float32, stack, buttonsBelow, separator bool, control, footer func()) {
+	row settingRow, controlWidth, controlHeight float32, separator bool, control, footer func()) {
 	nameWidth := width
-	if !stack && !buttonsBelow && controlWidth > 0 {
+	if controlWidth > 0 {
 		nameWidth = max(1, width-controlWidth-16)
 	}
 	name := newPreviewText(row.name, interfaceFont(14, 18, 400), nameWidth, 0, 0)
-	detail := newPreviewText(row.detail, interfaceFont(12, 18, 400), width, 0, 0)
-	status := newPreviewText(row.status, interfaceFont(12, 18, 400), width, 0, 0)
-	titleHeight := name.box.H
-	if !stack && !buttonsBelow {
-		titleHeight = max(titleHeight, controlHeight)
-	}
+	titleHeight := max(name.box.H, controlHeight)
 	height := 20 + titleHeight
-	if stack || buttonsBelow {
-		height += 6 + controlHeight
-	}
-	if row.detail != "" {
-		height += 4 + detail.box.H
-	}
-	if row.status != "" {
-		height += 4 + status.box.H
-	}
 	if footer != nil {
 		height += 34
 	}
@@ -201,26 +182,8 @@ func (a *lab) settingsFormRow(c *ui.Context, pal palette, width float32, content
 		group.Children(func() {
 			ui.Row(c).Width(width).Height(titleHeight).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				settingsFormText(c, row.name, name, nameWidth, pal.text)
-				if !stack && !buttonsBelow {
-					control()
-				}
+				control()
 			})
-			if stack {
-				ui.Box(c).Height(6)
-				ui.Row(c).Width(width).Height(controlHeight).Justify(ui.End).Children(control)
-			}
-			if row.detail != "" {
-				ui.Box(c).Height(4)
-				settingsFormText(c, row.detail, detail, width, pal.speaker.Alpha(.75))
-			}
-			if row.status != "" {
-				ui.Box(c).Height(4)
-				settingsFormText(c, row.status, status, width, pal.speaker)
-			}
-			if buttonsBelow {
-				ui.Box(c).Height(6)
-				ui.Row(c).Width(width).Height(controlHeight).Justify(ui.End).Children(control)
-			}
 			if footer != nil {
 				ui.Box(c).Height(6)
 				footer()
@@ -258,7 +221,7 @@ func (a *lab) settingChoiceDropdown(c *ui.Context, pal palette, row settingRow, 
 }
 
 func (a *lab) settingsDropdown(c *ui.Context, pal palette, key, name, label string, width float32, italic, disabled bool, entries []menuItem) {
-	button := a.scriptLanguageButton(c, pal, key, name, label, width, true, italic, disabled).HasPopup(ui.PopupMenu)
+	button := a.scriptLanguageButton(c, pal, key, name, label, width, true, italic, disabled).AlignSelf(ui.Center).HasPopup(ui.PopupMenu)
 	a.bindSettingsMenu(key, button, entries)
 }
 

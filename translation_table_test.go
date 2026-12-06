@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ktory-lab/locales"
 )
 
 func TestTranslationTableRoundTripAndProjection(t *testing.T) {
@@ -95,7 +97,7 @@ func TestTranslationTableRoundTripAndProjection(t *testing.T) {
 			}
 			result, err := editor.ImportTranslationTable(table)
 			if err != nil || result != (TranslationImportResult{}) ||
-				result.Message() != "译文表和剧本一致，没有要导入的内容" || doc.Dirty() || editor.Cursor != caret || editor.Undo() {
+				result.Message() != "译文表与剧本内容一致，无需导入" || doc.Dirty() || editor.Cursor != caret || editor.Undo() {
 				t.Fatalf("reimport modified editor or history: %+v, %v", result, err)
 			}
 			if err := doc.Save(); err != nil {
@@ -196,9 +198,12 @@ func TestTranslationTableRelocatesAndReportsChangedOriginal(t *testing.T) {
 			changed := strings.Replace(inserted, sample.before, sample.replacement, 1)
 			editor = NewEditor(changed)
 			result, err = editor.ImportTranslationTable(writeTranslationCSV(records))
+			msgs := locales.Interface()
+			reason := msgs.TranslationCSVSkipReason(msgs.TranslationCSVOriginalChanged(), "1")
+			message := msgs.TranslationCSVSkipped(msgs.TranslationCSVImported("2", "0"), "1", reason)
 			if err != nil || result != (TranslationImportResult{Changed: 2, Skipped: 1, OriginalChanged: 1}) ||
-				result.Message() != "已导入：改了 2 处，新增 0 处；跳过 1 行（原文已改动 1）" {
-				t.Fatalf("changed original import = %+v, %v", result, err)
+				result.Message() != message {
+				t.Fatalf("changed original import = %+v, %v, message %q", result, err, result.Message())
 			}
 			if strings.Contains(editor.Text, records[2][ja]) {
 				t.Fatal("the translation of the changed original was written")
@@ -233,7 +238,14 @@ func TestTranslationTableImportSkipsUnsafeOrUnmatchedCells(t *testing.T) {
 		t.Fatalf("import = %+v, %v, want %+v", result, err, want)
 	}
 	wantText(t, editor, strings.Replace(source, "ja=名前", "ja=名前 | ko=새 이름", 1))
-	const message = "已导入：改了 0 处，新增 1 处；跳过 5 行（原文已改动 1，找不到位置 1，多行文字 2，格式不对 1）"
+	msgs := locales.Interface()
+	reasons := []string{
+		msgs.TranslationCSVSkipReason(msgs.TranslationCSVOriginalChanged(), "1"),
+		msgs.TranslationCSVSkipReason(msgs.TranslationCSVLocationMissing(), "1"),
+		msgs.TranslationCSVSkipReason(msgs.TranslationCSVMultiline(), "2"),
+		msgs.TranslationCSVSkipReason(msgs.TranslationCSVInvalidRow(), "1"),
+	}
+	message := msgs.TranslationCSVSkipped(msgs.TranslationCSVImported("0", "1"), "5", strings.Join(reasons, "，"))
 	if result.Message() != message {
 		t.Fatalf("message = %q", result.Message())
 	}

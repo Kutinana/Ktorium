@@ -21,9 +21,9 @@ func TestTransferDecorationAndRawEditing(t *testing.T) {
 	}{
 		{ktory.Jump, "Watch", "-> Watch"},
 		{ktory.Call, "Watch", "=> Watch"},
-		{ktory.Return, "返回", "-> return"},
-		{ktory.EndJump, "结束", "-> end"},
-		{ktory.Break, "退出循环", "-> break"},
+		{ktory.Return, messages().PaperReturn(), "-> return"},
+		{ktory.EndJump, messages().PaperEnd(), "-> end"},
+		{ktory.Break, messages().PaperExitLoop(), "-> break"},
 	}
 	check := func(mode ktory.Mode) {
 		t.Helper()
@@ -38,7 +38,7 @@ func TestTransferDecorationAndRawEditing(t *testing.T) {
 				t.Fatalf("mode %d, kind %d: %+v", mode, example.kind, row.paperRowLayout)
 			}
 			if example.kind == ktory.Call && (row.flow.ink.fill != a.paper.palette.tags[ktory.Flow].fill ||
-				row.flow.description != "进入 Watch，演完回到这里") {
+				row.flow.description != messages().PaperCallDescription("Watch")) {
 				t.Fatal("call lacks its flow chip and return hint")
 			}
 			if mode == ktory.Performance {
@@ -118,7 +118,7 @@ func TestTranslationLanguageBarAndSpeakerCardLayout(t *testing.T) {
 	tt.Key(ui.Ctrl, ui.Key3)
 
 	var right, top float32
-	for i, value := range []string{"从", "原文", "译成", "日本語"} {
+	for i, value := range []string{messages().TranslationFrom(), messages().TranslationOriginal(), messages().TranslationTo(), "日本語"} {
 		box, ok := tt.Find(value)
 		if !ok || box.H != 28 {
 			t.Fatalf("language control %q = %+v, found %t", value, box, ok)
@@ -187,7 +187,7 @@ func TestTranslationParagraphHintsBadgesAndNavigation(t *testing.T) {
 		}
 	}
 	row := a.paper.byID[lyrics]
-	if len(row.texts) != 2 || row.texts[1].value != "原文就是 English" ||
+	if len(row.texts) != 2 || row.texts[1].value != messages().TranslationSameAsOriginal("English") ||
 		row.texts[1].font.Size != 12 || row.texts[1].color != a.paper.palette.speaker.Alpha(.60) ||
 		row.missing || row.untranslated.Value != 0 {
 		t.Fatalf("English lyrics exposed translation controls: %+v", row)

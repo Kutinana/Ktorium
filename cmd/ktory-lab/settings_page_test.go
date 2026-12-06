@@ -103,6 +103,9 @@ func TestSettingsSearchMatchesNamesPinyinAndKeywords(t *testing.T) {
 	if groups := searchSettings(catalog, "zyqpr"); len(groups) != 0 {
 		t.Fatalf("unexpected settings matched: %+v", groups)
 	}
+	if groups := searchSettings(catalog, "自动保存已命名的剧本"); len(groups) != 0 {
+		t.Fatalf("the former autosave description still matches: %+v", groups)
+	}
 }
 
 func TestSettingsCanChangeControlsAndRevealItems(t *testing.T) {
@@ -236,35 +239,27 @@ func TestSettingsAboutVersion(t *testing.T) {
 		{Key: "vcs.time", Value: "2026-12-06T09:00:00Z"},
 		{Key: "vcs.modified", Value: "true"},
 	})
-	if got != "开发版 · 90aa175 · 2026-12-06 · 有未提交的改动" {
+	if got != messages().SettingsDevelopment()+" · 90aa175 · 2026-12-06 · "+messages().SettingsBuildModified() {
 		t.Fatalf("about version = %q", got)
 	}
-	if got = formatSettingsBuildVersion(nil); got != "开发版" {
+	if got = formatSettingsBuildVersion(nil); got != messages().SettingsDevelopment() {
 		t.Fatalf("about version without build info = %q", got)
 	}
 }
 
-func TestSettingsLicenseExpandsAndCanBeCopied(t *testing.T) {
-	a, tt := openTestLab(t, ": text", 1120)
+func TestSettingsAboutShowsUpdateStatusBelowVersion(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 1000)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.openSettingsPage("about", "")
 	tt.Frame()
-	label := tr("settingsLicenseMyGo")
-	license, ok := tt.Find(label)
-	if !ok {
-		t.Fatal("MyGo license entry is absent")
+	version, versionOK := tt.Find(settingsBuildVersion())
+	label, labelOK := tt.Find(messages().SettingsUpdate())
+	status, statusOK := tt.Find(messages().SettingsUpdateStatus())
+	if !versionOK || !labelOK || !statusOK || label.Y < version.Y+version.H || status.X <= label.X {
+		t.Fatalf("about update row: version=%+v, label=%+v, status=%+v", version, label, status)
 	}
-	if err := tt.Click(label); err != nil {
-		t.Fatal(err)
-	}
-	if !a.settingsPage.licenses["license.settingsLicenseMyGo"].open {
-		t.Fatal("MyGo license entry did not expand")
-	}
-	tt.ClickAt(license.X+20, license.Y+license.H+20)
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Key(ui.Cmd, ui.KeyC)
-	if got := tt.Clipboard(); !strings.HasPrefix(got, "MIT License\n") || !strings.Contains(got, "MyGo contributors") {
-		t.Fatalf("expanded license could not be copied: %q", got)
+	if abs(label.Y+label.H/2-status.Y-status.H/2) > 1 {
+		t.Fatalf("update label and status are not centered on the same row: %+v, %+v", label, status)
 	}
 }
 

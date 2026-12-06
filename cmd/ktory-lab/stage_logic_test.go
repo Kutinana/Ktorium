@@ -91,10 +91,10 @@ func TestStageBackgroundTransitionArguments(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ args, want string }{
-		{`"positionalArgs":["sea"],"namedArgs":{"transition":"cut"}`, "transition 需要 fade、black、white 或 wipe"},
-		{`"positionalArgs":["sea"],"namedArgs":{"transition":false}`, "transition 需要 fade、black、white 或 wipe"},
-		{`"positionalArgs":["sea"],"namedArgs":{"transition":"wipe","from":"middle"}`, "from 需要 left、right、up 或 down"},
-		{`"positionalArgs":["sea",0.5,"black"]`, "参数填多了"},
+		{`"positionalArgs":["sea"],"namedArgs":{"transition":"cut"}`, "transition 参数仅支持 fade、black、white 或 wipe"},
+		{`"positionalArgs":["sea"],"namedArgs":{"transition":false}`, "transition 参数仅支持 fade、black、white 或 wipe"},
+		{`"positionalArgs":["sea"],"namedArgs":{"transition":"wipe","from":"middle"}`, "from 参数仅支持 left、right、up 或 down"},
+		{`"positionalArgs":["sea",0.5,"black"]`, "参数数量过多"},
 	} {
 		r := stageJSON(t, `{"stage":{"events":[{"name":"bg","lineNumber":3,"reached":true,"atCurrent":true,`+tc.args+`}]}}`)
 		got := reduceStage(&r, -1)
@@ -113,9 +113,9 @@ func TestStageBackgroundClearArguments(t *testing.T) {
 		{"default", ``, .5, ""},
 		{"positional", `,"positionalArgs":[1.5]`, 1.5, ""},
 		{"named", `,"namedArgs":{"sEcOnDs":0}`, 0, ""},
-		{"negative", `,"positionalArgs":[-1]`, 0, "seconds 不能小于 0"},
-		{"non-numeric", `,"namedArgs":{"seconds":"1"}`, 0, "seconds 要填数字"},
-		{"extra positional", `,"positionalArgs":[0,1]`, 0, "参数填多了"},
+		{"negative", `,"positionalArgs":[-1]`, 0, messages().StageArgumentNonnegative("seconds")},
+		{"non-numeric", `,"namedArgs":{"seconds":"1"}`, 0, messages().StageArgumentNumber("seconds")},
+		{"extra positional", `,"positionalArgs":[0,1]`, 0, "参数数量过多"},
 		{"extra named", `,"namedArgs":{"transition":"fade"}`, 0, "未知参数 transition"},
 		{"duplicate", `,"positionalArgs":[0],"namedArgs":{"seconds":1}`, 0, "参数 seconds 重复"},
 	} {
@@ -127,7 +127,7 @@ func TestStageBackgroundClearArguments(t *testing.T) {
 				{"beat":1,"kind":"directive","name":"BGCLEAR","lineNumber":2,"reached":true,"atCurrent":true`+tc.args+`}]}}`)
 			got := reduceStage(&r, -1)
 			if tc.issue != "" {
-				if got.Background != "sea" || got.BackgroundChange || !slices.Equal(got.Issues, []stageIssue{{"invalid", "BGCLEAR · 第 2 行：" + tc.issue}}) {
+				if got.Background != "sea" || got.BackgroundChange || !slices.Equal(got.Issues, []stageIssue{{"invalid", messages().StageInvalidTagLine("BGCLEAR", "2", tc.issue)}}) {
 					t.Fatalf("got %+v", got)
 				}
 				return
@@ -165,7 +165,7 @@ func TestStageEventValidationAndDefaults(t *testing.T) {
 		{"bg", "[]", "缺少参数 id"}, {"playBgm", "[]", "缺少参数 track"}, {"setBgmVolume", "[]", "缺少参数 volume"},
 		{"portrait", `["p","north"]`, "side"}, {"playSe", `[false]`, "id"}, {"shake", `[1.1]`, "strength"},
 		{"playBgm", `["bgm",1,"true"]`, "loop"}, {"flash", `[-1]`, "seconds"}, {"shake", `["0.5"]`, "strength"},
-		{"pauseBgm", `[1]`, "参数填多了"}, {"bgPan", "[]", "direction"}, {"bgPan", `["north"]`, "direction"}, {"bgPan", `["left",false]`, "seconds"},
+		{"pauseBgm", `[1]`, "参数数量过多"}, {"bgPan", "[]", "direction"}, {"bgPan", `["north"]`, "direction"}, {"bgPan", `["left",false]`, "seconds"},
 		{"portrait", `["a","left","1"]`, "x"}, {"portrait", `["a","left",0,false]`, "y"}, {"portrait", `["a","left",0,0,-1]`, "scale"},
 	} {
 		t.Run(test.name+test.args, func(t *testing.T) {

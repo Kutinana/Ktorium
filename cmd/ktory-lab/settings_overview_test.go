@@ -553,7 +553,7 @@ func TestTagCreationUndoAndReadOnlyConflict(t *testing.T) {
 	writeOverviewFile(t, base, tagCatalogName, invalid)
 	a.createTag("private_draft")
 	tt.Frame()
-	if a.tagCatalog.draft.tags.index("private_draft") < 0 || !strings.Contains(a.files.toast.Text, "没能保存标签清单") ||
+	if a.tagCatalog.draft.tags.index("private_draft") < 0 || !strings.Contains(a.files.toast.Text, "未能保存标签清单") ||
 		readOverviewFile(t, path) != invalid {
 		t.Fatal("failed write did not retain the draft and preserve the external file")
 	}

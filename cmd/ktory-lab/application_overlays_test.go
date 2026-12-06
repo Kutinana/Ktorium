@@ -50,7 +50,7 @@ func TestCommandPaletteScriptManagementEntries(t *testing.T) {
 	commands := a.paletteCommands()
 	for _, command := range []struct{ id, name string }{
 		{"script.speakers", "说话人"}, {"script.languages", "语言"},
-		{"script.newSpeaker", "新建说话人"}, {"script.declareSpeakers", "补上未声明的说话人"},
+		{"script.newSpeaker", "新建说话人"}, {"script.declareSpeakers", "补全未声明的说话人"},
 	} {
 		if !slices.ContainsFunc(commands, func(item paletteCommand) bool {
 			return item.id == command.id && item.group == "剧本" && item.name == command.name && item.shortcut == "" && item.run != nil

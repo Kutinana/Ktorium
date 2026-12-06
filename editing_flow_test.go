@@ -92,11 +92,11 @@ func TestWritingFlowValidatesNamesAndCancels(t *testing.T) {
 		name, message string
 	}{
 		{"月亮", "节名只能用英文字母、数字、下划线和 -"},
-		{"wAtCh", "已经有叫这个名字的节"},
-		{"ROOT", "root 不能用作节名"},
-		{"Return", "return、end、break 不能用作节名"},
-		{"END", "return、end、break 不能用作节名"},
-		{"Break", "return、end、break 不能用作节名"},
+		{"wAtCh", "已存在重名节"},
+		{"ROOT", "root 不得用作节名"},
+		{"Return", "return、end、break 不得用作节名"},
+		{"END", "return、end、break 不得用作节名"},
+		{"Break", "return、end、break 不得用作节名"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			e := NewEditor(source)
@@ -256,7 +256,7 @@ func TestWritingFlowListInputsAndAdoption(t *testing.T) {
 	if selected != 0 || len(options) != 5 {
 		t.Fatalf("slash suggestions = %#v, selected %d", options, selected)
 	}
-	for i, want := range [][2]string{{"新建选项组", "*"}, {"新建循环选项组", ""}, {"新建节", "==="}, {"跳到某一节", "->"}, {"调用某一节", "=>"}} {
+	for i, want := range [][2]string{{"新建选项组", "*"}, {"新建循环选项组", ""}, {"新建节", "==="}, {"跳转至目标节", "->"}, {"调用目标节", "=>"}} {
 		if options[i].Label != want[0] || options[i].Hint != want[1] {
 			t.Errorf("slash row %d = %#v, want %q", i, options[i], want)
 		}
@@ -283,7 +283,7 @@ func TestWritingFlowListInputsAndAdoption(t *testing.T) {
 		typed(e, prefix)
 		assertFlow(t, e, FlowJump, "")
 		rows, selected := e.FlowCandidates()
-		if labels := flowLabels(rows); !slices.Equal(labels, []string{"Watch", "Another", "↩ 返回", "■ 结束"}) || selected != 0 {
+		if labels := flowLabels(rows); !slices.Equal(labels, []string{"Watch", "Another", "↩ 返回", "■ 剧本终止"}) || selected != 0 {
 			t.Errorf("jump candidates = %v / %d", labels, selected)
 		}
 		key(e, Escape)
@@ -375,7 +375,7 @@ func TestWritingEditsAndDeletesExistingTransfer(t *testing.T) {
 	if copied := e.Copy(); copied != "Old" {
 		t.Fatalf("name buffer copy = %q", copied)
 	}
-	if rows, _ := e.FlowCandidates(); !slices.Equal(flowLabels(rows), []string{"One", "Two", "↩ 返回", "■ 结束"}) {
+	if rows, _ := e.FlowCandidates(); !slices.Equal(flowLabels(rows), []string{"One", "Two", "↩ 返回", "■ 剧本终止"}) {
 		t.Fatalf("F2 filtered on the previous target: %v", flowLabels(rows))
 	}
 	typed(e, "tWo")

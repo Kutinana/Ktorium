@@ -199,26 +199,28 @@ func TestTranslationTableFileMenuAndDialogs(t *testing.T) {
 	menu[6].action()
 	if len(dialogs.openCalls) != 1 || dialogs.openCalls[0].DefaultPath != dir || len(dialogs.openCalls[0].Filters) != 2 ||
 		dialogs.openCalls[0].Filters[0].Name != translationTableFilter().Name || a.doc.Dirty() ||
-		a.files.toast.Text != "译文表和剧本一致，没有要导入的内容" {
+		a.files.toast.Text != "译文表与剧本内容一致，无需导入" {
 		t.Fatalf("CSV open dialog or unchanged import = %+v, %+v", dialogs.openCalls, a.files.toast)
 	}
 
 	writeTestScript(t, dialogs.openPath, "id,type,section,speaker\n")
 	menu[6].action()
-	if a.doc.Dirty() || a.files.toast.Text != "没能导入：这不是 Ktory 译文表（缺少 id 列或语言列），换一份从 Ktory 导出的译文表再试。" {
+	if a.doc.Dirty() || a.files.toast.Text != "未能导入：无效的 Ktory 译文表（缺少 id 列或语言列），请使用由 Ktory 导出的译文表重试。" {
 		t.Fatalf("invalid header changed the document or displayed the wrong error: %+v", a.files.toast)
 	}
 	dialogs.openPath = filepath.Join(dir, "不存在.csv")
 	menu[6].action()
-	if a.doc.Dirty() || a.files.toast.Text != "没能打开：找不到这个文件。" {
+	if a.doc.Dirty() || a.files.toast.Text != "未能打开：未找到该文件。" {
 		t.Fatalf("missing CSV changed the document or displayed the wrong error: %+v", a.files.toast)
 	}
 	writeTestScript(t, dialogs.openPath, "id,zh,en\nroot/1,海,Sea\nroot/2,不在此处,Missing")
 	before := a.doc.Editor.Cursor
 	menu[6].action()
 	tt.Frame()
+	skipReason := messages().TranslationCSVSkipReason(messages().TranslationCSVLocationMissing(), "1")
+	want := messages().TranslationCSVSkipped(messages().TranslationCSVImported("0", "1"), "1", skipReason)
 	if !a.doc.Dirty() || a.doc.Path != path || a.doc.Editor.Cursor != before ||
-		a.files.toast.Hold != 6*time.Second || a.files.toast.Text != "已导入：改了 0 处，新增 1 处；跳过 1 行（找不到位置 1）" {
+		a.files.toast.Hold != 6*time.Second || a.files.toast.Text != want {
 		t.Fatalf("wrong import result: %v, %+v", a.doc.Dirty(), a.files.toast)
 	}
 	if a.previewSession.base.Text != a.doc.Editor.Text {

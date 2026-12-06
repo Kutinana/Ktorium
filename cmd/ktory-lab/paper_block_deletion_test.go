@@ -89,8 +89,8 @@ func TestNavigationDeletesNearestOptionOrGroup(t *testing.T) {
 	for _, test := range []struct {
 		label, removed string
 	}{
-		{"删除这个选项", "      + [内层一]\n        : 内文\n"},
-		{"删除整个选项组", "    #choice.loop(count=2)\n      + [内层一]\n        : 内文\n      * [内层二]\n        -> break\n"},
+		{"删除当前选项", "      + [内层一]\n        : 内文\n"},
+		{"删除选项组", "    #choice.loop(count=2)\n      + [内层一]\n        : 内文\n      * [内层二]\n        -> break\n"},
 	} {
 		t.Run(test.label, func(t *testing.T) {
 			a, tt := openTestLab(t, source, 940)
@@ -104,7 +104,7 @@ func TestNavigationDeletesNearestOptionOrGroup(t *testing.T) {
 			index := slices.IndexFunc(menu.entries, func(item menuItem) bool { return item.label == test.label })
 			if heading < 0 || index < heading+3 || index > heading+4 || menu.entries[index].shortcut != "" ||
 				menu.entries[index].keepOpen || menu.entries[index].disabled ||
-				menu.entries[heading+3].label != "删除这个选项" || menu.entries[heading+4].label != "删除整个选项组" {
+				menu.entries[heading+3].label != "删除当前选项" || menu.entries[heading+4].label != "删除选项组" {
 				t.Fatalf("choice deletion entries: %+v", menu.entries)
 			}
 			tt.ClickAt(menu.box.X+70, menu.box.Y+menuPadding+menu.tops[index]+menuRow/2-float32(menu.viewport.Value))

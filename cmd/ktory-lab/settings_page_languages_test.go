@@ -76,9 +76,6 @@ func TestScriptLanguagePageWritesChineseAndShowsErrors(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.openSettingsPage("languages", "")
 	tt.Frame()
-	if !tt.HasText(tr("scriptLanguageOriginalImplicit")) {
-		t.Fatalf("implicit original hint missing: %v", tt.Texts())
-	}
 	clickLanguageSetting(t, tt, tr("scriptLanguageWriteChinese"))
 	requireSource(t, a, "@defaultLang: zh\r\n"+source)
 	if !a.doc.Dirty() {

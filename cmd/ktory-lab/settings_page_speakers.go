@@ -260,7 +260,7 @@ func (a *lab) speakerSettings(c *ui.Context, pal palette, width float32, content
 				ink = ui.Hex("#E2A643")
 			}
 			ui.Column(c).Size(width, height).Padding(6, 8).Radius(8).Background(ink.Alpha(.12)).Children(func() {
-				settingsFormText(c, label, text, width-16, pal.text).Tooltip(label + "\n" + tr("scriptSpeakerUndeclaredHelp"))
+				settingsFormText(c, label, text, width-16, pal.text)
 				ui.Row(c).Width(width - 16).Height(24).Justify(ui.End).Children(func() {
 					a.settingTextButton(c, pal, "script-speaker-fill", tr("scriptSpeakerFillDeclarations"), a.openDeclareSpeakers)
 				})
@@ -468,13 +468,6 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 			})
 	})
 	speakerFieldError(c, pal, content, &s.modifiers)
-	help := tr("scriptSpeakerModifiersHelp")
-	helpHeight := max(18, newPreviewText(help, interfaceFont(12, 18, 400), max(1, width), 0, 0).box.H)
-	content.space(5)
-	content.add("script-speaker-modifiers-help", helpHeight, func() {
-		ui.Text(c, help).FontSize(12).FixedLineHeight(18).TextColor(pal.speaker).Width(width)
-	})
-
 	content.space(20)
 	content.heading(c, pal, tr("scriptSpeakerAppearances"))
 	firstUseID := a.doc.Editor.SourceLineID(entry.FirstLine)
