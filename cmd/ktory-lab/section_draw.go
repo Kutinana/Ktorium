@@ -76,7 +76,11 @@ func (p *paper) updateSectionRules(e *ktory.Editor, dt time.Duration) bool {
 				alpha = .28
 			}
 		}
-		moving = step(&rule.alpha, alpha, dt, 140*time.Millisecond, true, instant) || moving
+		period := motion.Control
+		if alpha > rule.alpha.Value {
+			period = motion.Press
+		}
+		moving = step(&rule.alpha, alpha, dt, period, true, instant) || moving
 	}
 	return moving
 }

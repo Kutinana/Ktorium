@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
+	"ktory-lab/motion"
 )
 
 func TestLoopChoicePreviewCaptionAndUnavailableOption(t *testing.T) {
@@ -73,7 +74,7 @@ func TestLoopChoicePaperAcrossViews(t *testing.T) {
 		p := &a.paper
 		loop, ordinary := p.choices[0].top, p.choices[1].top
 		pad := func(row *paperRow) float32 { return row.height - row.choiceOutside }
-		if loop.loopStyle.value != 1 || ordinary.loopStyle.value != 0 || pad(ordinary) != 16 || ordinary.loopCaption.value != "" {
+		if loop.loopStyle.Value != 1 || ordinary.loopStyle.Value != 0 || pad(ordinary) != 16 || ordinary.loopCaption.value != "" {
 			t.Fatal("only the loop group should have the left rule")
 		}
 		repeat := p.byID[a.doc.Editor.SourceLineID(1)]
@@ -92,7 +93,7 @@ func TestLoopChoicePaperAcrossViews(t *testing.T) {
 			loop.loopCaption.color != p.palette.speaker.Alpha(.6) || loop.loopCaption.x+loop.loopCaption.width != loop.right {
 			t.Fatalf("unexpected loop paper caption: %+v", loop.loopCaption)
 		}
-		if repeat.repeatStyle.value != 1 || repeat.repeatIcon.W != 12 || once.repeatStyle.value != 0 ||
+		if repeat.repeatStyle.Value != 1 || repeat.repeatIcon.W != 12 || once.repeatStyle.Value != 0 ||
 			repeat.flow.kind != ktory.Break || once.flow.kind != ktory.Jump {
 			t.Fatal("repeat icon or inline transfer missing")
 		}
@@ -139,22 +140,22 @@ func TestChoiceStyleFadesWhileTheBlockHeightAnimates(t *testing.T) {
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyL)
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyR)
 	tt.Advance(60 * time.Millisecond)
-	if top.loopStyle.value <= 0 || top.loopStyle.value >= 1 ||
-		option.repeatStyle.value <= 0 || option.repeatStyle.value >= 1 ||
+	if top.loopStyle.Value <= 0 || top.loopStyle.Value >= 1 ||
+		option.repeatStyle.Value <= 0 || option.repeatStyle.Value >= 1 ||
 		top.heightSpring.Value <= originalHeight || top.heightSpring.Value >= float64(top.height) {
 		t.Fatal("choice decorations and height should be in transition")
 	}
-	tt.Advance(60 * time.Millisecond)
+	tt.Advance(2 * motion.Press)
 	tt.Frame()
-	if top.loopStyle.value != 1 || option.repeatStyle.value != 1 {
-		t.Fatalf("choice decorations should finish fading in after 120 ms: %g, %g", top.loopStyle.value, option.repeatStyle.value)
+	if top.loopStyle.Value != 1 || option.repeatStyle.Value != 1 {
+		t.Fatalf("choice decorations should finish fading in at the spring target: %g, %g", top.loopStyle.Value, option.repeatStyle.Value)
 	}
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyL)
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyR)
-	tt.Advance(120 * time.Millisecond)
+	tt.Advance(2 * motion.Control)
 	tt.Frame()
-	if top.loopStyle.value != 0 || option.repeatStyle.value != 0 {
-		t.Fatal("choice decorations should finish fading out after 120 ms")
+	if top.loopStyle.Value != 0 || option.repeatStyle.Value != 0 {
+		t.Fatal("choice decorations should finish fading out at the spring target")
 	}
 }
 
@@ -225,7 +226,7 @@ func TestChoiceMenuAndShortcutsShareWritingScope(t *testing.T) {
 	}
 	clickItem(repeat)
 	tt.Key(0, ui.KeyEscape)
-	if row := a.paper.byID[e.Cursor.Block]; !row.choiceInput || row.repeatStyle.value != 1 {
+	if row := a.paper.byID[e.Cursor.Block]; !row.choiceInput || row.repeatStyle.Value != 1 {
 		t.Fatal("the pending option did not update its repeat icon")
 	}
 	requireSource(t, a, source)

@@ -145,7 +145,7 @@ func TestEdgePullAndReturn(t *testing.T) {
 	}
 }
 
-func TestCaretBreathingAndFade(t *testing.T) {
+func TestCaretBreathing(t *testing.T) {
 	for _, tt := range []struct {
 		at   time.Duration
 		want float64
@@ -161,9 +161,6 @@ func TestCaretBreathingAndFade(t *testing.T) {
 	} {
 		requireNear(t, Breath(tt.at), tt.want, 1e-12)
 	}
-	requireNear(t, EaseOut(SelectionFade/2, SelectionFade), 0.875, 1e-12)
-	requireNear(t, EaseOut(SelectionFade, SelectionFade), 1, 0)
-	requireNear(t, EaseOut(0, SelectionFade), 0, 0)
 }
 
 func requireNear(t *testing.T, got, want, tolerance float64) {

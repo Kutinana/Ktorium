@@ -188,7 +188,7 @@ func TestTranslationTableFileMenuAndDialogs(t *testing.T) {
 	}
 	menu[5].action()
 	if len(dialogs.saveCalls) != 1 || dialogs.saveCalls[0].DefaultPath != filepath.Join(dir, strings.TrimSuffix(filepath.Base(path), ".ktr")+".translations.csv") ||
-		len(dialogs.saveCalls[0].Filters) != 1 || dialogs.saveCalls[0].Filters[0].Name != translationTableFilter.Name {
+		len(dialogs.saveCalls[0].Filters) != 1 || dialogs.saveCalls[0].Filters[0].Name != translationTableFilter().Name {
 		t.Fatalf("CSV save dialog = %+v", dialogs.saveCalls)
 	}
 	dialogs.openPath = dialogs.savePath + ".csv"
@@ -198,7 +198,7 @@ func TestTranslationTableFileMenuAndDialogs(t *testing.T) {
 	}
 	menu[6].action()
 	if len(dialogs.openCalls) != 1 || dialogs.openCalls[0].DefaultPath != dir || len(dialogs.openCalls[0].Filters) != 2 ||
-		dialogs.openCalls[0].Filters[0].Name != translationTableFilter.Name || a.doc.Dirty() ||
+		dialogs.openCalls[0].Filters[0].Name != translationTableFilter().Name || a.doc.Dirty() ||
 		a.files.toast.Text != "译文表和剧本一致，没有要导入的内容" {
 		t.Fatalf("CSV open dialog or unchanged import = %+v, %+v", dialogs.openCalls, a.files.toast)
 	}

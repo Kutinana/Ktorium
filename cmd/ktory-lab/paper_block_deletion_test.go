@@ -30,7 +30,7 @@ func TestPaperBlockDeletionFrameAndCollapse(t *testing.T) {
 	if frame.opacity.Value <= 0 || frame.opacity.Target != 0 {
 		t.Fatal("cancelling should start a fade")
 	}
-	tt.Advance(200 * time.Millisecond)
+	tt.Advance(400 * time.Millisecond)
 	if frame.opacity.Value != 0 {
 		t.Fatal("the frame did not fade out")
 	}

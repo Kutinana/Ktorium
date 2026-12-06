@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,28 +19,36 @@ func (a *lab) renderEditorBars(c *ui.Context, width float32, pal palette) float3
 	if translation {
 		translationTarget = 42
 	}
-	if step(&a.chrome.translationHeight, translationTarget, a.frameDelta(), motion.Control, false,
+	if step(&a.chrome.translationHeight, translationTarget, a.frameDelta(), motion.Layout, false,
 		reduced || a.previousFrame.IsZero()) {
 		c.AnimationFrame()
 	}
+	if stepVisibility(&a.chrome.translationFade, translation, a.frameDelta(), reduced || a.previousFrame.IsZero()) {
+		c.AnimationFrame()
+	}
 	if h := float32(a.chrome.translationHeight.Value); h > 0 {
-		ui.Box(c).Key("translation-bar").Width(width).Height(h).Shrink(0).Clip().Children(func() {
-			if translation {
-				a.renderTranslationBar(c, width, pal)
-			}
-		})
+		ui.Box(c).Key("translation-bar").Width(width).Height(h).Shrink(0).Clip().
+			Opacity(float32(a.chrome.translationFade.Value)).IgnoreInput(!translation).AccessHidden(!translation).
+			Children(func() { a.renderTranslationBar(c, width, pal) })
 		bars += h
 	}
 	noticeTarget := 0.
 	if a.files.notice != nil {
+		a.chrome.notice = a.files.notice
 		noticeTarget = 40
 	}
-	if step(&a.chrome.noticeHeight, noticeTarget, a.frameDelta(), motion.Control, false, reduced) {
+	if step(&a.chrome.noticeHeight, noticeTarget, a.frameDelta(), motion.Layout, false, reduced) {
+		c.AnimationFrame()
+	}
+	if stepVisibility(&a.chrome.noticeFade, a.files.notice != nil, a.frameDelta(), reduced) {
 		c.AnimationFrame()
 	}
 	if h := float32(a.chrome.noticeHeight.Value); h > 0 {
+
 		a.renderFileNotice(c, width, h, pal)
 		bars += h
+	} else if a.files.notice == nil {
+		a.chrome.notice = nil
 	}
 	if h := a.search.height(c, a.frameDelta(), reduced); h > 0 {
 		ui.Box(c).Width(width).Height(h).Shrink(0).Clip().Children(func() {
@@ -51,9 +60,10 @@ func (a *lab) renderEditorBars(c *ui.Context, width float32, pal palette) float3
 }
 
 func (a *lab) renderFileNotice(c *ui.Context, width, height float32, pal palette) {
-	n := a.files.notice
+	n := a.chrome.notice
 	barWidth := max(float32(0), width-32)
-	row := ui.Row(c).Size(barWidth, height).Shrink(0).Clip()
+	row := ui.Row(c).Size(barWidth, height).Shrink(0).Clip().Opacity(float32(a.chrome.noticeFade.Value)).
+		IgnoreInput(a.files.notice == nil).AccessHidden(a.files.notice == nil)
 	if n == nil {
 		return
 	}
@@ -94,32 +104,24 @@ func (a *lab) renderToast(c *ui.Context, height float32, pal palette) {
 }
 
 func (a *lab) renderToastAt(c *ui.Context, width, height float32, pal palette) {
-	toast := a.files.toast
+	toast := &a.files.toast
 	if toast.Text == "" {
+		a.chrome.toastMotion = overlayMotion{}
 		return
 	}
-	elapsed := max(time.Duration(0), a.now.Sub(toast.At))
-	duration := toast.Hold
-	reduced := a.reduceMotion(c)
-	if !reduced {
-		duration += 2 * motion.Control
+	open := toast.Until.IsZero() || a.now.Before(toast.Until)
+	opacity, slide := a.animateOverlay(c, &a.chrome.toastMotion, open, 6)
+	if opacity == 1 && toast.Until.IsZero() {
+		toast.Until = a.now.Add(toast.Hold)
 	}
-	if elapsed >= duration {
+	if wait := toast.Until.Sub(a.now); wait > 0 {
+		c.After(wait)
+	}
+	if !open && opacity == 0 {
+		a.files.toast = fileToast{}
 		return
 	}
-	opacity, slide := 1., 0.
-	if reduced {
-		c.After(duration - elapsed)
-	} else if elapsed < motion.Control {
-		opacity = motion.EaseOut(elapsed, motion.Control)
-		slide = 6 * (1 - opacity)
-		c.AnimationFrame()
-	} else if elapsed >= duration-motion.Control {
-		opacity = 1 - motion.EaseOut(elapsed-(duration-motion.Control), motion.Control)
-		c.AnimationFrame()
-	} else {
-		c.After(duration - motion.Control - elapsed)
-	}
+
 	ui.Row(c).Absolute().Top(height - statusHeight - 12 - 30 + float32(slide)).Left(0).Width(width).
 		Height(30).Justify(ui.Center).Role(ui.RoleNone).Children(func() {
 		ui.Row(c).Height(30).MaxWidth(max(0, width-32)).Padding(0, 12).Radius(8).AlignItems(ui.Center).
@@ -134,45 +136,37 @@ func (a *lab) renderFileConfirmation(c *ui.Context, width, height float32, pal p
 	if n != nil {
 		a.chrome.dialog = n
 	}
-	target, period := 0., motion.Press
-	if n != nil {
-		target, period = 1, motion.Control
-	}
-	if step(&a.chrome.dialogMotion, target, a.frameDelta(), period, true, a.reduceMotion(c)) {
-		c.AnimationFrame()
-	}
-	if a.chrome.dialog == nil || n == nil && a.chrome.dialogMotion.Value == 0 {
+	alpha, offset := a.animateOverlay(c, &a.chrome.dialogMotion, n != nil, -8)
+	if a.chrome.dialog == nil || n == nil && alpha == 0 {
 		a.chrome.dialog = nil
 		return
 	}
 	model := a.chrome.dialog
-	alpha := float32(a.chrome.dialogMotion.Value)
 	veil := float32(.20)
 	if pal.dark {
 		veil = .30
 	}
 	ui.Overlay(c, func() {
-		ui.Box(c).Absolute().Left(0).Top(0).Size(width, height).Background(ui.RGBA(0, 0, 0, veil*alpha)).
-			Role(ui.RoleNone).KeepFocus().HandleInput(func(ev ui.InputEvent) bool { return true })
-		scale := .97 + .03*alpha
-		w := min(float32(360), width-20)
-		h := float32(138)
-		ui.Column(c).Key("file-confirmation").Absolute().Left((width-w)/2).Top((height-h)/2).Size(w, h).
-			Scale(scale, scale).Opacity(alpha).Radius(12).Background(popupFill(pal)).
-			Shadow(0, 2, 24, 0, ui.RGBA(0, 0, 0, .14)).Padding(16).Gap(8).
-			Focusable().AutoFocus().FocusRing(false).Label(model.Title).HandleInput(a.overlayKey).Children(func() {
-			ui.Text(c, model.Title).FontSize(15).TextColor(pal.text).MinWidth(0)
-			if model.Detail != "" {
-				ui.Text(c, model.Detail).FontSize(13).TextColor(pal.speaker).MinWidth(0)
-			}
-			ui.Box(c).Grow(1)
-			ui.Row(c).Height(30).Gap(6).Children(func() {
-				if model.Discard {
-					barButton(c, "不保存", pal, false, func() { a.answerFileConfirmation(fileDiscard) })
+		applicationBackdrop(c, width, height, ui.RGBA(0, 0, 0, veil*alpha), n != nil, func() {}).Children(func() {
+			w := min(float32(360), width-20)
+			h := float32(138)
+			ui.Column(c).Key("file-confirmation").Absolute().Left((width-w)/2).Top((height-h)/2).Size(w, h).
+				Translate(0, offset).Opacity(alpha).IgnoreInput(n == nil).AccessHidden(n == nil).Radius(12).Background(popupFill(pal)).
+				Shadow(0, 2, 24, 0, ui.RGBA(0, 0, 0, .14)).Padding(16).Gap(8).
+				Role(ui.RoleDialog).Focusable().AutoFocus().FocusRing(false).Label(model.Title).HandleInput(a.overlayKey).Children(func() {
+				ui.Text(c, model.Title).FontSize(15).TextColor(pal.text).MinWidth(0)
+				if model.Detail != "" {
+					ui.Text(c, model.Detail).FontSize(13).TextColor(pal.speaker).MinWidth(0)
 				}
 				ui.Box(c).Grow(1)
-				barButton(c, messages().SettingsCancel(), pal, false, func() { a.answerFileConfirmation(fileCancel) })
-				barButton(c, model.Primary, pal, true, func() { a.answerFileConfirmation(fileProceed) })
+				ui.Row(c).Height(30).Gap(6).Children(func() {
+					if model.Discard {
+						barButton(c, messages().FileDiscard(), pal, false, func() { a.answerFileConfirmation(fileDiscard) })
+					}
+					ui.Box(c).Grow(1)
+					barButton(c, messages().SettingsCancel(), pal, false, func() { a.answerFileConfirmation(fileCancel) })
+					barButton(c, model.Primary, pal, true, func() { a.answerFileConfirmation(fileProceed) })
+				})
 			})
 		})
 	})
@@ -186,26 +180,26 @@ func (a *lab) renderTranslationBar(c *ui.Context, width float32, pal palette) {
 	ui.Box(c).Size(width, 42).Shrink(0).Children(func() {
 		ui.Row(c).Absolute().Left(manuscriptLeft(width, content)).Top(0).Size(content, 34).
 			Gap(8).AlignItems(ui.Center).Children(func() {
-			languageBarLabel(c, "从", color)
+			languageBarLabel(c, messages().TranslationFrom(), color)
 			a.translationDropdown(c, false, from, pal)
-			languageBarLabel(c, "译成", color)
+			languageBarLabel(c, messages().TranslationTo(), color)
 			a.translationDropdown(c, true, to, pal)
 			ui.Box(c).Grow(1)
 			if to == "" {
 				a.translationSettingsButton(c, pal)
 				return
 			}
-			label := fmt.Sprintf("已译 %d / %d", progress, total)
+			label := messages().ScriptLanguageProgress(strconv.Itoa(progress), strconv.Itoa(total))
 			if progress == total {
-				label = "全部译完"
+				label = messages().TranslationComplete()
 			} else if content < 400 {
 				label = fmt.Sprintf("%d/%d", progress, total)
 			}
 			ui.Text(c, label).FontSize(13).TextColor(color).SingleLine().MinWidth(0)
 			if content >= 400 {
-				button, hint := "下一处未译", "F8"
+				button, hint := messages().ShortcutTranslationNextUntranslated(), "F8"
 				if content < 490 {
-					button, hint = "↓", "下一处未译  F8"
+					button, hint = "↓", messages().TranslationNextHint()
 				}
 				barButton(c, button, pal, false, func() { a.moveUntranslated(false) }).
 					Disabled(progress == total).Tooltip(hint)
@@ -240,7 +234,7 @@ func (a *lab) translationDropdown(c *ui.Context, target bool, locale string, pal
 		hover = 1
 	}
 	b.Draw(func(out *ui.Painter, box ui.Rect) {
-		paintLanguageDropdown(out, box, text, hover, pal)
+		paintLanguageDropdown(out, box, text, hover, 1, pal)
 	})
 	if b.Clicked() {
 		a.openDropdown(id, b.Bounds(), a.translationMenu(id, target))
@@ -303,9 +297,9 @@ func translationLanguageName(locale string, target bool) string {
 		return previewLanguageName(locale)
 	}
 	if target {
-		return "选择语言"
+		return messages().TranslationChooseLanguage()
 	}
-	return "原文"
+	return messages().TranslationOriginal()
 }
 
 func (a *lab) moveUntranslated(backward bool) {

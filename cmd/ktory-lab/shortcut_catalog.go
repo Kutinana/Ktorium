@@ -63,7 +63,6 @@ var shortcutCommands = []shortcutCommand{
 	{"view.zoomOut", "commandViewZoomOut", "chromeDisplay", "zoom out decrease size", []shortcutChord{{ui.Ctrl, ui.KeyMinus}}},
 	{"view.zoomReset", "commandViewZoomReset", "chromeDisplay", "reset zoom size", []shortcutChord{{ui.Ctrl, ui.Key0}}},
 	{"app.commandPalette", "commandAppCommandPalette", "shortcutGroupApp", "command palette action", []shortcutChord{{ui.Ctrl, ui.KeyP}, {ui.Ctrl | ui.Shift, ui.KeyP}}},
-	{"app.shortcutReference", "commandAppShortcutReference", "shortcutGroupApp", "keyboard shortcut keybinding reference", []shortcutChord{{ui.Ctrl, ui.KeySlash}}},
 	{"app.about", "commandAppAbout", "shortcutGroupApp", "about version license", nil},
 	{"app.settings", "commandAppSettings", "shortcutGroupApp", "settings preferences configuration", []shortcutChord{{ui.Ctrl, ui.KeyComma}}},
 	{"app.menuFile", "commandAppMenuFile", "shortcutGroupApp", "file menu", []shortcutChord{{ui.Alt, ui.Key1}}},

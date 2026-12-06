@@ -1,8 +1,8 @@
 package main
 
 import (
-	"fmt"
 	"runtime"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -40,7 +40,6 @@ type lab struct {
 	chrome               editorChrome
 	settingsPage         settingsPage
 	commandPalette       commandPaletteState
-	shortcutReference    shortcutReferenceState
 	overlayFocus         *ui.Handle
 
 	split                                      motion.Spring
@@ -84,7 +83,7 @@ func (a *lab) title() string {
 	if a.doc.Dirty() {
 		name = "●" + name
 	}
-	return name + " — Ktory 样机（MyGo）"
+	return messages().WindowTitle(name)
 }
 
 func (a *lab) setMode(mode ktory.Mode) {
@@ -154,7 +153,6 @@ func (a *lab) view(c *ui.Context) {
 		a.renderSpeakerSettingsDialog(c, pal)
 		a.renderScriptLanguageDialog(c, width, height, pal)
 		a.renderMenu(c, width, height, pal)
-		a.renderShortcutReference(c, width, height, pal)
 		a.renderCommandPalette(c, width, height, pal)
 		a.renderFileConfirmation(c, width, height, pal)
 	})
@@ -171,7 +169,7 @@ func (a *lab) renderWorkspace(c *ui.Context, width, height float32, pal palette)
 		if paneWidth := width - a.editorWidth; paneWidth > dividerWidth {
 			ui.Box(c).Size(dividerWidth, height).Shrink(0).Background(pal.text.Alpha(.10))
 			paneWidth -= dividerWidth
-			surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label("试读").
+			surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label(messages().PreviewTitle()).
 				Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
 			a.preview.zoom = float32(a.zoomPercent) / 100
 			a.preview.titleRightInset = c.TitleBar().Right
@@ -199,12 +197,12 @@ func (a *lab) layoutSplit(c *ui.Context, width float32) {
 	if changed && !shown && a.previewRef.Focused(c) {
 		a.paperRef.Focus(c)
 	}
-	dt := min(50*time.Millisecond, max(0, a.now.Sub(a.previousFrame)))
+	dt := a.frameDelta()
 	if changed {
 		dt = min(dt, time.Second/60)
 	}
 	resized := a.windowWidth != width && !changed && a.split.Value == a.split.Target
-	if step(&a.split, float64(target), dt, motion.Control, false,
+	if step(&a.split, float64(target), dt, motion.Layout, false,
 		a.reduceMotion(c) || a.previousFrame.IsZero() || a.dividerDragging || resized) {
 		c.AnimationFrame()
 	}
@@ -226,20 +224,20 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 		a.renderFileName(c, width, pal)
 		ui.Row(c).Absolute().Left((width-modeSwitcherWidth)/2).Top((toolbarHeight-30)/2).
 			Size(modeSwitcherWidth, 30).AlignItems(ui.Center).Justify(ui.Center).Gap(8).Children(func() {
-			a.modeButton(c, "写作", ktory.Writing, 0, pal.text)
+			a.modeButton(c, messages().ViewWriting(), ktory.Writing, 0, pal.text)
 			ui.Box(c).Size(1, 13).Background(pal.rule)
-			a.modeButton(c, "演出", ktory.Performance, 1, pal.text)
+			a.modeButton(c, messages().ViewPerformance(), ktory.Performance, 1, pal.text)
 			ui.Box(c).Size(1, 13).Background(pal.rule)
-			a.modeButton(c, "翻译", ktory.TranslationMode, 2, pal.text)
+			a.modeButton(c, messages().CommandViewTranslation(), ktory.TranslationMode, 2, pal.text)
 			ui.Box(c).Size(1, 13).Background(pal.rule)
-			a.modeButton(c, "脚本", ktory.ScriptMode, 3, pal.text)
+			a.modeButton(c, messages().ViewScript(), ktory.ScriptMode, 3, pal.text)
 		})
 	})
 
 	bars := a.renderEditorBars(c, width, pal)
 	viewportHeight := max(0, height-toolbarHeight-bars-statusHeight)
 	surface := ui.Box(c).Key("manuscript-surface").Size(width, viewportHeight).Shrink(0).Clip().
-		Role(ui.RoleTextField).Label("剧本").
+		Role(ui.RoleTextField).Label(messages().EditorManuscript()).
 		HandleTextInput(&a.client).HandleInput(a.input).ObserveInput(a.observeInput).AutoFocus().FocusRing(false).Bind(&a.paperRef)
 	active := (surface.Focused() || a.previousFrame.IsZero()) && c.WindowActive() && !c.WindowHidden()
 	if !active || a.menu.open || a.files.confirm != nil {
@@ -270,14 +268,14 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	if hit.transfer {
 		transfer = hit.row.id
 	}
-	if a.paper.updateTransferHover(transfer, a.now) {
+	if a.paper.updateTransferHover(transfer, a.frameDelta()) {
 		c.AnimationFrame()
 	}
 
 	ui.Row(c).Key("manuscript-status").Width(contentWidth).Height(statusHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 		BorderWidth(1, 0, 0, 0).BorderColor(pal.rule).Children(func() {
 		editor := a.doc.Editor
-		status := fmt.Sprintf("%d 字", editor.WordCount())
+		status := messages().StatusWordCount(strconv.Itoa(editor.WordCount()))
 		if block, ok := editor.CursorBlock(); ok && block.Line.Section != "" {
 			status = block.Line.Section + " · " + status
 		}
@@ -316,7 +314,7 @@ func (a *lab) modeButton(c *ui.Context, label string, mode ktory.Mode, index int
 		m.Snap(target)
 	} else {
 		m.Target = target
-		if m.Step(min(50*time.Millisecond, max(0, a.now.Sub(a.previousFrame))), period, true) {
+		if m.Step(a.frameDelta(), period, true) {
 			c.AnimationFrame()
 		}
 	}

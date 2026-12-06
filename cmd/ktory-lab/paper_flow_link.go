@@ -9,11 +9,6 @@ import (
 	"ktory-lab/motion"
 )
 
-const (
-	transferFadeIn  = 90 * time.Millisecond
-	transferFadeOut = 200 * time.Millisecond
-)
-
 type transferFragment struct {
 	hit        ui.Rect
 	underlineY float32
@@ -99,7 +94,7 @@ func (r *paperRow) pointerTargetAt(x, y float32) paperPointerHit {
 }
 
 func (p *paper) overPopup(x, y float32) bool {
-	return (p.popup.open || p.popup.opacity > 0) && contains(p.popup.box, x, y)
+	return (p.popup.open || p.popup.opacity.Value > 0) && contains(p.popup.box, x, y)
 }
 
 func (a *lab) transferLinksEnabled(mods ui.Modifiers) bool {
@@ -134,50 +129,20 @@ func (a *lab) paperPointer(x, y float32, over bool, mods ui.Modifiers) (ui.Curso
 	return ui.CursorText, hit
 }
 
-type paperFade struct {
-	active      bool
-	since       time.Time
-	from, value float64
-}
-
-func (fade *paperFade) step(active bool, now time.Time, duration time.Duration, instant bool) bool {
-	target := 0.
-	if active {
-		target = 1
-	}
-	if instant {
-		*fade = paperFade{active: active, from: target, value: target}
-		return false
-	}
-	if active != fade.active {
-		fade.active, fade.since, fade.from = active, now, fade.value
-	}
-	if fade.value == target {
-		return false
-	}
-	progress := motion.EaseOut(now.Sub(fade.since), duration)
-	fade.value = fade.from + (target-fade.from)*progress
-	return fade.value != target
-}
-
-func (p *paper) updateTransferHover(hovered int, now time.Time) bool {
+func (p *paper) updateTransferHover(hovered int, dt time.Duration) bool {
 	if hovered != 0 {
 		if p.transferHovers == nil {
-			p.transferHovers = make(map[int]paperFade)
+			p.transferHovers = make(map[int]motion.Spring)
 		}
 		if _, exists := p.transferHovers[hovered]; !exists {
-			p.transferHovers[hovered] = paperFade{}
+			p.transferHovers[hovered] = motion.Spring{}
 		}
 	}
 	moving := false
 	for id, hover := range p.transferHovers {
 		active := id == hovered
-		duration := transferFadeOut
-		if active {
-			duration = transferFadeIn
-		}
-		moving = hover.step(active, now, duration, p.reduced) || moving
-		if !active && hover.value == 0 {
+		moving = stepVisibility(&hover, active, dt, p.reduced) || moving
+		if !active && hover.Value == 0 {
 			delete(p.transferHovers, id)
 		} else {
 			p.transferHovers[id] = hover

@@ -2,15 +2,16 @@ package ktory
 
 import (
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"ktory-lab/locales"
 )
 
-var ErrTranslationTableHeader = errors.New("缺少 id 列或语言列")
+var ErrTranslationTableHeader = errors.New(locales.TranslationCSVHeaderMissing())
 
 type TranslationImportResult struct {
 	Changed, Added, Skipped                      int
@@ -18,21 +19,21 @@ type TranslationImportResult struct {
 }
 
 func (r TranslationImportResult) Message() string {
-	message := "译文表和剧本一致，没有要导入的内容"
+	message := locales.Interface().TranslationCSVUnchanged()
 	if r.Changed+r.Added > 0 {
-		message = fmt.Sprintf("已导入：改了 %d 处，新增 %d 处", r.Changed, r.Added)
+		message = locales.Interface().TranslationCSVImported(strconv.Itoa(r.Changed), strconv.Itoa(r.Added))
 	}
 	if r.Skipped > 0 {
 		var reasons []string
 		for _, reason := range []struct {
 			label string
 			count int
-		}{{"原文已改动", r.OriginalChanged}, {"找不到位置", r.Missing}, {"多行文字", r.Multiline}, {"格式不合", r.Invalid}} {
+		}{{locales.Interface().TranslationCSVOriginalChanged(), r.OriginalChanged}, {locales.Interface().TranslationCSVLocationMissing(), r.Missing}, {locales.Interface().TranslationCSVMultiline(), r.Multiline}, {locales.Interface().TranslationCSVInvalidRow(), r.Invalid}} {
 			if reason.count > 0 {
-				reasons = append(reasons, fmt.Sprintf("%s %d", reason.label, reason.count))
+				reasons = append(reasons, locales.Interface().TranslationCSVSkipReason(reason.label, strconv.Itoa(reason.count)))
 			}
 		}
-		message += fmt.Sprintf("；跳过 %d 行（%s）", r.Skipped, strings.Join(reasons, "，"))
+		message = locales.Interface().TranslationCSVSkipped(message, strconv.Itoa(r.Skipped), strings.Join(reasons, "，"))
 	}
 	return message
 }

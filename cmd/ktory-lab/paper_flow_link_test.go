@@ -92,30 +92,30 @@ func TestWritingTransferHoverDrawsUnderlineAndKeepsCallTooltip(t *testing.T) {
 	before := tt.Image().RGBAAt(targetX, targetY)
 	x, y := transferPoint(t, a, 1, ktory.StopField)
 	tt.Move(x, y)
-	tt.Advance(transferFadeIn / 2)
-	if hover := a.paper.transferHovers[id]; !hover.active || hover.value <= 0 || hover.value >= 1 {
+	tt.Advance(motion.Press / 2)
+	if hover := a.paper.transferHovers[id]; hover.Target != 1 || hover.Value <= 0 || hover.Value >= 1 {
 		t.Fatalf("underline did not fade in: %+v", hover)
 	}
-	tt.Advance(transferFadeIn / 2)
+	tt.Advance(2*motion.Press - motion.Press/2)
 	tt.Frame()
-	if a.paper.transferHovers[id].value != 1 || tt.Image().RGBAAt(targetX, targetY) == before {
+	if a.paper.transferHovers[id].Value != 1 || tt.Image().RGBAAt(targetX, targetY) == before {
 		t.Fatal("underline was not drawn at full hover")
 	}
 	if _, ok := tt.Find("进入 Watch，演完回到这里"); ok {
 		t.Fatal("call tooltip appeared before 600 ms")
 	}
-	tt.Advance(600*time.Millisecond - transferFadeIn)
+	tt.Advance(600*time.Millisecond - 2*motion.Press)
 	if _, ok := tt.Find("进入 Watch，演完回到这里"); !ok {
 		t.Fatal("call tooltip was missing after 600 ms")
 	}
 	tt.Move(a.paper.left+8, y)
-	tt.Advance(transferFadeOut / 2)
-	if hover := a.paper.transferHovers[id]; hover.active || hover.value <= 0 || hover.value >= 1 || tt.Cursor() != ui.CursorText {
+	tt.Advance(motion.Control / 2)
+	if hover := a.paper.transferHovers[id]; hover.Target != 0 || hover.Value <= 0 || hover.Value >= 1 || tt.Cursor() != ui.CursorText {
 		t.Fatalf("underline did not fade out after leaving: %+v, cursor %v", hover, tt.Cursor())
 	}
-	tt.Advance(transferFadeOut / 2)
+	tt.Advance(2*motion.Control - motion.Control/2)
 	tt.Frame()
-	if a.paper.transferHovers[id].value != 0 || tt.Image().RGBAAt(targetX, targetY) != before {
+	if a.paper.transferHovers[id].Value != 0 || tt.Image().RGBAAt(targetX, targetY) != before {
 		t.Fatal("underline remained after the fade-out")
 	}
 }
@@ -136,7 +136,7 @@ func TestCallTooltipIgnoresPointerOverSuggestions(t *testing.T) {
 	}
 	tt.Move(x, a.paper.viewportTop+y)
 	tt.Advance(650 * time.Millisecond)
-	if a.chrome.call.block != 0 || a.paper.transferHovers[callID].value != 0 {
+	if a.chrome.call.block != 0 || a.paper.transferHovers[callID].Value != 0 {
 		t.Fatal("covered call showed a link or tooltip through suggestions")
 	}
 	if _, ok := tt.Find("进入 Watch，演完回到这里"); ok {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
+	"ktory-lab/motion"
 )
 
 type paperFlowName struct {
@@ -81,24 +82,33 @@ func (p *paper) drawFlowName(out *ui.Painter, r paperRowLayout, x, y, alpha floa
 	}
 }
 
-func (p *paper) updateFlowShake(e *ktory.Editor, now time.Time) bool {
+func (p *paper) updateFlowShake(e *ktory.Editor, dt time.Duration) bool {
 	if p.flowEditor != e {
-		p.flowEditor, p.flowRejected, p.flowShakeAt = e, 0, time.Time{}
+		p.flowEditor, p.flowRejected, p.flowFeedbackRow = e, 0, 0
+		p.flowFeedback.Snap(0)
 	}
-	if rejected := e.FlowRejected(); p.flowRejected != rejected {
-		p.flowRejected, p.flowShakeAt = rejected, now
-	}
-	const duration = 220 * time.Millisecond
-	elapsed := now.Sub(p.flowShakeAt)
 	row := p.byID[e.Cursor.Block]
-	active := !p.reduced && elapsed >= 0 && elapsed < duration &&
-		(e.Cursor.Field == ktory.FlowNameField || row != nil && row.choiceInput)
-	for _, row := range p.rows {
-		row.shake = 0
-		if active && row.id == e.Cursor.Block {
-			t := float64(elapsed) / float64(duration)
-			row.shake = p.s(float32(4 * (1 - t) * math.Sin(5*math.Pi*t)))
+	active := e.Cursor.Field == ktory.FlowNameField || row != nil && row.choiceInput
+	if rejected := e.FlowRejected(); p.flowRejected != rejected {
+		p.flowRejected = rejected
+		if active && !p.reduced {
+			if p.flowFeedbackRow != e.Cursor.Block {
+				p.flowFeedbackRow = e.Cursor.Block
+				p.flowFeedback.Snap(0)
+			}
+			// A velocity impulse moves the field out and back without teleporting it.
+			frequency := 2 * math.Pi / motion.Layout.Seconds()
+			p.flowFeedback.Velocity = float64(p.s(4)) * math.E * frequency
+			dt = 0
 		}
 	}
-	return active
+	moving := step(&p.flowFeedback, 0, dt, motion.Layout, false, p.reduced || !active || p.flowFeedbackRow != e.Cursor.Block)
+	for _, row := range p.rows {
+		row.shake = 0
+		if row.id == p.flowFeedbackRow {
+			row.shake = float32(p.flowFeedback.Value)
+		}
+	}
+	return moving
+
 }

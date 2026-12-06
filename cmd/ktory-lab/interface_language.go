@@ -1,39 +1,18 @@
 package main
 
-import (
-	"sync/atomic"
+import "ktory-lab/locales"
 
-	"github.com/egoist/mygo/i18n"
-	"ktory-lab/locales"
-)
+func currentInterfaceLanguage() string { return locales.CurrentInterfaceLanguage() }
 
-// There is one application window and one interface language. The setting is
-// kept in Ktory's state file, so choosing it does not create a second setting
-// in MyGo's preferences.
-var chosenInterfaceLanguage atomic.Value
-
-func interfaceLanguage(choice, system string) string {
-	switch choice {
-	case "zh-Hans", "en", "ja":
-		return choice
-	default:
-		if system != "" {
-			return system
-		}
-		return "zh-Hans"
+func (a *lab) refreshLanguage() {
+	previous := currentInterfaceLanguage()
+	locales.SetInterfaceChoice(a.files.state.Settings.Language)
+	if currentInterfaceLanguage() != previous {
+		a.preview.reflow = true
 	}
 }
 
-func currentInterfaceLanguage() string {
-	choice, _ := chosenInterfaceLanguage.Load().(string)
-	return interfaceLanguage(choice, i18n.Locale())
-}
-
-func (a *lab) refreshLanguage() {
-	chosenInterfaceLanguage.Store(a.files.state.Settings.Language)
-}
-
-func messages() locales.Messages { return locales.In(currentInterfaceLanguage()) }
+func messages() locales.Messages { return locales.Interface() }
 
 // Registries store message keys so their labels are resolved at render time.
 func tr(key string) string {

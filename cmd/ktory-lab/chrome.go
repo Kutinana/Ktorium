@@ -11,7 +11,10 @@ import (
 	"ktory-lab/motion"
 )
 
-const modeSwitcherWidth = 271
+const (
+	modeSwitcherWidth = 271
+	tooltipDelay      = 600 * time.Millisecond
+)
 
 const (
 	chromeFile = iota
@@ -44,6 +47,8 @@ var chromeIcons = [chromeCount]int{chromeFile, chromeEdit, chromeNavigation, chr
 
 type circleMotion struct {
 	hover, active motion.Spring
+	visible, y    motion.Spring
+	tooltip       tooltipMotion
 	hoverSince    time.Time
 }
 
@@ -54,6 +59,7 @@ type editorChrome struct {
 	previewOpacity                  motion.Spring
 	windowHeight                    float32
 	nameHoverSince                  time.Time
+	nameTooltip, paperTooltip       tooltipMotion
 	nameVisible                     bool
 	nameHint                        bool
 	flowNotice                      string
@@ -61,12 +67,20 @@ type editorChrome struct {
 	paperHoverY                     float32
 	call                            callHover
 	noticeHeight, translationHeight motion.Spring
-	dialogMotion                    motion.Spring
+	dialogMotion                    overlayMotion
+	toastMotion                     overlayMotion
+	notice                          *fileNotice
+	noticeFade                      motion.Spring
+	translationFade                 motion.Spring
 	dialog                          *fileConfirmation
 }
 
 func (a *lab) frameDelta() time.Duration {
-	return min(50*time.Millisecond, max(time.Duration(0), a.now.Sub(a.previousFrame)))
+	return animationDelta(a.now, a.previousFrame)
+}
+
+func animationDelta(now, previous time.Time) time.Duration {
+	return min(50*time.Millisecond, max(0, now.Sub(previous)))
 }
 
 func (a *lab) chromeOpacity(c *ui.Context, opacity *motion.Spring, near bool) {
@@ -81,7 +95,7 @@ func (a *lab) chromeOpacity(c *ui.Context, opacity *motion.Spring, near bool) {
 		}
 	}
 	reduced := a.reduceMotion(c)
-	if step(opacity, target, a.frameDelta(), period, true, reduced || near || a.menu.open || !a.hideChrome) {
+	if step(opacity, target, a.frameDelta(), period, true, reduced || a.previousFrame.IsZero()) {
 		c.AnimationFrame()
 	}
 }
@@ -93,7 +107,7 @@ func (a *lab) updateChrome(c *ui.Context, near bool) {
 	if a.doc.Dirty() {
 		dirty = 1
 	}
-	if step(&a.chrome.dirty, dirty, a.frameDelta(), motion.Press, true, reduced || a.previousFrame.IsZero()) {
+	if stepVisibility(&a.chrome.dirty, dirty > 0, a.frameDelta(), reduced || a.previousFrame.IsZero()) {
 		c.AnimationFrame()
 	}
 }
@@ -118,9 +132,8 @@ func (a *lab) chromeHover(c *ui.Context, since *time.Time, hovered bool) bool {
 	if since.IsZero() {
 		*since = a.now
 	}
-	const delay = 600 * time.Millisecond
-	if elapsed := a.now.Sub(*since); elapsed < delay {
-		c.After(delay - elapsed)
+	if elapsed := a.now.Sub(*since); elapsed < tooltipDelay {
+		c.After(tooltipDelay - elapsed)
 		return false
 	}
 	return true
@@ -135,19 +148,16 @@ func (a *lab) circleButton(c *ui.Context, r ui.Rect, label string, icon int, sel
 		key = playIcon
 	}
 	b := ui.ButtonBase(c).Key(key).Label(label).KeepFocus().Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(r.H / 2)
-	hover, active := 0., 0.
+	hover := 0.
 	period := motion.Control
 	if b.Hovered() {
 		hover, period = 1, motion.Press
-	}
-	if selected {
-		active = 1
 	}
 	dt, reduced := a.frameDelta(), a.reduceMotion(c)
 	if step(&state.hover, hover, dt, period, true, reduced) {
 		c.AnimationFrame()
 	}
-	if step(&state.active, active, dt, motion.Press, true, reduced) {
+	if stepVisibility(&state.active, selected || b.Pressed(), dt, reduced) {
 		c.AnimationFrame()
 	}
 	mix := float32(state.active.Value)
@@ -160,7 +170,7 @@ func (a *lab) circleButton(c *ui.Context, r ui.Rect, label string, icon int, sel
 func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 	a.chrome.windowHeight = height
 	opacity := a.chrome.opacity.Value
-	if a.settingsPage.open || a.settingsPage.progress > 0 {
+	if a.settingsPage.open || a.settingsPage.transition.Value > 0 {
 		opacity = 1
 	}
 	for index, labelKey := range chromeLabels {
@@ -179,20 +189,19 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 				a.toggleChromeMenu(index)
 			}
 		})
-		if a.chromeHover(c, &state.hoverSince, b.Hovered()) {
+		showTooltip := a.chromeHover(c, &state.hoverSince, b.Hovered())
+		if showTooltip {
 			if chord := a.shortcutText(chromeCommandIDs[index]); chord != "" {
 				label += "  " + chord
 			}
-			chromeTooltip(c, r.X+r.W+6, r.Y+2, width, label, pal)
 		}
+		a.renderTooltip(c, &state.tooltip, showTooltip, r.X+r.W+6, r.Y+2, width, label, pal, false)
 	}
 }
 
 func (a *lab) renderWorkspaceHints(c *ui.Context, width, height float32, pal palette) {
-	if a.chrome.nameHint {
-		r := a.menu.fileAnchor
-		chromeTooltip(c, r.X, r.Y+r.H+5, width, a.doc.Path, pal)
-	}
+	r := a.menu.fileAnchor
+	a.renderTooltip(c, &a.chrome.nameTooltip, a.chrome.nameHint, r.X, r.Y+r.H+5, width, a.doc.Path, pal, false)
 	a.renderPaperTooltip(c, width, pal)
 	if notice := a.doc.Editor.FlowNotice(); notice != a.chrome.flowNotice {
 		a.chrome.flowNotice = notice
@@ -205,21 +214,33 @@ func (a *lab) renderWorkspaceHints(c *ui.Context, width, height float32, pal pal
 	}
 }
 
-func chromeTooltip(c *ui.Context, x, y, windowWidth float32, label string, pal palette) {
-	chromeTooltipAt(c, x, y, windowWidth, label, pal, false)
+type tooltipMotion struct {
+	fade  motion.Spring
+	x, y  float32
+	label string
 }
 
-func chromeTooltipAt(c *ui.Context, x, y, windowWidth float32, label string, pal palette, leftward bool) {
-	row := ui.Row(c).Absolute().Top(y).Height(28)
+func (a *lab) renderTooltip(c *ui.Context, tip *tooltipMotion, show bool, x, y, windowWidth float32, label string, pal palette, leftward bool) {
+	if show {
+		tip.x, tip.y, tip.label = x, y, label
+	}
+	if stepVisibility(&tip.fade, show, a.frameDelta(), a.reduceMotion(c)) {
+		c.AnimationFrame()
+	}
+	if !show && tip.fade.Value == 0 {
+		return
+	}
+	row := ui.Row(c).Absolute().Top(tip.y).Height(28).Opacity(float32(tip.fade.Value)).
+		IgnoreInput(true).AccessHidden(!show)
 	if leftward {
-		row.Right(windowWidth - x).MaxWidth(max(0, x-8))
+		row.Right(windowWidth - tip.x).MaxWidth(max(0, tip.x-8))
 	} else {
-		row.Left(x).MaxWidth(max(0, windowWidth-x-8))
+		row.Left(tip.x).MaxWidth(max(0, windowWidth-tip.x-8))
 	}
 	row.Padding(0, 9).
 		AlignItems(ui.Center).Radius(8).Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).
 		Shadow(0, 2, 10, 0, ui.RGBA(0, 0, 0, .14)).Role(ui.RoleNone).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(pal.text).SingleLine().MinWidth(0)
+		ui.Text(c, tip.label).FontSize(12).TextColor(pal.text).SingleLine().MinWidth(0)
 	})
 }
 
@@ -231,7 +252,7 @@ func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
 	}
 	room := min(200, (width-modeSwitcherWidth)/2-x-20)
 	// The settings panel starts 2 px right of the name, which would peek out.
-	a.chrome.nameVisible = room >= 56 && !a.settingsPage.open && a.settingsPage.progress == 0
+	a.chrome.nameVisible = room >= 56 && !a.settingsPage.open && a.settingsPage.transition.Value == 0
 	a.chrome.nameHint = false
 	a.menu.fileAnchor = ui.Rect{}
 	if !a.chrome.nameVisible {
@@ -556,7 +577,6 @@ func (a *lab) navigationMenu() []menuItem {
 func (a *lab) helpMenu() []menuItem {
 	return []menuItem{
 		a.menuCommand("app.commandPalette", a.openCommandPalette),
-		a.menuCommand("app.shortcutReference", a.openShortcutReference),
 		{separator: true},
 		a.menuCommand("app.about", func() { a.openSettingsPage("about", "") }),
 	}

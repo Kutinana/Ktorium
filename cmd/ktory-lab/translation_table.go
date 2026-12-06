@@ -2,8 +2,8 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,7 +11,9 @@ import (
 	ktory "ktory-lab"
 )
 
-var translationTableFilter = mygo.FileFilter{Name: "译文表 (*.csv)", Extensions: []string{"csv"}}
+func translationTableFilter() mygo.FileFilter {
+	return mygo.FileFilter{Name: messages().TranslationCSVFilter(), Extensions: []string{"csv"}}
+}
 
 func (a *lab) exportTranslationTable() {
 	if a.files.selecting || a.files.confirm != nil {
@@ -21,7 +23,7 @@ func (a *lab) exportTranslationTable() {
 	if strings.EqualFold(filepath.Ext(name), ".ktr") {
 		name = name[:len(name)-len(".ktr")]
 	}
-	a.pickFile("导出译文表", name+".translations.csv", []mygo.FileFilter{translationTableFilter}, func(path string, err error) {
+	a.pickFile(messages().TranslationExportTitle(), name+".translations.csv", []mygo.FileFilter{translationTableFilter()}, func(path string, err error) {
 		if err != nil {
 			a.showTranslationExportError(err, a.exportTranslationTable)
 		} else if path != "" {
@@ -42,7 +44,7 @@ func (a *lab) writeTranslationTable(path string) {
 	if a.files.notice != nil && a.files.notice.exportError {
 		a.files.notice = nil
 	}
-	a.showFileToast(fmt.Sprintf("已导出译文表：共 %d 行", rows))
+	a.showFileToast(messages().TranslationCSVExported(strconv.Itoa(rows)))
 }
 
 func (a *lab) showTranslationExportError(err error, retry func()) {
@@ -54,8 +56,8 @@ func (a *lab) importTranslationTable() {
 	if a.files.selecting || a.files.confirm != nil {
 		return
 	}
-	filters := []mygo.FileFilter{translationTableFilter, {Name: "所有文件", Extensions: []string{"*"}}}
-	a.pickFile("导入译文表", "", filters, func(path string, err error) {
+	filters := []mygo.FileFilter{translationTableFilter(), {Name: messages().FileAllFilter(), Extensions: []string{"*"}}}
+	a.pickFile(messages().TranslationImportTitle(), "", filters, func(path string, err error) {
 		if err == nil && path == "" {
 			return
 		}
@@ -66,7 +68,7 @@ func (a *lab) importTranslationTable() {
 		result, err := a.doc.Editor.ImportTranslationTableFile(path)
 		switch {
 		case errors.Is(err, ktory.ErrTranslationTableHeader):
-			a.showFileToast("没能导入：这不是 Ktory 译文表（缺少 id 列或语言列）。")
+			a.showFileToast(messages().TranslationCSVInvalid())
 		case err != nil:
 			a.showFileToast(openErrorMessage(err))
 		case result.Skipped > 0:

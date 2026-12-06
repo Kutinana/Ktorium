@@ -11,12 +11,8 @@ import (
 )
 
 const (
-	pairTabIdle   = 500 * time.Millisecond
-	pairTabFadeIn = 120 * time.Millisecond
-	pairFadeOut   = 140 * time.Millisecond
-	pairTabSlide  = 140 * time.Millisecond
-	pairDeleteIn  = 90 * time.Millisecond
-	keycapHeight  = 16
+	pairTabIdle  = 500 * time.Millisecond
+	keycapHeight = 16
 )
 
 type paperPairCues struct {
@@ -80,11 +76,11 @@ func (p *paper) updatePairTab(c *ui.Context, cursor ktory.Position, hints ktory.
 	tab := &p.pairCues.tab
 	caret, anchor, ok := p.pairTabTarget(cursor, hints)
 	if !ok {
-		return p.stepPairOpacity(&tab.opacity, false, dt, pairTabFadeIn)
+		return p.stepPairOpacity(&tab.opacity, false, dt)
 	}
 	if wait := p.pairCues.tabReady.Sub(c.Now()); wait > 0 {
 		c.After(wait)
-		return p.stepPairOpacity(&tab.opacity, false, dt, pairTabFadeIn)
+		return p.stepPairOpacity(&tab.opacity, false, dt)
 	}
 
 	if tab.open != hints.TabOpen {
@@ -93,13 +89,13 @@ func (p *paper) updatePairTab(c *ui.Context, cursor ktory.Position, hints ktory.
 		dt = min(dt, time.Second/60)
 	}
 	snap := p.reduced || !tab.sliding
-	moving := step(&tab.x, float64(caret.X), dt, pairTabSlide, false, snap)
-	moving = step(&tab.y, float64(caret.Y), dt, pairTabSlide, false, snap) || moving
-	moving = step(&tab.height, float64(caret.H), dt, pairTabSlide, false, snap) || moving
-	moving = step(&tab.top, float64(anchor.lineTop), dt, pairTabSlide, false, snap) || moving
-	moving = step(&tab.bottom, float64(anchor.lineBottom), dt, pairTabSlide, false, snap) || moving
+	moving := step(&tab.x, float64(caret.X), dt, motion.Layout, false, snap)
+	moving = step(&tab.y, float64(caret.Y), dt, motion.Layout, false, snap) || moving
+	moving = step(&tab.height, float64(caret.H), dt, motion.Layout, false, snap) || moving
+	moving = step(&tab.top, float64(anchor.lineTop), dt, motion.Layout, false, snap) || moving
+	moving = step(&tab.bottom, float64(anchor.lineBottom), dt, motion.Layout, false, snap) || moving
 	tab.lineEnd, tab.blockAbove, tab.sliding = anchor.lineEnd, anchor.blockAbove, moving
-	return p.stepPairOpacity(&tab.opacity, true, dt, pairTabFadeIn) || moving
+	return p.stepPairOpacity(&tab.opacity, true, dt) || moving
 }
 
 func (p *paper) pairTabTarget(cursor ktory.Position, hints ktory.PairHints) (ui.Rect, pairKeycapAnchor, bool) {
@@ -145,21 +141,21 @@ func (p *paper) updatePairDeletion(hint *ktory.PairDeletionHint, dt time.Duratio
 			if hint.AtOpen {
 				state.anchor = openAnchor
 			}
-			return p.stepPairOpacity(&state.opacity, true, dt, pairDeleteIn)
+			return p.stepPairOpacity(&state.opacity, true, dt)
 		}
 	}
-	return p.stepPairOpacity(&state.opacity, false, dt, pairDeleteIn)
+	return p.stepPairOpacity(&state.opacity, false, dt)
 }
 
-func (p *paper) stepPairOpacity(alpha *motion.Spring, shown bool, dt, fadeIn time.Duration) bool {
-	target, period := 0.0, pairFadeOut
+func (p *paper) stepPairOpacity(alpha *motion.Spring, shown bool, dt time.Duration) bool {
+	target := 0.0
 	if shown {
-		target, period = 1, fadeIn
+		target = 1
 	}
 	if alpha.Target != target {
 		dt = min(dt, time.Second/60)
 	}
-	return step(alpha, target, dt, period, true, p.reduced)
+	return stepVisibility(alpha, shown, dt, p.reduced)
 }
 
 func (p *paper) pairText(pos ktory.Position) (*paperRow, paperText, int, bool) {

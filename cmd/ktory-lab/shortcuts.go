@@ -316,7 +316,7 @@ func (a *lab) shortcutForEvent(ev ui.InputEvent) string {
 }
 
 func (a *lab) applicationOverlayOpen() bool {
-	return a.settingsPage.open || a.commandPalette.open || a.shortcutReference.open
+	return a.settingsPage.open || a.commandPalette.open
 }
 
 func (a *lab) applicationShortcut(ev ui.InputEvent) bool {
@@ -350,13 +350,13 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 	}
 	if a.applicationOverlayOpen() {
 		switch id {
-		case "app.settings", "app.commandPalette", "app.shortcutReference":
+		case "app.settings", "app.commandPalette":
 		case "script.speakers", "script.languages", "script.newSpeaker", "script.declareSpeakers":
-			if a.commandPalette.open || a.shortcutReference.open {
+			if a.commandPalette.open {
 				return false
 			}
 		case "view.zoomIn", "view.zoomOut", "view.zoomReset", "view.typewriter", "view.focus":
-			if a.commandPalette.open || a.shortcutReference.open {
+			if a.commandPalette.open {
 				return false
 			}
 		default:
@@ -364,7 +364,7 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 		}
 	}
 	switch id {
-	case "app.settings", "app.commandPalette", "app.shortcutReference", "script.newSpeaker", "script.declareSpeakers":
+	case "app.settings", "app.commandPalette", "script.newSpeaker", "script.declareSpeakers":
 		if repeat {
 			return true
 		}
@@ -393,16 +393,10 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 		if a.commandPalette.open {
 			a.closeCommandPalette()
 		}
-		if a.shortcutReference.open {
-			a.closeShortcutReference()
-		}
 		a.toggleSettingsPage()
 	case "app.commandPalette":
 		a.menu.open = false
 		a.toggleCommandPalette()
-	case "app.shortcutReference":
-		a.menu.open = false
-		a.toggleShortcutReference()
 	default:
 		item, ok := a.chromeCommand(id)
 		// Undo and Redo also finish pending editor input with an empty

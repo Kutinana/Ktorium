@@ -63,14 +63,14 @@ type fileNoticeAction struct {
 }
 
 type fileToast struct {
-	Text string
-	At   time.Time
-	Hold time.Duration
+	Text  string
+	Until time.Time
+	Hold  time.Duration
 }
 
 func (a *lab) fileName() string {
 	if a.doc.Path == "" {
-		return "未命名.ktr"
+		return messages().FileUntitled()
 	}
 	return filepath.Base(a.doc.Path)
 }
@@ -141,12 +141,12 @@ func (a *lab) confirmFileChange(run func()) {
 		run()
 		return
 	}
-	title := "要保存“" + a.fileName() + "”的修改吗？"
+	title := messages().FileSaveQuestion(a.fileName())
 	if a.doc.Path == "" {
-		title = "要保存这份未命名的剧本吗？"
+		title = messages().FileSaveUntitledQuestion()
 	}
 	a.files.confirm = &fileConfirmation{
-		Title: title, Detail: "不保存的话，这些修改会丢失。", Primary: "保存", Discard: true, run: run,
+		Title: title, Detail: messages().FileDiscardChangesDetail(), Primary: messages().CommandFileSave(), Discard: true, run: run,
 	}
 	a.ui.Invalidate()
 }
@@ -257,7 +257,7 @@ func placeFileCursor(e *ktory.Editor, line int) {
 func (a *lab) removeMissingRecent(path string) {
 	a.files.state.removeRecent(path)
 	a.persistFileState()
-	a.showFileToast("找不到“" + filepath.Base(path) + "”，已从列表里去掉。")
+	a.showFileToast(messages().FileMissingRecent(filepath.Base(path)))
 }
 
 func (a *lab) clearRecent() {
@@ -382,19 +382,19 @@ func (a *lab) showSaveError(err error, retry func()) {
 
 func (a *lab) showFileSaveError(err error, retry, chooseAgain func()) {
 	a.files.notice = &fileNotice{Text: saveErrorMessage(err), Error: true, Dismissible: true,
-		Actions: []fileNoticeAction{{"重试", retry}, {"另存为…", chooseAgain}}}
+		Actions: []fileNoticeAction{{messages().FileRetry(), retry}, {messages().CommandFileSaveAs(), chooseAgain}}}
 	a.ui.Invalidate()
 }
 
 func (a *lab) chooseFile(save bool, done func(string, error)) {
 	filters := []mygo.FileFilter{
-		{Name: "Ktory 剧本 (*.ktr)", Extensions: []string{"ktr"}},
-		{Name: "所有文件", Extensions: []string{"*"}},
+		{Name: messages().FileScriptFilter(), Extensions: []string{"ktr"}},
+		{Name: messages().FileAllFilter(), Extensions: []string{"*"}},
 	}
 	if save {
-		a.pickFile("另存为", a.fileName(), filters, done)
+		a.pickFile(messages().FileSaveAsTitle(), a.fileName(), filters, done)
 	} else {
-		a.pickFile("打开剧本", "", filters, done)
+		a.pickFile(messages().FileOpenTitle(), "", filters, done)
 	}
 }
 
@@ -452,8 +452,8 @@ func (a *lab) checkExternalFile() {
 		if !a.doc.Missing {
 			a.doc.Missing = true
 			a.files.notice = &fileNotice{
-				Text: "找不到“" + a.fileName() + "”了，保存时会重新创建。", Dismissible: true, missing: true,
-				Actions: []fileNoticeAction{{"保存", a.saveFile}, {"另存为…", a.saveAs}},
+				Text: messages().FileMissingOnDisk(a.fileName()), Dismissible: true, missing: true,
+				Actions: []fileNoticeAction{{messages().CommandFileSave(), a.saveFile}, {messages().CommandFileSaveAs(), a.saveAs}},
 			}
 			a.ui.Invalidate()
 		}
@@ -464,7 +464,7 @@ func (a *lab) checkExternalFile() {
 		case !a.doc.Dirty():
 			a.showFileToast(openErrorMessage(err))
 		case !a.acceptedUnreadableFile():
-			a.showExternalConflict("没能读取“" + a.fileName() + "”在磁盘上的内容。")
+			a.showExternalConflict(messages().FileExternalReadError(a.fileName()))
 		}
 		return
 	}
@@ -477,16 +477,16 @@ func (a *lab) checkExternalFile() {
 	}
 	if !a.doc.Dirty() {
 		a.replaceDocument(external, fileCursorLine(a.doc.Editor), false)
-		a.showFileToast("文件在别处改过，已重新载入")
+		a.showFileToast(messages().FileExternalReloaded())
 		return
 	}
-	a.showExternalConflict("“" + a.fileName() + "”在别处也被改过了。")
+	a.showExternalConflict(messages().FileExternalConflict(a.fileName()))
 }
 
 func (a *lab) showExternalConflict(message string) {
 	a.files.notice = &fileNotice{
 		Text: message, conflict: true,
-		Actions: []fileNoticeAction{{"重新载入", a.requestExternalReload}, {"保留我的修改", a.keepLocalChanges}},
+		Actions: []fileNoticeAction{{messages().FileReload(), a.requestExternalReload}, {messages().FileKeepChanges(), a.keepLocalChanges}},
 	}
 	a.ui.Invalidate()
 }
@@ -510,7 +510,7 @@ func (a *lab) requestExternalReload() {
 		return
 	}
 	a.files.confirm = &fileConfirmation{
-		Title: "要丢掉这边的修改，换成文件里现在的内容吗？", Primary: "重新载入", run: a.reloadExternalFile,
+		Title: messages().FileReloadQuestion(), Primary: messages().FileReload(), run: a.reloadExternalFile,
 	}
 	a.ui.Invalidate()
 }
@@ -523,7 +523,7 @@ func (a *lab) reloadExternalFile() {
 		return
 	}
 	a.replaceDocument(doc, fileCursorLine(a.doc.Editor), false)
-	a.showFileToast("文件在别处改过，已重新载入")
+	a.showFileToast(messages().FileExternalReloaded())
 }
 
 func (a *lab) keepLocalChanges() {
@@ -559,20 +559,20 @@ func (a *lab) showFileToast(message string) {
 }
 
 func (a *lab) showFileToastFor(message string, hold time.Duration) {
-	a.files.toast = fileToast{Text: message, At: a.fileNow(), Hold: hold}
+	a.files.toast = fileToast{Text: message, Hold: hold}
 	a.ui.Invalidate()
 }
 
 func openErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return "没能打开：找不到这个文件。"
+		return messages().FileOpenMissing()
 	case errors.Is(err, os.ErrPermission):
-		return "没能打开：没有读取权限。"
+		return messages().FileOpenPermission()
 	case errors.Is(err, ktory.ErrNotText):
-		return "没能打开：这不是文本文件。"
+		return messages().FileOpenBinary()
 	default:
-		return "没能打开：无法读取这个文件。"
+		return messages().FileOpenError()
 	}
 }
 
@@ -584,16 +584,16 @@ func saveErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, syscall.EBUSY), errors.Is(err, syscall.ETXTBSY),
 		runtime.GOOS == "windows" && (errors.Is(err, syscall.Errno(32)) || errors.Is(err, syscall.Errno(33))):
-		return "没能保存：文件正被别的程序占用。"
+		return messages().FileSaveBusy()
 	case errors.Is(err, os.ErrPermission):
-		return "没能保存：没有写入这个文件夹的权限。"
+		return messages().FileSavePermission()
 	case errors.Is(err, os.ErrNotExist):
-		return "没能保存：原来的文件夹已经不在了，请用“另存为”。"
+		return messages().FileSaveFolderMissing()
 	case errors.Is(err, syscall.ENOSPC), runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(112)):
-		return "没能保存：磁盘空间不足。"
+		return messages().FileSaveDiskFull()
 	case errors.Is(err, ktory.ErrNotText):
-		return "没能保存：所选位置不是文件。"
+		return messages().FileSaveNotFile()
 	default:
-		return "没能保存：无法写入这个文件。"
+		return messages().FileSaveError()
 	}
 }

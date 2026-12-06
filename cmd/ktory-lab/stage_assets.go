@@ -66,9 +66,9 @@ func locateStageResource(base string, cfg *stageConfig, r stageResource) stageLo
 	}
 	detail := strings.Join(paths, "、")
 	if base == "" {
-		detail = "先保存剧本，才能查找资源"
+		detail = messages().StageSaveForAssets()
 	} else if len(paths) == 0 {
-		detail = "没有可查找的路径"
+		detail = messages().StageNoAssetPaths()
 	}
 	return stageLocation{issue: r.id + " · " + detail}
 }
@@ -94,6 +94,7 @@ type stageAssets struct {
 	workers    chan struct{}
 	tick       uint64
 	frameStart uint64
+	onReady    func()
 }
 
 func (a *stageAssets) get(key stageAssetKey) (*stageAsset, bool) {
@@ -107,7 +108,13 @@ func (a *stageAssets) get(key stageAssetKey) (*stageAsset, bool) {
 	if entry == nil {
 		entry = &stageAsset{done: make(chan struct{})}
 		a.cache[key] = entry
-		go decodeStageAsset(a.ctx, a.workers, key, entry)
+		ctx, workers, notify := a.ctx, a.workers, a.onReady
+		go func() {
+			decodeStageAsset(ctx, workers, key, entry)
+			if notify != nil && ctx.Err() == nil {
+				notify()
+			}
+		}()
 	}
 	entry.used = a.tick
 	select {

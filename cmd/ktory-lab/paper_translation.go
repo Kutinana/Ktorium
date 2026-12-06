@@ -78,13 +78,13 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 		row.stop = true
 	case block.TargetIsOriginal:
 		row.stop = true
-		hint := p.text("原文就是 "+previewLanguageName(block.Line.OriginalLocale), interfaceFont(p.s(12), p.s(21), 400),
+		hint := p.text(messages().TranslationSameAsOriginal(previewLanguageName(block.Line.OriginalLocale)), interfaceFont(p.s(12), p.s(21), 400),
 			room, row.body, next, ui.Start, pal.speaker.Alpha(.60), ktory.StopField)
 		row.texts = append(row.texts, hint)
 		row.height = max(row.height, next+hint.height)
 	case block.Multiline:
 		row.stop = true
-		hint := p.text("多行文字请到“演出”里改", interfaceFont(p.s(12), p.s(21), 400), room, row.body, next,
+		hint := p.text(messages().TranslationEditMultiline(), interfaceFont(p.s(12), p.s(21), 400), room, row.body, next,
 			ui.Start, pal.speaker, multilineHintField)
 		row.multilineLink = ui.Rect{X: hint.x, Y: hint.y, W: hint.width, H: hint.height}
 		row.texts = append(row.texts, hint)
@@ -150,7 +150,7 @@ func (p *paper) prepareTranslationLayouts(layouts []paperRowLayout) {
 		}
 		if i == 0 || layouts[i-1].kind != ktory.SpeakerDeclaration {
 			p.shiftTranslationRow(row, pad+headingHeight)
-			heading := p.text("说话人名", interfaceFont(p.s(12), headingHeight, 600), max(1, p.width-2*pad), p.left+pad, pad,
+			heading := p.text(messages().TranslationSpeakerName(), interfaceFont(p.s(12), headingHeight, 600), max(1, p.width-2*pad), p.left+pad, pad,
 				ui.Start, p.palette.speaker, ktory.StopField)
 			row.texts = append(row.texts, heading)
 		}
@@ -165,7 +165,7 @@ func (p *paper) prepareTranslationLayouts(layouts []paperRowLayout) {
 const translationIntroID = -1
 
 func (p *paper) translationIntro() paperRowLayout {
-	label := p.text("在上方选择要译成的语言", interfaceFont(p.s(13), p.s(22), 400),
+	label := p.text(messages().TranslationChooseTarget(), interfaceFont(p.s(13), p.s(22), 400),
 		max(1, p.width), p.left, 0, ui.Start, p.palette.speaker, ktory.StopField)
 	return paperRowLayout{id: translationIntroID, x: p.left, body: p.left,
 		right: p.left + p.width, height: p.s(28), texts: []paperText{label}}
@@ -200,6 +200,6 @@ func (p *paper) drawTranslationPlaceholder(out *ui.Painter, text paperText, x, y
 	if text.field != ktory.TranslationField || text.value != "" {
 		return
 	}
-	label := p.shape("未译", text.font, text.room, ui.Start)
+	label := p.shape(messages().PreviewUntranslated(), text.font, text.room, ui.Start)
 	out.TextLayout(label.layout, x+text.x, y+text.y, p.palette.text.Alpha(.26*alpha))
 }

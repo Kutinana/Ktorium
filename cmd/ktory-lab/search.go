@@ -31,7 +31,7 @@ type searchState struct {
 	open, focus, reveal, marked bool
 	query                       string
 	input                       ui.Handle
-	appearance                  motion.Spring
+	appearance, expansion       motion.Spring
 	key                         searchKey
 	matches                     []searchMatch
 	lines                       map[int]ktory.Block
@@ -180,14 +180,15 @@ func (s *searchState) rawPerformance(id int) bool {
 }
 
 func (s *searchState) height(c *ui.Context, dt time.Duration, reduced bool) float32 {
-	target := 0.0
+	target, period := 0., motion.Control
 	if s.open {
-		target = 1
+		target, period = float64(searchHeight+8), motion.Layout
 	}
-	if step(&s.appearance, target, min(50*time.Millisecond, max(time.Duration(0), dt)), motion.Control, true, reduced) {
+	fading := stepVisibility(&s.appearance, s.open, dt, reduced)
+	if step(&s.expansion, target, dt, period, false, reduced) || fading {
 		c.AnimationFrame()
 	}
-	return (searchHeight + 8) * float32(s.appearance.Value)
+	return float32(s.expansion.Value)
 }
 
 func (a *lab) openSearch() {
@@ -247,8 +248,8 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 	barWidth := min(float32(420), max(0, width-32))
 	ui.Row(c).Absolute().Top(8).Left((width-barWidth)/2).Size(barWidth, searchHeight).
 		Radius(12).Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).PaddingX(8).
-		AlignItems(ui.Center).Gap(3).Opacity(alpha).Translate(0, -4*(1-alpha)).Disabled(!s.open).Children(func() {
-		input := ui.TextInputBase(c, &s.query).Label("查找").Placeholder("查找").PlaceholderColor(pal.speaker).
+		AlignItems(ui.Center).Gap(3).Opacity(alpha).Translate(0, -4*(1-float32(s.expansion.Value)/(searchHeight+8))).Disabled(!s.open).Children(func() {
+		input := ui.TextInputBase(c, &s.query).Label(messages().CommandEditFind()).Placeholder(messages().CommandEditFind()).PlaceholderColor(pal.speaker).
 			FontSize(13).TextColor(pal.text).Height(28).Grow(1).MinWidth(0).PaddingX(4).FocusRing(false).Bind(&s.input).
 			HandleInput(a.searchApplicationShortcut).
 			ObserveInput(func(ev ui.InputEvent) {
@@ -290,11 +291,11 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 		if len(s.matches) > 0 {
 			ui.Text(c, fmt.Sprintf("%d / %d", s.current+1, len(s.matches))).FontSize(13).TextColor(pal.speaker).Shrink(0)
 		} else if s.query != "" {
-			ui.Text(c, "没有找到").FontSize(13).TextColor(errorColor).Shrink(0)
+			ui.Text(c, messages().SearchNoResults()).FontSize(13).TextColor(errorColor).Shrink(0)
 		}
-		searchButton(c, "↑", "上一个", pal, len(s.matches) == 0, func() { s.move(-1) })
-		searchButton(c, "↓", "下一个", pal, len(s.matches) == 0, func() { s.move(1) })
-		searchButton(c, "×", "关闭查找", pal, false, a.closeSearch)
+		searchButton(c, "↑", messages().SearchPrevious(), pal, len(s.matches) == 0, func() { s.move(-1) })
+		searchButton(c, "↓", messages().SearchNext(), pal, len(s.matches) == 0, func() { s.move(1) })
+		searchButton(c, "×", messages().SearchClose(), pal, false, a.closeSearch)
 	})
 }
 

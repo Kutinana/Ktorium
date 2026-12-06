@@ -1,7 +1,7 @@
 package main
 
 import (
-	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -16,15 +16,15 @@ const (
 )
 
 type previewErrorBar struct {
-	issue                  coreError
-	active, expanded       bool
-	copiedUntil            time.Time
-	height, opacity        motion.Spring
-	scroll                 float32
-	summary, detail        previewText
-	closedArrow, openArrow previewText
-	copyLabel, copiedLabel previewText
-	copyBox                ui.Rect
+	issue                         coreError
+	active, expanded              bool
+	copiedUntil                   time.Time
+	height, opacity, expandedFade motion.Spring
+	scroll                        panelScroll
+	summary, detail               previewText
+	closedArrow, openArrow        previewText
+	copyLabel, copiedLabel        previewText
+	copyBox                       ui.Rect
 }
 
 func errorInk(dark bool) ui.Color {
@@ -36,19 +36,20 @@ func errorInk(dark bool) ui.Color {
 
 func (b *previewErrorBar) set(issue coreError) {
 	if !b.active || issue != b.issue {
-		b.scroll, b.copiedUntil = 0, time.Time{}
+		b.scroll.reset()
+		b.copiedUntil = time.Time{}
 	}
 	b.issue, b.active = issue, true
 }
 
 func (b *previewErrorBar) dismiss() {
 	b.active, b.expanded = false, false
-	b.scroll, b.copiedUntil = 0, time.Time{}
+	b.copiedUntil = time.Time{}
 }
 
 func (b *previewErrorBar) fullMessage() string {
 	if b.issue.Line > 0 {
-		return fmt.Sprintf("第 %d 行，第 %d 列：%s", b.issue.Line, b.issue.Column, b.issue.Message)
+		return messages().PreviewErrorLineColumn(strconv.Itoa(b.issue.Line), strconv.Itoa(b.issue.Column), b.issue.Message)
 	}
 	return b.issue.Message
 }
@@ -61,12 +62,12 @@ func (b *previewErrorBar) layout(left, width float32) {
 	textLeft := left + 18
 	message := b.issue.Message
 	if b.issue.Line > 0 {
-		message = fmt.Sprintf("第 %d 行：%s", b.issue.Line, message)
+		message = messages().PreviewErrorLine(strconv.Itoa(b.issue.Line), message)
 	}
 	b.summary = previewSingleLine(message, font, max(1, width-18), textLeft, 8)
 	b.detail = newPreviewText(b.fullMessage(), font, max(1, width-18), textLeft, 0)
-	b.copyLabel = newPreviewText("复制", font, 0, 0, 8)
-	b.copiedLabel = newPreviewText("已复制", font, 0, 0, 8)
+	b.copyLabel = newPreviewText(messages().PreviewErrorCopy(), font, 0, 0, 8)
+	b.copiedLabel = newPreviewText(messages().PreviewErrorCopied(), font, 0, 0, 8)
 	buttonWidth := b.copiedLabel.box.W + 2*previewErrorInset
 	b.copyBox = ui.Rect{X: left + width - buttonWidth, Y: 4, W: buttonWidth, H: 24}
 	b.copyLabel.box.X = b.copyBox.X + (buttonWidth-b.copyLabel.box.W)/2
@@ -80,16 +81,23 @@ func (b *previewErrorBar) rect(width, height float32) ui.Rect {
 }
 
 func (b *previewErrorBar) animate(c *ui.Context, paneHeight float32, dt time.Duration, reduced bool) bool {
-	height, opacity := 0.0, 0.0
+	height := 0.0
 	if b.active {
-		height, opacity = float64(min(paneHeight, previewErrorHeader)), 1
+		height = float64(min(paneHeight, previewErrorHeader))
 		if b.expanded {
 			height = float64(min(paneHeight*previewErrorMax, previewErrorHeader+b.detail.box.H+previewErrorInset))
 		}
 	}
-	moving := step(&b.height, height, dt, motion.Control, false, reduced)
-	moving = step(&b.opacity, opacity, dt, previewFade, true, reduced) || moving
-	b.scrollBy(0, b.rect(0, paneHeight).H)
+	moving := step(&b.height, height, dt, motion.Layout, false, reduced)
+	moving = stepVisibility(&b.opacity, b.active, dt, reduced) || moving
+	moving = stepVisibility(&b.expandedFade, b.active && b.expanded, dt, reduced) || moving
+	b.scroll.height = max(0, b.rect(0, paneHeight).H-previewErrorHeader)
+	b.scroll.limit = float64(max(0, b.detail.box.H+previewErrorInset-b.scroll.height))
+	b.scroll.clampEdges = true
+	if !b.expanded && b.expandedFade.Value == 0 {
+		b.scroll.reset()
+	}
+	b.scroll.update(c, c.Now(), dt, reduced)
 	if !b.copiedUntil.IsZero() {
 		if wait := b.copiedUntil.Sub(c.Now()); wait > 0 {
 			c.After(wait)
@@ -98,11 +106,6 @@ func (b *previewErrorBar) animate(c *ui.Context, paneHeight float32, dt time.Dur
 		}
 	}
 	return moving
-}
-
-func (b *previewErrorBar) scrollBy(delta, height float32) {
-	body := max(0, height-previewErrorHeader)
-	b.scroll = min(max(0, b.detail.box.H+previewErrorInset-body), max(0, b.scroll+delta))
 }
 
 func (b *previewErrorBar) draw(out *ui.Painter, viewport ui.Rect, dark bool) {
@@ -115,11 +118,16 @@ func (b *previewErrorBar) draw(out *ui.Painter, viewport ui.Rect, dark bool) {
 	out.Clip(bar, 0, func() {
 		out.Fill(bar, color.Alpha(.08*alpha), 0)
 		out.Fill(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W, H: 1}, color.Alpha(.25*alpha), 0)
-		if !b.expanded {
-			paintPreviewText(out, b.closedArrow, bar.X, bar.Y, color.Alpha(alpha))
-			paintPreviewText(out, b.summary, bar.X, bar.Y, color.Alpha(alpha))
+		expanded := float32(b.expandedFade.Value)
+		if expanded < 1 {
+			summary := color.Alpha(alpha * (1 - expanded))
+			paintPreviewText(out, b.closedArrow, bar.X, bar.Y, summary)
+			paintPreviewText(out, b.summary, bar.X, bar.Y, summary)
+		}
+		if expanded == 0 {
 			return
 		}
+		alpha *= expanded
 		paintPreviewText(out, b.openArrow, bar.X, bar.Y, color.Alpha(alpha))
 		button := b.copyLabel
 		if !b.copiedUntil.IsZero() {
@@ -130,7 +138,7 @@ func (b *previewErrorBar) draw(out *ui.Painter, viewport ui.Rect, dark bool) {
 		if bar.H > previewErrorHeader {
 			body := ui.Rect{X: bar.X, Y: bar.Y + previewErrorHeader, W: bar.W, H: bar.H - previewErrorHeader}
 			out.Clip(body, 0, func() {
-				paintPreviewText(out, b.detail, body.X, body.Y-b.scroll, color.Alpha(alpha))
+				paintPreviewText(out, b.detail, body.X, body.Y-float32(b.scroll.viewport.Value), color.Alpha(alpha))
 			})
 		}
 	})

@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"sync"
 )
 
@@ -160,7 +160,7 @@ func (c *coreClient) run(ctx context.Context, open coreTransportFactory, notify 
 			}
 			if terminalError != nil {
 				c.publish(coreReply{ID: &req.ID, CurrentIndex: -1,
-					Error: &coreError{Message: fmt.Sprintf("试读核心连接失败：%v", terminalError)}}, notify)
+					Error: &coreError{Message: messages().PreviewCoreConnectionError(terminalError.Error())}}, notify)
 				finished = req.ID
 			} else if err := transport.send(*req); err != nil {
 				recoverTransport(err)
@@ -180,7 +180,7 @@ func (c *coreClient) run(ctx context.Context, open coreTransportFactory, notify 
 		case <-c.wake:
 		case response, ok := <-replies:
 			if !ok {
-				recoverTransport(fmt.Errorf("试读核心已退出"))
+				recoverTransport(errors.New(messages().PreviewCoreExited()))
 			} else if response.err != nil {
 				recoverTransport(response.err)
 			} else if response.reply.ID != nil && *response.reply.ID == inFlight && inFlight != 0 {

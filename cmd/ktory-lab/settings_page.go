@@ -13,15 +13,14 @@ import (
 )
 
 const (
-	settingsTop             float32 = 64
-	settingsPanelLeft       float32 = 60
-	settingsPanelRadius     float32 = 12
-	settingsOpenDuration            = 280 * time.Millisecond
-	settingsCloseDuration           = 200 * time.Millisecond
-	settingSliderTrackWidth         = 160
-	settingSliderGap                = 8
-	settingSliderThumbSize          = 14
-	settingSliderFontSize           = 12
+	settingsTop                 float32 = 64
+	settingsPanelLeft           float32 = 60
+	settingsPanelRadius         float32 = 12
+	settingsProgramHeadingSpace float32 = 34
+	settingSliderTrackWidth             = 160
+	settingSliderGap                    = 8
+	settingSliderThumbSize              = 14
+	settingSliderFontSize               = 12
 )
 
 type settingsPage struct {
@@ -30,28 +29,17 @@ type settingsPage struct {
 	queryPreedit, shortcutPreedit          string
 	queryInput, shortcutInput, recordInput ui.Handle
 	controls                               map[string]*ui.Handle
-	transitionTime                         time.Time
-	progress, transitionFrom               float32
+	transition                             motion.Spring
 	selection                              motion.Spring
-	scroll                                 settingsScroll
-	toggles                                map[string]*motion.Spring
+	scroll, sidebar                        panelScroll
+	controlPositions                       map[string]*motion.Spring
 	reveal, highlighted                    string
-	highlightTime                          time.Time
+	highlight                              motion.Spring
 	recording                              shortcutRecording
-	licenses                               map[string]bool
+	licenses                               map[string]*licensePanel
 	association                            *fileAssociationStatus
 	speakers                               speakerSettingsState
 	languages                              scriptLanguagePage
-}
-
-type settingsScroll struct {
-	viewport motion.Viewport
-	wheel    motion.Wheel
-	edge     motion.Spring
-	holdEdge time.Time
-	limit    float64
-	height   float32
-	reduced  bool
 }
 
 type settingsPageLayout struct {
@@ -119,7 +107,6 @@ func (a *lab) openSettingsPage(category, item string) {
 		a.previewRef.CancelFocus()
 		a.search.input.CancelFocus()
 		s.open, s.focusSearch = true, true
-		s.transitionFrom, s.transitionTime = s.progress, a.fileNow()
 		s.query, s.shortcutQuery = "", ""
 		s.queryPreedit, s.shortcutPreedit = "", ""
 		s.association = nil
@@ -164,7 +151,6 @@ func (a *lab) closeSettingsPage() {
 	s.open, s.focusSearch = false, false
 	s.queryPreedit, s.shortcutPreedit = "", ""
 	s.recording = shortcutRecording{}
-	s.transitionFrom, s.transitionTime = s.progress, a.fileNow()
 	a.paperRef.Focus()
 	a.ui.Invalidate()
 }
@@ -226,34 +212,25 @@ func (s *settingsPage) focusedControl(c *ui.Context) *ui.Handle {
 	return &s.queryInput
 }
 
-func (s *settingsPage) advanceTransition(now time.Time, reduced bool) bool {
-	duration, target := settingsCloseDuration, float32(0)
+func (s *settingsPage) advanceTransition(dt time.Duration, reduced bool) bool {
+	period, target := motion.Control, 0.
 	if s.open {
-		duration, target = settingsOpenDuration, 1
+		period, target = motion.Layout, 1
 	}
-	elapsed := now.Sub(s.transitionTime)
-	if reduced || elapsed >= duration || s.transitionFrom == target {
-		s.progress, s.transitionFrom = target, target
-		return false
+	// A new target takes effect at this frame, carrying over the velocity
+	// from the previous direction without advancing through past time.
+	if s.transition.Target != target {
+		dt = 0
 	}
-	t := float64(max(0, elapsed)) / float64(duration)
-	eased := t * t * t
-	if s.open {
-		// Normalize the critically damped step response to finish at 280 ms.
-		const frequency = 2 * math.Pi
-		phase := frequency * t
-		eased = (1 - (1+phase)*math.Exp(-phase)) / (1 - (1+frequency)*math.Exp(-frequency))
-	}
-	s.progress = s.transitionFrom + (target-s.transitionFrom)*float32(eased)
-	return true
+	return step(&s.transition, target, dt, period, true, reduced)
 }
 
 func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palette) {
 	s := &a.settingsPage
-	if s.advanceTransition(a.now, a.reduceMotion(c)) {
+	if s.advanceTransition(a.frameDelta(), a.reduceMotion(c)) {
 		c.AnimationFrame()
 	}
-	if !s.open && s.progress == 0 {
+	if !s.open && s.transition.Value == 0 {
 		return
 	}
 	maskAlpha, shadowAlpha := float32(.06), float32(.16)
@@ -262,7 +239,7 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 	}
 	black := ui.Hex("#000000")
 	mask := ui.Box(c).Key("settings-mask").Absolute().Left(0).Top(0).Size(settingsPanelLeft, height).
-		Background(black.Alpha(maskAlpha * s.progress)).Role(ui.RoleNone).KeepFocus()
+		Background(black.Alpha(maskAlpha * float32(s.transition.Value))).Role(ui.RoleNone).KeepFocus()
 	if s.open {
 		mask.HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputPointerDown && ev.Button == 0 && !ev.Canceled {
@@ -277,7 +254,7 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 	layout := layoutSettingsPage(panelWidth)
 	catalog := a.settingsCatalog()
 	ui.Box(c).Key("settings-page").Absolute().Left(settingsPanelLeft).Top(0).Size(panelWidth, height).
-		Translate(panelWidth*(1-s.progress), 0).Background(pal.paper).Radius(settingsPanelRadius, 0, 0, settingsPanelRadius).
+		Translate(panelWidth*(1-float32(s.transition.Value)), 0).Background(pal.paper).Radius(settingsPanelRadius, 0, 0, settingsPanelRadius).
 		Shadow(-6, 0, 32, 0, black.Alpha(shadowAlpha)).Clip().Role(ui.RoleNone).
 		TabStop(false).FocusRing(false).HandleInput(a.handleApplicationOverlayKey).
 		IgnoreInput(!s.open).AccessHidden(!s.open).Draw(func(p *ui.Painter, box ui.Rect) {
@@ -297,7 +274,9 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 				a.renderFileNotice(c, noticeWidth, 32, pal)
 			})
 		}
-		a.renderToastAt(c, panelWidth, height, pal)
+		if s.open {
+			a.renderToastAt(c, panelWidth, height, pal)
+		}
 	})
 }
 
@@ -331,8 +310,13 @@ func (a *lab) settingsSidebar(c *ui.Context, pal palette, layout settingsPageLay
 			if a.doc.Path != "" {
 				fileName = filepath.Base(a.doc.Path)
 			}
-			ui.Scroll(c).Width(layout.leftWidth).Height(max(0, height-97)).Children(func() {
-				ui.Column(c).Width(layout.leftWidth).Children(func() {
+			scroll := &s.sidebar
+			scroll.height = max(0, height-97)
+			scroll.limit = float64(max(0, 22+settingsProgramHeadingSpace+float32(len(catalog)*32)-scroll.height))
+			scroll.clampEdges = true
+			scroll.update(c, a.now, a.frameDelta(), a.reduceMotion(c))
+			ui.Box(c).Width(layout.leftWidth).Height(scroll.height).Clip().HandleInput(scroll.input).Children(func() {
+				ui.Column(c).Absolute().Top(-float32(scroll.viewport.Value)).Left(0).Width(layout.leftWidth).Children(func() {
 					a.settingsCategories(c, pal, layout.leftWidth, catalog, fileName)
 				})
 			})
@@ -345,11 +329,10 @@ func (a *lab) settingsCategories(c *ui.Context, pal palette, width float32, cata
 		FixedLineHeight(22).SingleLine().Tooltip(fileName)
 	ui.Column(c).Width(width).Children(func() {
 		selected := -1
-		const programHeadingSpace float32 = 34
 		rowY := func(index int) float32 {
 			y := float32(index * 32)
 			if index >= scriptSettingsCategoryCount {
-				y += programHeadingSpace
+				y += settingsProgramHeadingSpace
 			}
 			return y
 		}
@@ -368,7 +351,7 @@ func (a *lab) settingsCategories(c *ui.Context, pal palette, width float32, cata
 		}
 		for i, category := range catalog {
 			if i == scriptSettingsCategoryCount {
-				ui.Box(c).Height(programHeadingSpace - 22)
+				ui.Box(c).Height(settingsProgramHeadingSpace - 22)
 				ui.Text(c, messages().SettingsProgram()).FontSize(11).TextColor(pal.speaker).FixedLineHeight(22)
 			}
 			name := tr(category.label)
@@ -507,6 +490,13 @@ func (a *lab) settingsRight(c *ui.Context, pal palette, layout settingsPageLayou
 	}
 	s.scroll.height = viewportHeight
 	s.scroll.limit = max(0, float64(content.height-viewportHeight))
+	if s.highlighted != "" {
+		if step(&s.highlight, 0, a.frameDelta(), motion.Control, true, a.reduceMotion(c)) {
+			c.AnimationFrame()
+		} else if a.frameDelta() > 0 {
+			s.highlighted = ""
+		}
+	}
 	if s.reveal != "" {
 		for _, item := range content.items {
 			if item.id == s.reveal {
@@ -518,7 +508,8 @@ func (a *lab) settingsRight(c *ui.Context, pal palette, layout settingsPageLayou
 				} else {
 					s.scroll.viewport.Retarget(target)
 				}
-				s.highlighted, s.highlightTime = item.id, a.now
+				s.highlighted = item.id
+				s.highlight.Snap(1)
 				break
 			}
 		}
@@ -538,79 +529,11 @@ func (a *lab) settingsRight(c *ui.Context, pal palette, layout settingsPageLayou
 			}
 			node := ui.Column(c).Key(key).Absolute().Left(0).Top(item.y-offset).Size(width, item.height)
 			if item.id != "" && item.id == s.highlighted {
-				ratio := float32(1 - a.now.Sub(s.highlightTime).Seconds()/1.2)
-				if ratio > 0 {
-					node.Radius(6).Background(pal.text.Alpha(.08 * ratio))
-					c.AnimationFrame()
-				} else {
-					s.highlighted = ""
-				}
+				node.Radius(6).Background(pal.text.Alpha(.08 * float32(s.highlight.Value)))
 			}
 			node.Children(item.draw)
 		}
 	})
-}
-
-func (s *settingsScroll) reset() {
-	s.viewport.Snap(0)
-	s.wheel.Reset()
-	s.edge.Snap(0)
-	s.holdEdge = time.Time{}
-}
-
-func (s *settingsScroll) input(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputScroll || s.limit == 0 || ev.DY == 0 {
-		return false
-	}
-	s.viewport.Snap(s.viewport.Value)
-	if ev.Precise || s.reduced {
-		s.wheel.Reset()
-		s.apply(float64(ev.DY), false)
-		s.holdEdge = ev.Time.Add(60 * time.Millisecond)
-	} else {
-		s.wheel.Add(float64(ev.DY))
-	}
-	return true
-}
-
-func (s *settingsScroll) apply(delta float64, wheel bool) {
-	band := motion.Band(float64(s.height))
-	if edge := s.edge.Value; edge*delta < 0 {
-		pulled := motion.Pull(edge, delta, band, wheel)
-		s.edge.Snap(pulled)
-		delta -= pulled - edge
-	}
-	want := s.viewport.Value + delta
-	value := min(max(0, want), s.limit)
-	s.viewport.Snap(value)
-	if !s.reduced && value != want {
-		s.edge.Snap(motion.Pull(s.edge.Value, want-value, band, wheel))
-	}
-}
-
-func (s *settingsScroll) update(c *ui.Context, now time.Time, dt time.Duration, reduced bool) {
-	s.reduced = reduced
-	if s.viewport.Value > s.limit {
-		s.viewport.Snap(s.limit)
-	}
-	if reduced {
-		s.edge.Snap(0)
-	}
-	moving := s.viewport.Step(dt)
-	if s.wheel.Active() {
-		s.apply(s.wheel.Step(dt), true)
-		moving = moving || s.wheel.Active()
-	}
-	if s.edge.Value != 0 && !s.wheel.Active() {
-		if now.Before(s.holdEdge) {
-			c.After(s.holdEdge.Sub(now))
-		} else {
-			moving = step(&s.edge, 0, dt, motion.EdgeReturn, false, reduced) || moving
-		}
-	}
-	if moving {
-		c.AnimationFrame()
-	}
 }
 
 func (a *lab) settingSections(c *ui.Context, pal palette, width float32, content *settingsContent, sections []settingsSection) {
@@ -742,28 +665,35 @@ func (a *lab) settingControl(c *ui.Context, pal palette, row settingRow, width f
 	}
 }
 
-func (a *lab) settingToggle(c *ui.Context, pal palette, row settingRow) {
+func (a *lab) settingPosition(c *ui.Context, id string, target float64) float32 {
 	s := &a.settingsPage
-	if s.toggles == nil {
-		s.toggles = make(map[string]*motion.Spring)
+	if s.controlPositions == nil {
+		s.controlPositions = make(map[string]*motion.Spring)
 	}
-	track, target := pal.text.Alpha(.18), float64(0)
-	if row.on {
-		track, target = pal.text, 16
+	position := s.controlPositions[id]
+	if position == nil {
+		position = new(motion.Spring)
+		position.Snap(target)
+		s.controlPositions[id] = position
 	}
-	thumb := s.toggles[row.id]
-	if thumb == nil {
-		thumb = new(motion.Spring)
-		thumb.Snap(target)
-		s.toggles[row.id] = thumb
-	}
-	if step(thumb, target, a.frameDelta(), 160*time.Millisecond, false, a.reduceMotion(c)) {
+	if step(position, target, a.frameDelta(), motion.Control, false, a.reduceMotion(c)) {
 		c.AnimationFrame()
 	}
+	return float32(position.Value)
+}
+
+func (a *lab) settingToggle(c *ui.Context, pal palette, row settingRow) {
+	s := &a.settingsPage
+	target := 0.
+	if row.on {
+		target = 16
+	}
+	thumb := a.settingPosition(c, row.id, target)
+	track := pal.text.Alpha(.18 + .82*thumb/16)
 	ui.ButtonBase(c).Key("switch").Label(row.name).Role(ui.RoleSwitch).Checked(row.on).
 		Size(36, 20).Radius(10).Background(track).Bind(s.control(row.id)).HandleInput(a.handleApplicationOverlayKey).
 		Draw(func(out *ui.Painter, box ui.Rect) {
-			out.Fill(ui.Rect{X: box.X + 2 + float32(thumb.Value), Y: box.Y + 2, W: 16, H: 16}, pal.paper, 8)
+			out.Fill(ui.Rect{X: box.X + 2 + thumb, Y: box.Y + 2, W: 16, H: 16}, pal.paper, 8)
 		}).OnClick(row.toggle)
 }
 
@@ -776,6 +706,7 @@ func (a *lab) settingSlider(c *ui.Context, pal palette, row settingRow, width fl
 	ui.Row(c).Size(width, 24).Shrink(0).AlignItems(ui.Center).Gap(settingSliderGap).Children(func() {
 		track := ui.Box(c).Key("slider").Size(trackWidth, 24).Shrink(0).Focusable().Role(ui.RoleSlider).Label(row.name).
 			Range(float64(r.minimum), float64(r.maximum), float64(r.value)).Bind(a.settingsPage.control(row.id))
+		position := a.settingPosition(c, row.id, float64(travel)*float64(r.value-r.minimum)/float64(r.maximum-r.minimum))
 		track.HandleInput(func(ev ui.InputEvent) bool {
 			switch ev.Kind {
 			case ui.InputPointerDown, ui.InputPointerMove, ui.InputPointerUp:
@@ -802,8 +733,8 @@ func (a *lab) settingSlider(c *ui.Context, pal palette, row settingRow, width fl
 			return false
 		}).Draw(func(out *ui.Painter, box ui.Rect) {
 			y := box.Y + (box.H-4)/2
-			fraction := float32(r.value-r.minimum) / float32(r.maximum-r.minimum)
-			center := radius + travel*fraction
+			fraction := position / travel
+			center := radius + position
 			out.Fill(ui.Rect{X: box.X, Y: y, W: trackWidth, H: 4}, pal.text.Alpha(.15), 2)
 			out.Fill(ui.Rect{X: box.X, Y: y, W: trackWidth * fraction, H: 4}, pal.text, 2)
 			knob := ui.Rect{X: box.X + center - radius, Y: box.Y + box.H/2 - radius, W: settingSliderThumbSize, H: settingSliderThumbSize}

@@ -26,10 +26,10 @@ func TestInterfaceLanguageSelectionAndChineseFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	previousCatalog := locales.Catalog
-	previousChoice, _ := chosenInterfaceLanguage.Load().(string)
+	previousChoice := locales.InterfaceChoice()
 	t.Cleanup(func() {
 		locales.Catalog = previousCatalog
-		chosenInterfaceLanguage.Store(previousChoice)
+		locales.SetInterfaceChoice(previousChoice)
 	})
 	locales.Catalog = catalog
 	a, tt := openTestLab(t, ": text", 900)
@@ -52,24 +52,13 @@ func TestInterfaceLanguageSelectionAndChineseFallback(t *testing.T) {
 	if !tt.HasText("设置") {
 		t.Fatal("unshipped language did not fall back to Chinese")
 	}
-	if got := interfaceLanguage("system", "en"); got != "en" {
+	if got := locales.InterfaceLanguage("system", "en"); got != "en" {
 		t.Fatalf("system preference resolved to %q", got)
 	}
 }
 
-func TestChineseInterfaceTextDoesNotIncrease(t *testing.T) {
-	// Existing literals include manuscript syntax and older interface wording.
-	// Matched in decoded literals, so an escape cannot sidestep the guard.
-	debt := map[string]int{
-		"core_client.go": 2, "core_process.go": 1,
-		"editor_bars.go": 9, "file_ops.go": 37, "lab.go": 8, "layout.go": 2,
-		"main.go": 4, "paper.go": 1, "paper_flow.go": 6, "paper_translation.go": 5,
-		"preview_badge.go": 1, "preview_error.go": 4, "preview_pane.go": 6,
-		"preview_session.go": 1, "preview_toolbar.go": 9, "search.go": 6,
-		"stage_assets.go": 2, "stage_config.go": 4, "stage_draw.go": 2,
-		"stage_logic.go": 15, "stage_panel.go": 15, "stage_view.go": 4,
-		"translation_table.go": 6,
-	}
+func TestChineseInterfaceTextUsesCatalog(t *testing.T) {
+	// Match decoded literals so escaped text is also checked.
 	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -93,8 +82,8 @@ func TestChineseInterfaceTextDoesNotIncrease(t *testing.T) {
 			}
 			return true
 		})
-		if count, limit := len(lines), debt[filepath.ToSlash(path)]; count > limit {
-			t.Errorf("%s 有 %d 处中文字符串（现有上限 %d），行号 %v。界面文字放进 locales/zh-Hans.json，用生成的函数取。", path, count, limit, lines)
+		if len(lines) > 0 {
+			t.Errorf("%s 第 %v 行有中文字符串。界面文字放进 locales/zh-Hans.json，用生成的函数取。", path, lines)
 		}
 		return nil
 	})

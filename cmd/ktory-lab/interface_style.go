@@ -74,7 +74,7 @@ func paintLanguageLabel(out *ui.Painter, box ui.Rect, label previewText, arrow b
 	}
 }
 
-func paintLanguageDropdown(out *ui.Painter, box ui.Rect, label previewText, hover float32, pal palette) {
-	out.Fill(box, pal.text.Alpha(.05+.04*hover), dropdownRadius)
-	paintLanguageLabel(out, box, label, true, pal.text)
+func paintLanguageDropdown(out *ui.Painter, box ui.Rect, label previewText, hover, alpha float32, pal palette) {
+	out.Fill(box, pal.text.Alpha((.05+.04*hover)*alpha), dropdownRadius)
+	paintLanguageLabel(out, box, label, true, pal.text.Alpha(alpha))
 }

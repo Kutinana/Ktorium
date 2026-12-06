@@ -97,11 +97,11 @@ func (p *paper) selectionRects(e *ktory.Editor) []ui.Rect {
 	return rectangles
 }
 
-func (p *paper) updateSelection(e *ktory.Editor, now time.Time, dt time.Duration) bool {
+func (p *paper) updateSelection(e *ktory.Editor, dt time.Duration) bool {
 	target := p.selectionRects(e)
 	if len(target) == 0 {
 		p.selection = nil
-		p.selectionStart = time.Time{}
+		p.selectionOpacity.Snap(0)
 		return false
 	}
 	moving := false
@@ -110,7 +110,7 @@ func (p *paper) updateSelection(e *ktory.Editor, now time.Time, dt time.Duration
 		for i, r := range target {
 			springRectangle(&p.selection[i], r, 0, true)
 		}
-		p.selectionStart = now
+		dt = 0
 	} else if len(p.selection) != len(target) {
 		next := make([]rectangleMotion, len(target))
 		for i, to := range target {
@@ -127,7 +127,7 @@ func (p *paper) updateSelection(e *ktory.Editor, now time.Time, dt time.Duration
 	for i, r := range target {
 		moving = springRectangle(&p.selection[i], r, dt, p.reduced || p.dragging) || moving
 	}
-	return moving || !p.reduced && !p.dragging && now.Sub(p.selectionStart) < motion.SelectionFade
+	return step(&p.selectionOpacity, 1, dt, motion.SelectionFade, true, p.reduced || p.dragging) || moving
 }
 
 type popupItem struct {
@@ -137,8 +137,7 @@ type popupItem struct {
 
 type popupState struct {
 	open, flow     bool
-	from, opacity  float64
-	since          time.Time
+	opacity        motion.Spring
 	items          []popupItem
 	box            ui.Rect
 	highlight      motion.Spring
@@ -151,7 +150,7 @@ const popupHeight float32 = 26
 const popupManageGap float32 = 5
 const manageSpeakersCandidate = -1
 
-func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bool {
+func (p *paper) updatePopup(e *ktory.Editor, dt time.Duration) bool {
 	state := &p.popup
 	geom, haveCaret := p.caret(e.Cursor)
 	if p.composed != nil {
@@ -172,19 +171,13 @@ func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bo
 		}
 	}
 	open := p.focused && haveCaret && len(entries) > 0
-	if open != state.open {
-		state.open, state.from, state.since = open, state.opacity, now
-	}
+	opening := open && !state.open
+	state.open = open
 	duration, target := motion.SuggestionOut, float64(0)
 	if open {
 		duration, target = motion.SuggestionIn, 1
 	}
-	progress := motion.EaseOut(now.Sub(state.since), duration)
-	if p.reduced {
-		progress = 1
-	}
-	state.opacity = state.from + (target-state.from)*progress
-	moving := state.opacity != target
+	moving := step(&state.opacity, target, dt, duration, true, p.reduced)
 	if !open {
 		state.manageSelected = false
 		return moving
@@ -217,7 +210,7 @@ func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bo
 	}
 	state.box = ui.Rect{X: x, Y: y, W: width, H: height}
 	return step(&state.highlight, float64(max(0, selected-first))*float64(popupHeight),
-		dt, motion.Caret, false, p.reduced || now == state.since) || moving
+		dt, motion.Caret, false, p.reduced || opening) || moving
 }
 
 func (p *paper) candidateAt(x, y float32) (int, bool) {
@@ -283,10 +276,7 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 		p.drawPreviewMarker(out, viewport)
 		p.drawSearch(out, viewport)
 		// Selection is behind the manuscript's letters and inline tags.
-		opacity := float32(motion.EaseOut(p.lastFrame.Sub(p.selectionStart), motion.SelectionFade))
-		if p.dragging || p.reduced {
-			opacity = 1
-		}
+		opacity := float32(p.selectionOpacity.Value)
 		for _, rect := range p.selection {
 			box := offsetRect(rect.rect(), viewport.X, coord)
 			out.Fill(box, p.palette.selection.Alpha(opacity), 0)
@@ -309,7 +299,7 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 				out.Fill(box, p.palette.speaker.Alpha(.10*opacity*float32(row.highlight.Value)), 3)
 			}
 			paintRow := func() {
-				if fade := float32(row.repeatStyle.value); fade > 0 && row.repeatIcon.W > 0 {
+				if fade := float32(row.repeatStyle.Value); fade > 0 && row.repeatIcon.W > 0 {
 					p.drawRepeatIcon(out, offsetRect(row.repeatIcon, x, y), opacity*fade)
 				}
 				if row.old != nil {
@@ -366,7 +356,7 @@ func (p *paper) drawText(out *ui.Painter, text paperText, x, y, alpha float32) {
 
 func (p *paper) drawChoiceLoop(out *ui.Painter, choice paperChoice, box ui.Rect, alpha float32) {
 	top := choice.top
-	alpha *= float32(top.loopStyle.value)
+	alpha *= float32(top.loopStyle.Value)
 	if alpha <= 0 {
 		return
 	}
@@ -421,7 +411,7 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 		}
 	}
 	body := func() {
-		hover := float32(p.transferHovers[r.id].value)
+		hover := float32(p.transferHovers[r.id].Value)
 		p.drawFlow(out, r.flow, x, y, alpha, hover)
 		if r.flowName.kind != 0 {
 			p.drawFlowName(out, r, x, y, alpha)
@@ -457,7 +447,7 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 
 func (p *paper) drawPopup(out *ui.Painter, viewport ui.Rect) {
 	state := p.popup
-	alpha := float32(state.opacity)
+	alpha := float32(state.opacity.Value)
 	if alpha <= 0 || len(state.items) == 0 {
 		return
 	}

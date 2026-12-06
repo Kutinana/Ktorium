@@ -164,12 +164,12 @@ func (s *stageView) layoutOptions(p *previewPane) {
 	if area == s.optionView && s.optionItem == s.choice && s.optionScale == s.scale && s.optionMarkUntranslated == mark {
 		return
 	}
-	s.optionItem, s.optionView, s.optionScale = s.choice, area, s.scale
-	s.optionMarkUntranslated = mark
-	s.options, s.optionLimit = nil, 0
 	if s.choice == nil {
 		return
 	}
+	s.optionItem, s.optionView, s.optionScale = s.choice, area, s.scale
+	s.optionMarkUntranslated = mark
+	s.options, s.optionLimit = nil, 0
 	y, gap, size := float32(0), s.pixel(h*optionGap), h*optionFontSize
 	textWidth := max(1, width-2*size)
 	height := s.pixel(h * .07)
@@ -198,7 +198,6 @@ func (s *stageView) layoutOptions(p *previewPane) {
 		s.options[i].box.Y += offset
 	}
 	s.optionLimit = max(0, total-area.H)
-	s.optionScroll = min(s.optionScroll, s.optionLimit)
 }
 
 func (s *stageView) musicLabel() string {
@@ -209,7 +208,7 @@ func (s *stageView) musicLabel() string {
 	return "♪ " + strings.TrimSuffix(id, filepath.Ext(id))
 }
 
-func (s *stageView) layout(p *previewPane) {
+func (s *stageView) layout(p *previewPane, dt time.Duration) bool {
 	s.layoutCaption(p)
 	s.layoutOptions(p)
 	frame := s.frame
@@ -224,11 +223,19 @@ func (s *stageView) layout(p *previewPane) {
 	start := frame.X + musicW
 	s.issuesBox = ui.Rect{X: start, Y: y, W: max(0, frame.W-musicW), H: stageStatusHeight}
 	bottom := y + stageStatusHeight
-	if s.expanded && s.detail != "" {
-		bottom += newPreviewText(s.detail, font, frame.W, 0, 0).box.H + 8
+	detailOpen := s.expanded && s.detail != ""
+	target := 0.
+	if detailOpen {
+		s.shownDetail = s.detail
+		target = float64(newPreviewText(s.detail, font, frame.W, 0, 0).box.H + 8)
 	}
-	s.scrollLimit = max(0, bottom-p.historyBottom)
-	s.scroll = min(s.scroll, s.scrollLimit)
+	fading := stepVisibility(&s.issuesFade, detailOpen, dt, p.reduced)
+	moving := step(&s.issuesHeight, target, dt, motion.Layout, false, p.reduced)
+	if !detailOpen && s.issuesFade.Value == 0 {
+		s.shownDetail = ""
+	}
+	s.scrollLimit = max(0, bottom+float32(s.issuesHeight.Value)-p.historyBottom)
+	return moving || fading
 }
 
 func stageCentered(out *ui.Painter, label string, box ui.Rect, font ui.Font, color ui.Color) {
@@ -278,10 +285,10 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 			if title == 0 {
 				return
 			}
-			end := "— 完 —"
+			end := messages().PreviewEnd()
 			switch strings.ToLower(strings.Split(p.locale, "-")[0]) {
 			case "ja":
-				end = "— 終 —"
+				end = messages().StageJapaneseEnd()
 			case "en":
 				end = "— The End —"
 			}
@@ -292,9 +299,12 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 	color := p.palette.speaker
 	stageCentered(out, s.musicLabel(), offsetRect(s.musicBox, x, y), font, color)
 	stageCentered(out, s.summary, offsetRect(s.issuesBox, x, y), font, color)
-	if s.expanded {
-		detail := newPreviewText(s.detail, font, frame.W, 0, 0)
-		paintPreviewText(out, detail, frame.X, frame.Y+frame.H+stageStatusHeight, color)
+	if s.issuesFade.Value > 0 && s.issuesHeight.Value > 0 {
+		y := frame.Y + frame.H + stageStatusHeight
+		out.Clip(ui.Rect{X: frame.X, Y: y, W: frame.W, H: float32(s.issuesHeight.Value)}, 0, func() {
+			detail := newPreviewText(s.shownDetail, font, frame.W, 0, 0)
+			paintPreviewText(out, detail, frame.X, y, color.Alpha(float32(s.issuesFade.Value)))
+		})
 	}
 }
 
@@ -404,31 +414,48 @@ func (s *stageView) drawDialogue(out *ui.Painter, frame ui.Rect) {
 
 func (s *stageView) animateOptions(p *previewPane, dt time.Duration) bool {
 	x, y := s.hoverX-s.frame.X, s.hoverY-s.frame.Y+s.scroll
-	moving := false
+	shown := s.choice != nil && len(s.choice.Options) > 0
+	if shown && s.optionsFade.Target == 0 && s.optionsFade.Value == 0 {
+		s.optionsOffset.Snap(6)
+	}
+	moving := stepVisibility(&s.optionsFade, shown, dt, p.reduced)
+	target, period := 6., motion.Control
+	if shown {
+		target, period = 0, motion.Layout
+	}
+	moving = step(&s.optionsOffset, target, dt, period, false, p.reduced) || moving
+	if !shown && s.optionsFade.Value == 0 {
+		s.options, s.optionItem, s.optionLimit = nil, nil, 0
+		s.optionsScroll.reset()
+		return moving
+	}
 	for i := range s.options {
 		b := &s.options[i]
 		target := 0.
-		if s.over && s.choice.Pending && s.choice.Options[i].CanSelect && !p.waiting && !p.errorBar.active &&
-			s.optionView.Contains(x, y) && b.box.Contains(x, y+s.optionScroll) {
+		if shown && s.over && s.choice.Pending && s.choice.Options[i].CanSelect && !p.waiting && !p.errorBar.active &&
+			s.optionView.Contains(x, y) && b.box.Contains(x, y+s.optionScroll-float32(s.optionsOffset.Value)) {
 			target = 1
 		}
-		moving = step(&b.hover, target, dt, motion.Press, true, p.reduced) || moving
+		moving = stepVisibility(&b.hover, target > 0, dt, p.reduced) || moving
 	}
 	return moving
 }
 
 func (s *stageView) drawOptions(out *ui.Painter, frame ui.Rect) {
+	if s.optionItem == nil || s.optionsFade.Value == 0 {
+		return
+	}
 	out.Clip(offsetRect(s.optionView, frame.X, frame.Y), 0, func() {
 		for i, b := range s.options {
-			o := s.choice.Options[i]
-			rect := offsetRect(b.box, frame.X, frame.Y-s.optionScroll)
-			opacity, hover := float32(1), float32(b.hover.Value)
+			o := s.optionItem.Options[i]
+			rect := offsetRect(b.box, frame.X, frame.Y-s.optionScroll+float32(s.optionsOffset.Value))
+			opacity, hover := float32(s.optionsFade.Value), float32(b.hover.Value)
 			ink, border := stageInk, ui.RGB(255, 255, 255).Alpha(.12+.10*hover)
-			if !s.choice.Pending {
+			if !s.optionItem.Pending {
 				if o.Chosen {
 					ink, border = stageGold, stageGold
 				} else {
-					opacity = .5
+					opacity *= .5
 				}
 			}
 			out.Fill(rect, stageShade.Alpha((.58+.14*hover)*opacity), rect.H/2)

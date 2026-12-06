@@ -300,15 +300,11 @@ func (m *popupMenu) applyScroll(delta float64, wheel bool) {
 
 func (m *popupMenu) update(c *ui.Context, reduced bool) time.Duration {
 	now := c.Now()
-	dt := min(50*time.Millisecond, max(0, now.Sub(m.lastFrame)))
+	dt := animationDelta(now, m.lastFrame)
 	m.lastFrame = now
 	m.reduced = reduced
-	alpha, period := 0.0, motion.Press
-	if m.open {
-		alpha, period = 1, motion.Control
-	}
-	moving := step(&m.fade, alpha, dt, period, true, m.reduced)
-	moving = step(&m.slide, 0, dt, motion.Control, false, m.reduced) || moving
+	moving := stepVisibility(&m.fade, m.open, dt, m.reduced)
+	moving = step(&m.slide, 0, dt, motion.Layout, false, m.reduced) || moving
 	if !m.open {
 		if moving {
 			c.AnimationFrame()
@@ -319,6 +315,13 @@ func (m *popupMenu) update(c *ui.Context, reduced bool) time.Duration {
 		m.viewport.Snap(m.limit)
 	}
 	m.scrollToSelection()
+	if m.reduced {
+		m.edge.Snap(0)
+		m.viewport.Step(motion.ViewportLimit)
+		if m.wheel.Active() {
+			m.applyScroll(m.wheel.Finish(), false)
+		}
+	}
 	moving = m.viewport.Step(dt) || moving
 	if m.wheel.Active() {
 		m.applyScroll(m.wheel.Step(dt), true)
@@ -383,6 +386,7 @@ func (a *lab) menuBackdrop(c *ui.Context) {
 		buttons := previewButtonLists[a.stageMode]
 		for i := range buttons {
 			anchors[chromeCount+3+i] = a.previewButtonRect(i, len(buttons))
+			anchors[chromeCount+3+i].Y = float32(a.chrome.previewButtons[i].y.Value)
 		}
 	}
 	anchors[chromeCount], anchors[chromeCount+1] = m.fileAnchor, m.anchor
@@ -487,7 +491,7 @@ func (m *popupMenu) updateHighlight(c *ui.Context, x, y float32, over bool, dt t
 		whenInvisible := m.glow.Value <= .005
 		moving = step(&m.highlight, float64(m.tops[index]), dt, motion.Caret, false, m.reduced || whenInvisible)
 	}
-	moving = step(&m.glow, alpha, dt, motion.Press, true, m.reduced) || moving
+	moving = stepVisibility(&m.glow, alpha > 0, dt, m.reduced) || moving
 	if moving {
 		c.AnimationFrame()
 	}

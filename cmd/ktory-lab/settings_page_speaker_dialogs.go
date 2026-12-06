@@ -14,8 +14,13 @@ type speakerDeclarationDraft struct {
 	checked bool
 }
 
+const speakerReplacementMenu = "script-speaker-replacement"
+
 type speakerSettingsDialog struct {
 	open                bool
+	motion              overlayMotion
+	scroll              panelScroll
+	entry               ktory.ScriptSpeaker
 	deleteKey           int
 	reassign            bool
 	replacement         string
@@ -60,48 +65,73 @@ func (a *lab) openDeclareSpeakerUses(name string) {
 
 func (a *lab) openDeleteSpeaker(key int) {
 	a.finishSpeakerSettingsInput()
-	if _, ok := a.editableSpeaker(key); !ok {
+	entry, ok := a.editableSpeaker(key)
+	if !ok {
 		return
 	}
-	a.speakerSettingsState().dialog = speakerSettingsDialog{open: true, deleteKey: key}
+	a.speakerSettingsState().dialog = speakerSettingsDialog{open: true, deleteKey: key, entry: entry}
 	a.ui.Invalidate()
 }
 
 func (a *lab) renderSpeakerSettingsDialog(c *ui.Context, pal palette) {
 	s := a.speakerSettingsState()
 	dialog := &s.dialog
-	if !dialog.open || !a.settingsPage.open || a.settingsPage.category != "speakers" {
+	if !a.settingsPage.open || a.settingsPage.category != "speakers" {
+		dialog.open = false
+	}
+	if !dialog.open && dialog.motion.fade.Value == 0 {
 		return
 	}
 	if dialog.deleteKey == 0 {
 		a.renderDeclareSpeakers(c, pal, s)
 		return
 	}
-	entry, valid := a.editableSpeaker(dialog.deleteKey)
-	if !valid {
-		dialog.open = false
-		return
+	if dialog.open {
+		if entry, valid := a.editableSpeaker(dialog.deleteKey); valid {
+			dialog.entry = entry
+		} else {
+			dialog.open = false
+		}
 	}
-	a.renderDeleteSpeaker(c, pal, s, entry)
+	a.renderDeleteSpeaker(c, pal, s, dialog.entry)
 }
 
-func scriptSettingsDialogLook(c *ui.Context, pal palette, open *bool, key, title string, width float32, body func(float32)) {
+func (a *lab) scriptSettingsDialogLook(c *ui.Context, pal palette, open *bool, motion *overlayMotion, key, title string, width float32, body func(float32)) {
 	windowWidth, _ := c.Size()
 	width = min(width, max(1, windowWidth-20))
-	c.Key(key)
-	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
+	alpha, offset := a.animateOverlay(c, motion, *open, -8)
+	draw := func(backdrop, panel ui.Element) {
 		veil := float32(.20)
 		if pal.dark {
 			veil = .30
 		}
-		backdrop.Background(ui.RGBA(0, 0, 0, veil))
+		backdrop.Background(ui.RGBA(0, 0, 0, veil*alpha))
 		panel.Key(key).Label(title).Width(width).Radius(12).Background(popupFill(pal)).
+			Translate(0, offset).Opacity(alpha).
 			Shadow(0, 2, 24, 0, ui.RGBA(0, 0, 0, .14)).Padding(16).Gap(8).
 			Children(func() {
 				ui.Text(c, title).FontSize(15).TextColor(pal.text).MinWidth(0)
 				body(max(1, width-32))
 			})
-	})
+	}
+	c.Key(key)
+	if *open {
+		visible := true
+		ui.DialogBase(c, &visible, draw)
+		if !visible {
+			if a.menu.open && a.menu.id == speakerReplacementMenu && key == "script-speaker-delete-dialog" {
+				a.menu.open = false
+			} else {
+				*open = false
+			}
+			c.AnimationFrame()
+		}
+	} else if alpha > 0 {
+		ui.Overlay(c, func() {
+			backdrop := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().IgnoreInput(true).AccessHidden(true)
+			backdrop.Children(func() { draw(backdrop, ui.Box(c)) })
+		})
+	}
 }
 
 func speakerDialogActions(c *ui.Context, pal palette, dialog *speakerSettingsDialog, label string, disabled bool, run func()) {
@@ -117,11 +147,15 @@ func speakerDialogActions(c *ui.Context, pal palette, dialog *speakerSettingsDia
 func (a *lab) renderDeclareSpeakers(c *ui.Context, pal palette, s *speakerSettingsState) {
 	dialog := &s.dialog
 	title := tr("scriptSpeakerFillTitle")
-	scriptSettingsDialogLook(c, pal, &dialog.open, "script-speaker-declare-dialog", title, 520, func(width float32) {
+	a.scriptSettingsDialogLook(c, pal, &dialog.open, &dialog.motion, "script-speaker-declare-dialog", title, 520, func(width float32) {
 		_, windowHeight := c.Size()
 		height := min(max(36, windowHeight-152), float32(len(dialog.declarations)*38))
-		ui.Scroll(c).Size(width, height).Children(func() {
-			ui.Column(c).Width(width).Children(func() {
+		scroll := &dialog.scroll
+		scroll.height, scroll.limit = height, float64(max(0, float32(len(dialog.declarations)*38)-height))
+		scroll.clampEdges = true
+		scroll.update(c, a.now, a.frameDelta(), a.reduceMotion(c))
+		ui.Box(c).Size(width, height).Clip().HandleInput(scroll.input).Children(func() {
+			ui.Column(c).Absolute().Top(-float32(scroll.viewport.Value)).Left(0).Width(width).Children(func() {
 				for i := range dialog.declarations {
 					row := &dialog.declarations[i]
 					ui.Row(c).Key(row.use.Name).Size(width, 38).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -196,7 +230,7 @@ func (a *lab) renderDeleteSpeaker(c *ui.Context, pal palette, s *speakerSettings
 	original, _ := a.scriptSettingsLanguages()
 	name := speakerDisplayName(entry, original)
 	title := speakerMessage("scriptSpeakerDeleteTitle", map[string]any{"name": name})
-	scriptSettingsDialogLook(c, pal, &dialog.open, "script-speaker-delete-dialog", title, 520, func(width float32) {
+	a.scriptSettingsDialogLook(c, pal, &dialog.open, &dialog.motion, "script-speaker-delete-dialog", title, 520, func(width float32) {
 		detail := tr("scriptSpeakerDeleteDeclarationOnly")
 		if entry.Count > 0 {
 			detail = speakerMessage("scriptSpeakerDeleteCount", map[string]any{"count": entry.Count})
@@ -223,14 +257,16 @@ func (a *lab) renderDeleteSpeaker(c *ui.Context, pal palette, s *speakerSettings
 								break
 							}
 						}
-						speakerDropdown(c, pal, "script-speaker-replacement", label, 145).Disabled(len(other) == 0).
-							PopoverMenuButton(func(m *ui.Menu) {
-								for _, candidate := range other {
-									if m.Item(speakerDisplayName(candidate, original)).Chosen() {
-										dialog.replacement, dialog.reassign = candidate.Reference, true
-									}
-								}
-							}, speakerMenuLook(pal))
+						button := speakerDropdown(c, pal, speakerReplacementMenu, label, 145).Disabled(len(other) == 0).HasPopup(ui.PopupMenu)
+						button.OnClick(func() {
+							var items []menuItem
+							for _, candidate := range other {
+								items = append(items, menuItem{label: speakerDisplayName(candidate, original), action: func() {
+									dialog.replacement, dialog.reassign = candidate.Reference, true
+								}})
+							}
+							a.openDropdown(speakerReplacementMenu, button.Bounds(), items)
+						})
 					})
 				})
 			})

@@ -32,7 +32,7 @@ func (p *paper) updateBlockDeletion(e *ktory.Editor, dt time.Duration) bool {
 		frame.frames = p.blockDeletionFrames(hint.Ranges, e)
 		frame.key, frame.collapsing = hint.Key, false
 		frame.confirmed = e.ConfirmedBlockDeletions()
-		return p.stepPairOpacity(&frame.opacity, len(frame.frames) > 0, dt, pairDeleteIn)
+		return p.stepPairOpacity(&frame.opacity, len(frame.frames) > 0, dt)
 	}
 	if confirmed := e.ConfirmedBlockDeletions(); frame.confirmed != confirmed {
 		frame.confirmed = confirmed
@@ -53,7 +53,7 @@ func (p *paper) updateBlockDeletion(e *ktory.Editor, dt time.Duration) bool {
 		}
 		return false
 	}
-	moving := p.stepPairOpacity(&frame.opacity, false, dt, pairDeleteIn)
+	moving := p.stepPairOpacity(&frame.opacity, false, dt)
 	if frame.opacity.Value == 0 {
 		frame.frames = nil
 	}

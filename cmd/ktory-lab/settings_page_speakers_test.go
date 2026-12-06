@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
+
 	"strings"
 	"testing"
 	"time"
@@ -201,6 +203,11 @@ func TestSpeakerSettingsDeleteDialogOptions(t *testing.T) {
 			want := "@speaker friend: zh=Buddy\n\nguide: hello\nPilot: welcome"
 			if reassign {
 				clickSpeakerSetting(t, tt, tr("scriptSpeakerSelectReplacement"))
+				tt.Key(0, ui.KeyEscape)
+				if a.menu.open || !a.settingsPage.speakers.dialog.open {
+					t.Fatalf("Escape should close only the replacement menu (menu=%t dialog=%t)", a.menu.open, a.settingsPage.speakers.dialog.open)
+				}
+				clickSpeakerSetting(t, tt, tr("scriptSpeakerSelectReplacement"))
 				clickSpeakerSetting(t, tt, "Buddy")
 				want = "@speaker friend: zh=Buddy\n\nfriend: hello\nfriend: welcome"
 			}
@@ -209,5 +216,28 @@ func TestSpeakerSettingsDeleteDialogOptions(t *testing.T) {
 				t.Fatalf("deletion wrote %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestSpeakerPortraitWheelStaysInPicker(t *testing.T) {
+	a, tt := openTestLab(t, "@speaker guide: zh=Pilot\n\nguide: hello", 1350)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openSettingsPage("speakers", "")
+	tt.Frame()
+	clickSpeakerSetting(t, tt, tr("scriptSpeakerUnsetPortrait"))
+	s := &a.settingsPage.speakers
+	s.portraitFolder = true
+	for i := range 36 {
+		s.portraitChoices = append(s.portraitChoices, speakerPortraitChoice{id: "portrait-" + strconv.Itoa(i)})
+	}
+	tt.Frame()
+	tile, ok := tt.Find("portrait-0")
+	if !ok || s.portraitScroll.limit <= 0 {
+		t.Fatal("test needs a visible tile in an overflowing picker")
+	}
+	settingsOffset := a.settingsPage.scroll.viewport.Value
+	tt.Wheel(tile.X+tile.W/2, tile.Y+tile.H/2, 0, 100000)
+	if s.portraitScroll.viewport.Value != s.portraitScroll.limit || a.settingsPage.scroll.viewport.Value != settingsOffset {
+		t.Fatal("wheel did not reach the bottom of the picker independently")
 	}
 }

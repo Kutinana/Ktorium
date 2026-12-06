@@ -28,6 +28,7 @@ type scriptTranslationSummary struct {
 
 type scriptLanguageDialog struct {
 	open, invalid, focus        bool
+	motion                      overlayMotion
 	title, value, page, preedit string
 	choose                      func(string)
 	editor                      *ktory.Editor
@@ -415,10 +416,10 @@ func (a *lab) openScriptLanguageDialog(title, initial string, choose func(string
 
 func (a *lab) renderScriptLanguageDialog(c *ui.Context, _, _ float32, pal palette) {
 	dialog := &a.settingsPage.languages.dialog
-	if !dialog.open {
-		return
-	}
 	if !a.settingsPage.open || dialog.editor != a.doc.Editor || dialog.page != a.settingsPage.category {
+		dialog.open, dialog.focus = false, false
+	}
+	if !dialog.open && dialog.motion.fade.Value == 0 {
 		*dialog = scriptLanguageDialog{}
 		return
 	}
@@ -433,11 +434,11 @@ func (a *lab) renderScriptLanguageDialog(c *ui.Context, _, _ float32, pal palett
 			return
 		}
 		action := dialog.choose
-		*dialog = scriptLanguageDialog{}
+		dialog.open = false
 		action(value)
 		a.ui.Invalidate()
 	}
-	scriptSettingsDialogLook(c, pal, &dialog.open, "script-language-code-dialog", dialog.title, 360, func(room float32) {
+	a.scriptSettingsDialogLook(c, pal, &dialog.open, &dialog.motion, "script-language-code-dialog", dialog.title, 360, func(room float32) {
 		label := tr("scriptLanguageCode")
 		input := ui.TextInputBase(c, &dialog.value).Label(label).Size(room, 30).Radius(6).PaddingX(8).FontSize(13).
 			Background(popupFill(pal)).Border(1, pal.text.Alpha(.40)).FocusRing(false).
@@ -457,7 +458,7 @@ func (a *lab) renderScriptLanguageDialog(c *ui.Context, _, _ float32, pal palett
 			ui.Text(c, tr("scriptLanguageInvalidCode")).FontSize(12).TextColor(errorInk(pal.dark))
 		}
 		ui.Row(c).Height(30).Gap(6).Justify(ui.End).Children(func() {
-			barButton(c, tr("settingsCancel"), pal, false, func() { *dialog = scriptLanguageDialog{} })
+			barButton(c, tr("settingsCancel"), pal, false, func() { dialog.open = false })
 			barButton(c, tr("scriptLanguageChoose"), pal, true, choose)
 		})
 	})

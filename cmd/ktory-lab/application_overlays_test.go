@@ -2,11 +2,11 @@ package main
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
+	"ktory-lab/motion"
 )
 
 func TestCommandPaletteMatchesAndRanks(t *testing.T) {
@@ -120,32 +120,6 @@ func TestCommandPaletteKeyboardFocusAndActions(t *testing.T) {
 	}
 }
 
-func TestShortcutReferenceLiveBindingsAndFocus(t *testing.T) {
-	a, tt := openTestLab(t, ": 正文", 900)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	a.setShortcut("file.save", 0, shortcutChord{ui.Alt, ui.KeyS})
-	tt.Key(ui.Ctrl, ui.KeySlash)
-	if !a.shortcutReference.open || !tt.Focused(tr("shortcutSearch")) {
-		t.Fatal("shortcut reference failed to open and focus search")
-	}
-	tt.Type("ALT+S")
-	entries := a.shortcutReferenceEntries(a.shortcutReference.query)
-	if !slices.ContainsFunc(entries, func(entry shortcutReferenceEntry) bool {
-		return entry.name == tr("commandFileSave") && len(entry.bindings) == 1 && strings.HasSuffix(strings.Join(entry.bindings[0], "+"), "+S")
-	}) {
-		t.Fatalf("shortcut reference did not show the current save binding: %+v", entries)
-	}
-	tt.Key(0, ui.KeyEscape)
-	if a.shortcutReference.open || !tt.Focused("剧本") {
-		t.Fatal("shortcut reference did not restore manuscript focus")
-	}
-	tt.Key(ui.Ctrl, ui.KeySlash)
-	tt.ClickAt(16, 300)
-	if a.shortcutReference.open {
-		t.Fatal("clicking outside did not close the shortcut reference")
-	}
-}
-
 func TestCommandPaletteRecordsOtherEntrancesAndRespectsComposition(t *testing.T) {
 	a, tt := openTestLab(t, ": text", 900)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -164,12 +138,6 @@ func TestCommandPaletteRecordsOtherEntrancesAndRespectsComposition(t *testing.T)
 	tt.Key(0, ui.KeyEscape)
 	if p.open {
 		t.Fatal("Escape should close after composition ends")
-	}
-	tt.Key(ui.Ctrl, ui.KeySlash)
-	tt.Key(ui.Ctrl, ui.KeyP)
-	tt.Key(0, ui.KeyEscape)
-	if !a.shortcutReference.open || !tt.Focused(tr("shortcutSearch")) {
-		t.Fatal("palette should return to the shortcut reference's search when opened over it")
 	}
 }
 
@@ -213,9 +181,6 @@ func TestSettingsAndShortcutSearchesFilterDuringComposition(t *testing.T) {
 				a.openSettingsPage("general", "")
 				tt.Frame()
 			}, func(a *lab) string { return a.settingsPage.query }},
-		{"shortcut reference", "bao' cun", tr("commandFileSave"), tr("commandFileNew"),
-			func(t *testing.T, a *lab, tt *ui.Tester) { tt.Key(ui.Ctrl, ui.KeySlash) },
-			func(a *lab) string { return a.shortcutReference.query }},
 		{"shortcut settings", "bao' cun", tr("commandFileSave"), tr("commandFileNew"),
 			func(t *testing.T, a *lab, tt *ui.Tester) {
 				a.openSettingsPage("shortcuts", "")
@@ -251,5 +216,56 @@ func TestSettingsAndShortcutSearchesFilterDuringComposition(t *testing.T) {
 				t.Fatalf("unexpected committed query %q after composition", test.query(a))
 			}
 		})
+	}
+}
+
+func TestCommandPaletteWheelPreservesSelectionAndClamps(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 1120)
+	tt.Key(ui.Ctrl, ui.KeyP)
+	tt.Advance(2 * motion.Layout)
+	p := &a.commandPalette
+	const x, y = 560, 140
+	tt.Move(x, y)
+	selected := p.selected
+	for range 3 {
+		tt.Wheel(x, y, 0, 40)
+	}
+	tt.Advance(motion.Control)
+	if offset := p.scroll.viewport.Value; offset <= 0 || p.selected != selected {
+		t.Fatalf("wheel offset = %g, selected = %d, want unchanged %d", offset, p.selected, selected)
+	}
+	tt.Wheel(x, y, 0, 100000)
+	tt.Advance(2 * motion.ViewportLimit)
+	if offset := p.scroll.viewport.Value; p.scroll.limit <= 0 || offset != p.scroll.limit || p.selected != selected {
+		t.Fatalf("bottom offset = %g, limit = %g, selected = %d", offset, p.scroll.limit, p.selected)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Advance(2 * motion.ViewportLimit)
+	top := float64(p.results[p.selected].top)
+	if p.selected == selected || p.scroll.viewport.Value > top ||
+		p.scroll.viewport.Value+float64(p.scroll.height) < top+float64(paletteRowHeight) {
+		t.Fatalf("keyboard did not reveal the selected result at %g, offset = %g", top, p.scroll.viewport.Value)
+	}
+}
+
+func TestRemovedShortcutLeavesFocusAndHelpMenu(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.KeySlash)
+	if a.applicationOverlayOpen() || a.menu.open || a.files.confirm != nil || !tt.Focused("剧本") {
+		t.Fatal("removed shortcut opened an overlay or changed focus")
+	}
+	help := settingsButtonBounds(t, tt, tr("chromeHelp"))
+	tt.ClickAt(help.X+help.W/2, help.Y+help.H/2)
+	if !a.menu.open || a.menu.chrome != chromeHelp {
+		t.Fatal("help menu did not open")
+	}
+	want := []string{"app.commandPalette", "", "app.about"}
+	var got []string
+	for _, entry := range a.menu.entries {
+		got = append(got, entry.id)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("help menu commands = %v, want %v", got, want)
 	}
 }

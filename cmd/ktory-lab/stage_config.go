@@ -3,8 +3,8 @@ package main
 import "strings"
 
 var stageFolders = [...]struct{ kind, label, defaults string }{
-	{"background", "背景", "backgrounds"}, {"portrait", "立绘", "portraits"},
-	{"music", "配乐", "audio, bgm"}, {"sound", "音效", "audio, se"},
+	{"background", "stageFolderBackground", "backgrounds"}, {"portrait", "stageFolderPortrait", "portraits"},
+	{"music", "stageFolderMusic", "audio, bgm"}, {"sound", "stageFolderSound", "audio, se"},
 }
 
 var stageAspects = [...]float32{16.0 / 9, 16.0 / 10, 4.0 / 3}

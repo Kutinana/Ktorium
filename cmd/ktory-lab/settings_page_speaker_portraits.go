@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
@@ -76,9 +75,9 @@ func (a *lab) speakerAsset(c *ui.Context, file stageFile, kind string, width, he
 		return nil
 	}
 	s := &a.settingsPage.speakers
+	s.assets.onReady = c.Services().Invalidate
 	img, ready := s.assets.get(stageAssetKey{file: file, kind: kind, width: width, height: height})
 	if !ready {
-		c.After(16 * time.Millisecond)
 		return nil
 	}
 	return img.image
@@ -138,13 +137,20 @@ func (a *lab) speakerPortraitControls(c *ui.Context, pal palette, s *speakerSett
 				a.finishSpeakerSettingsInput()
 				s.portraitOpen = !s.portraitOpen
 				if s.portraitOpen {
-					s.portraitScroll.Y = 0
+					s.portraitScroll.reset()
 					s.portraitChoices, s.portraitFolder = speakerPortraitFiles(a.speakerPortraitBase(), a.stageConfig)
 				}
 			})
-		ui.PopoverBase(c, button, &s.portraitOpen, func(panel ui.Element) {
+		alpha, offset := a.animateOverlay(c, &s.portraitMotion, s.portraitOpen, -4)
+		visible := s.portraitOpen || alpha > 0
+		ui.PopoverBase(c, button, &visible, func(panel ui.Element) {
+			panel.Translate(0, offset).Opacity(alpha).IgnoreInput(!s.portraitOpen).AccessHidden(!s.portraitOpen)
 			a.speakerPortraitPicker(c, pal, s, panel, entry)
 		})
+		if s.portraitOpen && !visible {
+			s.portraitOpen = false
+			c.AnimationFrame()
+		}
 	})
 }
 
@@ -173,8 +179,13 @@ func (a *lab) speakerPortraitPicker(c *ui.Context, pal palette, s *speakerSettin
 			}
 			scrollHeight := min(height, 320, max(96, windowHeight-30))
 			panel.Height(scrollHeight)
-			ui.Scroll(c).Size(panelWidth, scrollHeight).TrackScroll(&s.portraitScroll).Children(func() {
-				ui.Column(c).Width(panelWidth).Height(height).Padding(8).Gap(8).Children(func() {
+			scroll := &s.portraitScroll
+			scroll.height, scroll.limit = scrollHeight, float64(height-scrollHeight)
+			scroll.clampEdges = true
+			scroll.update(c, a.now, a.frameDelta(), a.reduceMotion(c))
+			position := float32(scroll.viewport.Value)
+			ui.Box(c).Size(panelWidth, scrollHeight).Clip().HandleInput(scroll.input).Children(func() {
+				ui.Column(c).Absolute().Top(-position).Left(0).Width(panelWidth).Height(height).Padding(8).Gap(8).Children(func() {
 					for start := 0; start < choices; start += columns {
 						ui.Row(c).Height(96).Gap(8).Children(func() {
 							for index := start; index < min(start+columns, choices); index++ {
@@ -183,7 +194,7 @@ func (a *lab) speakerPortraitPicker(c *ui.Context, pal palette, s *speakerSettin
 									portrait = s.portraitChoices[index-1]
 								}
 								top := float32(start / columns * 104)
-								visible := top >= s.portraitScroll.Y-104 && top <= s.portraitScroll.Y+scrollHeight
+								visible := top >= position-104 && top <= position+scrollHeight
 								a.speakerPortraitTile(c, pal, s, entry, portrait, visible)
 							}
 						})

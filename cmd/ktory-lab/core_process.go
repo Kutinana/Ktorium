@@ -104,7 +104,7 @@ func (p *coreChild) receive(ctx context.Context, command *exec.Cmd, stdout io.Re
 		}
 		var reply coreReply
 		if err := json.Unmarshal(wire, &reply); err != nil {
-			p.emit(ctx, coreResponse{err: fmt.Errorf("试读核心回复无法读取：%w", err)})
+			p.emit(ctx, coreResponse{err: fmt.Errorf("%s%w", messages().PreviewCoreReplyErrorPrefix(), err)})
 			return
 		}
 		if !p.emit(ctx, coreResponse{reply: reply}) {

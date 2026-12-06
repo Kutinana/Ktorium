@@ -4,6 +4,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"ktory-lab/locales"
 )
 
 type FlowKind uint8
@@ -22,21 +24,21 @@ const (
 func (kind FlowKind) Label() string {
 	switch kind {
 	case FlowSection:
-		return "新建节"
+		return locales.Interface().CommandEditInsertSection()
 	case FlowJump:
-		return "跳到某一节"
+		return locales.Interface().CommandEditInsertJump()
 	case FlowCall:
-		return "调用某一节"
+		return locales.Interface().CommandEditInsertCall()
 	case FlowChoice:
-		return "新建选项组"
+		return locales.Interface().CommandEditInsertChoice()
 	case FlowChoiceOption:
-		return "再加一个选项"
+		return locales.Interface().FlowAddChoiceOption()
 	case FlowLoopChoice:
-		return "新建循环选项组"
+		return locales.Interface().CommandEditInsertLoopChoice()
 	case FlowRepeatOption:
-		return "再加可重复选项"
+		return locales.Interface().FlowAddRepeatOption()
 	case FlowBreak:
-		return "退出循环"
+		return locales.Interface().PaperExitLoop()
 	}
 	return ""
 }
@@ -62,13 +64,13 @@ func (kind FlowKind) Prefix() string {
 func (kind FlowKind) Placeholder() string {
 	switch kind {
 	case FlowSection:
-		return "节名（英文或数字）"
+		return locales.Interface().FlowSectionPlaceholder()
 	case FlowJump:
-		return "跳到哪一节"
+		return locales.Interface().FlowJumpPlaceholder()
 	case FlowCall:
-		return "调用哪一节"
+		return locales.Interface().FlowCallPlaceholder()
 	case FlowChoice, FlowChoiceOption, FlowLoopChoice, FlowRepeatOption:
-		return "选项文字"
+		return locales.Interface().FlowOptionPlaceholder()
 	}
 	return ""
 }
@@ -94,14 +96,6 @@ type flowInput struct {
 	choiceFlags
 }
 
-const (
-	flowInvalidName = "节名只能用英文字母、数字、下划线和 -"
-	flowSameName    = "已经有叫这个名字的节"
-	flowRootName    = "root 不能用作节名"
-	flowSpecialName = "return、end、break 不能用作节名"
-	flowInMiddle    = "不能插在中间，请到末尾新建节"
-)
-
 func validFlowName(name string) bool {
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
@@ -118,22 +112,22 @@ func (e *Editor) FlowError() string {
 	}
 	name := e.flow.text
 	if !validFlowName(name) {
-		// Localized names select the corresponding jump target.
+		// These aliases are part of jump input and remain accepted in any interface language.
 		if e.flow.kind != FlowJump || !e.flow.listOpen ||
 			(name != "返回" && name != "结束" && !(e.flowCanBreak() && strings.Contains("退出循环", name))) {
-			return flowInvalidName
+			return locales.Interface().FlowInvalidName()
 		}
 	}
 	if e.flow.kind == FlowSection {
 		switch strings.ToLower(name) {
 		case "root":
-			return flowRootName
+			return locales.Interface().FlowRootName()
 		case "return", "end", "break":
-			return flowSpecialName
+			return locales.Interface().FlowSpecialName()
 		}
 		for _, line := range e.Script.Lines {
 			if line.Kind == Section && strings.EqualFold(line.Section, name) {
-				return flowSameName
+				return locales.Interface().FlowSameName()
 			}
 		}
 	}
@@ -163,13 +157,13 @@ func (e *Editor) FlowCandidates() ([]FlowCandidate, int) {
 	}
 	if f.kind == FlowJump {
 		if strings.Contains("return", filter) || strings.Contains("返回", filter) {
-			rows = append(rows, FlowCandidate{Label: "↩ 返回", value: "return"})
+			rows = append(rows, FlowCandidate{Label: locales.Interface().FlowReturnCandidate(), value: "return"})
 		}
 		if strings.Contains("end", filter) || strings.Contains("结束", filter) {
-			rows = append(rows, FlowCandidate{Label: "■ 结束", value: "end"})
+			rows = append(rows, FlowCandidate{Label: locales.Interface().FlowEndCandidate(), value: "end"})
 		}
 		if e.flowCanBreak() && (strings.Contains("break", filter) || strings.Contains("退出循环", filter)) {
-			rows = append(rows, FlowCandidate{Label: "⤴ 退出循环", value: "break"})
+			rows = append(rows, FlowCandidate{Label: locales.Interface().FlowBreakCandidate(), value: "break"})
 		}
 	}
 	if len(rows) == 0 {
@@ -236,7 +230,7 @@ func (e *Editor) startFlow(kind FlowKind) {
 	if kind == FlowSection {
 		at, allowed := e.flowSectionDestination(origin)
 		if !allowed {
-			e.flowNotice = flowInMiddle
+			e.flowNotice = locales.Interface().FlowInMiddle()
 			e.place(Position{Block: origin.id, Field: SpeakerField}, false)
 			return
 		}

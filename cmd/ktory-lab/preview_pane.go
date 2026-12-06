@@ -15,7 +15,6 @@ const (
 	previewSide      float32 = 28
 	previewMaxWidth  float32 = 520
 	previewSpacing   float32 = 18
-	previewFade              = 140 * time.Millisecond
 )
 
 type previewAction struct {
@@ -136,7 +135,7 @@ func (p *previewPane) apply(reply coreReply) {
 	p.waiting = false
 	p.transition = true
 	if !reply.OK {
-		issue := coreError{Message: "试读失败"}
+		issue := coreError{Message: messages().PreviewFailed()}
 		if reply.Error != nil && reply.Error.Message != "" {
 			issue = *reply.Error
 		}
@@ -414,12 +413,12 @@ func (p *previewPane) layoutHistory() {
 		row.y = y
 		y += row.height
 		if i == p.current && (p.showHint() || p.pending != nil && !p.errorBar.active) {
-			hint := "点击继续"
+			hint := messages().PreviewClickContinue()
 			switch {
 			case p.pending != nil:
-				hint = "点选项或按数字键选择"
+				hint = messages().PreviewChooseOption()
 			case p.focused:
-				hint = "点击或按空格继续 · Esc 回到稿纸"
+				hint = messages().PreviewContinueHint()
 			}
 			p.hint = newPreviewText(hint, labelFont, p.columnWidth, p.left, y+5*zoom)
 			y += 5*zoom + p.hint.box.H
@@ -427,9 +426,9 @@ func (p *previewPane) layoutHistory() {
 		y += previewSpacing * zoom
 	}
 	if p.ended || p.limitHit {
-		label := "— 完 —"
+		label := messages().PreviewEnd()
 		if p.limitHit {
-			label = "已达到试读步数上限"
+			label = messages().PreviewStepLimit()
 		}
 		p.footer = newPreviewText(label, labelFont, p.columnWidth, 0, y+8*zoom)
 		p.footer.box.X = p.left + (p.columnWidth-p.footer.box.W)/2
@@ -448,7 +447,7 @@ func (p *previewPane) offsetFor(row *previewRow) float64 {
 
 func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height float32, interactive bool) {
 	now := c.Now()
-	dt := min(50*time.Millisecond, max(0, now.Sub(p.lastFrame)))
+	dt := animationDelta(now, p.lastFrame)
 	if p.lastFrame.IsZero() {
 		p.historyDim.Snap(1)
 		dt = 0
@@ -487,10 +486,12 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 		dt = min(dt, time.Second/60)
 		p.transition = false
 	}
-	moving := p.errorBar.animate(c, height, dt, p.reduced)
+	toolbarHeight := p.toolbar.height.Value
+	moving := p.animateToolbarLayout(dt)
+	moving = p.errorBar.animate(c, height, dt, p.reduced) || moving
 	mark := p.settings.showUntranslated()
 	if bottom := p.errorBar.rect(width, height).Y; bottom != p.historyBottom || reflow ||
-		p.lastZoom != zoom || p.hintFocused != p.focused || p.markUntranslated != mark {
+		p.lastZoom != zoom || p.hintFocused != p.focused || p.markUntranslated != mark || toolbarHeight != p.toolbar.height.Value {
 		p.historyBottom = bottom
 		p.lastZoom, p.hintFocused = zoom, p.focused
 		p.markUntranslated = mark
@@ -505,7 +506,7 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 	x, y, over := surface.PointerPosition()
 	over = over && interactive
 	if p.stage != nil {
-		moving = p.stage.update(c, p, x, y, over) || endingMoving || moving
+		moving = p.stage.update(c, p, x, y, over, dt) || endingMoving || moving
 		moving = p.stage.animateOptions(p, dt) || moving
 		if over && (p.stage.action(p, x, y) != (previewAction{}) || p.toolbarAction(x, y) != (previewAction{})) {
 			surface.Cursor(ui.CursorPointer)
@@ -555,19 +556,19 @@ func (p *previewPane) animateRows(dt time.Duration) bool {
 	if p.errorBar.active {
 		dim = .4
 	}
-	moving := step(&p.historyDim, dim, dt, previewFade, true, p.reduced)
+	moving := step(&p.historyDim, dim, dt, motion.Control, true, p.reduced)
 	for i, row := range p.rows {
 		dim = 1
 		if i < p.current {
 			dim = .55
 		}
-		moving = step(&row.dim, dim, dt, previewFade, true, p.reduced) || moving
-		moving = step(&row.opacity, 1, dt, motion.Control, true, p.reduced) || moving
-		moving = step(&row.rise, 0, dt, motion.Control, false, p.reduced) || moving
+		moving = step(&row.dim, dim, dt, motion.Control, true, p.reduced) || moving
+		moving = stepVisibility(&row.opacity, true, dt, p.reduced) || moving
+		moving = step(&row.rise, 0, dt, motion.Layout, false, p.reduced) || moving
 	}
 	keep := p.leaving[:0]
 	for _, row := range p.leaving {
-		if step(&row.opacity, 0, dt, previewFade, true, p.reduced) {
+		if step(&row.opacity, 0, dt, motion.Control, true, p.reduced) {
 			keep = append(keep, row)
 			moving = true
 		}
@@ -606,12 +607,14 @@ func (p *previewPane) animateScroll(c *ui.Context, now time.Time, dt time.Durati
 			p.scroll.Retarget(target)
 		}
 	}
-	if p.wheel.Active() {
-		wheelDT := dt
-		if p.reduced {
-			wheelDT = motion.ViewportLimit
+	if p.reduced {
+		p.edge.Snap(0)
+		if p.wheel.Active() {
+			p.scrollBy(p.wheel.Finish(), false)
 		}
-		p.scrollBy(p.wheel.Step(wheelDT), true)
+	}
+	if p.wheel.Active() {
+		p.scrollBy(p.wheel.Step(dt), true)
 	}
 	if p.reduced && p.scroll.Active() {
 		p.scroll.Step(motion.ViewportLimit)
@@ -622,8 +625,6 @@ func (p *previewPane) animateScroll(c *ui.Context, now time.Time, dt time.Durati
 	}
 	if p.edge.Value != 0 && !p.wheel.Active() {
 		switch {
-		case p.reduced:
-			p.edge.Snap(0)
 		case now.Before(p.wheelUntil):
 			c.After(p.wheelUntil.Sub(now))
 		default:
@@ -660,7 +661,11 @@ func (p *previewPane) draw(out *ui.Painter, viewport ui.Rect) {
 	out.Fill(viewport, background, 0)
 	out.Clip(viewport, 0, func() {
 		paintPreviewText(out, p.title, viewport.X, viewport.Y, p.palette.speaker)
-		p.drawToolbar(out, viewport)
+		if p.historyY > previewBarHeight {
+			out.Clip(ui.Rect{X: viewport.X, Y: viewport.Y + previewBarHeight, W: viewport.W, H: p.historyY - previewBarHeight}, 0, func() {
+				p.drawToolbar(out, viewport)
+			})
+		}
 		p.errorBar.draw(out, viewport, p.palette.dark)
 		history := ui.Rect{X: viewport.X, Y: viewport.Y + p.historyY, W: viewport.W, H: p.historyBottom - p.historyY}
 		if history.W <= 0 || history.H <= 0 {
@@ -779,12 +784,12 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 	case ui.InputScroll:
 		if ev.Y >= p.historyBottom {
 			if p.errorBar.active && p.errorBar.expanded {
-				p.errorBar.scrollBy(ev.DY, p.height-p.historyBottom)
+				p.errorBar.scroll.input(ev)
 			}
 			return previewAction{}, true
 		}
 		if p.stage != nil {
-			p.stage.scrollBy(ev.X, ev.Y, ev.DY)
+			p.stage.inputScroll(ev)
 			return previewAction{}, true
 		}
 		if ev.DY != 0 && len(p.rows) != 0 {
@@ -816,7 +821,9 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 			if !ev.Canceled && action == pressed {
 				if action.toggleError {
 					p.errorBar.expanded = !p.errorBar.expanded
-					p.errorBar.scroll = 0
+					if p.errorBar.expanded {
+						p.errorBar.scroll.reset()
+					}
 					p.transition = true
 					return previewAction{}, true
 				}

@@ -27,8 +27,8 @@ type paperRow struct {
 	oldName           *paperText
 	nameSwap          motion.Spring
 	untranslated      motion.Spring
-	loopStyle         paperFade
-	repeatStyle       paperFade
+	loopStyle         motion.Spring
+	repeatStyle       motion.Spring
 	lastLoopCaption   paperText
 }
 
@@ -47,7 +47,7 @@ type paperLayoutKey struct {
 	draftLoop, draftRepeat              bool
 	width, left, zoom                   float32
 	from, to                            string
-	fontPreference, lineSpacing         string
+	fontPreference, lineSpacing, locale string
 	searchVersion                       int
 	draftLine, draftDepth, draftSection int
 	draftIndent, errorLine              int
@@ -68,7 +68,8 @@ type paper struct {
 	lineNumberWidth                            float32
 	flowEditor                                 *ktory.Editor
 	flowRejected                               uint64
-	flowShakeAt                                time.Time
+	flowFeedback                               motion.Spring
+	flowFeedbackRow                            int
 	layoutKey                                  paperLayoutKey
 	zoom                                       float32
 	settings                                   programSettings
@@ -112,11 +113,11 @@ type paper struct {
 	caretVisible           bool
 	caretAlpha             float32
 	selection              []rectangleMotion
-	selectionStart         time.Time
+	selectionOpacity       motion.Spring
 	popup                  popupState
 	pointerRows            []*paperRow
 	slidingPointerRows     []*paperRow
-	transferHovers         map[int]paperFade
+	transferHovers         map[int]motion.Spring
 	pairCues               paperPairCues
 	blockDeletion          paperBlockDeletion
 	composed               *paperText
@@ -134,6 +135,13 @@ func step(s *motion.Spring, target float64, dt, period time.Duration, opacity, i
 	}
 	s.Target = target
 	return s.Step(dt, period, opacity)
+}
+
+func stepVisibility(s *motion.Spring, shown bool, dt time.Duration, instant bool) bool {
+	if shown {
+		return step(s, 1, dt, motion.Press, true, instant)
+	}
+	return step(s, 0, dt, motion.Control, true, instant)
 }
 
 func (p *paper) userAction(at time.Time, typing bool) {
@@ -201,7 +209,7 @@ func (p *paper) scrollY() float32 {
 
 func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, focus, typewriter, focused bool, preedit paperPreedit, preview paperPreviewTarget) {
 	now := c.Now()
-	dt := now.Sub(p.lastFrame)
+	dt := animationDelta(now, p.lastFrame)
 	lastFrame := p.lastFrame
 	if p.lastFrame.IsZero() {
 		dt = 0
@@ -222,7 +230,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	key := paperLayoutKey{source: e.Text, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
 		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left, zoom: p.zoom,
 		from: from, to: to, searchVersion: p.search.version(), errorLine: p.errorLine,
-		fontPreference: p.settings.PaperFont, lineSpacing: p.settings.LineSpacing}
+		locale: currentInterfaceLanguage(), fontPreference: p.settings.PaperFont, lineSpacing: p.settings.LineSpacing}
 	if e.Mode == ktory.ScriptMode {
 		key.block, key.cell = 0, 0
 		key.fontPreference, key.lineSpacing = "", ""
@@ -278,7 +286,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		groupStart, groupEnd = e.ChoiceGroupRange(previewRow.lineIndex)
 	}
 	moving, structural := p.placeRows(current, focusRow, groupStart, groupEnd, focus, typewriter, dt)
-	moving = p.updateFlowShake(e, now) || moving
+	moving = p.updateFlowShake(e, dt) || moving
 	moving = p.updateSectionRules(e, dt) || moving
 	moving = p.updatePreviewMarker(previewRow, preview.Field, dt) || moving
 	p.compose(e.Cursor, preedit)
@@ -298,14 +306,18 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	if cursorChanged || e.Anchor != p.lastAnchor || focused && focusChanged {
 		p.lastAction = now
 	}
+	if p.reduced {
+		p.edge.Snap(0)
+		if p.wheel.Active() {
+			p.applyScroll(p.wheel.Finish(), false)
+		}
+	}
 	if p.wheel.Active() {
 		p.applyScroll(p.wheel.Step(dt), true)
 		moving = moving || p.wheel.Active()
 	}
 	if p.edge.Value != 0 && !p.wheel.Active() {
 		switch {
-		case p.reduced:
-			p.edge.Snap(0)
 		case now.Before(p.wheelUntil):
 			c.After(p.wheelUntil.Sub(now))
 		default:
@@ -336,8 +348,8 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	p.lastCaretY = lineMid
 	moving = p.updateCaret(c, geom, now, dt, haveCaret && focused && geom.W != 0) || moving
 	moving = p.updatePlaceholder(c, e, now, dt) || moving
-	moving = p.updateSelection(e, now, dt) || moving
-	moving = p.updatePopup(e, now, dt) || moving
+	moving = p.updateSelection(e, dt) || moving
+	moving = p.updatePopup(e, dt) || moving
 	moving = p.updatePairCues(c, e, dt) || moving
 	moving = p.updateBlockDeletion(e, dt) || moving
 	p.lastCursor, p.lastAnchor = e.Cursor, e.Anchor
@@ -581,21 +593,16 @@ func (p *paper) placeRows(current, focusRow *paperRow, groupStart, groupEnd int,
 	previousPointerRows, previousSliding := p.pointerRows, p.slidingPointerRows
 	p.pointerRows, p.slidingPointerRows = p.pointerRows[:0], p.slidingPointerRows[:0]
 	for _, row := range p.rows {
-		height, opacity := float64(row.height), float64(1)
-		period := motion.Layout
+		height := float64(row.height)
 		if row.exiting {
-			height, opacity, period = 0, 0, motion.Control
+			height = 0
 		}
 		structural = step(&row.heightSpring, height, dt, motion.Layout, false, p.reduced) || structural
-		moving = row.loopStyle.step(row.loop, p.lastFrame, choiceStyleFade, p.reduced || !p.ready) || moving
-		moving = row.repeatStyle.step(row.repeat, p.lastFrame, choiceStyleFade, p.reduced || !p.ready) || moving
+		moving = stepVisibility(&row.loopStyle, row.loop, dt, p.reduced || !p.ready) || moving
+		moving = stepVisibility(&row.repeatStyle, row.repeat, dt, p.reduced || !p.ready) || moving
 		moving = step(&row.slide, 0, dt, motion.Layout, false, p.reduced) || moving
-		moving = step(&row.opacity, opacity, dt, period, true, p.reduced) || moving
-		untranslated := 0.
-		if row.missing {
-			untranslated = 1
-		}
-		moving = step(&row.untranslated, untranslated, dt, motion.Control, true, p.reduced || !p.ready) || moving
+		moving = stepVisibility(&row.opacity, !row.exiting, dt, p.reduced) || moving
+		moving = stepVisibility(&row.untranslated, row.missing, dt, p.reduced || !p.ready) || moving
 		if row.exiting && row.heightSpring.Value == 0 && row.opacity.Value == 0 {
 			continue
 		}
@@ -630,7 +637,7 @@ func (p *paper) placeRows(current, focusRow *paperRow, groupStart, groupEnd int,
 		}
 		moving = step(&row.highlight, highlight, dt, phase, true, p.reduced) || moving
 		if row.old != nil {
-			moving = step(&row.widthSpring, float64(row.contentWidth()), dt, motion.Control, false, p.reduced) || moving
+			moving = step(&row.widthSpring, float64(row.contentWidth()), dt, motion.Layout, false, p.reduced) || moving
 			if step(&row.swap, 1, dt, motion.Control, true, p.reduced) {
 				moving = true
 			} else {
@@ -698,7 +705,7 @@ func (p *paper) updatePlaceholder(c *ui.Context, e *ktory.Editor, now time.Time,
 		return false
 	}
 	name := row.texts[0]
-	p.placeholderText = p.text("旁白", styled(name.font, 14*name.font.Size/paperFontSize, name.font.LineHeight*name.font.Size, 400),
+	p.placeholderText = p.text(messages().PaperNarration(), styled(name.font, 14*name.font.Size/paperFontSize, name.font.LineHeight*name.font.Size, 400),
 		name.room, name.x+row.shiftX(), row.y, ui.End,
 		p.palette.speaker.Alpha(.43), ktory.SpeakerField)
 	return step(&p.placeholder, 1, dt, motion.Control, true, p.reduced)

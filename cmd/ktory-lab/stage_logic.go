@@ -2,10 +2,11 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -85,7 +86,7 @@ func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
 		positionalCount = 2
 	}
 	if len(e.Positional) > positionalCount {
-		return f, fmt.Errorf("位置参数过多")
+		return f, errors.New(messages().StageExtraArguments())
 	}
 	args := make(map[string]any, len(e.Positional)+len(e.Named))
 	for i, v := range e.Positional {
@@ -95,10 +96,10 @@ func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
 		v := e.Named[k]
 		name := strings.ToLower(k)
 		if !slices.Contains(params, name) {
-			return f, fmt.Errorf("未知参数 %s", k)
+			return f, errors.New(messages().StageUnknownArgument(k))
 		}
 		if _, ok := args[name]; ok {
-			return f, fmt.Errorf("参数 %s 重复", name)
+			return f, errors.New(messages().StageDuplicateArgument(name))
 		}
 		args[name] = v
 	}
@@ -106,7 +107,7 @@ func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
 		v, ok := args[name]
 		if !ok {
 			if name == "id" || name == "track" || name == "direction" || name == "volume" && f.Kind == "setbgmvolume" {
-				return f, fmt.Errorf("缺少参数 %s", name)
+				return f, errors.New(messages().StageMissingArgument(name))
 			}
 			continue
 		}
@@ -117,7 +118,7 @@ func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
 			switch f.Transition {
 			case "fade", "black", "white", "wipe":
 			default:
-				return f, fmt.Errorf("transition 需要 fade、black、white 或 wipe")
+				return f, errors.New(messages().StageTransitionValues())
 			}
 		case "from":
 			if f.Transition != "wipe" {
@@ -128,40 +129,40 @@ func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
 			switch f.From {
 			case "left", "right", "up", "down":
 			default:
-				return f, fmt.Errorf("from 需要 left、right、up 或 down")
+				return f, errors.New(messages().StageFromValues())
 			}
 		case "id", "track", "side", "direction":
 			s, ok := v.(string)
 			if !ok || strings.TrimSpace(s) == "" {
-				return f, fmt.Errorf("%s 需要非空字符串", name)
+				return f, errors.New(messages().StageArgumentString(name))
 			}
 			switch name {
 			case "side":
 				f.Side = strings.ToLower(s)
 				if !slices.Contains(stageSides[:], f.Side) {
-					return f, fmt.Errorf("side 需要 left、center 或 right")
+					return f, errors.New(messages().StageSideValues())
 				}
 			case "direction":
 				f.Direction = strings.ToLower(s)
 				switch f.Direction {
 				case "down", "up", "left", "right", "none":
 				default:
-					return f, fmt.Errorf("direction 需要 down、up、left、right 或 none")
+					return f, errors.New(messages().StageDirectionValues())
 				}
 			default:
 				f.ID = s
 			}
 		case "loop":
 			if f.Loop, ok = v.(bool); !ok {
-				return f, fmt.Errorf("loop 需要布尔值")
+				return f, errors.New(messages().StageLoopBoolean())
 			}
 		default:
 			n, ok := v.(float64)
 			if !ok || math.IsNaN(n) || math.IsInf(n, 0) {
-				return f, fmt.Errorf("%s 需要数值", name)
+				return f, errors.New(messages().StageArgumentNumber(name))
 			}
 			if n < 0 && name != "x" && name != "y" {
-				return f, fmt.Errorf("%s 需要非负数", name)
+				return f, errors.New(messages().StageArgumentNonnegative(name))
 			}
 			switch name {
 			case "x":
@@ -176,7 +177,7 @@ func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
 				f.Volume = n
 			case "strength":
 				if n > 1 {
-					return f, fmt.Errorf("strength 需要 0 到 1 之间的数")
+					return f, errors.New(messages().StageStrengthRange())
 				}
 				f.Strength = n
 			}
@@ -241,14 +242,14 @@ func resolveStageEvent(e stageEvent, seen map[string]bool, issues *[]stageIssue)
 	params, found := stageParams[name]
 	if !found {
 		if !seen[name] {
-			*issues = append(*issues, stageIssue{"unknown", fmt.Sprintf("%s · 第 %d 行", e.Name, e.LineNumber)})
+			*issues = append(*issues, stageIssue{"unknown", messages().StageUnknownTagLine(e.Name, strconv.Itoa(e.LineNumber))})
 			seen[name] = true
 		}
 		return stageEffect{}, false
 	}
 	f, err := normalizeStageEvent(params, e)
 	if err != nil {
-		*issues = append(*issues, stageIssue{"invalid", fmt.Sprintf("%s · 第 %d 行：%v", e.Name, e.LineNumber, err)})
+		*issues = append(*issues, stageIssue{"invalid", messages().StageInvalidTagLine(e.Name, strconv.Itoa(e.LineNumber), err.Error())})
 		return stageEffect{}, false
 	}
 	return f, true

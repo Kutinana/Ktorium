@@ -19,7 +19,7 @@ import (
 func main() {
 	options, err := parseLaunchOptions(os.Args[1:])
 	if err != nil {
-		const usage = "用法：ktory-lab [--theme=light|dark] [--snapshot] [剧本.ktr]"
+		usage := messages().CliUsage()
 		if errors.Is(err, flag.ErrHelp) {
 			showStartupMessage(usage)
 			return
@@ -36,7 +36,7 @@ func main() {
 	}
 	state, err := loadFileState(location)
 	if err != nil {
-		log.Printf("没能读取上次的状态：%v", err)
+		log.Print(messages().StartupReadStateError(err.Error()))
 	}
 	requested := options.path
 	var editor *lab
@@ -137,14 +137,14 @@ func parseLaunchOptions(args []string) (launchOptions, error) {
 		return options, err
 	}
 	if len(paths) > 1 {
-		return options, errors.New("只能打开一个剧本")
+		return options, errors.New(messages().CliSingleScript())
 	}
 	if len(paths) == 1 {
 		options.path = paths[0]
 	}
 	options.theme = mygo.ThemeSource(theme)
 	if options.theme != "" && options.theme != mygo.ThemeLight && options.theme != mygo.ThemeDark {
-		return options, errors.New("外观只接受 light 或 dark")
+		return options, errors.New(messages().CliThemeChoices())
 	}
 	return options, nil
 }

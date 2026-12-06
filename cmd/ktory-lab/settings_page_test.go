@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image/color"
 	"math"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
+	"ktory-lab/motion"
 )
 
 func clickSettingsCircle(t *testing.T, tt *ui.Tester) {
@@ -71,7 +73,7 @@ func TestSettingsPanelBoundsAndToolbar(t *testing.T) {
 	}
 	baseline := tt.Image()
 	tt.Key(ui.Cmd, ui.KeyComma)
-	if !a.settingsPage.open || a.settingsPage.progress != 1 {
+	if !a.settingsPage.open || a.settingsPage.transition.Value != 1 {
 		t.Fatal("opening with reduced motion should settle immediately")
 	}
 	pal := colors(false)
@@ -103,7 +105,7 @@ func TestSettingsPanelBoundsAndToolbar(t *testing.T) {
 	for i := 0; i < chromeMenuCount; i++ {
 		box := a.chromeButtonRect(i)
 		tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
-		if a.settingsPage.open || a.settingsPage.progress != 0 || !a.menu.open || a.menu.chrome != i {
+		if a.settingsPage.open || a.settingsPage.transition.Value != 0 || !a.menu.open || a.menu.chrome != i {
 			t.Fatalf("clicking %s should close settings and open its menu", chromeLabels[i])
 		}
 		clickSettingsCircle(t, tt)
@@ -112,7 +114,7 @@ func TestSettingsPanelBoundsAndToolbar(t *testing.T) {
 		}
 	}
 	tt.ClickAt(59, 20)
-	if a.settingsPage.open || a.settingsPage.progress != 0 || a.menu.open {
+	if a.settingsPage.open || a.settingsPage.transition.Value != 0 || a.menu.open {
 		t.Fatal("clicking the exposed mask should close settings immediately")
 	}
 }
@@ -122,7 +124,7 @@ func TestSettingsPanelSlidesAsOneSurface(t *testing.T) {
 	const travel = width - settingsPanelLeft
 	a, tt := openTestLab(t, ": text", width)
 	tt.Key(ui.Cmd, ui.KeyComma)
-	if !a.settingsPage.open || a.settingsPage.progress != 0 {
+	if !a.settingsPage.open || a.settingsPage.transition.Value != 0 {
 		t.Fatal("panel should start outside the right edge")
 	}
 	var searchY, searchWidth float32
@@ -143,38 +145,43 @@ func TestSettingsPanelSlidesAsOneSurface(t *testing.T) {
 	for range 3 {
 		tt.Advance(70 * time.Millisecond)
 		tt.Frame()
-		offset := travel * (1 - a.settingsPage.progress)
+		offset := travel * (1 - float32(a.settingsPage.transition.Value))
 		if offset <= 0 || offset >= last {
 			t.Fatalf("opening offset = %v, previous = %v", offset, last)
 		}
 		checkTranslation(offset)
 		last = offset
 	}
-	tt.Advance(70 * time.Millisecond)
+	tt.Advance(2 * motion.Layout)
 	tt.Frame()
-	if a.settingsPage.progress != 1 {
-		t.Fatal("opening did not complete at 280 ms")
+	if a.settingsPage.transition.Value != 1 {
+		t.Fatal("opening spring did not settle")
 	}
 	checkTranslation(0)
 	tt.Key(0, ui.KeyEscape)
-	if a.settingsPage.open || a.settingsPage.progress != 1 {
+	if a.settingsPage.open || a.settingsPage.transition.Value != 1 {
 		t.Fatal("Escape should start closing from the current position")
 	}
-	last, lastDelta := float32(0), float32(0)
-	for range 3 {
-		tt.Advance(50 * time.Millisecond)
-		tt.Frame()
-		offset := travel * (1 - a.settingsPage.progress)
-		if offset >= travel || offset-last <= lastDelta {
-			t.Fatalf("closing must accelerate toward the right edge, offset = %v, previous = %v", offset, last)
-		}
-		checkTranslation(offset)
-		lastDelta, last = offset-last, offset
-	}
-	tt.Advance(50 * time.Millisecond)
+	tt.Advance(motion.Control / 4)
 	tt.Frame()
-	if a.settingsPage.progress != 0 || !tt.Focused("剧本") {
-		t.Fatal("closing did not complete at 200 ms with manuscript focus restored")
+	before := a.settingsPage.transition
+	if before.Value <= 0 || before.Value >= 1 || before.Velocity >= 0 {
+		t.Fatalf("closing spring = %+v", before)
+	}
+	checkTranslation(travel * (1 - float32(before.Value)))
+	tt.Key(ui.Cmd, ui.KeyComma)
+	if after := a.settingsPage.transition; !a.settingsPage.open || after.Value != before.Value || after.Velocity != before.Velocity {
+		t.Fatalf("reopening jumped from %+v to %+v", before, after)
+	}
+	checkTranslation(travel * (1 - float32(before.Value)))
+	tt.Advance(2 * motion.Layout)
+	if a.settingsPage.transition.Value != 1 {
+		t.Fatal("reopened panel did not settle")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(2 * motion.Control)
+	if a.settingsPage.transition.Value != 0 || !tt.Focused("剧本") {
+		t.Fatal("closed panel did not settle with manuscript focus restored")
 	}
 }
 
@@ -457,7 +464,7 @@ func TestSettingsLicenseExpandsAndCanBeCopied(t *testing.T) {
 	if err := tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
-	if !a.settingsPage.licenses["license.settingsLicenseMyGo"] {
+	if !a.settingsPage.licenses["license.settingsLicenseMyGo"].open {
 		t.Fatal("MyGo license entry did not expand")
 	}
 	tt.ClickAt(license.X+20, license.Y+license.H+20)
@@ -565,5 +572,71 @@ func TestSettingsSliderThumbClearsValue(t *testing.T) {
 		if float32(last+1)+8 > value.X {
 			t.Errorf("%s thumb right edge %d is too close to value at %v", test.percent, last+1, value.X)
 		}
+	}
+}
+
+func TestSettingsWheelRoutesToSidebarContentAndLists(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("@defaultLang: zh\n")
+	for i := range 24 {
+		fmt.Fprintf(&source, "@speaker voice%d: zh=Voice%d\n", i, i)
+	}
+	for i := range 24 {
+		fmt.Fprintf(&source, "\n=== Section%d ===\n  @primaryLang: en-A%c\n  : words\n", i, 'A'+i)
+	}
+
+	const width = 1260
+	a, tt := openTestLab(t, source.String(), width)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.SetSize(width, 360)
+	layout := layoutSettingsPage(width - settingsPanelLeft)
+	y := float32(192)
+	left := settingsPanelLeft + layout.left
+	right := left + layout.leftWidth + layout.gap
+	for _, category := range []string{"general", "appearance", "editing", "stage", "files", "about", "shortcuts", "languages", "speakers"} {
+		t.Run(category, func(t *testing.T) {
+			if category == "general" {
+				tt.SetSize(width, 230)
+				defer tt.SetSize(width, 360)
+			}
+			a.openSettingsPage(category, "")
+			tt.Frame()
+			scroll := &a.settingsPage.scroll
+			if scroll.limit <= 0 {
+				t.Fatalf("test needs an overflowing category, got limit %g", scroll.limit)
+			}
+			x := right + layout.rightWidth - 12
+			tt.Wheel(x, y, 0, 100000)
+			if offset := scroll.viewport.Value; offset != scroll.limit {
+				t.Fatalf("wheel offset = %g, want end %g", offset, scroll.limit)
+			}
+			tt.Wheel(x, y, 0, -100000)
+			if offset := scroll.viewport.Value; offset != 0 {
+				t.Fatalf("wheel offset = %g, want top", offset)
+			}
+		})
+	}
+
+	s := &a.settingsPage
+	tt.Wheel(left+16, y, 0, 40)
+	if s.sidebar.viewport.Value <= 0 || s.scroll.viewport.Value != 0 {
+		t.Fatal("wheel did not scroll the sidebar independently")
+	}
+	tt.Wheel(right+16, 222, 0, 40)
+	if s.speakers.listScroll.viewport.Value <= 0 || s.scroll.viewport.Value != 0 {
+		t.Fatal("wheel did not scroll the speaker list independently")
+	}
+
+	a.openSettingsPage("languages", "")
+	tt.Frame()
+	clickLanguageSetting(t, tt, tr("scriptLanguagePrimary")+" · "+tr("scriptLanguageUnfixed"))
+	menu := &a.menu
+	if !menu.open || menu.limit <= 0 {
+		t.Fatalf("test needs an overflowing language dropdown (open = %t, %d entries, limit = %g)", menu.open, len(menu.entries), menu.limit)
+	}
+	x, y := menu.box.X+menu.box.W/2, menu.box.Y+menu.box.H/2
+	tt.Wheel(x, y, 0, 100000)
+	if menu.viewport.Value != menu.limit || s.scroll.viewport.Value != 0 {
+		t.Fatal("dropdown did not consume the wheel independently")
 	}
 }

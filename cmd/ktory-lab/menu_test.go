@@ -328,7 +328,7 @@ func TestChromeMenuWaitsForComposition(t *testing.T) {
 		t.Fatal("file menu did not fade into view after ending composition")
 	}
 	tt.Key(0, ui.KeyEscape)
-	tt.Advance(180 * time.Millisecond)
+	tt.Advance(400 * time.Millisecond)
 	if a.menu.open || a.menu.fade.Value != 0 {
 		t.Fatal("file menu did not fade away after Escape")
 	}

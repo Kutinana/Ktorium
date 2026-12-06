@@ -1,0 +1,168 @@
+package main
+
+import (
+	"bytes"
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
+	type occurrence struct{ file, scope, expression string }
+	allowed := map[occurrence]string{
+		{"chrome.go", "animationDelta", "50*time.Millisecond"}:             "帧时钟的步长上限",
+		{"chrome.go", "tooltipDelay", "600*time.Millisecond"}:              "提示出现前的悬停等待",
+		{"core_process.go", "coreProcess", "250*time.Millisecond"}:         "等待退出后的管道关闭",
+		{"file_ops.go", "showFileToast", "2500*time.Millisecond"}:          "文件提示的停留时长",
+		{"file_preferences.go", "idleAutoSaveDelay", "2*time.Second"}:      "停止输入后自动保存的等待",
+		{"menu.go", "inputScroll", "60*time.Millisecond"}:                  "精确滚动事件之间暂缓回弹",
+		{"paper.go", "inputScroll", "60*time.Millisecond"}:                 "精确滚动事件之间暂缓回弹",
+		{"paper_pairs.go", "pairTabIdle", "500*time.Millisecond"}:          "成对符号提示出现前的等待",
+		{"preview_error.go", "previewCopiedFor", "1500*time.Millisecond"}:  "已复制提示的停留时长",
+		{"preview_pane.go", "input", "60*time.Millisecond"}:                "精确滚动事件之间暂缓回弹",
+		{"preview_session.go", "previewEditDelay", "250*time.Millisecond"}: "等待输入稳定后再启动试读",
+		{"panel_scroll.go", "input", "60*time.Millisecond"}:                "精确滚动事件之间暂缓回弹",
+		{"stage_draw.go", "stageEndingFade", "1200*time.Millisecond"}:      "舞台结尾的黑场时长",
+		{"stage_draw.go", "stageEndingTitleAt", "300*time.Millisecond"}:    "舞台在黑场后显示结尾字幕的等待",
+		{"stage_draw.go", "stageEndingTitleIn", "600*time.Millisecond"}:    "舞台结尾字幕的淡入时长",
+		{"stage_view.go", "stagePoll", "750*time.Millisecond"}:             "舞台素材更改的轮询间隔",
+		{"stage_view.go", "portraitMoveDuration", "300*time.Millisecond"}:  "剧本立绘在舞台上换位的场景时间",
+	}
+	seen := make(map[occurrence]bool)
+	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		timePackage := ""
+		for _, imp := range file.Imports {
+			if name, _ := strconv.Unquote(imp.Path.Value); name == "time" {
+				timePackage = "time"
+				if imp.Name != nil {
+					timePackage = imp.Name.Name
+				}
+			}
+		}
+		if timePackage == "" || timePackage == "_" {
+			return nil
+		}
+		check := func(scope string, expr ast.Expr) {
+			var out bytes.Buffer
+			if err := format.Node(&out, fset, expr); err != nil {
+				t.Fatal(err)
+			}
+			key := occurrence{filepath.ToSlash(path), scope, strings.Join(strings.Fields(out.String()), "")}
+			if allowed[key] == "" || seen[key] {
+				t.Errorf("%s 的 %s：界面动效请用 motion.Press/Control/Layout/Caret/Selection 弹簧，内容计时加进白名单并写理由",
+					fset.Position(expr.Pos()), out.String())
+			}
+			seen[key] = true
+		}
+		var parents []ast.Node
+		ast.Inspect(file, func(n ast.Node) bool {
+			if n == nil {
+				parents = parents[:len(parents)-1]
+				return false
+			}
+			defer func() { parents = append(parents, n) }()
+			name := timeMember(n, timePackage)
+			if name == "" {
+				return true
+			}
+			expr := n.(ast.Expr)
+			scope := ""
+			var constant *ast.ValueSpec
+			var conversion *ast.CallExpr
+			inConst := false
+			for i := len(parents) - 1; i >= 0; i-- {
+				switch p := parents[i].(type) {
+				case *ast.BinaryExpr:
+					if expr == n {
+						expr = p
+					}
+				case *ast.CallExpr:
+					if p.Fun == n {
+						conversion = p
+					}
+				case *ast.ValueSpec:
+					constant = p
+				case *ast.GenDecl:
+					inConst = inConst || p.Tok == token.CONST
+				case *ast.FuncDecl:
+					scope = p.Name.Name
+				}
+			}
+			if inConst && constant != nil {
+				scope = constant.Names[0].Name
+				if name == "Duration" && constant.Type == n {
+					for _, value := range constant.Values {
+						// Time unit expressions are already checked at the selector.
+						if !containsTimeUnit(value, timePackage) {
+							check(scope, value)
+						}
+					}
+				} else if name == "Duration" && conversion != nil && !containsTimeUnit(conversion, timePackage) {
+					check(scope, conversion)
+				} else if isTimeUnit(name) {
+					check(scope, expr)
+				}
+			} else if name == "Millisecond" {
+				check(scope, expr)
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for entry, reason := range allowed {
+		if !seen[entry] {
+			t.Errorf("未用到的计时白名单项 %s %s %s（%s）", entry.file, entry.scope, entry.expression, reason)
+		}
+	}
+}
+
+func timeMember(node ast.Node, pkg string) string {
+	switch n := node.(type) {
+	case *ast.SelectorExpr:
+		if id, ok := n.X.(*ast.Ident); ok && id.Name == pkg {
+			return n.Sel.Name
+		}
+	case *ast.Ident:
+		if pkg == "." {
+			return n.Name
+		}
+	}
+	return ""
+}
+
+func isTimeUnit(name string) bool {
+	switch name {
+	case "Nanosecond", "Microsecond", "Millisecond", "Second", "Minute", "Hour":
+		return true
+	}
+	return false
+}
+
+func containsTimeUnit(expr ast.Expr, pkg string) bool {
+	found := false
+	ast.Inspect(expr, func(n ast.Node) bool {
+		found = found || isTimeUnit(timeMember(n, pkg))
+		return !found
+	})
+	return found
+}

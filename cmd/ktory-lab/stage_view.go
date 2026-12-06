@@ -1,17 +1,21 @@
 package main
 
 import (
-	"fmt"
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"ktory-lab/motion"
 )
 
-const stagePoll = 750 * time.Millisecond
+const (
+	stagePoll            = 750 * time.Millisecond
+	portraitMoveDuration = 300 * time.Millisecond
+)
 
 type stagePicture struct {
 	id     string
@@ -56,7 +60,7 @@ func (s stageSprite) position(now time.Time) stagePlacement {
 	if s.movedAt.IsZero() {
 		return s.placement
 	}
-	t := min(1., max(0., now.Sub(s.movedAt).Seconds()/.3))
+	t := min(1., max(0., float64(now.Sub(s.movedAt))/float64(portraitMoveDuration)))
 	mix := func(a, b float64) float64 { return a + (b-a)*t }
 	return stagePlacement{mix(s.previousPlacement.x, s.placement.x), mix(s.previousPlacement.y, s.placement.y), mix(s.previousPlacement.scale, s.placement.scale)}
 }
@@ -129,7 +133,7 @@ func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, se
 			s.duration = 0
 			s.movedAt = time.Time{}
 		}
-		moving = moving || s.progress(now) < 1 || (!s.movedAt.IsZero() && now.Sub(s.movedAt) < 300*time.Millisecond)
+		moving = moving || s.progress(now) < 1 || (!s.movedAt.IsZero() && now.Sub(s.movedAt) < portraitMoveDuration)
 	}
 	return moving
 }
@@ -168,25 +172,28 @@ type stageView struct {
 	muted, expanded       bool
 	playCurrent           bool
 
-	lineIndex                  int
-	readNext, typing           bool
-	typedAt                    time.Time
-	typingSpeed                float64
-	line, choice               *coreItem
-	runes                      []rune
-	visible                    int
-	frame, musicBox, issuesBox ui.Rect
-	scroll, scrollLimit        float32
-	summary, detail            string
-	caption                    stageCaption
-	options                    []stageButton
-	optionItem                 *coreItem
-	optionView                 ui.Rect
-	optionScale                float32
-	optionMarkUntranslated     bool
-	optionScroll, optionLimit  float32
-	hoverX, hoverY             float32
-	over                       bool
+	lineIndex                    int
+	readNext, typing             bool
+	typedAt                      time.Time
+	typingSpeed                  float64
+	line, choice                 *coreItem
+	runes                        []rune
+	visible                      int
+	frame, musicBox, issuesBox   ui.Rect
+	scroll, scrollLimit          float32
+	stageScroll, optionsScroll   panelScroll
+	issuesFade, issuesHeight     motion.Spring
+	optionsFade, optionsOffset   motion.Spring
+	summary, detail, shownDetail string
+	caption                      stageCaption
+	options                      []stageButton
+	optionItem                   *coreItem
+	optionView                   ui.Rect
+	optionScale                  float32
+	optionMarkUntranslated       bool
+	optionScroll, optionLimit    float32
+	hoverX, hoverY               float32
+	over                         bool
 }
 
 func (s *stageView) resetPlayback() {
@@ -204,6 +211,12 @@ func (s *stageView) resetPlayback() {
 	s.stopTyping()
 	s.readNext, s.playCurrent = true, true
 	s.scroll, s.optionScroll = 0, 0
+	s.stageScroll.reset()
+	s.optionsScroll.reset()
+	s.issuesFade.Snap(0)
+	s.issuesHeight.Snap(0)
+	s.optionsFade.Snap(0)
+	s.optionsOffset.Snap(0)
 }
 
 func (s *stageView) advanceClock(wallTime time.Time, active bool) {
@@ -330,7 +343,7 @@ func (s *stageView) locate() {
 	}
 }
 
-func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over bool) bool {
+func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over bool, dt time.Duration) bool {
 	s.service = c.Services()
 	s.assets.frameStart = s.assets.tick + 1
 	wallTime := c.Now()
@@ -366,8 +379,13 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	issues = append(issues, audioIssues...)
 	s.summary, s.detail = stageIssueText(issues)
 	s.animatePulses(now, s.frame.H, p.reduced)
-	s.layout(p)
-	return s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
+	moving := s.layout(p, dt)
+	s.stageScroll.limit, s.stageScroll.height, s.stageScroll.clampEdges = float64(s.scrollLimit), p.historyBottom, true
+	s.optionsScroll.limit, s.optionsScroll.height, s.optionsScroll.clampEdges = float64(s.optionLimit), s.optionView.H, true
+	s.stageScroll.update(c, wallTime, dt, p.reduced)
+	s.optionsScroll.update(c, wallTime, dt, p.reduced)
+	s.scroll, s.optionScroll = float32(s.stageScroll.viewport.Value), float32(s.optionsScroll.viewport.Value)
+	return moving || s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
 }
 
 func (s *stageView) updateTyping(now time.Time, speed float64, reduced bool) {
@@ -549,11 +567,14 @@ func stageIssueText(issues []stageIssue) (string, string) {
 		counts[i.Category]++
 		detail = append(detail, i.Detail)
 	}
-	for _, item := range []struct{ kind, caption string }{
-		{"missing", "个资源找不到"}, {"unknown", "个标签没有舞台效果"}, {"invalid", "个标签参数有误"}, {"decode", "个资源无法读取"},
+	for _, item := range []struct {
+		kind    string
+		caption func(string) string
+	}{
+		{"missing", messages().StageMissingAssets}, {"unknown", messages().StageUnknownTags}, {"invalid", messages().StageInvalidTags}, {"decode", messages().StageUnreadableAssets},
 	} {
 		if n := counts[item.kind]; n > 0 {
-			summary = append(summary, fmt.Sprintf("%d %s", n, item.caption))
+			summary = append(summary, item.caption(strconv.Itoa(n)))
 		}
 	}
 	return strings.Join(summary, " · "), strings.Join(detail, "\n")
@@ -585,13 +606,12 @@ func (s *stageView) animatePulses(now time.Time, height float32, reduced bool) {
 	}
 }
 
-func (s *stageView) scrollBy(x, y, dy float32) {
-	x, y = x-s.frame.X, y-s.frame.Y+s.scroll
-	if s.optionLimit > 0 && s.optionView.Contains(x, y) {
-		s.optionScroll = min(s.optionLimit, max(0, s.optionScroll+dy))
+func (s *stageView) inputScroll(ev ui.InputEvent) {
+	x, y := ev.X-s.frame.X, ev.Y-s.frame.Y+s.scroll
+	if s.choice != nil && s.optionView.Contains(x, y) && s.optionsScroll.input(ev) {
 		return
 	}
-	s.scroll = min(s.scrollLimit, max(0, s.scroll+dy))
+	s.stageScroll.input(ev)
 }
 
 func (s *stageView) action(p *previewPane, x, y float32) previewAction {
@@ -608,7 +628,7 @@ func (s *stageView) action(p *previewPane, x, y float32) previewAction {
 		}
 		if s.choice != nil && s.choice.Pending && s.optionView.Contains(x-s.frame.X, y-s.frame.Y) {
 			for i, b := range s.options {
-				if b.box.Contains(x-s.frame.X, y-s.frame.Y+s.optionScroll) && s.choice.Options[i].CanSelect {
+				if b.box.Contains(x-s.frame.X, y-s.frame.Y+s.optionScroll-float32(s.optionsOffset.Value)) && s.choice.Options[i].CanSelect {
 					return previewAction{choiceLine: s.choice.Options[i].LineNumber}
 				}
 			}

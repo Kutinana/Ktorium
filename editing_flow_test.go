@@ -1,6 +1,7 @@
 package ktory
 
 import (
+	"ktory-lab/locales"
 	"os"
 	"path/filepath"
 	"slices"
@@ -128,7 +129,7 @@ func TestWritingFlowValidatesNamesAndCancels(t *testing.T) {
 		typed(e, "语")
 		key(e, Enter)
 		assertFlow(t, e, FlowCall, "语")
-		if got := e.FlowError(); got != flowInvalidName || e.FlowRejected() != 1 {
+		if got := e.FlowError(); got != locales.Interface().FlowInvalidName() || e.FlowRejected() != 1 {
 			t.Errorf("invalid call target: %q, rejection count %d", got, e.FlowRejected())
 		}
 	})
@@ -213,7 +214,7 @@ func TestWritingSectionHoistsOnlyAtTheEndOfEveryScope(t *testing.T) {
 				if block := activeBlock(t, e); block.LineIndex != before.LineIndex || block.Line.Indent != before.Line.Indent || block.Depth != before.Depth {
 					t.Fatalf("cancel did not restore draft: %#v", block)
 				}
-			} else if block := activeBlock(t, e); !block.Draft || block.Flow != 0 || e.FlowNotice() != flowInMiddle {
+			} else if block := activeBlock(t, e); !block.Draft || block.Flow != 0 || e.FlowNotice() != locales.Interface().FlowInMiddle() {
 				t.Fatalf("section insertion was not blocked: %#v, %q", block, e.FlowNotice())
 			}
 		})
@@ -225,7 +226,7 @@ func TestWritingMenuLeavesUnmatchedOptionLabelsWithTheirOwner(t *testing.T) {
 	e := NewEditor(source)
 	gotoField(t, e, 0, OptionField, 0)
 	e.BeginFlow(FlowSection)
-	if e.flow != nil || e.FlowNotice() != flowInMiddle {
+	if e.flow != nil || e.FlowNotice() != locales.Interface().FlowInMiddle() {
 		t.Fatal("new section could capture an existing unmatched branch")
 	}
 	e.BeginFlow(FlowJump)

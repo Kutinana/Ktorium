@@ -168,7 +168,7 @@ func TestPreviewErrorBarAtBottomAndCopy(t *testing.T) {
 		t.Fatalf("current row center = %g, want %g", mid, bar.Y*.6)
 	}
 	tt.Scroll(originX+p.left+30, bar.Y+50, 0, 100)
-	if b.scroll == 0 || p.manual {
+	if b.scroll.viewport.Value == 0 || p.manual {
 		t.Fatal("scrolling the expanded error did not stay inside the error bar")
 	}
 	tt.ClickAt(originX+b.copyBox.X+8, bar.Y+b.copyBox.Y+8)
@@ -182,7 +182,7 @@ func TestPreviewErrorBarAtBottomAndCopy(t *testing.T) {
 	}
 
 	tt.ClickAt(originX+p.left, bar.Y+12)
-	if b.expanded || b.scroll != 0 || b.rect(p.width, p.height).H != 32 {
+	if b.expanded || b.scroll.viewport.Value != 0 || b.rect(p.width, p.height).H != 32 {
 		t.Fatal("second click did not collapse the error bar")
 	}
 	tt.ClickAt(originX+p.left, p.historyBottom+12)

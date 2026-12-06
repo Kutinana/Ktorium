@@ -10,8 +10,7 @@ import (
 )
 
 const (
-	previewControlY    float32 = previewBarHeight + (previewBarHeight-dropdownHeight)/2
-	previewSlidePeriod         = 120 * time.Millisecond
+	previewControlY float32 = previewBarHeight + (previewBarHeight-dropdownHeight)/2
 )
 
 const (
@@ -38,32 +37,33 @@ type previewLanguage struct {
 }
 
 type previewToolbar struct {
-	modes                  [2]motion.Spring
-	main, secondary, close previewLanguage
-	segments               []previewLanguage
-	track                  ui.Rect
-	slider                 rectangleMotion
-	slideInitialized       bool
+	modes                         [2]motion.Spring
+	main, secondary, close        previewLanguage
+	segments                      []previewLanguage
+	track                         ui.Rect
+	slider                        rectangleMotion
+	slideInitialized              bool
+	visibility, height, closeFade motion.Spring
 }
 
 func previewLanguageName(locale string) string {
 	switch strings.ToLower(locale) {
 	case "zh":
-		return "中文"
+		return messages().ScriptLanguageChinese()
 	case "zh-hant":
-		return "繁體中文"
+		return messages().ScriptLanguageTraditionalChinese()
 	case "ja":
-		return "日本語"
+		return messages().ScriptLanguageJapanese()
 	case "en":
-		return "English"
+		return messages().ScriptLanguageEnglish()
 	case "ko":
-		return "한국어"
+		return messages().ScriptLanguageKorean()
 	case "fr":
-		return "Français"
+		return messages().PreviewLanguageFrench()
 	case "de":
-		return "Deutsch"
+		return messages().PreviewLanguageGerman()
 	case "es":
-		return "Español"
+		return messages().PreviewLanguageSpanish()
 	default:
 		return locale
 	}
@@ -95,9 +95,9 @@ func (p *previewPane) activeSecondaryLocale() string {
 func (p *previewPane) layoutToolbar() {
 	font := interfaceFont(12, 16, 400)
 	right := p.width - max(previewSide, p.titleRightInset)
-	title := "试读"
+	title := messages().PreviewTitle()
 	if section := previewSection(p.request.EntryBlock); section != "" {
-		title += " · " + section
+		title = messages().PreviewSectionTitle(section)
 	}
 	// The text/stage switch sits at the right end of the title row.
 	p.modeX = max(0, right-(40*2+3*2+1))
@@ -105,21 +105,20 @@ func (p *previewPane) layoutToolbar() {
 	p.historyY = previewBarHeight
 
 	t := &p.toolbar
-	old := *t
-	t.main, t.secondary, t.close = previewLanguage{}, previewLanguage{}, previewLanguage{}
-	t.segments, t.track = nil, ui.Rect{}
 	if len(p.languages) < 2 {
-		t.slideInitialized = false
 		return
 	}
+	old := *t
+	t.main, t.secondary = previewLanguage{}, previewLanguage{}
+	t.segments, t.track = nil, ui.Rect{}
 	p.historyY += previewBarHeight
 	right = p.left + p.columnWidth
 	secondary := p.activeSecondaryLocale()
-	secondaryLabel := "+ 对照"
+	secondaryLabel := messages().PreviewCompareAdd()
 	secondaryArrow := secondary != "" && len(p.languages) > 2
 	closeSpace := float32(0)
 	if secondary != "" {
-		secondaryLabel = "对照 · " + previewLanguageName(secondary)
+		secondaryLabel = messages().PreviewCompareLanguage(previewLanguageName(secondary))
 		closeSpace = 25
 		hit := ui.Rect{X: right - closeSpace, Y: previewControlY + 3, W: 22, H: 22}
 		label := newPreviewText("×", interfaceFont(10, 14, 400), 0, 0, 0)
@@ -176,8 +175,11 @@ func (l previewLanguage) relativeLabel() previewText {
 }
 
 func (p *previewPane) toolbarAction(x, y float32) previewAction {
+	if len(p.languages) < 2 || y >= p.historyY {
+		return previewAction{}
+	}
 	t := &p.toolbar
-	if t.close.hit.W != 0 && contains(t.close.hit, x, y) {
+	if p.activeSecondaryLocale() != "" && t.close.hit.W != 0 && contains(t.close.hit, x, y) {
 		return previewAction{changeSecondary: true}
 	}
 	if t.secondary.hit.W != 0 && contains(t.secondary.hit, x, y) {
@@ -205,11 +207,31 @@ func (p *previewPane) toolbarAction(x, y float32) previewAction {
 	return previewAction{}
 }
 
+func (p *previewPane) animateToolbarLayout(dt time.Duration) bool {
+	t := &p.toolbar
+	shown := len(p.languages) >= 2
+	target := 0.
+	if shown {
+		target = float64(previewBarHeight)
+	}
+	moving := stepVisibility(&t.visibility, shown, dt, p.reduced)
+	moving = step(&t.height, target, dt, motion.Layout, false, p.reduced) || moving
+	moving = stepVisibility(&t.closeFade, shown && p.activeSecondaryLocale() != "", dt, p.reduced) || moving
+	p.historyY = previewBarHeight + float32(t.height.Value)
+	if !shown && t.visibility.Value == 0 {
+		t.main, t.secondary, t.close = previewLanguage{}, previewLanguage{}, previewLanguage{}
+		t.segments, t.track, t.slideInitialized = nil, ui.Rect{}, false
+	} else if t.closeFade.Value == 0 && p.activeSecondaryLocale() == "" {
+		t.close = previewLanguage{}
+	}
+	return moving
+}
+
 func (p *previewPane) animateToolbar(dt time.Duration, x, y float32, over bool) bool {
 	t := &p.toolbar
 	moving := false
 	animateHover := func(control *previewLanguage, enabled bool) {
-		hover := over && enabled && control.hit.W > 0 && contains(control.hit, x, y)
+		hover := over && y < p.historyY && len(p.languages) >= 2 && enabled && control.hit.W > 0 && contains(control.hit, x, y)
 		target, period := 0.0, motion.Control
 		if hover {
 			target, period = 1, motion.Press
@@ -221,7 +243,7 @@ func (p *previewPane) animateToolbar(dt time.Duration, x, y float32, over bool) 
 		moving = step(&control.hover, target, elapsed, period, true, p.reduced) || moving
 	}
 	animateHover(&t.main, true)
-	closeHovered := over && t.close.hit.W > 0 && contains(t.close.hit, x, y)
+	closeHovered := over && p.activeSecondaryLocale() != "" && t.close.hit.W > 0 && contains(t.close.hit, x, y)
 	animateHover(&t.secondary, !closeHovered && (p.activeSecondaryLocale() == "" || len(p.languages) > 2))
 	animateHover(&t.close, true)
 	for i := range t.segments {
@@ -236,21 +258,25 @@ func (p *previewPane) animateToolbar(dt time.Duration, x, y float32, over bool) 
 		if float64(segment.hit.X) != t.slider.left.Target || float64(segment.hit.X+segment.hit.W) != t.slider.right.Target {
 			elapsed = min(elapsed, time.Second/60)
 		}
-		moving = step(&t.slider.left, float64(segment.hit.X), elapsed, previewSlidePeriod, false, snap) || moving
-		moving = step(&t.slider.top, float64(segment.hit.Y), elapsed, previewSlidePeriod, false, snap) || moving
-		moving = step(&t.slider.right, float64(segment.hit.X+segment.hit.W), elapsed, previewSlidePeriod, false, snap) || moving
-		moving = step(&t.slider.bottom, float64(segment.hit.Y+segment.hit.H), elapsed, previewSlidePeriod, false, snap) || moving
+		moving = step(&t.slider.left, float64(segment.hit.X), elapsed, motion.Layout, false, snap) || moving
+		moving = step(&t.slider.top, float64(segment.hit.Y), elapsed, motion.Layout, false, snap) || moving
+		moving = step(&t.slider.right, float64(segment.hit.X+segment.hit.W), elapsed, motion.Layout, false, snap) || moving
+		moving = step(&t.slider.bottom, float64(segment.hit.Y+segment.hit.H), elapsed, motion.Layout, false, snap) || moving
 	}
 	return moving
 }
 
 func (p *previewPane) drawToolbar(out *ui.Painter, viewport ui.Rect) {
 	t, pal := &p.toolbar, p.palette
+	alpha := float32(t.visibility.Value)
+	if alpha == 0 {
+		return
+	}
 	drawBox := func(rect ui.Rect, fill ui.Color, radius float32, border ui.Color) {
 		rect = offsetRect(rect, viewport.X, viewport.Y)
-		out.Fill(rect, fill, radius)
+		out.Fill(rect, fill.Alpha(alpha), radius)
 		if border != (ui.Color{}) {
-			out.Stroke(rect, border, radius, 1)
+			out.Stroke(rect, border.Alpha(alpha), radius, 1)
 		}
 	}
 	if len(t.segments) != 0 {
@@ -265,11 +291,11 @@ func (p *previewPane) drawToolbar(out *ui.Painter, viewport ui.Rect) {
 			if segment.locale == p.activeLocale() {
 				color = pal.text
 			}
-			paintPreviewText(out, segment.label, viewport.X, viewport.Y, color)
+			paintPreviewText(out, segment.label, viewport.X, viewport.Y, color.Alpha(alpha))
 		}
 	}
 	if t.main.hit.W > 0 {
-		paintLanguageDropdown(out, offsetRect(t.main.hit, viewport.X, viewport.Y), t.main.relativeLabel(), float32(t.main.hover.Value), pal)
+		paintLanguageDropdown(out, offsetRect(t.main.hit, viewport.X, viewport.Y), t.main.relativeLabel(), float32(t.main.hover.Value), alpha, pal)
 	}
 	if t.secondary.hit.W == 0 {
 		return
@@ -282,10 +308,11 @@ func (p *previewPane) drawToolbar(out *ui.Painter, viewport ui.Rect) {
 		drawBox(t.secondary.hit, pal.text.Alpha(.07+.02*hover), 8, ui.Color{})
 		color = pal.text
 	}
-	paintLanguageLabel(out, offsetRect(t.secondary.hit, viewport.X, viewport.Y), t.secondary.relativeLabel(), t.secondary.arrow, color)
+	paintLanguageLabel(out, offsetRect(t.secondary.hit, viewport.X, viewport.Y), t.secondary.relativeLabel(), t.secondary.arrow, color.Alpha(alpha))
 	if t.close.hit.W != 0 {
+		alpha *= float32(t.closeFade.Value)
 		drawBox(t.close.hit, pal.text.Alpha(.10*float32(t.close.hover.Value)), 11, ui.Color{})
-		paintPreviewText(out, t.close.label, viewport.X, viewport.Y, pal.speaker)
+		paintPreviewText(out, t.close.label, viewport.X, viewport.Y, pal.speaker.Alpha(alpha))
 	}
 }
 
@@ -299,7 +326,7 @@ func (p *previewPane) localeEntries(kind previewMenu) []previewLocaleEntry {
 		} else {
 			entry.checked, entry.disabled = locale == secondary, locale == main
 			if entry.disabled {
-				entry.detail = "主语言"
+				entry.detail = messages().PreviewMainLanguage()
 			}
 		}
 		entries = append(entries, entry)
@@ -354,7 +381,7 @@ func previewLocaleMenuItems(options []previewLocaleEntry, selectLocale func(stri
 
 func (p *previewPane) modeControls(c *ui.Context, dt time.Duration) {
 	ui.Row(c).Absolute().Top(5).Left(p.modeX).Height(26).AlignItems(ui.Center).Gap(3).Children(func() {
-		for i, label := range []string{"文字", "舞台"} {
+		for i, label := range []string{messages().PreviewTextMode(), messages().PreviewStageMode()} {
 			if i > 0 {
 				ui.Box(c).Size(1, 11).Background(p.palette.rule)
 			}

@@ -177,7 +177,7 @@ func (p *paper) updatePreviewMarker(row *paperRow, field ktory.Field, dt time.Du
 		if m.alpha.Target != 0 {
 			dt = min(dt, time.Second/60)
 		}
-		return step(&m.alpha, 0, dt, previewFade, true, p.reduced)
+		return step(&m.alpha, 0, dt, motion.Control, true, p.reduced)
 	}
 	middle := row.height / 2
 	for _, text := range row.texts {
@@ -192,7 +192,7 @@ func (p *paper) updatePreviewMarker(row *paperRow, field ktory.Field, dt time.Du
 		dt = min(dt, time.Second/60)
 	}
 	moving := step(&m.y, y, dt, motion.Caret, false, p.reduced || m.alpha.Value == 0)
-	return step(&m.alpha, .70, dt, previewFade, true, p.reduced) || moving
+	return step(&m.alpha, .70, dt, motion.Press, true, p.reduced) || moving
 }
 
 func (p *paper) previewMarkerRect() ui.Rect {

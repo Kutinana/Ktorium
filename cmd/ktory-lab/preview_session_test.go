@@ -107,8 +107,11 @@ func TestPreviewSessionDebouncesTypingAndFollowsBeatChanges(t *testing.T) {
 		t.Fatal("an intermediate text edit was sent before the quiet period")
 	}
 	tt.Advance(time.Millisecond)
+	// Drive a frame exactly at the deadline, even when a refresh immediately
+	// before it has just rearmed the headless timer.
+	tt.Frame()
 	if got := client.latest(); got == nil || got.TargetLine != 1 || got.Text != ": Alpha!?\n: Beta" {
-		t.Fatalf("debounced request = %+v", got)
+		t.Fatalf("debounced request = %+v, now=%v last frame=%v due=%v", got, tt.Now(), a.now, a.previewSession.due)
 	}
 	tt.Type("+")
 	place(t, a, tt, 1, ktory.BodyField, 0)

@@ -9,7 +9,7 @@ import (
 )
 
 func (a *lab) rememberOverlayFocus(c *ui.Context) {
-	if a.commandPalette.open || a.shortcutReference.open || a.menu.open {
+	if a.commandPalette.open || a.menu.open {
 		return
 	}
 	switch {
@@ -25,7 +25,7 @@ func (a *lab) rememberOverlayFocus(c *ui.Context) {
 }
 
 func (a *lab) overlayComposing() bool {
-	return a.commandPalette.preedit != "" || a.shortcutReference.preedit != "" || a.settingsPageComposing()
+	return a.commandPalette.preedit != "" || a.settingsPageComposing()
 }
 
 func trackSearchPreedit(ev ui.InputEvent, preedit *string) {
@@ -59,29 +59,34 @@ func (a *lab) handleApplicationOverlayKey(ev ui.InputEvent) bool {
 	if a.applicationShortcut(ev) {
 		return true
 	}
-	switch {
-	case a.commandPalette.open:
+	if a.commandPalette.open {
 		return a.paletteKey(ev.Key, ev.Mods)
-	case a.shortcutReference.open:
-		if ev.Key == ui.KeyEscape && ev.Mods == 0 {
-			a.closeShortcutReference()
-			return true
-		}
-	default:
-		return a.settingsPageKey(ev)
 	}
-	return false
+	return a.settingsPageKey(ev)
 }
 
-func (a *lab) overlayOpacity(c *ui.Context, spring *motion.Spring, open bool) float32 {
-	target, period := 0., motion.Press
+type overlayMotion struct {
+	fade, offset motion.Spring
+}
+
+func (a *lab) animateOverlay(c *ui.Context, m *overlayMotion, open bool, hiddenOffset float64) (alpha, offset float32) {
+	dt, reduced := a.frameDelta(), a.reduceMotion(c)
+	target, period := hiddenOffset, motion.Control
 	if open {
-		target, period = 1, motion.Control
+		target, period = 0, motion.Layout
+		if m.fade.Target == 0 && m.fade.Value == 0 {
+			m.offset.Snap(hiddenOffset)
+		}
 	}
-	if step(spring, target, a.frameDelta(), period, true, a.reduceMotion(c)) {
+	fading := stepVisibility(&m.fade, open, dt, reduced)
+	if !open && m.fade.Value == 0 {
+		m.offset.Snap(hiddenOffset)
+		return 0, float32(hiddenOffset)
+	}
+	if step(&m.offset, target, dt, period, false, reduced) || fading {
 		c.AnimationFrame()
 	}
-	return float32(spring.Value)
+	return float32(m.fade.Value), float32(m.offset.Value)
 }
 
 func applicationBackdrop(c *ui.Context, width, height float32, fill ui.Color, open bool, close func()) ui.Element {
@@ -93,6 +98,8 @@ func applicationBackdrop(c *ui.Context, width, height float32, fill ui.Color, op
 			}
 			return true
 		})
+	} else {
+		back.PassThrough().AccessHidden(true)
 	}
 	return back
 }

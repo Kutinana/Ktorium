@@ -1,33 +1,31 @@
 package main
 
 import (
-	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
 )
 
 const (
-	paperFontSize   float32 = 19
-	beatLine        float32 = 34
-	beatSpacing     float32 = 10
-	branchSize      float32 = 16
-	branchLine      float32 = 28
-	branchSpacing   float32 = 6
-	rhythmLine      float32 = 20
-	choiceIndent    float32 = 32
-	choiceInset     float32 = 14
-	choicePad       float32 = 16
-	choiceLoopPad   float32 = 12
-	choiceGap       float32 = 14
-	choiceMargin    float32 = 18
-	paperGap        float32 = 20
-	paperMargin     float32 = 76 // Radial button's right edge plus the preview marker offset.
-	choiceStyleFade         = 120 * time.Millisecond
+	paperFontSize float32 = 19
+	beatLine      float32 = 34
+	beatSpacing   float32 = 10
+	branchSize    float32 = 16
+	branchLine    float32 = 28
+	branchSpacing float32 = 6
+	rhythmLine    float32 = 20
+	choiceIndent  float32 = 32
+	choiceInset   float32 = 14
+	choicePad     float32 = 16
+	choiceLoopPad float32 = 12
+	choiceGap     float32 = 14
+	choiceMargin  float32 = 18
+	paperGap      float32 = 20
+	paperMargin   float32 = 76 // Radial button's right edge plus the preview marker offset.
 )
 
 func manuscriptWidth(viewport float32) float32 {
@@ -541,9 +539,9 @@ func (p *paper) optionRow(block ktory.Block, row paperRowLayout, room float32) p
 
 func choiceLoopLabel(limit int) string {
 	if limit > 0 {
-		return fmt.Sprintf("循环 · 最多 %d 次", limit)
+		return messages().PaperLoopLimit(strconv.Itoa(limit))
 	}
-	return "循环"
+	return messages().PaperLoop()
 }
 
 func (p *paper) addMarker(row *paperRowLayout, marker string, height float32) {

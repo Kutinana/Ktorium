@@ -36,8 +36,9 @@ type commandPaletteState struct {
 	selected            int
 	resultQuery         string
 	results             []paletteResult
-	scroll              ui.ScrollState
-	fade, highlight     motion.Spring
+	scroll              panelScroll
+	appearance          overlayMotion
+	highlight           motion.Spring
 	pointer             ui.Point
 }
 
@@ -52,10 +53,7 @@ func (a *lab) openCommandPalette() {
 	p.results = nil
 	p.selected = -1
 	p.returnFocus = a.overlayFocus
-	if a.shortcutReference.open {
-		p.returnFocus = &a.shortcutReference.input
-	}
-	p.scroll.Y = 0
+	p.scroll.reset()
 	p.pointer = ui.Point{X: -1, Y: -1}
 	p.highlight.Snap(0)
 }
@@ -180,7 +178,7 @@ func (a *lab) updatePaletteResults() {
 	p.results = paletteResults(a.paletteCommands(), query, p.recent)
 	if p.resultQuery != query || p.selected >= len(p.results) {
 		p.selected = -1
-		p.scroll.Y = 0
+		p.scroll.reset()
 		p.resultQuery = query
 	}
 	if p.selected < 0 {
@@ -255,7 +253,7 @@ func (a *lab) paletteKey(key ui.Key, mods ui.Modifiers) bool {
 
 func (a *lab) renderCommandPalette(c *ui.Context, width, height float32, pal palette) {
 	p := &a.commandPalette
-	alpha := a.overlayOpacity(c, &p.fade, p.open)
+	alpha, offset := a.animateOverlay(c, &p.appearance, p.open, -8)
 	if !p.open && alpha == 0 {
 		return
 	}
@@ -276,9 +274,9 @@ func (a *lab) renderCommandPalette(c *ui.Context, width, height float32, pal pal
 	listHeight := min(contentHeight, 10*paletteRowHeight+headerHeight, max(0, height-72-45-6-24))
 	ui.Overlay(c, func() {
 		applicationBackdrop(c, width, height, ui.Color{}, p.open, a.closeCommandPalette).Children(func() {
-			panel := ui.Column(c).Key("command-palette").Absolute().Left((width-w)/2).Top(72-4*(1-alpha)).
+			panel := ui.Column(c).Key("command-palette").Absolute().Left((width-w)/2).Top(72).Translate(0, offset).
 				Size(w, 45+listHeight+6).Radius(12).Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).
-				Shadow(0, 2, 24, 0, ui.RGBA(0, 0, 0, .14)).Opacity(alpha).Disabled(!p.open).
+				Shadow(0, 2, 24, 0, ui.RGBA(0, 0, 0, .14)).Opacity(alpha).IgnoreInput(!p.open).AccessHidden(!p.open).
 				Role(ui.RoleDialog).Label(messages().PaletteTitle()).HandleInput(a.handleApplicationOverlayKey)
 			panel.Children(func() {
 				c.Key("palette-input")
@@ -320,21 +318,39 @@ func (a *lab) renderPaletteResults(c *ui.Context, width, height, contentHeight f
 		return
 	}
 	reduced := a.reduceMotion(c)
-	list := ui.Scroll(c).Size(width, height).Shrink(0).TrackScroll(&p.scroll)
+	scroll := &p.scroll
+	scroll.height = height
+	scroll.limit = float64(max(0, contentHeight-height))
+	scroll.clampEdges = true
+	if p.reveal && p.selected >= 0 && p.selected < len(p.results) {
+		top := float64(p.results[p.selected].top)
+		bottom := top + float64(paletteRowHeight-height)
+		want := min(scroll.limit, max(0, min(top, max(bottom, scroll.viewport.Value))))
+		scroll.wheel.Reset()
+		if reduced {
+			scroll.viewport.Snap(want)
+		} else {
+			scroll.viewport.Retarget(want)
+		}
+		p.reveal = false
+	}
+	scroll.update(c, a.now, a.frameDelta(), reduced)
+	list := ui.Box(c).Key("palette-results").Size(width, height).Shrink(0).Clip().HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputScroll {
+			p.pointer = ui.Point{X: ev.X, Y: ev.Y + float32(p.appearance.offset.Value)}
+		}
+		return scroll.input(ev)
+	})
 	x, y, over := list.PointerPosition()
-	point := ui.Point{X: x, Y: y}
+	point := ui.Point{X: x, Y: y + float32(p.appearance.offset.Value)}
 	moved := over && point != p.pointer
 	p.pointer = point
 	list.Children(func() {
-		ui.Box(c).Size(width, contentHeight).Children(func() {
+		ui.Box(c).Absolute().Left(0).Top(-float32(scroll.viewport.Value)).Size(width, contentHeight).Children(func() {
 			if p.selected >= 0 && p.selected < len(p.results) {
 				top := p.results[p.selected].top
 				if step(&p.highlight, float64(top), a.frameDelta(), motion.Caret, false, reduced) {
 					c.AnimationFrame()
-				}
-				if p.reveal {
-					p.scroll.Y = max(0, min(top, max(p.scroll.Y, top+paletteRowHeight-height)))
-					p.reveal = false
 				}
 				ui.Box(c).Absolute().Top(float32(p.highlight.Value)).Left(6).Size(width-12, paletteRowHeight).
 					Radius(6).Background(pal.text.Alpha(.10)).Role(ui.RoleNone)

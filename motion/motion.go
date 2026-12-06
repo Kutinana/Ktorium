@@ -133,6 +133,13 @@ func (w *Wheel) Reset() {
 	w.remaining = 0
 }
 
+// Finish returns the queued distance when reduced motion takes effect.
+func (w *Wheel) Finish() float64 {
+	distance := w.remaining
+	w.Reset()
+	return distance
+}
+
 func (w *Wheel) Active() bool {
 	return w.remaining != 0
 }
@@ -191,15 +198,4 @@ func Breath(elapsed time.Duration) float64 {
 	}
 	phase := (elapsed - BreathHold) % BreathPeriod
 	return 0.5 + 0.5*math.Cos(2*math.Pi*float64(phase)/float64(BreathPeriod))
-}
-
-func EaseOut(elapsed, duration time.Duration) float64 {
-	if duration <= 0 || elapsed >= duration {
-		return 1
-	}
-	if elapsed <= 0 {
-		return 0
-	}
-	remainder := 1 - float64(elapsed)/float64(duration)
-	return 1 - remainder*remainder*remainder
 }

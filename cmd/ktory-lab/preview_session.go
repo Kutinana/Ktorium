@@ -332,7 +332,7 @@ func (a *lab) submitPreview() {
 	}
 	if s.client == nil {
 		a.preview.follow(req)
-		a.preview.unavailable("找不到试读核心 ktory-core-host")
+		a.preview.unavailable(messages().PreviewCoreMissing())
 	} else if s.client.submit(req) {
 		a.preview.follow(req)
 	} else if s.editing || !sameCoreRequest(a.preview.request, req) {

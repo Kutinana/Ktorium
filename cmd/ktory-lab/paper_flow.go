@@ -57,15 +57,15 @@ func (p *paper) transferLabel(kind ktory.Kind, word string, x, y, room float32) 
 		flow := p.palette.tags[ktory.Flow]
 		color, fill = flow.text, flow.fill
 		pad, tail = p.s(8), p.s(19)
-		description = "进入 " + word + "，演完回到这里"
+		description = messages().PaperCallDescription(word)
 	case ktory.Return:
 		color = p.palette.tags[ktory.Flow].text.Alpha(.80)
-		word = "返回"
+		word = messages().PaperReturn()
 	case ktory.EndJump:
 		color = p.palette.speaker.Alpha(.60)
-		word = "结束"
+		word = messages().PaperEnd()
 	case ktory.Break:
-		word = "退出循环"
+		word = messages().PaperExitLoop()
 	}
 	leading := p.s(17)
 	font := p.style(p.font, size, height, 400)
@@ -162,19 +162,21 @@ func (a *lab) renderPaperTooltip(c *ui.Context, width float32, pal palette) {
 	hit := a.chrome.paperHover
 	if (!hit.call && !hit.repeat) || a.menu.open || a.files.confirm != nil {
 		a.chrome.call = callHover{}
+		a.renderTooltip(c, &a.chrome.paperTooltip, false, 0, 0, width, "", pal, false)
 		return
 	}
 	row := hit.row
 	anchor, text := row.flow.box, row.flow.description
 	if hit.repeat {
-		anchor, text = row.repeatIcon, "可重复选"
+		anchor, text = row.repeatIcon, messages().PaperRepeatOption()
 	}
 	if a.chrome.call.block != row.id || a.chrome.call.text != text {
 		a.chrome.call = callHover{row.id, a.now, text}
 	}
-	if remain := 600*time.Millisecond - a.now.Sub(a.chrome.call.at); remain > 0 {
+	remain := tooltipDelay - a.now.Sub(a.chrome.call.at)
+	if remain > 0 {
 		c.After(remain)
-	} else {
-		chromeTooltip(c, row.shiftX()+anchor.X+anchor.W+6, a.chrome.paperHoverY+a.paper.viewportTop, width, text, pal)
 	}
+	a.renderTooltip(c, &a.chrome.paperTooltip, remain <= 0, row.shiftX()+anchor.X+anchor.W+6,
+		a.chrome.paperHoverY+a.paper.viewportTop, width, text, pal, false)
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -339,12 +340,15 @@ func TestProgramSettingsKeepOldStateAndDefaults(t *testing.T) {
 		state.Zoom != 130 || state.Appearance != mygo.ThemeDark {
 		t.Fatalf("legacy state lost values or defaults: %+v", state)
 	}
-	if err := os.WriteFile(path, []byte(`{"settings":{"autoPair":false,"musicVolume":0,"language":"en"}}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"settings":{"autoPair":false,"musicVolume":0,"language":"en","keybindings":{"app.shortcutReference":["Alt+R"],"file.save":["Alt+S"]}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	state, err = loadFileState(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, exists := state.Settings.Keybindings["app.shortcutReference"]; exists || !slices.Equal(state.Settings.Keybindings["file.save"], []string{"Alt+S"}) {
+		t.Fatalf("unexpected keybindings after loading old state: %v", state.Settings.Keybindings)
 	}
 	if state.Settings.AutoPair || !state.Settings.SpeakerSuggestions || !state.Settings.Backup ||
 		state.Settings.MusicVolume != 0 || state.Settings.EffectsVolume != 100 || state.Settings.Language != "en" {

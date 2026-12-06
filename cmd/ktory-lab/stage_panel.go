@@ -1,6 +1,9 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+	"ktory-lab/motion"
+)
 
 const (
 	folderIcon = 4 + iota
@@ -24,16 +27,16 @@ type previewCircle struct {
 	icon        int
 }
 
-var previewPlayButton = previewCircle{"播放", "", playIcon}
-var previewRestartButton = previewCircle{"从头播放", "", restartIcon}
-var previewAutoButton = previewCircle{"自动播放：关", "", autoPlayIcon}
+var previewPlayButton = previewCircle{"stagePlay", "", playIcon}
+var previewRestartButton = previewCircle{"stageRestart", "", restartIcon}
+var previewAutoButton = previewCircle{"stageAutoOff", "", autoPlayIcon}
 var stagePreviewButtons = [...]previewCircle{
 	previewPlayButton,
 	previewRestartButton,
 	previewAutoButton,
-	{"素材文件夹", folderMenu, folderIcon},
-	{"画面比例", aspectMenu, aspectIcon},
-	{"声音：开", "", soundIcon},
+	{"stageAssetFolders", folderMenu, folderIcon},
+	{"stageAspect", aspectMenu, aspectIcon},
+	{"stageSoundOn", "", soundIcon},
 }
 var previewButtonLists = map[bool][]previewCircle{
 	false: {previewPlayButton, previewRestartButton, previewAutoButton},
@@ -56,29 +59,42 @@ func stageButtonColumn(width, bottom float32) ui.Rect {
 }
 
 func (a *lab) renderPreviewButtons(c *ui.Context, width float32, pal palette) {
-	if !a.splitShown {
-		return
-	}
-	buttons := previewButtonLists[a.stageMode]
-	for i, item := range buttons {
-		r := a.previewButtonRect(i, len(buttons))
+	dt, reduced := a.frameDelta(), a.reduceMotion(c)
+	count := len(previewButtonLists[a.stageMode])
+	for i, item := range stagePreviewButtons {
+		shown := a.splitShown && i < count
+		state := &a.chrome.previewButtons[i]
+		r := a.previewButtonRect(i, count)
+		fading := stepVisibility(&state.visible, shown, dt, reduced || a.previousFrame.IsZero())
+		if step(&state.y, float64(r.Y), dt, motion.Layout, false, reduced || state.visible.Value == 0 || a.previousFrame.IsZero()) || fading {
+			c.AnimationFrame()
+		}
+		r.Y = float32(state.y.Value)
+		if !shown && state.visible.Value == 0 {
+			a.renderTooltip(c, &state.tooltip, false, 0, 0, width, "", pal, true)
+			continue
+		}
 		if item.icon == soundIcon && a.stageMuted {
-			item.label, item.icon = "已静音", mutedIcon
+			item.label, item.icon = "stageMuted", mutedIcon
 		}
 		if item.icon == playIcon && a.preview.active {
-			item.label, item.icon = "暂停", pauseIcon
+			item.label, item.icon = "stagePause", pauseIcon
 		}
 		active := item.menu != "" && a.menu.open && a.menu.id == item.menu
 		if active {
 			a.menu.anchor = r
 		}
 		if item.icon == autoPlayIcon && a.previewAutoPlay {
-			item.label = "自动播放：开"
+			item.label = "stageAutoOn"
 			active = true
 		}
-		state := &a.chrome.previewButtons[i]
-		b := a.circleButton(c, r, item.label, item.icon, active, a.chrome.previewOpacity.Value, state, pal)
-		if b.Clicked() {
+		b := a.circleButton(c, r, tr(item.label), item.icon, active, a.chrome.previewOpacity.Value*state.visible.Value, state, pal).
+			IgnoreInput(!shown).AccessHidden(!shown)
+		if i < len(previewButtonLists[false]) {
+			// Keep existing playback controls above the stage-only buttons as their slots move.
+			b.ZIndex(1)
+		}
+		if shown && b.Clicked() {
 			switch item.menu {
 			case folderMenu:
 				a.openDropdown(folderMenu, r, nil)
@@ -100,9 +116,8 @@ func (a *lab) renderPreviewButtons(c *ui.Context, width float32, pal palette) {
 				}
 			}
 		}
-		if a.chromeHover(c, &state.hoverSince, b.Hovered()) {
-			chromeTooltipAt(c, r.X-6, r.Y+2, width, item.label, pal, true)
-		}
+		showTooltip := a.chromeHover(c, &state.hoverSince, shown && b.Hovered())
+		a.renderTooltip(c, &state.tooltip, showTooltip, r.X-6, r.Y+2, width, tr(item.label), pal, true)
 	}
 }
 
@@ -126,19 +141,19 @@ func (a *lab) folderPanel(c *ui.Context, panel ui.Element, pal palette) {
 		}
 		c.Invalidate()
 	}
-	panel.Column().Clip().Label("素材文件夹面板").Padding(12).Gap(8).
+	panel.Column().Clip().Label(messages().StageAssetFoldersPanel()).Padding(12).Gap(8).
 		Font(interfaceFontFamily()).FontSize(13).TextColor(pal.text).Children(func() {
 		ui.Row(c).Height(20).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, "素材文件夹").FontWeight(600).FontSize(12).TextColor(pal.speaker)
-			ui.ButtonBase(c).Label("恢复默认").KeepFocus().Height(20).OnClick(func() {
+			ui.Text(c, messages().StageAssetFolders()).FontWeight(600).FontSize(12).TextColor(pal.speaker)
+			ui.ButtonBase(c).Label(messages().SettingsRestoreDefault()).KeepFocus().Height(20).OnClick(func() {
 				cfg.resetFolders()
 				changed()
-			}).Children(func() { ui.Text(c, "恢复默认").FontSize(12).TextColor(pal.speaker) })
+			}).Children(func() { ui.Text(c, messages().SettingsRestoreDefault()).FontSize(12).TextColor(pal.speaker) })
 		})
 		for i, folder := range stageFolders {
 			ui.Row(c).FillWidth().Height(28).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, folder.label).Width(40).Shrink(0).TextColor(pal.speaker)
-				field := ui.TextInputBase(c, &cfg.folderText[i]).Label(folder.label + "文件夹").Grow(1).MinWidth(0).Height(28).
+				ui.Text(c, tr(folder.label)).Width(40).Shrink(0).TextColor(pal.speaker)
+				field := ui.TextInputBase(c, &cfg.folderText[i]).Label(messages().StageFolderField(tr(folder.label))).Grow(1).MinWidth(0).Height(28).
 					PaddingX(7).Radius(6).Background(pal.text.Alpha(.05)).FocusRing(false).OnChange(func() { cfg.updateFolders(); changed() })
 				border := float32(.10)
 				if field.Focused() {
@@ -147,6 +162,6 @@ func (a *lab) folderPanel(c *ui.Context, panel ui.Element, pal palette) {
 				field.Border(1, pal.text.Alpha(border))
 			})
 		}
-		ui.Text(c, "按剧本所在文件夹，多个用逗号隔开").Height(16).FontSize(11).TextColor(pal.speaker.Alpha(.6)).SingleLine()
+		ui.Text(c, messages().StageFolderListHint()).Height(16).FontSize(11).TextColor(pal.speaker.Alpha(.6)).SingleLine()
 	})
 }

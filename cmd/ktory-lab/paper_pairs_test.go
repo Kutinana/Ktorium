@@ -26,7 +26,7 @@ func TestPaperPairHintFollowsCaretAndDisappearsOnTab(t *testing.T) {
 	if tab.open != positionAt(t, a, 0, ktory.BodyField, len("（甲")) || float32(tab.x.Value) == want.X {
 		t.Fatal("the hint did not start a slide to the inner pair")
 	}
-	tt.Advance(200 * time.Millisecond)
+	tt.Advance(450 * time.Millisecond)
 	if float32(tab.x.Value) != want.X {
 		t.Fatal("the hint did not reach the inner pair")
 	}

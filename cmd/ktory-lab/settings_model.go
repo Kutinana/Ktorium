@@ -38,6 +38,7 @@ func defaultProgramSettings() programSettings {
 }
 
 func (s *programSettings) normalize() {
+	delete(s.Keybindings, "app.shortcutReference")
 	enum := func(value *string, fallback string, options ...string) {
 		if *value != fallback && !slices.Contains(options, *value) {
 			*value = fallback

@@ -33,7 +33,7 @@ type speakerSettingsState struct {
 	selected                          int
 	query, queryPreedit, fieldPreedit string
 	queryInput                        ui.Handle
-	listScroll                        ui.ScrollState
+	listScroll                        panelScroll
 	reveal, focusID, rename           bool
 	id, modifiers                     speakerDraft
 	names                             map[string]*speakerDraft
@@ -41,7 +41,8 @@ type speakerSettingsState struct {
 	commit                            func()
 	portraitOpen, portraitFolder      bool
 	portraitChoices                   []speakerPortraitChoice
-	portraitScroll                    ui.ScrollState
+	portraitScroll                    panelScroll
+	portraitMotion                    overlayMotion
 	assets                            stageAssets
 	dialog                            speakerSettingsDialog
 }
@@ -226,7 +227,7 @@ func (a *lab) speakerSettings(c *ui.Context, pal palette, width, viewportHeight 
 			pageSearch(c, "script-speaker-search", min(220, max(0, width-buttonWidth-8)), pal,
 				&s.query, tr("scriptSpeakerSearch"), &s.queryInput, &s.queryPreedit, new(bool), func() {
 					a.finishSpeakerSettingsInput()
-					s.listScroll.Y = 0
+					s.listScroll.reset()
 				}, a.handleApplicationOverlayKey)
 			a.settingButton(c, pal, "script-speaker-new", settingAction{name: name, run: a.newScriptSpeaker})
 		})
@@ -281,7 +282,8 @@ func (a *lab) speakerSettings(c *ui.Context, pal palette, width, viewportHeight 
 	}
 	if s.reveal && selectedIndex >= 0 {
 		top := float32(selectedIndex * speakerRowHeight)
-		s.listScroll.Y = max(0, top-listHeight+speakerRowHeight)
+		s.listScroll.wheel.Reset()
+		s.listScroll.viewport.Snap(float64(max(0, top-listHeight+speakerRowHeight)))
 		s.reveal = false
 	}
 
@@ -344,8 +346,13 @@ func (a *lab) speakerList(c *ui.Context, pal palette, width, height float32, s *
 		})
 		return
 	}
-	ui.Scroll(c).Key("script-speaker-scroll").Size(width, height).TrackScroll(&s.listScroll).Children(func() {
-		ui.Column(c).Width(width).Height(listHeight).Children(func() {
+	scroll := &s.listScroll
+	scroll.height, scroll.limit = height, float64(max(0, listHeight-height))
+	scroll.clampEdges = true
+	scroll.update(c, a.now, a.frameDelta(), a.reduceMotion(c))
+	offset := float32(scroll.viewport.Value)
+	ui.Box(c).Key("script-speaker-scroll").Size(width, height).Clip().HandleInput(scroll.input).Children(func() {
+		ui.Column(c).Absolute().Top(-offset).Left(0).Width(width).Height(listHeight).Children(func() {
 			for index, entry := range entries {
 				name := speakerDisplayName(entry, original)
 				if name == "" {
@@ -364,8 +371,8 @@ func (a *lab) speakerList(c *ui.Context, pal palette, width, height float32, s *
 				}
 				button.Children(func() {
 					portrait := ""
-					if line == 0 && float32(index*speakerRowHeight) >= s.listScroll.Y-speakerRowHeight &&
-						float32(index*speakerRowHeight) <= s.listScroll.Y+height {
+					if line == 0 && float32(index*speakerRowHeight) >= offset-speakerRowHeight &&
+						float32(index*speakerRowHeight) <= offset+height {
 						portrait = entry.PortraitID
 					}
 					a.speakerAvatar(c, pal, name, portrait, 32, false)
@@ -578,37 +585,35 @@ func speakerLanguageListed(codes []string, code string) bool {
 }
 
 func (a *lab) speakerLanguageMenu(c *ui.Context, pal palette, s *speakerSettingsState, codes []string) {
+	const id = "script-speaker-language-menu"
 	label := tr("scriptSpeakerOtherLanguage")
-	button := ui.ButtonBase(c).Key("script-speaker-language-menu").Label(label).Height(24).AlignSelf(ui.Start).
-		Bind(a.settingsPage.control("script-speaker-language-menu")).HandleInput(a.handleApplicationOverlayKey)
+	button := ui.ButtonBase(c).Key(id).Label(label).Height(24).AlignSelf(ui.Start).HasPopup(ui.PopupMenu).
+		Bind(a.settingsPage.control(id)).HandleInput(a.handleApplicationOverlayKey)
 	button.Children(func() {
 		text := ui.Text(c, label).FontSize(12).TextColor(pal.speaker)
 		if button.Hovered() {
 			text.Underline()
 		}
-	}).PopoverMenuButton(func(m *ui.Menu) {
+	})
+	items := func() []menuItem {
+		var entries []menuItem
 		for _, code := range scriptCommonLanguages {
-			if m.Item(scriptLanguageLabel(code)).Disabled(speakerLanguageListed(codes, code)).Chosen() {
+			entries = append(entries, menuItem{label: scriptLanguageLabel(code), disabled: speakerLanguageListed(codes, code), action: func() {
 				s.extraCodes = appendSpeakerLanguages(s.extraCodes, code)
-			}
+			}})
 		}
-		if m.Item(tr("scriptSpeakerCustomLanguage")).Chosen() {
+		return append(entries, menuItem{label: tr("scriptSpeakerCustomLanguage"), action: func() {
 			doc, key := a.doc, s.selected
 			a.openScriptLanguageDialog(tr("scriptSpeakerLanguageCode"), "", func(code string) {
 				if a.doc == doc && s.selected == key {
 					s.extraCodes = appendSpeakerLanguages(s.extraCodes, code)
 				}
 			})
-		}
-	}, speakerMenuLook(pal))
-}
-
-func speakerMenuLook(pal palette) ui.PopoverMenuButtonOptions {
-	return ui.PopoverMenuButtonOptions{
-		Panel: func(panel ui.Element) {
-			panel.Background(popupFill(pal)).Radius(8).Border(1, pal.text.Alpha(.10)).
-				NoShadow().Shadow(0, 2, 14, 0, ui.RGBA(0, 0, 0, .14))
-		},
+		}})
+	}
+	button.OnClick(func() { a.openDropdown(id, button.Bounds(), items()) })
+	if a.menu.open && a.menu.id == id {
+		a.refreshDropdown(id, items(), button.Bounds())
 	}
 }
 

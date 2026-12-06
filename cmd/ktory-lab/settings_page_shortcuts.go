@@ -233,3 +233,27 @@ func (a *lab) shortcutBindingButton(c *ui.Context, pal palette, id string, slot 
 	b.Children(func() { shortcutKeycaps(c, pal, bindings) }).
 		OnClick(func() { a.startSettingsRecording(id, slot) })
 }
+
+func shortcutMatches(query, name, group, keywords string, parts [][]string) bool {
+	return matchesSettingsText(query, name, group, keywords) || shortcutPartsMatch(query, parts) ||
+		len(parts) == 0 && matchesSettingsText(query, messages().ShortcutUnbound())
+}
+
+func shortcutKeycaps(c *ui.Context, pal palette, bindings [][]string) {
+	if len(bindings) == 0 {
+		ui.Text(c, messages().ShortcutUnbound()).FontSize(11).TextColor(pal.speaker.Alpha(.60)).Shrink(0)
+		return
+	}
+	ui.Row(c).Gap(4).Shrink(0).AlignItems(ui.Center).Children(func() {
+		for i, chord := range bindings {
+			if i > 0 {
+				ui.Text(c, messages().ShortcutAlternative()).FontSize(11).TextColor(pal.speaker).Margin(0, 3).Shrink(0)
+			}
+			for _, part := range chord {
+				ui.Row(c).Height(20).PaddingX(6).Radius(4).Border(1, pal.text.Alpha(.15)).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, part).FontSize(11).TextColor(pal.text).SingleLine().Shrink(0)
+				})
+			}
+		}
+	})
+}
