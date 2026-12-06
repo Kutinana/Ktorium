@@ -31,6 +31,8 @@ func stageClick(tt *ui.Tester, a *lab, b ui.Rect) {
 }
 func deliverStage(t *testing.T, tt *ui.Tester, c *coreClient, r coreReply) {
 	t.Helper()
+	// A mode change schedules a fresh request on the next frame.
+	tt.Frame()
 	req := c.latest()
 	if req == nil {
 		t.Fatal("no current request")
@@ -56,9 +58,10 @@ func TestStageSwitchMemoryAndPlaceholders(t *testing.T) {
 	}
 	tt.Frame()
 	s := p.stage
-	if s == nil || p.current != 2 || client.latest() != firstRequest {
-		t.Fatal("switch changed the preview request")
+	if s == nil || p.current != 2 || client.latest() == firstRequest || !client.latest().StepDirectives {
+		t.Fatal("stage switch did not update preview request")
 	}
+	deliverStage(t, tt, client, r)
 	if s.layers[0].target != (stagePicture{id: "lighthouse_night"}) || s.layers[3].target != (stagePicture{id: "byakuya_smile"}) || s.layers[1].target.id != "" {
 		t.Fatal(s.layers)
 	}
@@ -97,8 +100,8 @@ func TestStageSwitchMemoryAndPlaceholders(t *testing.T) {
 		t.Fatalf("theme colors stage %v/%v, surround %v/%v", bg, img.RGBAAt(frameX, frameY), paper, img.RGBAAt(frameX-20, frameY))
 	}
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyBackslash)
-	if a.stageMode || p.stage != nil || !slices.Equal(history, p.rows) || p.rows[2].line.layout == nil || p.current != 2 || client.latest() != firstRequest {
-		t.Fatal("text history or request changed")
+	if a.stageMode || p.stage != nil || !slices.Equal(history, p.rows) || p.rows[2].line.layout == nil || p.current != 2 || client.latest().StepDirectives {
+		t.Fatal("text history or request mode incorrect")
 	}
 	items := a.displayMenu()
 	i := slices.IndexFunc(items, func(i menuItem) bool { return i.label == "试读区：文字" })
@@ -179,6 +182,7 @@ func TestStageBaselinesEditLanguageOpenAndStale(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{})
 	a.setStageMode(true)
 	tt.Frame()
+	deliverStage(t, tt, c, r)
 	s := a.preview.stage
 	if len(s.pulses) != 0 || s.baseline.counts == nil {
 		t.Fatal("switch replayed a shot")
@@ -759,5 +763,47 @@ func TestPreviewCirclesTypingAndHover(t *testing.T) {
 	tt.Frame()
 	if a.chrome.previewOpacity.Value != 1 {
 		t.Fatal("hiding disabled")
+	}
+}
+
+func TestStageDirectiveAdvanceAndModeRequests(t *testing.T) {
+	a, tt, c := stageLab(t)
+	if c.latest().StepDirectives {
+		t.Fatal("text request counts directives")
+	}
+	a.setStageMode(true)
+	tt.Frame()
+	if !c.latest().StepDirectives {
+		t.Fatal("stage request does not count directives")
+	}
+	r := coreReply{OK: true, CurrentIndex: -1}
+	deliverStage(t, tt, c, r)
+	s := a.preview.stage
+	stageClick(tt, a, s.frame)
+	if req := c.latest(); req.ExtraSteps != 1 || !req.StepDirectives {
+		t.Fatalf("stage click = %+v", req)
+	}
+	r.StopLine = new(2)
+	deliverStage(t, tt, c, r)
+	tt.Key(0, ui.KeySpace)
+	if c.latest().ExtraSteps != 2 {
+		t.Fatal("space did not advance from empty history")
+	}
+	r.CurrentIndex = 0
+	r.Items = []coreItem{{Kind: "line", LineNumber: 1, Text: "First"}}
+	deliverStage(t, tt, c, r)
+	tt.Key(0, ui.KeyEnter)
+	if c.latest().ExtraSteps != 3 {
+		t.Fatal("enter did not advance from directive after text")
+	}
+	a.setStageMode(false)
+	tt.Frame()
+	if req := c.latest(); req.StepDirectives || req.ExtraSteps != 3 {
+		t.Fatalf("text mode recalculation = %+v", req)
+	}
+	a.setStageMode(true)
+	tt.Frame()
+	if req := c.latest(); !req.StepDirectives || req.ExtraSteps != 3 {
+		t.Fatalf("stage mode recalculation = %+v", req)
 	}
 }

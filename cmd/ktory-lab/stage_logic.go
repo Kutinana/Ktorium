@@ -334,9 +334,23 @@ func reduceStage(reply *coreReply, current int) stageTarget {
 	return t
 }
 
-type stageBeat struct{ Kind, Speaker, Text string }
+type stageBeat struct {
+	Kind, Speaker, Text          string
+	DirectiveLine, DirectiveBeat int
+}
 
 func stageBeatAt(reply *coreReply, current int) stageBeat {
+	if reply != nil && reply.StopLine != nil {
+		b := stageBeat{Kind: "directive", DirectiveLine: *reply.StopLine}
+		if reply.Stage != nil {
+			for _, e := range reply.Stage.Events {
+				if e.AtCurrent && e.Kind == "directive" {
+					b.DirectiveBeat = e.Beat
+				}
+			}
+		}
+		return b
+	}
 	if reply == nil || current < 0 || current >= len(reply.Items) {
 		return stageBeat{}
 	}

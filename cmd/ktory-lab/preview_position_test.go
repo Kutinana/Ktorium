@@ -232,3 +232,43 @@ func TestJumpToSelectedChoiceFromPreviewFocusInPerformance(t *testing.T) {
 		t.Fatalf("jump changed the selected option: %+v", current)
 	}
 }
+
+func TestDirectiveStopMarkerAndJumpAcrossViews(t *testing.T) {
+	a, tt := openTestLab(t, "#.bg(cliff)\n: First\n#.bgPan(down)\n: End", 1080)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	client := attachPositionTestClient(a, tt)
+	a.setStageMode(true)
+	tt.Frame()
+	for _, mode := range []ktory.Mode{ktory.Writing, ktory.Performance, ktory.ScriptMode, ktory.TranslationMode} {
+		a.doc.Editor.SetMode(mode)
+		tt.Frame()
+		field := ktory.StopField
+		if mode == ktory.Performance || mode == ktory.ScriptMode {
+			field = ktory.RawField
+		}
+		for _, line := range []int{1, 3} {
+			req := client.latest()
+			reply := coreReply{ID: &req.ID, OK: true, CurrentIndex: -1, StopLine: new(line)}
+			if line == 3 {
+				reply.Items = []coreItem{{Kind: "line", LineNumber: 2, Text: "First"}}
+				reply.CurrentIndex = 0
+			}
+			client.publish(reply, nil)
+			tt.Frame()
+			want := manuscriptPosition(a.doc.Editor, line-1)
+			if want.Block != a.doc.Editor.SourceLineID(line-1) || want.Field != field || a.previewPosition() != want {
+				t.Fatalf("mode %v: marker position = %+v, want %+v", mode, a.previewPosition(), want)
+			}
+			row := a.paper.byID[want.Block]
+			if row == nil || a.paper.previewMarker.alpha.Target != .70 ||
+				a.paper.previewMarker.y.Target < float64(row.y) ||
+				a.paper.previewMarker.y.Target > float64(row.y+row.height) {
+				t.Fatalf("mode %v: marker not on directive row", mode)
+			}
+			tt.Key(ui.Ctrl, ui.KeyJ)
+			if a.doc.Editor.Cursor != want {
+				t.Fatalf("mode %v: Ctrl+J = %+v, want %+v", mode, a.doc.Editor.Cursor, want)
+			}
+		}
+	}
+}

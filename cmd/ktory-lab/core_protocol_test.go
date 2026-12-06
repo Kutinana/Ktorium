@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -414,5 +415,34 @@ func TestCoreRequestOnBlankLineInsideSectionUsesThatSection(t *testing.T) {
 	reply := waitCoreReply(t, client)
 	if !reply.OK || reply.Ended || reply.CurrentIndex < 0 {
 		t.Fatalf("blank line preview ran past the section: %+v", reply)
+	}
+}
+
+func TestDirectiveStepProtocol(t *testing.T) {
+	req := coreRequest{TargetLine: 1, ExtraSteps: 1}
+	stage := req
+	stage.StepDirectives = true
+	if sameCoreRequest(req, stage) || !sameCoreRequest(stage, stage) {
+		t.Fatal("request comparison ignored stepDirectives")
+	}
+	for _, r := range []coreRequest{req, stage} {
+		data, err := json.Marshal(r)
+		var fields map[string]any
+		if err != nil || json.Unmarshal(data, &fields) != nil || fields["stepDirectives"] != r.StepDirectives {
+			t.Fatalf("request JSON = %s (%v)", data, err)
+		}
+	}
+	for _, wire := range []string{`{"stopLine":2}`, `{"stopLine":null}`, `{}`} {
+		var reply coreReply
+		if err := json.Unmarshal([]byte(wire), &reply); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(wire, ":2") {
+			if reply.StopLine == nil || *reply.StopLine != 2 {
+				t.Fatal(reply.StopLine)
+			}
+		} else if reply.StopLine != nil {
+			t.Fatal(reply.StopLine)
+		}
 	}
 }

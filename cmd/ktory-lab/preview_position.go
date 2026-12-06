@@ -19,15 +19,26 @@ type paperPreviewTarget struct {
 
 func (a *lab) previewTarget() paperPreviewTarget {
 	p, e := &a.preview, a.doc.Editor
-	item, ok := p.currentItem()
+	line, pending, ok := p.currentSourceLine()
 	if !ok {
 		return paperPreviewTarget{}
 	}
-	index := previewItemLine(item) - 1
+	index := line - 1
 	if p.appliedRequest.Text != e.Text {
 		index = e.SourceLineIndex(a.previewSession.lineID)
 	}
-	return paperPreviewTarget{manuscriptPosition(e, index), item.Kind == "choice" && item.Pending}
+	return paperPreviewTarget{manuscriptPosition(e, index), pending}
+}
+
+func (p *previewPane) currentSourceLine() (line int, pending, ok bool) {
+	if p.lastReply != nil && p.lastReply.StopLine != nil {
+		return *p.lastReply.StopLine, false, true
+	}
+	item, ok := p.currentItem()
+	if !ok {
+		return 0, false, false
+	}
+	return previewItemLine(item), item.Kind == "choice" && item.Pending, true
 }
 
 func (p *previewPane) currentItem() (coreItem, bool) {
@@ -125,6 +136,11 @@ func (a *lab) jumpToPreview(now time.Time) {
 
 func (p *previewPane) requestAtJump(target coreRequest) coreRequest {
 	replay := p.appliedRequest
+	// A directive has no history item (and may have no history at all).
+	// Keep the successful path, including any earlier occurrences in loops.
+	if p.lastReply != nil && p.lastReply.StopLine != nil {
+		return replay
+	}
 	item := p.rows[p.current].item
 	if item.Kind != "line" || item.LineNumber != target.TargetLine ||
 		!sameOptionalString(target.EntryBlock, replay.EntryBlock) {

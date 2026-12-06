@@ -136,8 +136,8 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 			if reply.OK {
 				a.preview.speakers = e.Script.Speakers
 				s.lineID = 0
-				if item, ok := a.preview.currentItem(); ok {
-					s.lineID = e.SourceLineID(previewItemLine(item) - 1)
+				if line, _, ok := a.preview.currentSourceLine(); ok {
+					s.lineID = e.SourceLineID(line - 1)
 				}
 			}
 		}
@@ -165,6 +165,7 @@ func (a *lab) submitPreview() {
 		req.SecondaryLocale = new(s.secondaryLocale)
 	}
 	req.ExtraSteps = s.extraSteps
+	req.StepDirectives = a.stageMode
 	if len(s.choicePath) != 0 {
 		req.ChoicePath = append(slices.Clone(req.ChoicePath), s.choicePath...)
 	}

@@ -7,6 +7,7 @@ func (a *lab) setStageMode(stage bool) {
 		return
 	}
 	a.stageMode = stage
+	a.previewSession.recalculate = true
 	a.syncStageVisibility()
 	a.persistFileState()
 	a.ui.Invalidate()

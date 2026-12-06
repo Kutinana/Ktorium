@@ -104,7 +104,7 @@ func (p *previewPane) follow(request coreRequest) {
 	if section != previewSection(request.EntryBlock) ||
 		before.TargetLine != request.TargetLine ||
 		!slices.Equal(before.ChoicePath, request.ChoicePath) ||
-		before.ExtraSteps != request.ExtraSteps {
+		before.ExtraSteps != request.ExtraSteps || before.StepDirectives != request.StepDirectives {
 		p.manual = false
 		p.wheel.Reset()
 		p.edge.Snap(0)
@@ -140,7 +140,8 @@ func (p *previewPane) apply(reply coreReply) {
 	if steps == 0 {
 		p.readingStart, p.readingStartKnown = reply.CurrentIndex, true
 	} else if p.appliedRequest.Text != p.request.Text || p.appliedRequest.TargetLine != p.request.TargetLine ||
-		!sameOptionalString(p.appliedRequest.EntryBlock, p.request.EntryBlock) {
+		!sameOptionalString(p.appliedRequest.EntryBlock, p.request.EntryBlock) ||
+		p.appliedRequest.StepDirectives != p.request.StepDirectives {
 		p.readingStartKnown = false
 	}
 	p.lastReply = &reply
@@ -150,7 +151,7 @@ func (p *previewPane) apply(reply coreReply) {
 	lookahead := p.current >= 0 && p.current+2 == len(items) && items[p.current+1].Loop && items[p.current+1].Pending
 	if lookahead && (steps == 0 || p.readingStartKnown && steps <= p.current-p.readingStart) {
 		items = items[:p.current+1]
-	} else if steps > 0 && len(items) > 0 {
+	} else if steps > 0 && len(items) > 0 && reply.StopLine == nil {
 		p.current = len(items) - 1
 	}
 	p.ended, p.limitHit = reply.Ended, reply.StepLimitHit
@@ -204,7 +205,7 @@ func (p *previewPane) canAdvance() bool {
 
 func (p *previewPane) showHint() bool {
 	return !p.errorBar.active && !p.ended && !p.limitHit && p.pending == nil &&
-		p.current >= 0 && p.current < len(p.rows)
+		(p.current >= 0 && p.current < len(p.rows) || p.stage != nil && p.lastReply != nil)
 }
 
 func (p *previewPane) contentZoom() float32 {
