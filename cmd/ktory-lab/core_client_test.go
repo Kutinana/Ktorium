@@ -150,7 +150,7 @@ func TestCoreHostSearchOrder(t *testing.T) {
 	if path := findCoreHost(app); path != "" {
 		t.Fatalf("found unavailable core: %q", path)
 	}
-	fallback := filepath.Join(root, "core-host", "dist", name)
+	fallback := filepath.Join(root, "core-host-rs", "target", "release", name)
 	besideApp := filepath.Join(filepath.Dir(app), name)
 	for _, path := range []string{fallback, besideApp} {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {

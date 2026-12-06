@@ -24,7 +24,7 @@ func findCoreHost(executable string) string {
 	directory := filepath.Dir(executable)
 	for _, path := range []string{
 		filepath.Join(directory, name),
-		filepath.Join(directory, "..", "..", "core-host", "dist", name),
+		filepath.Join(directory, "..", "..", "core-host-rs", "target", "release", name),
 	} {
 		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			return path

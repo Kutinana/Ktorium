@@ -125,7 +125,7 @@ macOS 用 `Cmd` 代替 `Ctrl`，用 `Option` 代替 `Alt`。输入法组字时�
 
 ## 试读核心
 
-要让标签驱动舞台，请配套使用能返回 `stage.events` 的试读核心。MyGo 版通过标准输入输出与 `ktory-core-host` 子进程按行交换 JSON，Avalonia 版在本进程调用同一份 C# 试读逻辑。MyGo 版先在本程序同目录找 `ktory-core-host`，再找 `<本程序目录>/../../core-host/dist/ktory-core-host`。Windows 上两个路径都使用 `.exe` 后缀。缺少核心时，试读区底部显示说明，稿纸仍可编辑。 [试读协议](PROTOCOL.md)
+要让标签驱动舞台，请配套使用能返回 `stage.events` 的试读核心。MyGo 版通过标准输入输出与 `ktory-core-host` 子进程按行交换 JSON，Avalonia 版在本进程调用 C# 版试读逻辑（两者逐条回复一致）。MyGo 版先在本程序同目录找 `ktory-core-host`，再找 `<本程序目录>/../../core-host-rs/target/release/ktory-core-host`。Windows 上两个路径都使用 `.exe` 后缀。缺少核心时，试读区底部显示说明，稿纸仍可编辑。 [试读协议](PROTOCOL.md)
 
 有两种或更多语言时，试读顶部第二行用分段按钮或下拉菜单选择主语言，右侧可打开「对照」。主语言默认是剧本默认语言。切到当前对照语言时，主语言与对照互换。没有对照译文的台词或选项会省去对照行。主语言回退到默认语言时，台词和选项末尾按 Core 回复的 `actualLocale` 显示「未译」。可在「设置 → 试读与舞台」关掉标记。
 
