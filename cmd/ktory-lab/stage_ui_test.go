@@ -45,6 +45,10 @@ func deliverStage(t *testing.T, tt *ui.Tester, c *coreClient, r coreReply) {
 func TestStageSwitchMemoryAndPlaceholders(t *testing.T) {
 	a, tt, client := stageLab(t)
 	a.files.location = filepath.Join(t.TempDir(), "state.json")
+	a.doc.Path = filepath.Join(t.TempDir(), "stage.ktr")
+	a.doc.Editor = ktory.NewEditor("#.bg(lighthouse_night)\n#.portrait(byakuya_smile)\n#.playBgm(night_sea.mp3)")
+	tt.Frame()
+	tt.Advance(previewEditDelay + time.Millisecond)
 	r := stageJSON(t, string(stageFixture(t, "lighthouse.json")))
 	r.SecondaryLocale = new("ja")
 	deliverStage(t, tt, client, r)
@@ -230,6 +234,9 @@ func TestStageBaselinesEditLanguageOpenAndStale(t *testing.T) {
 func TestStageReloadsAssetsWithoutCoreReply(t *testing.T) {
 	a, tt, client := stageLab(t)
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyBackslash)
+	a.doc.Editor = ktory.NewEditor("#.bg(sea)")
+	tt.Frame()
+	tt.Advance(previewEditDelay + time.Millisecond)
 	r := stageJSON(t, `{"ok":true,"currentIndex":-1,"stage":{"events":[{"kind":"directive","name":"bg","positionalArgs":["sea"],"lineNumber":8,"afterItem":-1,"reached":true}]}}`)
 	deliverStage(t, tt, client, r)
 	s := a.preview.stage
@@ -1049,7 +1056,7 @@ func TestPreviewCirclesAndPopups(t *testing.T) {
 func TestStageIssuesAndFallbackName(t *testing.T) {
 	a, tt, c := stageLab(t)
 	doc := ktory.NewDocument()
-	doc.Editor = ktory.NewEditor("@speaker phos: zh=\"磷光\" | en=\"Phosphorescence\"\nphos: 磷光")
+	doc.Editor = ktory.NewEditor("@speaker phos: zh=\"磷光\" | en=\"Phosphorescence\"\nphos: 磷光\n#.bgPan(north)\n#.portrait(phos, front)\n#.flash(seconds=\"1\")")
 	a.replaceDocument(doc, 0, false)
 	a.setStageMode(true)
 	tt.Advance(previewEditDelay + time.Millisecond)
@@ -1069,7 +1076,7 @@ func TestStageIssuesAndFallbackName(t *testing.T) {
 	if !s.expanded {
 		t.Fatal("details closed")
 	}
-	for _, msg := range []string{"bgPan · 第 5 行：direction", "portrait · 第 7 行：side", "flash · 第 9 行：seconds"} {
+	for _, msg := range []string{"bgPan · 第 3 行：direction", "portrait · 第 4 行：side", "flash · 第 5 行：seconds"} {
 		if !strings.Contains(s.detail, msg) {
 			t.Fatal(s.detail)
 		}
@@ -1085,7 +1092,7 @@ func TestPreviewCirclesTypingAndHover(t *testing.T) {
 	if a.chrome.previewOpacity.Value != 0 {
 		t.Fatal(a.chrome.previewOpacity)
 	}
-	tt.Advance(2 * time.Second)
+	tt.Advance(2*time.Second + time.Millisecond)
 	if a.chrome.previewOpacity.Value != .35 {
 		t.Fatal(a.chrome.previewOpacity)
 	}

@@ -737,6 +737,26 @@ func (msgs Messages) CommandEditRepeatOptionKeywords() string {
 	return Catalog.Format(msgs.locale, "commandEditRepeatOptionKeywords", nil)
 }
 
+// CommandEditReplace says "替换"
+// in the language the app shows.
+func CommandEditReplace() string { return In(i18n.Locale()).CommandEditReplace() }
+
+// CommandEditReplace says "替换"
+// in the language of msgs.
+func (msgs Messages) CommandEditReplace() string {
+	return Catalog.Format(msgs.locale, "commandEditReplace", nil)
+}
+
+// CommandEditReplaceKeywords says "查找 更改 删除"
+// in the language the app shows.
+func CommandEditReplaceKeywords() string { return In(i18n.Locale()).CommandEditReplaceKeywords() }
+
+// CommandEditReplaceKeywords says "查找 更改 删除"
+// in the language of msgs.
+func (msgs Messages) CommandEditReplaceKeywords() string {
+	return Catalog.Format(msgs.locale, "commandEditReplaceKeywords", nil)
+}
+
 // CommandEditSelectAll says "全选"
 // in the language the app shows.
 func CommandEditSelectAll() string { return In(i18n.Locale()).CommandEditSelectAll() }
@@ -1047,6 +1067,70 @@ func CommandScriptNewSpeakerKeywords() string {
 // in the language of msgs.
 func (msgs Messages) CommandScriptNewSpeakerKeywords() string {
 	return Catalog.Format(msgs.locale, "commandScriptNewSpeakerKeywords", nil)
+}
+
+// CommandScriptNextProblem says "下一个问题"
+// in the language the app shows.
+func CommandScriptNextProblem() string { return In(i18n.Locale()).CommandScriptNextProblem() }
+
+// CommandScriptNextProblem says "下一个问题"
+// in the language of msgs.
+func (msgs Messages) CommandScriptNextProblem() string {
+	return Catalog.Format(msgs.locale, "commandScriptNextProblem", nil)
+}
+
+// CommandScriptNextProblemKeywords says "找下一处错误 警告 提醒"
+// in the language the app shows.
+func CommandScriptNextProblemKeywords() string {
+	return In(i18n.Locale()).CommandScriptNextProblemKeywords()
+}
+
+// CommandScriptNextProblemKeywords says "找下一处错误 警告 提醒"
+// in the language of msgs.
+func (msgs Messages) CommandScriptNextProblemKeywords() string {
+	return Catalog.Format(msgs.locale, "commandScriptNextProblemKeywords", nil)
+}
+
+// CommandScriptPreviousProblem says "上一个问题"
+// in the language the app shows.
+func CommandScriptPreviousProblem() string { return In(i18n.Locale()).CommandScriptPreviousProblem() }
+
+// CommandScriptPreviousProblem says "上一个问题"
+// in the language of msgs.
+func (msgs Messages) CommandScriptPreviousProblem() string {
+	return Catalog.Format(msgs.locale, "commandScriptPreviousProblem", nil)
+}
+
+// CommandScriptPreviousProblemKeywords says "找上一处错误 警告 提醒"
+// in the language the app shows.
+func CommandScriptPreviousProblemKeywords() string {
+	return In(i18n.Locale()).CommandScriptPreviousProblemKeywords()
+}
+
+// CommandScriptPreviousProblemKeywords says "找上一处错误 警告 提醒"
+// in the language of msgs.
+func (msgs Messages) CommandScriptPreviousProblemKeywords() string {
+	return Catalog.Format(msgs.locale, "commandScriptPreviousProblemKeywords", nil)
+}
+
+// CommandScriptProblems says "问题列表"
+// in the language the app shows.
+func CommandScriptProblems() string { return In(i18n.Locale()).CommandScriptProblems() }
+
+// CommandScriptProblems says "问题列表"
+// in the language of msgs.
+func (msgs Messages) CommandScriptProblems() string {
+	return Catalog.Format(msgs.locale, "commandScriptProblems", nil)
+}
+
+// CommandScriptProblemsKeywords says "错误 警告 提醒 检查"
+// in the language the app shows.
+func CommandScriptProblemsKeywords() string { return In(i18n.Locale()).CommandScriptProblemsKeywords() }
+
+// CommandScriptProblemsKeywords says "错误 警告 提醒 检查"
+// in the language of msgs.
+func (msgs Messages) CommandScriptProblemsKeywords() string {
+	return Catalog.Format(msgs.locale, "commandScriptProblemsKeywords", nil)
 }
 
 // CommandScriptSpeakers says "说话人"
@@ -2245,6 +2329,318 @@ func (msgs Messages) PreviewUntranslated() string {
 	return Catalog.Format(msgs.locale, "previewUntranslated", nil)
 }
 
+// ProblemArgumentBoolean says "{name} 要填 true 或 false"
+// in the language the app shows.
+func ProblemArgumentBoolean(name string) string {
+	return In(i18n.Locale()).ProblemArgumentBoolean(name)
+}
+
+// ProblemArgumentBoolean says "{name} 要填 true 或 false"
+// in the language of msgs.
+func (msgs Messages) ProblemArgumentBoolean(name string) string {
+	return Catalog.Format(msgs.locale, "problemArgumentBoolean", map[string]any{"name": name})
+}
+
+// ProblemArgumentText says "{name} 要填文字"
+// in the language the app shows.
+func ProblemArgumentText(name string) string { return In(i18n.Locale()).ProblemArgumentText(name) }
+
+// ProblemArgumentText says "{name} 要填文字"
+// in the language of msgs.
+func (msgs Messages) ProblemArgumentText(name string) string {
+	return Catalog.Format(msgs.locale, "problemArgumentText", map[string]any{"name": name})
+}
+
+// ProblemCoreNext says "改好后可能还会出现下一处"
+// in the language the app shows.
+func ProblemCoreNext() string { return In(i18n.Locale()).ProblemCoreNext() }
+
+// ProblemCoreNext says "改好后可能还会出现下一处"
+// in the language of msgs.
+func (msgs Messages) ProblemCoreNext() string {
+	return Catalog.Format(msgs.locale, "problemCoreNext", nil)
+}
+
+// ProblemCoreOffline says "试读程序没有运行，暂时查不到剧本写法错误。"
+// in the language the app shows.
+func ProblemCoreOffline() string { return In(i18n.Locale()).ProblemCoreOffline() }
+
+// ProblemCoreOffline says "试读程序没有运行，暂时查不到剧本写法错误。"
+// in the language of msgs.
+func (msgs Messages) ProblemCoreOffline() string {
+	return Catalog.Format(msgs.locale, "problemCoreOffline", nil)
+}
+
+// ProblemDeclare says "去声明"
+// in the language the app shows.
+func ProblemDeclare() string { return In(i18n.Locale()).ProblemDeclare() }
+
+// ProblemDeclare says "去声明"
+// in the language of msgs.
+func (msgs Messages) ProblemDeclare() string {
+	return Catalog.Format(msgs.locale, "problemDeclare", nil)
+}
+
+// ProblemFilterAll says "全部 {count}"
+// in the language the app shows.
+func ProblemFilterAll(count string) string { return In(i18n.Locale()).ProblemFilterAll(count) }
+
+// ProblemFilterAll says "全部 {count}"
+// in the language of msgs.
+func (msgs Messages) ProblemFilterAll(count string) string {
+	return Catalog.Format(msgs.locale, "problemFilterAll", map[string]any{"count": count})
+}
+
+// ProblemFilterErrors says "错误 {count}"
+// in the language the app shows.
+func ProblemFilterErrors(count string) string { return In(i18n.Locale()).ProblemFilterErrors(count) }
+
+// ProblemFilterErrors says "错误 {count}"
+// in the language of msgs.
+func (msgs Messages) ProblemFilterErrors(count string) string {
+	return Catalog.Format(msgs.locale, "problemFilterErrors", map[string]any{"count": count})
+}
+
+// ProblemFilterReminders says "提醒 {count}"
+// in the language the app shows.
+func ProblemFilterReminders(count string) string {
+	return In(i18n.Locale()).ProblemFilterReminders(count)
+}
+
+// ProblemFilterReminders says "提醒 {count}"
+// in the language of msgs.
+func (msgs Messages) ProblemFilterReminders(count string) string {
+	return Catalog.Format(msgs.locale, "problemFilterReminders", map[string]any{"count": count})
+}
+
+// ProblemLine says "第 {line} 行"
+// in the language the app shows.
+func ProblemLine(line string) string { return In(i18n.Locale()).ProblemLine(line) }
+
+// ProblemLine says "第 {line} 行"
+// in the language of msgs.
+func (msgs Messages) ProblemLine(line string) string {
+	return Catalog.Format(msgs.locale, "problemLine", map[string]any{"line": line})
+}
+
+// ProblemMissingBackground says "找不到背景“{id}”"
+// in the language the app shows.
+func ProblemMissingBackground(id string) string {
+	return In(i18n.Locale()).ProblemMissingBackground(id)
+}
+
+// ProblemMissingBackground says "找不到背景“{id}”"
+// in the language of msgs.
+func (msgs Messages) ProblemMissingBackground(id string) string {
+	return Catalog.Format(msgs.locale, "problemMissingBackground", map[string]any{"id": id})
+}
+
+// ProblemMissingCall says "找不到要调用的节“{name}”"
+// in the language the app shows.
+func ProblemMissingCall(name string) string { return In(i18n.Locale()).ProblemMissingCall(name) }
+
+// ProblemMissingCall says "找不到要调用的节“{name}”"
+// in the language of msgs.
+func (msgs Messages) ProblemMissingCall(name string) string {
+	return Catalog.Format(msgs.locale, "problemMissingCall", map[string]any{"name": name})
+}
+
+// ProblemMissingJump says "找不到要跳转的节“{name}”"
+// in the language the app shows.
+func ProblemMissingJump(name string) string { return In(i18n.Locale()).ProblemMissingJump(name) }
+
+// ProblemMissingJump says "找不到要跳转的节“{name}”"
+// in the language of msgs.
+func (msgs Messages) ProblemMissingJump(name string) string {
+	return Catalog.Format(msgs.locale, "problemMissingJump", map[string]any{"name": name})
+}
+
+// ProblemMissingMusic says "找不到配乐“{id}”"
+// in the language the app shows.
+func ProblemMissingMusic(id string) string { return In(i18n.Locale()).ProblemMissingMusic(id) }
+
+// ProblemMissingMusic says "找不到配乐“{id}”"
+// in the language of msgs.
+func (msgs Messages) ProblemMissingMusic(id string) string {
+	return Catalog.Format(msgs.locale, "problemMissingMusic", map[string]any{"id": id})
+}
+
+// ProblemMissingPortrait says "找不到立绘“{id}”"
+// in the language the app shows.
+func ProblemMissingPortrait(id string) string { return In(i18n.Locale()).ProblemMissingPortrait(id) }
+
+// ProblemMissingPortrait says "找不到立绘“{id}”"
+// in the language of msgs.
+func (msgs Messages) ProblemMissingPortrait(id string) string {
+	return Catalog.Format(msgs.locale, "problemMissingPortrait", map[string]any{"id": id})
+}
+
+// ProblemMissingSound says "找不到音效“{id}”"
+// in the language the app shows.
+func ProblemMissingSound(id string) string { return In(i18n.Locale()).ProblemMissingSound(id) }
+
+// ProblemMissingSound says "找不到音效“{id}”"
+// in the language of msgs.
+func (msgs Messages) ProblemMissingSound(id string) string {
+	return Catalog.Format(msgs.locale, "problemMissingSound", map[string]any{"id": id})
+}
+
+// ProblemNext says "下一个"
+// in the language the app shows.
+func ProblemNext() string { return In(i18n.Locale()).ProblemNext() }
+
+// ProblemNext says "下一个"
+// in the language of msgs.
+func (msgs Messages) ProblemNext() string {
+	return Catalog.Format(msgs.locale, "problemNext", nil)
+}
+
+// ProblemNoErrors says "没有错误"
+// in the language the app shows.
+func ProblemNoErrors() string { return In(i18n.Locale()).ProblemNoErrors() }
+
+// ProblemNoErrors says "没有错误"
+// in the language of msgs.
+func (msgs Messages) ProblemNoErrors() string {
+	return Catalog.Format(msgs.locale, "problemNoErrors", nil)
+}
+
+// ProblemNoReminders says "没有提醒"
+// in the language the app shows.
+func ProblemNoReminders() string { return In(i18n.Locale()).ProblemNoReminders() }
+
+// ProblemNoReminders says "没有提醒"
+// in the language of msgs.
+func (msgs Messages) ProblemNoReminders() string {
+	return Catalog.Format(msgs.locale, "problemNoReminders", nil)
+}
+
+// ProblemNone says "没有问题"
+// in the language the app shows.
+func ProblemNone() string { return In(i18n.Locale()).ProblemNone() }
+
+// ProblemNone says "没有问题"
+// in the language of msgs.
+func (msgs Messages) ProblemNone() string {
+	return Catalog.Format(msgs.locale, "problemNone", nil)
+}
+
+// ProblemNoneOffline says "暂未发现其他问题"
+// in the language the app shows.
+func ProblemNoneOffline() string { return In(i18n.Locale()).ProblemNoneOffline() }
+
+// ProblemNoneOffline says "暂未发现其他问题"
+// in the language of msgs.
+func (msgs Messages) ProblemNoneOffline() string {
+	return Catalog.Format(msgs.locale, "problemNoneOffline", nil)
+}
+
+// ProblemOccurrences says "{reason}（{count} 处）"
+// in the language the app shows.
+func ProblemOccurrences(reason string, count string) string {
+	return In(i18n.Locale()).ProblemOccurrences(reason, count)
+}
+
+// ProblemOccurrences says "{reason}（{count} 处）"
+// in the language of msgs.
+func (msgs Messages) ProblemOccurrences(reason string, count string) string {
+	return Catalog.Format(msgs.locale, "problemOccurrences", map[string]any{"reason": reason, "count": count})
+}
+
+// ProblemProgress says "问题 {index} / {total}"
+// in the language the app shows.
+func ProblemProgress(index string, total string) string {
+	return In(i18n.Locale()).ProblemProgress(index, total)
+}
+
+// ProblemProgress says "问题 {index} / {total}"
+// in the language of msgs.
+func (msgs Messages) ProblemProgress(index string, total string) string {
+	return Catalog.Format(msgs.locale, "problemProgress", map[string]any{"index": index, "total": total})
+}
+
+// ProblemSaveFirst says "保存剧本后才会检查素材文件。"
+// in the language the app shows.
+func ProblemSaveFirst() string { return In(i18n.Locale()).ProblemSaveFirst() }
+
+// ProblemSaveFirst says "保存剧本后才会检查素材文件。"
+// in the language of msgs.
+func (msgs Messages) ProblemSaveFirst() string {
+	return Catalog.Format(msgs.locale, "problemSaveFirst", nil)
+}
+
+// ProblemSpeaker says "说话人“{name}”未声明（{count} 句）"
+// in the language the app shows.
+func ProblemSpeaker(name string, count string) string {
+	return In(i18n.Locale()).ProblemSpeaker(name, count)
+}
+
+// ProblemSpeaker says "说话人“{name}”未声明（{count} 句）"
+// in the language of msgs.
+func (msgs Messages) ProblemSpeaker(name string, count string) string {
+	return Catalog.Format(msgs.locale, "problemSpeaker", map[string]any{"name": name, "count": count})
+}
+
+// ProblemStatus says "{count} 个问题"
+// in the language the app shows.
+func ProblemStatus(count string) string { return In(i18n.Locale()).ProblemStatus(count) }
+
+// ProblemStatus says "{count} 个问题"
+// in the language of msgs.
+func (msgs Messages) ProblemStatus(count string) string {
+	return Catalog.Format(msgs.locale, "problemStatus", map[string]any{"count": count})
+}
+
+// ProblemSummary says "{count} 个"
+// in the language the app shows.
+func ProblemSummary(count string) string { return In(i18n.Locale()).ProblemSummary(count) }
+
+// ProblemSummary says "{count} 个"
+// in the language of msgs.
+func (msgs Messages) ProblemSummary(count string) string {
+	return Catalog.Format(msgs.locale, "problemSummary", map[string]any{"count": count})
+}
+
+// ProblemSwitchBack says "切回{mode}"
+// in the language the app shows.
+func ProblemSwitchBack(mode string) string { return In(i18n.Locale()).ProblemSwitchBack(mode) }
+
+// ProblemSwitchBack says "切回{mode}"
+// in the language of msgs.
+func (msgs Messages) ProblemSwitchBack(mode string) string {
+	return Catalog.Format(msgs.locale, "problemSwitchBack", map[string]any{"mode": mode})
+}
+
+// ProblemSwitched says "已切到{mode}看法"
+// in the language the app shows.
+func ProblemSwitched(mode string) string { return In(i18n.Locale()).ProblemSwitched(mode) }
+
+// ProblemSwitched says "已切到{mode}看法"
+// in the language of msgs.
+func (msgs Messages) ProblemSwitched(mode string) string {
+	return Catalog.Format(msgs.locale, "problemSwitched", map[string]any{"mode": mode})
+}
+
+// ProblemTag says "{tag}：{reason}"
+// in the language the app shows.
+func ProblemTag(tag string, reason string) string { return In(i18n.Locale()).ProblemTag(tag, reason) }
+
+// ProblemTag says "{tag}：{reason}"
+// in the language of msgs.
+func (msgs Messages) ProblemTag(tag string, reason string) string {
+	return Catalog.Format(msgs.locale, "problemTag", map[string]any{"tag": tag, "reason": reason})
+}
+
+// ProblemTitle says "问题"
+// in the language the app shows.
+func ProblemTitle() string { return In(i18n.Locale()).ProblemTitle() }
+
+// ProblemTitle says "问题"
+// in the language of msgs.
+func (msgs Messages) ProblemTitle() string {
+	return Catalog.Format(msgs.locale, "problemTitle", nil)
+}
+
 // ScriptLanguageAddHelp says "写下第一句译文后，这门语言才会出现在这里。"
 // in the language the app shows.
 func ScriptLanguageAddHelp() string { return In(i18n.Locale()).ScriptLanguageAddHelp() }
@@ -3279,6 +3675,36 @@ func (msgs Messages) SearchClose() string {
 	return Catalog.Format(msgs.locale, "searchClose", nil)
 }
 
+// SearchCollapseReplace says "收起替换"
+// in the language the app shows.
+func SearchCollapseReplace() string { return In(i18n.Locale()).SearchCollapseReplace() }
+
+// SearchCollapseReplace says "收起替换"
+// in the language of msgs.
+func (msgs Messages) SearchCollapseReplace() string {
+	return Catalog.Format(msgs.locale, "searchCollapseReplace", nil)
+}
+
+// SearchDeleteAll says "全部删除"
+// in the language the app shows.
+func SearchDeleteAll() string { return In(i18n.Locale()).SearchDeleteAll() }
+
+// SearchDeleteAll says "全部删除"
+// in the language of msgs.
+func (msgs Messages) SearchDeleteAll() string {
+	return Catalog.Format(msgs.locale, "searchDeleteAll", nil)
+}
+
+// SearchExpandReplace says "展开替换"
+// in the language the app shows.
+func SearchExpandReplace() string { return In(i18n.Locale()).SearchExpandReplace() }
+
+// SearchExpandReplace says "展开替换"
+// in the language of msgs.
+func (msgs Messages) SearchExpandReplace() string {
+	return Catalog.Format(msgs.locale, "searchExpandReplace", nil)
+}
+
 // SearchNext says "下一个"
 // in the language the app shows.
 func SearchNext() string { return In(i18n.Locale()).SearchNext() }
@@ -3307,6 +3733,88 @@ func SearchPrevious() string { return In(i18n.Locale()).SearchPrevious() }
 // in the language of msgs.
 func (msgs Messages) SearchPrevious() string {
 	return Catalog.Format(msgs.locale, "searchPrevious", nil)
+}
+
+// SearchReplaceAll says "全部替换"
+// in the language the app shows.
+func SearchReplaceAll() string { return In(i18n.Locale()).SearchReplaceAll() }
+
+// SearchReplaceAll says "全部替换"
+// in the language of msgs.
+func (msgs Messages) SearchReplaceAll() string {
+	return Catalog.Format(msgs.locale, "searchReplaceAll", nil)
+}
+
+// SearchReplaceBoth says "原文和译文"
+// in the language the app shows.
+func SearchReplaceBoth() string { return In(i18n.Locale()).SearchReplaceBoth() }
+
+// SearchReplaceBoth says "原文和译文"
+// in the language of msgs.
+func (msgs Messages) SearchReplaceBoth() string {
+	return Catalog.Format(msgs.locale, "searchReplaceBoth", nil)
+}
+
+// SearchReplaceScript says "脚本看法里不能替换"
+// in the language the app shows.
+func SearchReplaceScript() string { return In(i18n.Locale()).SearchReplaceScript() }
+
+// SearchReplaceScript says "脚本看法里不能替换"
+// in the language of msgs.
+func (msgs Messages) SearchReplaceScript() string {
+	return Catalog.Format(msgs.locale, "searchReplaceScript", nil)
+}
+
+// SearchReplaceTranslation says "只改译文"
+// in the language the app shows.
+func SearchReplaceTranslation() string { return In(i18n.Locale()).SearchReplaceTranslation() }
+
+// SearchReplaceTranslation says "只改译文"
+// in the language of msgs.
+func (msgs Messages) SearchReplaceTranslation() string {
+	return Catalog.Format(msgs.locale, "searchReplaceTranslation", nil)
+}
+
+// SearchReplaced says "已替换 {count} 处"
+// in the language the app shows.
+func SearchReplaced(count string) string { return In(i18n.Locale()).SearchReplaced(count) }
+
+// SearchReplaced says "已替换 {count} 处"
+// in the language of msgs.
+func (msgs Messages) SearchReplaced(count string) string {
+	return Catalog.Format(msgs.locale, "searchReplaced", map[string]any{"count": count})
+}
+
+// SearchReplacedSkipped says "已替换 {count} 处（跳过 {skipped} 处说话人名）"
+// in the language the app shows.
+func SearchReplacedSkipped(count string, skipped string) string {
+	return In(i18n.Locale()).SearchReplacedSkipped(count, skipped)
+}
+
+// SearchReplacedSkipped says "已替换 {count} 处（跳过 {skipped} 处说话人名）"
+// in the language of msgs.
+func (msgs Messages) SearchReplacedSkipped(count string, skipped string) string {
+	return Catalog.Format(msgs.locale, "searchReplacedSkipped", map[string]any{"count": count, "skipped": skipped})
+}
+
+// SearchReplacement says "替换为"
+// in the language the app shows.
+func SearchReplacement() string { return In(i18n.Locale()).SearchReplacement() }
+
+// SearchReplacement says "替换为"
+// in the language of msgs.
+func (msgs Messages) SearchReplacement() string {
+	return Catalog.Format(msgs.locale, "searchReplacement", nil)
+}
+
+// SearchSwitchPerformance says "切到演出看法"
+// in the language the app shows.
+func SearchSwitchPerformance() string { return In(i18n.Locale()).SearchSwitchPerformance() }
+
+// SearchSwitchPerformance says "切到演出看法"
+// in the language of msgs.
+func (msgs Messages) SearchSwitchPerformance() string {
+	return Catalog.Format(msgs.locale, "searchSwitchPerformance", nil)
 }
 
 // SettingsAbout says "关于"

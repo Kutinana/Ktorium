@@ -159,7 +159,7 @@ func (c *coreClient) run(ctx context.Context, open coreTransportFactory, notify 
 				continue // the desired request can change while the process starts
 			}
 			if terminalError != nil {
-				c.publish(coreReply{ID: &req.ID, CurrentIndex: -1,
+				c.publish(coreReply{ID: &req.ID, CurrentIndex: -1, disconnected: true,
 					Error: &coreError{Message: messages().PreviewCoreConnectionError(terminalError.Error())}}, notify)
 				finished = req.ID
 			} else if err := transport.send(*req); err != nil {

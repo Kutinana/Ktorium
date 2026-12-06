@@ -56,6 +56,9 @@ type paperLayoutKey struct {
 }
 
 type paper struct {
+	problemLine                                int
+	problemUntil                               time.Time
+	problemAlpha                               motion.Spring
 	layouts                                    map[textSpec]shapedText
 	font                                       ui.Font
 	palette                                    palette

@@ -386,6 +386,9 @@ func (a *lab) scriptMenu(paletteEntries bool) []menuItem {
 	items := []menuItem{
 		a.menuCommand("script.speakers", func() { a.openSettingsPage("speakers", "") }),
 		a.menuCommand("script.languages", func() { a.openSettingsPage("languages", "") }),
+		a.menuCommand("script.problems", a.openProblems),
+		a.menuCommand("script.nextProblem", func() { a.cycleProblem(1) }),
+		a.menuCommand("script.previousProblem", func() { a.cycleProblem(-1) }),
 	}
 	if paletteEntries {
 		return append(items,
@@ -496,6 +499,7 @@ func (a *lab) editMenu(includeUnavailable bool) []menuItem {
 		edit("edit.selectAll", "selectAll", false),
 		{separator: true},
 		a.menuCommand("edit.find", a.openSearch),
+		a.menuCommand("edit.replace", a.openReplace),
 	}
 	available, loop, repeat := e.ChoiceToggles()
 	if available || includeUnavailable {

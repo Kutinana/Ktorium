@@ -111,6 +111,7 @@ type localizedSpan struct {
 }
 
 type translationSlot struct {
+	source            *localizedSpan
 	target            *localizedSpan // nil means the target variant has no dedicated source range.
 	plainOption       *optionLabel
 	speaker           *speakerPart
@@ -193,7 +194,7 @@ func (tx *translationProjection) beat(block *Block) {
 		nameLocale = line.OriginalLocale
 	}
 	block.SpeakerName = e.Script.displayName(line.Speaker, nameLocale)
-	tx.setSource(block, source, base)
+	slot.source = tx.setSource(block, source, base)
 	tx.finish(block, slot)
 }
 
@@ -243,7 +244,7 @@ func (tx *translationProjection) option(block *Block, option choiceOption) {
 			}
 		}
 	}
-	tx.setSource(block, source, base)
+	slot.source = tx.setSource(block, source, base)
 	// Core forbids indented labels under a shorthand branch. Place additional
 	// variants in front of the shorthand, leaving the branch itself untouched.
 	if strings.HasPrefix(remainder, "->") || strings.HasPrefix(remainder, "=>") {
@@ -255,7 +256,7 @@ func (tx *translationProjection) option(block *Block, option choiceOption) {
 	tx.finish(block, slot)
 }
 
-func (tx *translationProjection) setSource(block *Block, source, base *localizedSpan) {
+func (tx *translationProjection) setSource(block *Block, source, base *localizedSpan) *localizedSpan {
 	block.SourceLocale = block.Line.OriginalLocale
 	block.TargetIsOriginal = tx.to != "" && strings.EqualFold(tx.to, block.SourceLocale)
 	if tx.from == "" || strings.EqualFold(tx.from, block.SourceLocale) {
@@ -272,15 +273,16 @@ func (tx *translationProjection) setSource(block *Block, source, base *localized
 		block.Multiline = e.Script.Lines[source.line].Multiline ||
 			base != nil && e.Script.Lines[base.line].Multiline
 	}
+	return source
 }
 
 func (tx *translationProjection) finish(block *Block, slot translationSlot) {
 	e := tx.editor
+	e.translationSlots[block.ID] = slot
 	if block.TargetIsOriginal {
 		block.Fields = []Cell{{Field: StopField, Start: block.Line.Start, End: block.Line.End}}
 		return
 	}
-	e.translationSlots[block.ID] = slot
 	value := slot.target
 	if value != nil {
 		block.Multiline = block.Multiline || e.Script.Lines[value.line].Multiline

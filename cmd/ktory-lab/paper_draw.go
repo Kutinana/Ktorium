@@ -274,6 +274,10 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 		p.drawTranslationCard(out, viewport, coord)
 		p.drawSectionRules(out, viewport)
 		p.drawPreviewMarker(out, viewport)
+		if row := p.byID[p.problemLine]; row != nil && p.problemAlpha.Value > 0 {
+			box := ui.Rect{X: viewport.X, Y: coord + row.y, W: viewport.W, H: float32(row.heightSpring.Value)}
+			out.Fill(box, p.palette.text.Alpha(.08*float32(p.problemAlpha.Value)), 0)
+		}
 		p.drawSearch(out, viewport)
 		// Selection is behind the manuscript's letters and inline tags.
 		opacity := float32(p.selectionOpacity.Value)

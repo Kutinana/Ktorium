@@ -399,7 +399,8 @@ func classifyLine(text string, start, end, next int) Line {
 		line.BodyEnd = trimSpaceEnd(text, line.BodyStart, end)
 		line.Kind = jumpKind(text[line.BodyStart:line.BodyEnd])
 	case strings.HasPrefix(content, "==="):
-		trimmed := strings.TrimRightFunc(content, unicode.IsSpace)
+		syntaxEnd := scriptSyntaxEnd(text, line.ContentStart, end)
+		trimmed := strings.TrimRightFunc(text[line.ContentStart:syntaxEnd], unicode.IsSpace)
 		if len(trimmed) >= 6 && strings.HasSuffix(trimmed, "===") {
 			line.Kind = Section
 			line.BodyEnd = trimSpaceEnd(text, line.ContentStart+3, line.ContentStart+len(trimmed)-3)

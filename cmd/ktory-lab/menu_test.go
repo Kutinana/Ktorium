@@ -116,7 +116,8 @@ func TestScriptMenuAndEditorSettingsEntrances(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	anchor := a.chromeButtonRect(chromeScript)
 	tt.ClickAt(anchor.X+16, anchor.Y+16)
-	if len(a.menu.entries) != 2 || a.menu.entries[0].label != "说话人…" || a.menu.entries[1].label != "语言…" {
+	if len(a.menu.entries) != 5 || a.menu.entries[0].label != "说话人…" || a.menu.entries[1].label != "语言…" ||
+		a.menu.entries[2].id != "script.problems" || a.menu.entries[3].id != "script.nextProblem" || a.menu.entries[4].id != "script.previousProblem" {
 		t.Fatalf("script menu has the wrong contents: %+v", a.menu.entries)
 	}
 	tt.Key(0, ui.KeyEnter)

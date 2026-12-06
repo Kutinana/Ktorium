@@ -196,14 +196,14 @@ func parsePortrait(text string, tag Tag) portraitArgs {
 	a.appendAt = end
 	position := 0
 	for at := open + 1; at < end; {
-		stop := portraitArgumentEnd(text, at, end, ",")
+		stop := tagArgumentEnd(text, at, end, ",")
 		from, to := skipSpace(text, at, stop), trimSpaceEnd(text, at, stop)
 		at = stop + 1
 		if from >= to {
 			continue
 		}
 		a.hasArgs = true
-		delimiter := portraitArgumentEnd(text, from, to, "=:")
+		delimiter := tagArgumentEnd(text, from, to, "=:")
 		var slot *portraitArg
 		if delimiter < to {
 			a.named = true
@@ -235,7 +235,7 @@ func parsePortrait(text string, tag Tag) portraitArgs {
 	return a
 }
 
-func portraitArgumentEnd(text string, start, end int, separators string) int {
+func tagArgumentEnd(text string, start, end int, separators string) int {
 	for at := start; at < end; at++ {
 		switch text[at] {
 		case '"', '\'', '`':

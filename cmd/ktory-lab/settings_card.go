@@ -44,28 +44,38 @@ type settingsPage struct {
 	focusIndex                             int
 	collectFocus, focusFirst               bool
 
-	lastCategory, selected  string
-	targets                 []settingsTarget
-	selection               motion.Spring
-	selectedHeight          float32
-	revealSelection         bool
-	rootScroll, childScroll panelScroll
-	rootReturn, childReturn string
-	child                   int
+	lastCategory, selected                 string
+	targets                                []settingsTarget
+	selection                              motion.Spring
+	selectedHeight                         float32
+	revealSelection                        bool
+	rootScroll, childScroll, problemScroll panelScroll
+	problemReturn                          bool
+	rootReturn, childReturn                string
+	child                                  int
 
-	transition, offset, change motion.Spring
-	outgoing                   []settingsPageLayer
-	pageFromX, pageFromAlpha   float32
-	pageLayer                  int
-	rendered, paintingOutgoing bool
-	scroll                     panelScroll
-	reveal, highlighted        string
-	highlightUntil             time.Time
-	recording                  shortcutRecording
-	licenses                   map[string]*licensePanel
-	association                *fileAssociationStatus
-	speakers                   speakerSettingsState
-	languages                  scriptLanguagePage
+	transition, offset, change, width motion.Spring
+	outgoing                          []settingsPageLayer
+	pageFromX, pageFromAlpha          float32
+	pageLayer                         int
+	rendered, paintingOutgoing        bool
+	scroll                            panelScroll
+	reveal, highlighted               string
+	highlightUntil                    time.Time
+	recording                         shortcutRecording
+	licenses                          map[string]*licensePanel
+	association                       *fileAssociationStatus
+	speakers                          speakerSettingsState
+	languages                         scriptLanguagePage
+}
+
+func settingsPageWidth(category string) float32 {
+	switch category {
+	case "shortcuts", "problems":
+		return 520
+	default:
+		return 380
+	}
 }
 
 func settingsCardBounds(anchor ui.Rect, width, height float32) ui.Rect {
@@ -110,6 +120,7 @@ func (a *lab) openSettingsPage(category, item string) {
 		s.selectedHeight, s.revealSelection = 0, true
 		s.scroll.reset()
 		s.outgoing, s.association = nil, nil
+		s.problemReturn = false
 		s.focusSearch = true
 	}
 	if category != "" || s.category != "" {
@@ -194,7 +205,13 @@ func (a *lab) navigateSettings(target settingsTarget, direction float32, returnK
 		s.lastCategory = target.category
 		s.shortcutQuery, s.speakers.query = "", ""
 	}
+	if target.category == "problems" && s.category != "problems" && !s.problemReturn {
+		a.problems.selected = 0
+	}
 	s.category, s.child = target.category, target.child
+	if s.category != "speakers" {
+		s.problemReturn = false
+	}
 	if s.category == "speakers" && s.child != 0 {
 		a.speakerSettingsState().selectSpeaker(s.child)
 	}
@@ -205,6 +222,8 @@ func (a *lab) navigateSettings(target settingsTarget, direction float32, returnK
 		s.focusSearch = true
 	case s.child == 0 && s.category == "speakers":
 		s.pendingFocus = &a.speakerSettingsState().queryInput
+	case s.category == "problems":
+		a.focusProblemSelection()
 	case s.category == "shortcuts":
 		s.pendingFocus = &s.shortcutInput
 	default:
@@ -224,6 +243,11 @@ func (a *lab) backSettingsPage() {
 		if s.childReturn != "" {
 			s.pendingFocus = s.control(s.childReturn)
 		}
+		return
+	}
+	if s.category == "speakers" && s.problemReturn {
+		a.navigateSettings(settingsTarget{category: "problems"}, -1, "")
+		s.scroll = s.problemScroll
 		return
 	}
 	a.navigateSettings(settingsTarget{}, -1, "")
@@ -309,6 +333,7 @@ func (a *lab) settingsPageKey(ev ui.InputEvent) bool {
 				delta = -1
 			}
 			a.moveSettingsSpeaker(delta)
+		case s.category == "problems" && ev.Mods == 0 && a.problemPageKey(ev):
 		case ev.Key == ui.KeyTab && (ev.Mods == 0 || ev.Mods == ui.Shift):
 			s.tab(ev.Mods == ui.Shift)
 		case s.category == "" && ev.Mods == 0 && (ev.Key == ui.KeyUp || ev.Key == ui.KeyDown):
@@ -468,6 +493,21 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 	}
 	a.chrome.windowHeight = height
 	box := settingsCardBounds(a.chromeButtonRect(chromeSettings), width, height)
+	limit := max(300, width-76)
+	target := float64(min(settingsPageWidth(s.category), limit))
+	if s.width.Value == 0 || !s.rendered && s.open && s.transition.Value == 0 {
+		s.width.Snap(target)
+	}
+	if s.width.Value > float64(limit) {
+		s.width.Snap(float64(limit))
+	}
+	if s.width.Target != target {
+		s.width.Velocity = 0
+	}
+	if advanceSettingsSpring(&s.width, target, dt, motion.Layout, false, reduced) {
+		c.AnimationFrame()
+	}
+	box.W = float32(s.width.Value)
 	if s.open {
 		a.settingsBackdrop(c, width, height)
 	}
@@ -567,6 +607,9 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 			a.speakerSettings(c, pal, contentWidth, &content)
 		case "languages":
 			a.scriptLanguageSettings(c, pal, contentWidth, &content)
+		case "problems":
+			top += a.problemFilters(c, pal, left, top, contentWidth)
+			a.problemSettings(c, pal, contentWidth, &content)
 		case "shortcuts":
 			ui.Box(c).Absolute().Left(left).Top(top).Width(contentWidth).Children(func() {
 				pageSearch(c, "settings-shortcut-search", contentWidth, pal, &s.shortcutQuery, messages().SettingsSearchShortcuts(),

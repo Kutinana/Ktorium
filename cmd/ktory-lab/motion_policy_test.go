@@ -35,6 +35,10 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 		{"stage_view.go", "portraitMoveDuration", "300*time.Millisecond"}:  "剧本立绘在舞台上换位的场景时间",
 	}
 	allowed[occurrence{"settings_card.go", "settingsRevealDuration", "1200*time.Millisecond"}] = "设置目标行提示的停留时长"
+	allowed[occurrence{"problems.go", "problemEditDelay", "600*time.Millisecond"}] = "原文检查防抖"
+	allowed[occurrence{"problems.go", "problemLineDelay", "1500*time.Millisecond"}] = "当前编辑行延后报错"
+	allowed[occurrence{"problems.go", "problemRevealDuration", "1200*time.Millisecond"}] = "问题定位浅底的显示时长"
+	allowed[occurrence{"editor_bars.go", "actionToastHold", "5*time.Second"}] = "操作提示的停留时长"
 	seen := make(map[occurrence]bool)
 	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

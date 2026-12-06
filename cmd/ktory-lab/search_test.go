@@ -140,3 +140,90 @@ func TestSearchNoMatchCloseLeavesManuscriptCursor(t *testing.T) {
 			a.search.open, a.doc.Editor.Cursor, tt.Focused("剧本"))
 	}
 }
+
+func TestReplaceWritingSkipsNamesAndKeepsTagsUndoable(t *testing.T) {
+	const source = "@speaker rose: zh=Rose\nrose: ROSE .bg(rose)\n#choice\n  * [another rose]\n    : rose"
+	a, tt := openTestLab(t, source, 1040)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.KeyH)
+	if !a.search.open || !a.search.replaceOpen || !tt.Focused("查找") || a.search.replaceHeight.Value != 35 {
+		t.Fatal("Ctrl+H did not open the expanded search bar")
+	}
+	tt.Type("rose")
+	if !tt.HasText("全部删除") {
+		t.Fatal("blank replacement did not show Delete All")
+	}
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("替换为") {
+		t.Fatal("Tab did not focus the replacement input")
+	}
+	tt.Type("lily")
+	tt.Key(ui.Ctrl|ui.Alt, ui.KeyEnter)
+	requireSource(t, a, "@speaker rose: zh=Rose\nrose: lily .bg(rose)\n#choice\n  * [another lily]\n    : lily")
+	if a.files.toast.Text != "已替换 3 处（跳过 1 处说话人名）" || len(a.files.toast.Actions) != 1 {
+		t.Fatalf("unexpected replace toast: %+v", a.files.toast)
+	}
+	if err := tt.Click("撤销"); err != nil {
+		t.Fatal(err)
+	}
+	requireSource(t, a, source)
+	if a.doc.Editor.CanUndo() {
+		t.Fatal("replace all created more than one undo step")
+	}
+	tt.Key(0, ui.KeyEnter)
+	requireSource(t, a, "@speaker rose: zh=Rose\nrose: lily .bg(rose)\n#choice\n  * [another rose]\n    : rose")
+	if hit, ok := a.search.match(); !ok || hit.field != ktory.OptionField {
+		t.Fatalf("replace did not skip the name and advance to the next match: %+v", hit)
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.search.open || !tt.Focused("剧本") {
+		t.Fatal("Escape did not close the whole bar")
+	}
+}
+
+func TestReplaceTranslationScopeAndScriptExplanation(t *testing.T) {
+	const source = "@defaultLang: zh\n: rose\n  @ja: rose\n  @en: rose"
+	a, tt := openTestLab(t, source, 930)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.setMode(ktory.TranslationMode)
+	a.doc.Editor.SetTranslationLanguages("zh", "ja")
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyH)
+	tt.Type("rose")
+	tt.Key(0, ui.KeyTab)
+	tt.Type("lily")
+	tt.Key(ui.Ctrl|ui.Alt, ui.KeyEnter)
+	requireSource(t, a, "@defaultLang: zh\n: rose\n  @ja: lily\n  @en: rose")
+	if err := tt.Click("原文和译文"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Ctrl|ui.Alt, ui.KeyEnter)
+	requireSource(t, a, "@defaultLang: zh\n: lily\n  @ja: lily\n  @en: rose")
+	tt.Key(0, ui.KeyEscape)
+	a.setMode(ktory.ScriptMode)
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyH)
+	if a.search.replaceOriginal || !tt.HasText("脚本看法里不能替换") || tt.HasText("全部替换") || tt.Focused("替换为") {
+		t.Fatal("script mode did not show only the explanation and action")
+	}
+	if err := tt.Click("切到演出看法"); err != nil {
+		t.Fatal(err)
+	}
+	if a.doc.Editor.Mode != ktory.Performance || a.search.query != "rose" || !a.search.replaceOpen {
+		t.Fatal("switching view lost the search or did not enter Performance")
+	}
+}
+
+func TestReplacePerformanceProtectsStructureAndInlineComments(t *testing.T) {
+	const source = "// rose\n@speaker rose: zh=rose\n=== rose ===\n  rose: rose .bg(rose) // rose\n    @en: rose // rose\n  #choice\n    * [rose] -> rose\n"
+	a, tt := openTestLab(t, source, 960)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.setMode(ktory.Performance)
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyH)
+	tt.Type("rose")
+	tt.Key(0, ui.KeyTab)
+	tt.Type("lily")
+	tt.Key(ui.Ctrl|ui.Alt, ui.KeyEnter)
+	requireSource(t, a, "// rose\n@speaker rose: zh=rose\n=== rose ===\n  rose: lily .bg(rose) // rose\n    @en: lily // rose\n  #choice\n    * [lily] -> rose\n")
+}

@@ -34,6 +34,7 @@ type lab struct {
 	files                fileController
 	menu                 popupMenu
 	search               searchState
+	problems             problemState
 	appearance           mygo.ThemeSource
 	hideChrome           bool
 	zoomPercent          int
@@ -122,7 +123,17 @@ func (a *lab) view(c *ui.Context) {
 	a.syncStageVisibility()
 	a.preview.settings = &a.files.state.Settings
 	a.preview.scriptLanguage = a.doc.Editor.Script.Language
-	a.syncPreview(c, a.splitShown || a.settingsPage.open && isScriptSettingsCategory(a.settingsPage.category))
+	a.syncPreview(c, a.splitShown || a.previewSession.client != nil ||
+		a.settingsPage.open && isScriptSettingsCategory(a.settingsPage.category))
+	a.syncProblems(c)
+	if stage := a.preview.stage; stage != nil {
+		stage.scriptIssues = stage.scriptIssues[:0]
+		for _, problem := range a.problems.visible {
+			if problem.stageCategory != "" {
+				stage.scriptIssues = append(stage.scriptIssues, stageIssue{problem.stageCategory, problem.stageDetail})
+			}
+		}
+	}
 	dark := c.Theme().Dark
 	switch a.appearance {
 	case mygo.ThemeLight:
@@ -257,6 +268,19 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	a.paper.settings = a.files.state.Settings
 	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewTarget())
 	a.paper.revealSearch(c)
+	if remaining := a.paper.problemUntil.Sub(a.now); remaining > 0 {
+		switch {
+		case a.reduceMotion(c):
+			a.paper.problemAlpha.Snap(1)
+			c.After(remaining)
+		case remaining > motion.Layout:
+			c.After(remaining - motion.Layout)
+		case advanceSettingsSpring(&a.paper.problemAlpha, 0, a.frameDelta(), motion.Selection, true, false):
+			c.AnimationFrame()
+		}
+	} else {
+		a.paper.problemAlpha.Snap(0)
+	}
 	surface.Draw(a.paper.draw)
 	x, y, over := surface.PointerPosition()
 	pointer, hit := a.paperPointer(x, y, over, c.Modifiers())
@@ -286,6 +310,16 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 			}
 		}
 		ui.Text(c, status).FontSize(12).TextColor(pal.text.Alpha(.56)).MinWidth(0).MaxLines(1)
+		errors, warnings, _ := a.problems.counts()
+		if count := errors + warnings; count > 0 {
+			label := messages().ProblemStatus(strconv.Itoa(count))
+			ink := pal.speaker
+			if errors > 0 {
+				ink = errorInk(pal.dark)
+			}
+			ui.ButtonBase(c).Key("problems-status").Label(label).KeepFocus().Height(statusHeight).Shrink(0).
+				Children(func() { ui.Text(c, " · "+label).FontSize(12).TextColor(ink) }).OnClick(a.openProblems)
+		}
 	})
 }
 

@@ -1,0 +1,202 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
+)
+
+func TestProblemSourcesCountsAndFilters(t *testing.T) {
+	const source = "=== Here ===\n  -> gone // comment\n  => missing\n  #.bg(sea, slow)\n  #.bg(sea)\n  shop: Hello\n  shop: Again\n  : ok"
+	a, tt := openTestLab(t, source, 1200)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.doc.Path = filepath.Join(t.TempDir(), "script.ktr")
+	a.setStageMode(true)
+	a.preview.errorSource = source
+	a.preview.errorBar.set(coreError{Line: 8, Message: "Core diagnostic"})
+	tt.Frame()
+	errors, warnings, hints := a.problems.counts()
+	if errors != 4 || warnings != 1 || hints != 1 {
+		t.Fatalf("errors=%d warnings=%d hints=%d, issues=%+v", errors, warnings, hints, a.problems.visible)
+	}
+	want := []string{"找不到要跳转的节“gone”", "找不到要调用的节“missing”", "bg：seconds 要填数字",
+		"Core diagnostic", "找不到背景“sea”（2 处）", "说话人“shop”未声明（2 句）"}
+	for i, p := range a.problems.visible {
+		if p.reason != want[i] {
+			t.Fatalf("problem %d: %+v instead of %q", i, p, want[i])
+		}
+	}
+	if got := a.preview.stage.summary; !strings.Contains(got, "1 个素材找不到") || !strings.Contains(got, "1 个标签参数有误") {
+		t.Fatal(got)
+	}
+	if a.settingsCategorySummary("problems") != "5 个" {
+		t.Fatal("setting summary counted hints")
+	}
+	if err := tt.Click("5 个问题"); err != nil {
+		t.Fatal(err)
+	}
+	if a.settingsPage.category != "problems" || a.settingsPage.width.Value != 520 ||
+		!tt.Focused(want[0]) || !tt.HasText("全部 6") || !tt.HasText("第 8 行 · Here · 改好后可能还会出现下一处") {
+		t.Fatalf("problem page opened with wrong focus or totals: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("全部 6") {
+		t.Fatal("Tab did not focus the filters")
+	}
+	tt.Key(0, ui.KeyRight)
+	if a.problems.filter != errorProblems || len(a.problems.filtered()) != 4 {
+		t.Fatal("error filter did not take effect")
+	}
+	if err := tt.Click("提醒 2"); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.problems.filtered()) != 2 || !tt.HasText(want[5]) {
+		t.Fatal("reminder filter lost warnings or hints")
+	}
+}
+
+func TestProblemDebounceAndLeavingTheEditedLine(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	set := func(source string, line int) {
+		e := a.doc.Editor
+		e.SetMode(ktory.Performance)
+		e.SetCursor(ktory.Position{Block: e.SourceLineID(0), Field: ktory.BodyField}, false)
+		e.SelectAll()
+		e.Paste(source)
+		e.FinishWritingInput()
+		a.goToSourceLine(line)
+		tt.Frame()
+	}
+	set("-> absent\n#.flash(slow)\nshop: Hello", 0)
+	tt.Advance(problemEditDelay - time.Millisecond)
+	if len(a.problems.visible) != 0 {
+		t.Fatal("scan ran before the debounce")
+	}
+	tt.Advance(2 * time.Millisecond)
+	if e, w, h := a.problems.counts(); e != 1 || w != 0 || h != 1 || a.problems.visible[0].line != 1 {
+		t.Fatalf("the edited line was not delayed: %+v", a.problems.visible)
+	}
+	a.goToSourceLine(1)
+	tt.Frame()
+	if e, _, _ := a.problems.counts(); e != 2 {
+		t.Fatalf("leaving the edited line did not show its error: %+v", a.problems.visible)
+	}
+	set("-> absent\n#.flash(slow)", 1)
+	tt.Advance(problemLineDelay - time.Millisecond)
+	if e, _, _ := a.problems.counts(); e != 1 {
+		t.Fatalf("current-line error reported before 1.5 s: %+v", a.problems.visible)
+	}
+	tt.Advance(2 * time.Millisecond)
+	if e, _, _ := a.problems.counts(); e != 2 {
+		t.Fatalf("current-line error never appeared: %+v", a.problems.visible)
+	}
+}
+
+func TestProblemJumpCycleAndDeclareReturn(t *testing.T) {
+	const source = ": Hello\n  .flash(slow)\nshop: Hi\nshop: Again"
+	a, tt := openTestLab(t, source, 940)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openProblems()
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	if a.settingsPage.open || a.doc.Editor.Mode != ktory.Performance || a.doc.Editor.Cursor.Block != a.doc.Editor.SourceLineID(1) ||
+		a.paper.problemLine != a.doc.Editor.SourceLineID(1) || a.paper.problemAlpha.Value != 1 ||
+		!strings.Contains(a.files.toast.Text, "已切到演出看法") || !strings.Contains(a.files.toast.Text, "问题 1 / 2") {
+		t.Fatalf("invalid jump result: %+v, %+v", a.doc.Editor.Cursor, a.files.toast)
+	}
+	if err := tt.Click("切回写作"); err != nil {
+		t.Fatal(err)
+	}
+	if a.doc.Editor.Mode != ktory.Writing {
+		t.Fatal("switch-back action did not restore writing")
+	}
+	if err := tt.Click("下一个"); err != nil {
+		t.Fatal(err)
+	}
+	if a.doc.Editor.Mode != ktory.Writing || a.doc.Editor.Cursor.Block != a.doc.Editor.SourceLineID(2) ||
+		a.files.toast.Text != "问题 2 / 2" {
+		t.Fatalf("next issue did not jump to the first occurrence of the speaker: %+v", a.doc.Editor.Cursor)
+	}
+	a.cycleProblem(1)
+	if a.doc.Editor.Cursor.Block != a.doc.Editor.SourceLineID(1) {
+		t.Fatal("next did not wrap")
+	}
+	a.cycleProblem(-1)
+	if a.doc.Editor.Cursor.Block != a.doc.Editor.SourceLineID(2) {
+		t.Fatal("previous did not wrap")
+	}
+	a.openProblems()
+	tt.Frame()
+	if err := tt.Click("去声明"); err != nil {
+		t.Fatal(err)
+	}
+	if a.settingsPage.category != "speakers" || a.settingsPage.highlighted != speakerUseKey("shop") {
+		t.Fatalf("speaker page did not reveal the undeclared name: %+v", a.settingsPage)
+	}
+	tt.Key(ui.Alt, ui.KeyLeft)
+	if a.settingsPage.category != "problems" || a.settingsPage.width.Value != 520 {
+		t.Fatal("Back did not return to Problems")
+	}
+}
+
+func TestProblemManifestAndUnsavedScript(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "script.ktr")
+	manifest := `{"tags":{"custom":{"params":[{"name":"seconds","type":"number","required":true,"positional":true}]}}}`
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "ktory.tags.json"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const source = "#.custom(\"1\")\n#.custom()\n#.custom(1, 2)\n#.bg(sea)"
+	cfg := defaultStageConfig()
+	hits := scanScriptProblems(ktory.NewEditor(source), path, cfg)
+	if len(hits) != 4 || hits[0].reason != "custom：seconds 要填数字" || hits[1].reason != "custom：缺少参数 seconds" ||
+		hits[2].reason != "custom：参数填多了" || hits[3].level != problemWarning {
+		t.Fatalf("unexpected manifest diagnostics: %+v", hits)
+	}
+	hits = scanScriptProblems(ktory.NewEditor("@tagCheck: off\n"+source), path, cfg)
+	if len(hits) != 1 || hits[0].level != problemWarning {
+		t.Fatalf("tag checks were not disabled: %+v", hits)
+	}
+	if hits = scanScriptProblems(ktory.NewEditor(source), "", cfg); len(hits) != 0 {
+		t.Fatalf("unsaved script checked nearby files: %+v", hits)
+	}
+}
+
+func TestProblemHintsAloneDoNotCountAndEmptyNotes(t *testing.T) {
+	a, tt := openTestLab(t, "shop: Hello", 940)
+	a.doc.Path = ""
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	if tt.HasText("1 个问题") || a.settingsCategorySummary("problems") != "没有问题" {
+		t.Fatal("a speaker hint appeared in the status or card summary")
+	}
+	a.openProblems()
+	tt.Frame()
+	for _, label := range []string{"全部 1", "提醒 1", "试读程序没有运行，暂时查不到剧本写法错误。", "保存剧本后才会检查素材文件。"} {
+		if !tt.HasText(label) {
+			t.Errorf("missing %q", label)
+		}
+	}
+	if err := tt.Click("错误 0"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("暂未发现其他问题") {
+		t.Fatal("offline empty state was not shown")
+	}
+}
+
+func TestCoreAndLocalMissingTargetAreOneProblem(t *testing.T) {
+	const source = "-> missing\n=> There\n=== There === // valid section\n  : Hello"
+	a, tt := openTestLab(t, source, 940)
+	a.preview.errorSource = source
+	a.preview.errorBar.set(coreError{Line: 1, Message: "Target section '=== missing ===' not found in file (referenced by jump at line 1)."})
+	tt.Frame()
+	if len(a.problems.visible) != 1 || !a.problems.visible[0].core || a.problems.visible[0].reason != "找不到要跳转的节“missing”" {
+		t.Fatalf("duplicate missing jump or unrecognized section: %+v", a.problems.visible)
+	}
+}

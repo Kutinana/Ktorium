@@ -151,7 +151,16 @@ func (a *lab) settingsNavigationRow(c *ui.Context, pal palette, width float32, k
 	b.Children(func() {
 		ui.Text(c, name).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
 		if summary != "" {
-			ui.Text(c, summary).FontSize(12).TextColor(pal.speaker).SingleLine().MaxWidth(width * .62).Tooltip(summary)
+			spans := []ui.Span{{Text: summary}}
+			if key == "category.problems" {
+				errors, warnings, _ := a.problems.counts()
+				number := fmt.Sprint(errors + warnings)
+				if before, after, found := strings.Cut(summary, number); errors != 0 && found {
+					spans = []ui.Span{{Text: before}, {Text: number, Color: errorInk(pal.dark)}, {Text: after}}
+				}
+			}
+			ui.RichText(c, spans...).FontSize(12).TextColor(pal.speaker).SingleLine().
+				TextAlign(ui.End).MaxWidth(width * .62).Shrink(0).Tooltip(summary)
 		}
 		ui.Box(c).Size(10, 12).Shrink(0).Role(ui.RoleNone).Draw(func(p *ui.Painter, box ui.Rect) {
 			drawSettingsChevron(p, box.X+box.W/2, box.Y+box.H/2, ui.KeyRight, pal.speaker)
@@ -161,6 +170,12 @@ func (a *lab) settingsNavigationRow(c *ui.Context, pal palette, width float32, k
 
 func (a *lab) settingsCategorySummary(category string) string {
 	switch category {
+	case "problems":
+		errors, warnings, _ := a.problems.counts()
+		if n := errors + warnings; n != 0 {
+			return messages().ProblemSummary(fmt.Sprint(n))
+		}
+		return messages().ProblemNone()
 	case "speakers":
 		entries, uses := a.speakerSettingsState().model()
 		if len(entries)+len(uses) == 0 {

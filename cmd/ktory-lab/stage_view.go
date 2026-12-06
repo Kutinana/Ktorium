@@ -144,6 +144,7 @@ type stagePulse struct {
 	phase  float64
 }
 type stageView struct {
+	scriptIssues          []stageIssue
 	prefetch              []stageFile
 	script, base          string
 	cfg                   *stageConfig
@@ -366,13 +367,14 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	s.frame = stageFrame(p.width, p.height, p.historyY, p.height-p.historyBottom, aspect, stageButtonColumn(p.width, p.historyBottom))
 	s.hoverX, s.hoverY, s.over = x, y, over
 	s.updateTyping(now, p.settings.stageTypeSpeed(), p.reduced)
-	issues := slices.Clone(s.target.Issues)
-	resources := sortedStageResources(s.locations)
-	for _, r := range resources {
-		if msg := s.locations[r].issue; msg != "" {
-			issues = append(issues, stageIssue{"missing", msg})
+	issues := slices.Clone(s.scriptIssues)
+	for _, issue := range s.target.Issues {
+		if issue.Category == "unknown" {
+			issues = append(issues, issue)
 		}
 	}
+	resources := sortedStageResources(s.locations)
+
 	picturesMoving, pictureIssues := s.updatePictures(now, p.reduced, !p.active)
 	audioMoving, audioIssues := s.updateAudio(now, resources, !p.waiting && !p.errorBar.active, !p.active, p.settings)
 	issues = append(issues, pictureIssues...)

@@ -18,6 +18,7 @@ type coreRequest struct {
 }
 
 type coreReply struct {
+	disconnected    bool
 	Stage           *coreStage  `json:"stage"`
 	ID              *uint64     `json:"id"`
 	OK              bool        `json:"ok"`

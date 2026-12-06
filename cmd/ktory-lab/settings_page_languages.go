@@ -129,6 +129,7 @@ func (a *lab) scriptLanguageSettings(c *ui.Context, pal palette, width float32, 
 	text := newPreviewText(help, interfaceFont(12, 18, 400), width, 0, 0)
 	content.add(buttonKey, 38+text.box.H, func() {
 		button := a.scriptLanguageButton(c, pal, buttonKey, label, label, settingButtonWidth(c, settingAction{name: label}), false, false, false)
+		button.AlignSelf(ui.End)
 		a.bindSettingsMenu(buttonKey, button, a.scriptAddTranslationMenu())
 		ui.Box(c).Height(6)
 		settingsFormText(c, help, text, width, pal.speaker.Alpha(.75))
@@ -306,7 +307,7 @@ func (a *lab) scriptTranslationRow(c *ui.Context, pal palette, width float32, co
 			BorderWidth(1, 0, 0, 0).BorderColor(pal.text.Alpha(.08)).Children(func() {
 			ui.Row(c).Width(width).Height(24).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, scriptLanguageName(summary.code)).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
-				ui.Text(c, progress).FontSize(12).TextColor(pal.speaker).SingleLine().Shrink(0)
+				ui.Text(c, progress).FontSize(12).TextColor(pal.speaker).SingleLine().TextAlign(ui.End).Shrink(0)
 			})
 			fraction := float32(0)
 			if summary.total > 0 {

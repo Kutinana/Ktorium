@@ -63,9 +63,11 @@ type fileNoticeAction struct {
 }
 
 type fileToast struct {
-	Text  string
-	Until time.Time
-	Hold  time.Duration
+	Text    string
+	Until   time.Time
+	Hold    time.Duration
+	Actions []fileNoticeAction
+	Valid   func() bool
 }
 
 func (a *lab) fileName() string {

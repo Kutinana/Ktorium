@@ -19,7 +19,7 @@ const (
 )
 
 func isScriptSettingsCategory(category string) bool {
-	return category == "speakers" || category == "languages"
+	return category == "speakers" || category == "languages" || category == "problems"
 }
 
 func (a *lab) jumpToScriptLine(line int) {
@@ -29,9 +29,22 @@ func (a *lab) jumpToScriptLine(line int) {
 	a.closeSettingsPage()
 	index := line - 1
 	e := a.doc.Editor
-	pos := manuscriptPosition(e, index)
-	if pos.Block != e.SourceLineID(index) {
+	if manuscriptPosition(e, index).Block != e.SourceLineID(index) {
 		a.setMode(ktory.ScriptMode)
+	}
+	a.goToSourceLine(index)
+}
+
+func (a *lab) revealScriptLine(index int) {
+	e := a.doc.Editor
+	id := e.SourceLineID(index)
+	if manuscriptPosition(e, index).Block != id {
+		if e.Mode != ktory.Performance {
+			a.setMode(ktory.Performance)
+		}
+		if manuscriptPosition(e, index).Block != id {
+			a.setMode(ktory.ScriptMode)
+		}
 	}
 	a.goToSourceLine(index)
 }
@@ -188,7 +201,7 @@ func (a *lab) settingsFormRow(c *ui.Context, pal palette, width float32, content
 			})
 			if stack {
 				ui.Box(c).Height(6)
-				control()
+				ui.Row(c).Width(width).Height(controlHeight).Justify(ui.End).Children(control)
 			}
 			if row.detail != "" {
 				ui.Box(c).Height(4)
@@ -200,7 +213,7 @@ func (a *lab) settingsFormRow(c *ui.Context, pal palette, width float32, content
 			}
 			if buttonsBelow {
 				ui.Box(c).Height(6)
-				control()
+				ui.Row(c).Width(width).Height(controlHeight).Justify(ui.End).Children(control)
 			}
 			if footer != nil {
 				ui.Box(c).Height(6)

@@ -13,16 +13,17 @@ import (
 const previewEditDelay = 250 * time.Millisecond
 
 type previewSession struct {
-	client   *coreClient
-	started  bool
-	observed bool
-	base     coreRequest
-	replay   *coreRequest
-	lineID   int
-	anchor   previewAnchor
-	cursor   ktory.Position
-	due      time.Time
-	editing  bool
+	client    *coreClient
+	started   bool
+	observed  bool
+	connected bool
+	base      coreRequest
+	replay    *coreRequest
+	lineID    int
+	anchor    previewAnchor
+	cursor    ktory.Position
+	due       time.Time
+	editing   bool
 
 	locale, secondaryLocale  string
 	savedLocales             [2]string
@@ -139,6 +140,7 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	}
 	if s.client != nil {
 		if reply, ok := s.client.poll(); ok {
+			s.connected = !reply.disconnected
 			a.preview.apply(reply)
 			if reply.OK {
 				a.preview.speakers = e.Script.Speakers

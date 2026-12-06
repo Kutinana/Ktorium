@@ -1,0 +1,135 @@
+package ktory
+
+import (
+	"slices"
+	"strings"
+	"time"
+)
+
+// TextRange is a byte range in the script source.
+type TextRange struct{ Start, End int }
+
+// SearchTextRanges maps visible prose and speaker names to their source.
+// In Performance the search field is RawField. In Translation, field 0
+// denotes the original column.
+func (e *Editor) SearchTextRanges(b Block, field Field) (prose, speakers []TextRange) {
+	line := b.Line
+	switch e.Mode {
+	case Writing:
+		if cell, ok := b.Cell(field); ok {
+			switch field {
+			case BodyField, OptionField:
+				end := cell.End
+				if field == BodyField {
+					end = e.searchProseEnd(line, end)
+				}
+				prose = append(prose, TextRange{cell.Start, end})
+			case SpeakerField:
+				speakers = append(speakers, TextRange{cell.Start, cell.End})
+			}
+		}
+	case TranslationMode:
+		if b.Kind == SpeakerDeclaration || field != 0 && field != TranslationField {
+			return nil, nil
+		}
+		slot := e.translationSlots[b.ID]
+		span := slot.source
+		if field == TranslationField {
+			span = slot.target
+		}
+		if span != nil {
+			end := span.start + len(e.localizedText(span))
+			if span.option == nil && !e.Script.Lines[span.line].Multiline {
+				end = e.searchProseEnd(e.Script.Lines[span.line], end)
+			}
+			prose = append(prose, TextRange{span.start, end})
+		}
+	case Performance:
+		switch line.Kind {
+		case Dialogue:
+			speakers = append(speakers, TextRange{line.ContentStart, line.ContentStart + len(line.Speaker)})
+			fallthrough
+		case Narration, Translation, OptionTranslation:
+			prose = append(prose, TextRange{line.BodyStart, e.searchProseEnd(line, line.BodyEnd)})
+		case Option:
+			labels, _ := inlineOptionLabels(e.Text, line)
+			for _, label := range labels {
+				prose = append(prose, TextRange{label.start, label.end})
+			}
+			if len(labels) == 0 && line.OptionTransfer.Kind == 0 {
+				prose = append(prose, TextRange{line.BodyStart, e.searchProseEnd(line, line.BodyEnd)})
+			}
+		case RawContinuation:
+			if line.Owner >= 0 {
+				end := line.End
+				lines := e.Script.Lines
+				if b.LineIndex+1 == len(lines) || lines[b.LineIndex+1].Kind != RawContinuation {
+					owner := lines[line.Owner]
+					span := &localizedSpan{line: line.Owner, start: owner.BodyStart, end: owner.BodyEnd}
+					end = min(end, span.start+len(e.localizedText(span)))
+				}
+				prose = append(prose, TextRange{line.Start, end})
+			}
+		case SpeakerDeclaration:
+			id, start, _, parts, _ := speakerDeclarationParts(e.Text, line)
+			if id != "" {
+				speakers = append(speakers, TextRange{start, start + len(id)})
+			}
+			for _, part := range parts {
+				speakers = append(speakers, TextRange{part.valueStart, part.valueEnd})
+			}
+		}
+	}
+	return prose, speakers
+}
+
+func (e *Editor) searchProseEnd(line Line, end int) int {
+	comment, _ := scanScriptComment(e.Text, line.ContentStart, line.End, true, 0)
+	if comment >= line.End {
+		return end
+	}
+	beforeTags, _ := trailingTags(e.Text, line.BodyStart, max(line.BodyStart, trimSpaceEnd(e.Text, line.ContentStart, comment)))
+	return min(end, beforeTags)
+}
+
+// ReplaceSearchText applies disjoint ranges from SearchTextRanges together.
+// Searches are line based, so preserve the script's line boundaries and IDs.
+func (e *Editor) ReplaceSearchText(source string, ranges []TextRange, replacement string) bool {
+	if e.Mode == ScriptMode || len(ranges) == 0 {
+		return false
+	}
+	e.FinishWritingInput()
+	if e.Text != source {
+		return false
+	}
+	replacement = translationNewlines.Replace(replacement)
+	slices.SortFunc(ranges, func(a, b TextRange) int { return a.Start - b.Start })
+	var text strings.Builder
+	text.Grow(len(e.Text))
+	starts := make(map[int]int, len(e.ids))
+	at, line := 0, 0
+	for _, r := range ranges {
+		if r.Start < at || r.End <= r.Start || r.End > len(e.Text) || strings.ContainsAny(e.Text[r.Start:r.End], "\r\n") {
+			return false
+		}
+		for line < len(e.Script.Lines) && e.Script.Lines[line].Start <= r.Start {
+			starts[text.Len()+e.Script.Lines[line].Start-at] = e.ids[line]
+			line++
+		}
+		text.WriteString(e.Text[at:r.Start])
+		text.WriteString(replacement)
+		at = r.End
+	}
+	for ; line < len(e.Script.Lines); line++ {
+		starts[text.Len()+e.Script.Lines[line].Start-at] = e.ids[line]
+	}
+	text.WriteString(e.Text[at:])
+	if text.String() == e.Text {
+		return false
+	}
+	e.record(0, time.Time{}, false)
+	e.Text = text.String()
+	e.reparse(starts)
+	e.place(e.Cursor, false)
+	return true
+}

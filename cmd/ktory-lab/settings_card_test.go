@@ -98,6 +98,7 @@ func TestSettingsCardNavigationAndTab(t *testing.T) {
 	tt.Key(ui.Ctrl, ui.KeyComma)
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyRight)
 	if a.settingsPage.category != "general" {
 		t.Fatalf("arrow keys did not enter General: %q", a.settingsPage.category)
@@ -408,5 +409,63 @@ func TestSettingsCardSummaries(t *testing.T) {
 	a, _ = openTestLab(t, "@defaultLang: zh\n: original\n=== Credits ===\n  @defaultLang: en\n  : credits", 1120)
 	if got := a.settingsCategorySummary("languages"); got != "zh" {
 		t.Fatalf("a section language without translations appeared in the summary: %q", got)
+	}
+}
+
+func TestShortcutCardWidthAndRightAlignedBindings(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 1120)
+	clickSettingsCircle(t, tt)
+	tt.Advance(time.Second)
+	if a.settingsPage.width.Value != 380 {
+		t.Fatal(a.settingsPage.width)
+	}
+	a.navigateSettings(settingsTarget{category: "shortcuts"}, 1, "")
+	tt.Frame()
+	checkWidth := func(previous, target float64, decreasing bool) {
+		t.Helper()
+		for range 24 {
+			tt.Advance(time.Second / 60)
+			w := a.settingsPage.width.Value
+			if !decreasing && (w < previous || w > target) || decreasing && (w > previous || w < target) {
+				t.Fatalf("width did not approach %.0f monotonically: %f -> %f", target, previous, w)
+			}
+			previous = w
+		}
+		if previous != target {
+			t.Fatalf("width settled at %f, wanted %f", previous, target)
+		}
+	}
+	checkWidth(380, 520, false)
+	anchor := a.chromeButtonRect(chromeSettings)
+	right := anchor.X + anchor.W + 8 + 1 + 520 - 16
+	parts := a.shortcutBindings("app.menuNavigation")[0].Parts()
+	for _, test := range []struct{ query, binding string }{
+		{tr("commandAppMenuNavigation"), messages().SettingsRecordShortcut() + " " + strings.Join(parts, " ")},
+		{tr("commandScriptProblems"), messages().ShortcutUnbound()},
+	} {
+		a.settingsPage.shortcutQuery = test.query
+		tt.Frame()
+		box, found := tt.Find(test.binding)
+		if !found || abs(box.X+box.W-right) > .5 {
+			t.Fatalf("%q right edge at %.1f, expected %.1f (found=%v)", test.binding, box.X+box.W, right, found)
+		}
+	}
+	a.backSettingsPage()
+	tt.Frame()
+	checkWidth(520, 380, true)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.navigateSettings(settingsTarget{category: "shortcuts"}, 1, "")
+	tt.Frame()
+	if a.settingsPage.width.Value != 520 {
+		t.Fatal("reduced motion did not snap to 520")
+	}
+	tt.SetSize(376, 640)
+	a.settingsPage.shortcutQuery = tr("shortcutEditSelect")
+	tt.Frame()
+	name, named := tt.Find(tr("shortcutEditSelect"))
+	left, leftFound := tt.Find("←")
+	down, downFound := tt.Find("↓")
+	if a.settingsPage.width.Value != 300 || !named || name.W < 50 || !leftFound || !downFound || down.Y <= left.Y {
+		t.Fatalf("long binding did not wrap while preserving its label: %v %v %v", name, left, down)
 	}
 }
