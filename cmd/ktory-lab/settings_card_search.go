@@ -149,9 +149,15 @@ func (a *lab) settingsNavigationRow(c *ui.Context, pal palette, width float32, k
 		b.Background(pal.text.Alpha(.06))
 	}
 	b.Children(func() {
-		ui.Text(c, name).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
+		title := ui.Text(c, name).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
+		if strings.HasPrefix(key, "tag-row-") {
+			title.Font(sourceFont().Family).FontSize(12.5)
+		}
 		if summary != "" {
 			spans := []ui.Span{{Text: summary}}
+			if key == "category.tags" && a.tagCatalog.file.err != nil {
+				spans[0].Color = errorInk(pal.dark)
+			}
 			if key == "category.problems" {
 				errors, warnings, _ := a.problems.counts()
 				number := fmt.Sprint(errors + warnings)
@@ -170,6 +176,12 @@ func (a *lab) settingsNavigationRow(c *ui.Context, pal palette, width float32, k
 
 func (a *lab) settingsCategorySummary(category string) string {
 	switch category {
+	case "assets":
+		return a.assetSummary()
+	case "statistics":
+		return counted("statusWordCount", a.statistics.value.Words)
+	case "tags":
+		return a.tagsSummary()
 	case "problems":
 		errors, warnings, _ := a.problems.counts()
 		if n := errors + warnings; n != 0 {

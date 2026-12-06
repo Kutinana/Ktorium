@@ -3,11 +3,8 @@ package main
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,19 +36,19 @@ type scriptProblem struct {
 }
 
 type problemState struct {
-	editor               *ktory.Editor
-	text, path, language string
-	folders              [len(stageFolders)]string
-	editedAt             time.Time
-	editedLine           int
-	scanPending          bool
-	scan                 []scriptProblem
-	visible              []scriptProblem
-	core                 coreError
-	hiddenLine           int
-	filter               problemFilter
-	selected             int
-	lastJump             scriptProblem
+	editor                 *ktory.Editor
+	text, path, language   string
+	folders                [len(stageFolders)]string
+	editedAt               time.Time
+	editedLine             int
+	scanPending, forceScan bool
+	scan                   []scriptProblem
+	visible                []scriptProblem
+	core                   coreError
+	hiddenLine             int
+	filter                 problemFilter
+	selected               int
+	lastJump               scriptProblem
 }
 
 func (s *problemState) counts() (errors, warnings, hints int) {
@@ -82,7 +79,7 @@ func (a *lab) syncProblems(c *ui.Context) {
 		s.scan, s.visible = nil, nil
 		s.core = coreError{}
 	}
-	if line.LineIndex != s.editedLine || !now.Before(s.editedAt.Add(problemLineDelay)) {
+	if s.forceScan || line.LineIndex != s.editedLine || !now.Before(s.editedAt.Add(problemLineDelay)) {
 		s.editedLine = -1
 	}
 	if s.editedLine >= 0 {
@@ -99,12 +96,14 @@ func (a *lab) syncProblems(c *ui.Context) {
 	}
 	scanned := false
 	if s.scanPending {
-		if wait := s.editedAt.Add(problemEditDelay).Sub(now); wait > 0 && !s.editedAt.IsZero() {
+		if wait := s.editedAt.Add(problemEditDelay).Sub(now); wait > 0 && !s.editedAt.IsZero() && !s.forceScan {
 			c.After(wait)
 			return
 		}
-		s.scan = scanScriptProblems(e, s.path, a.stageConfig)
-		s.scanPending, scanned = false, true
+		base := scriptBase(s.path)
+		a.assetBrowser.checkReferences(e, base, a.stageConfig, now, false)
+		s.scan = scanScriptProblemsWithAssets(e, base, a.assetBrowser.references.assets)
+		s.scanPending, s.forceScan, scanned = false, false, true
 	}
 	issue := coreError{}
 	if bar := &a.preview.errorBar; bar.active && a.preview.errorSource == e.Text &&
@@ -166,6 +165,11 @@ func (a *lab) syncProblems(c *ui.Context) {
 }
 
 func scanScriptProblems(e *ktory.Editor, path string, config *stageConfig) []scriptProblem {
+	base := scriptBase(path)
+	return scanScriptProblemsWithAssets(e, base, collectScriptReferences(e, base, config).assets)
+}
+
+func scanScriptProblemsWithAssets(e *ktory.Editor, base string, assets []scriptAssetReference) []scriptProblem {
 	var problems []scriptProblem
 	lines := e.Script.Lines
 	sections := make(map[string]bool)
@@ -174,19 +178,9 @@ func scanScriptProblems(e *ktory.Editor, path string, config *stageConfig) []scr
 			sections[strings.ToLower(line.Section)] = true
 		}
 	}
-	base := ""
-	if path != "" {
-		base = filepath.Dir(path)
-	}
 	manifest, hasManifest := readProblemTagManifest(base)
 	checkManifest := hasManifest && !tagCheckOff(e)
-	type missingAsset struct {
-		resource    stageResource
-		line, count int
-		detail      string
-	}
-	var missing []missingAsset
-	assets := make(map[stageResource]int)
+
 	for i, line := range lines {
 		transfer := ktory.TransferTarget(e.Text, line)
 		name := transfer.Target
@@ -221,28 +215,12 @@ func scanScriptProblems(e *ktory.Editor, path string, config *stageConfig) []scr
 					reason: messages().ProblemTag(tag.Name, reason), stageCategory: "invalid",
 					stageDetail: messages().StageInvalidTagLine(tag.Name, strconv.Itoa(i+1), reason)})
 			}
-			if base == "" || !builtin {
-				continue
-			}
-			resource, ok := problemStageResource(event)
-			if !ok {
-				continue
-			}
-			if index, known := assets[resource]; known {
-				if index >= 0 {
-					missing[index].count++
-				}
-				continue
-			}
-			if loc := locateStageResource(base, config, resource); loc.file.path != "" {
-				assets[resource] = -1
-			} else {
-				assets[resource] = len(missing)
-				missing = append(missing, missingAsset{resource, i, 1, loc.issue})
-			}
 		}
 	}
-	for _, item := range missing {
+	for _, item := range assets {
+		if item.file.path != "" {
+			continue
+		}
 		var reason string
 		switch item.resource.kind {
 		case "background":
@@ -254,10 +232,10 @@ func scanScriptProblems(e *ktory.Editor, path string, config *stageConfig) []scr
 		case "sound":
 			reason = messages().ProblemMissingSound(item.resource.id)
 		}
-		if item.count > 1 {
-			reason = messages().ProblemOccurrences(reason, strconv.Itoa(item.count))
+		if len(item.lines) > 1 {
+			reason = messages().ProblemOccurrences(reason, strconv.Itoa(len(item.lines)))
 		}
-		problems = append(problems, scriptProblem{level: problemWarning, line: item.line, reason: reason,
+		problems = append(problems, scriptProblem{level: problemWarning, line: item.lines[0], reason: reason,
 			stageCategory: "missing", stageDetail: item.detail})
 	}
 	for _, use := range e.UndeclaredSpeakers() {
@@ -317,39 +295,41 @@ func readProblemTagManifest(base string) (map[string]problemTagDeclaration, bool
 	if base == "" {
 		return nil, false
 	}
-	data, err := os.ReadFile(filepath.Join(base, "ktory.tags.json"))
-	if err != nil {
-		return nil, !errors.Is(err, os.ErrNotExist)
+	file := readTagCatalog(base)
+	if file.catalog == nil {
+		return nil, file.err != nil
 	}
-	var manifest struct {
-		Tags map[string]problemTagDeclaration
-	}
-	if json.Unmarshal(data, &manifest) != nil {
-		return nil, true
-	}
-	tags := make(map[string]problemTagDeclaration, len(manifest.Tags))
-	for _, name := range slices.Sorted(maps.Keys(manifest.Tags)) {
-		tags[strings.ToLower(name)] = manifest.Tags[name]
+	tags := make(map[string]problemTagDeclaration, len(file.catalog.tags))
+	for _, field := range file.catalog.tags {
+		var decl problemTagDeclaration
+		_ = json.Unmarshal(field.value, &decl)
+		tags[strings.ToLower(field.name)] = decl
 	}
 	return tags, true
 }
 
 func tagCheckOff(e *ktory.Editor) bool {
-	for _, line := range e.Script.Lines {
+	line, _, _ := tagCheckOffRange(e)
+	return line >= 0
+}
+
+func tagCheckOffRange(e *ktory.Editor) (int, int, int) {
+	for index, line := range e.Script.Lines {
 		switch line.Kind {
 		case ktory.Blank, ktory.LanguageDeclaration:
 			continue
 		case ktory.Header:
 			content := e.Text[line.ContentStart:line.CommentStart(e.Text)]
-			key, value, _ := strings.Cut(content, ":")
-			if strings.EqualFold(strings.TrimSpace(key), "@tagCheck") && strings.EqualFold(strings.TrimSpace(value), "off") {
-				return true
+			key, value, found := strings.Cut(content, ":")
+			if found && strings.EqualFold(strings.TrimSpace(key), "@tagCheck") && strings.EqualFold(strings.TrimSpace(value), "off") {
+				start := line.ContentStart + len(key) + 1 + strings.Index(strings.ToLower(value), "off")
+				return index, start, start + len("off")
 			}
 		default:
-			return false
+			return -1, 0, 0
 		}
 	}
-	return false
+	return -1, 0, 0
 }
 
 func (decl problemTagDeclaration) validate(args ktory.TagArguments) string {

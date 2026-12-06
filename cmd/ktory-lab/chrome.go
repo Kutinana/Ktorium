@@ -209,7 +209,9 @@ func (a *lab) renderWorkspaceHints(c *ui.Context, width, height float32, pal pal
 			a.showFileToast(notice)
 		}
 	}
-	a.renderToast(c, height, pal)
+	if !a.files.toast.aboveSettings {
+		a.renderToast(c, height, pal)
+	}
 }
 
 type tooltipMotion struct {
@@ -387,6 +389,9 @@ func (a *lab) scriptMenu(paletteEntries bool) []menuItem {
 		a.menuCommand("script.speakers", func() { a.openSettingsPage("speakers", "") }),
 		a.menuCommand("script.languages", func() { a.openSettingsPage("languages", "") }),
 		a.menuCommand("script.problems", a.openProblems),
+		a.menuCommand("script.assets", func() { a.openSettingsPage("assets", "") }),
+		a.menuCommand("script.statistics", func() { a.openSettingsPage("statistics", "") }),
+		a.menuCommand("script.tags", func() { a.openSettingsPage("tags", "") }),
 		a.menuCommand("script.nextProblem", func() { a.cycleProblem(1) }),
 		a.menuCommand("script.previousProblem", func() { a.cycleProblem(-1) }),
 	}
@@ -609,6 +614,10 @@ func outlineDestination(lines []ktory.Line, section int) int {
 }
 
 func (a *lab) goToSourceLine(line int) {
+	a.positionSourceLine(line, true)
+}
+
+func (a *lab) positionSourceLine(line int, focus bool) {
 	if a.client.marked != nil {
 		return
 	}
@@ -617,7 +626,9 @@ func (a *lab) goToSourceLine(line int) {
 		return
 	}
 	a.doc.Editor.SetCursor(pos, false)
-	a.paperRef.Focus()
+	if focus {
+		a.paperRef.Focus()
+	}
 	a.paper.manual = time.Time{}
 	a.paper.verticalSet = false
 	a.paper.userAction(a.now, false)

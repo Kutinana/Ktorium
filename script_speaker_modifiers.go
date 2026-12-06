@@ -275,8 +275,9 @@ func unescapeTagArg(text string, quote byte) string {
 
 func portraitLiteral(value string, quote byte) string {
 	if quote == 0 {
-		if strings.ContainsAny(value, ",()\"'`=:") || strings.ContainsFunc(value, unicode.IsSpace) ||
-			strings.Contains(value, "//") || value == "true" || value == "false" ||
+		_, literal := tagScalar(value).(string)
+		if !literal || strings.ContainsAny(value, ",()\"'`=:") || strings.ContainsFunc(value, unicode.IsSpace) ||
+			strings.Contains(value, "//") ||
 			value != "" && (value[0] >= '0' && value[0] <= '9' || value[0] == '-' || value[0] == '+') {
 			quote = '"'
 		} else {

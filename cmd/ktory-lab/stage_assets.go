@@ -5,6 +5,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,10 +39,7 @@ func stageCandidates(base string, cfg *stageConfig, r stageResource) []string {
 	}
 	ext := []string{""}
 	if filepath.Ext(r.id) == "" {
-		ext = []string{".webp", ".png", ".jpg", ".jpeg"}
-		if r.kind == "music" || r.kind == "sound" {
-			ext = []string{".ogg", ".mp3", ".wav"}
-		}
+		ext = stageExtensions(r.kind)
 	}
 	var paths []string
 	for _, dir := range cfg.Folders[r.kind] {
@@ -50,6 +48,13 @@ func stageCandidates(base string, cfg *stageConfig, r stageResource) []string {
 		}
 	}
 	return paths
+}
+
+func stageExtensions(kind string) []string {
+	if kind == "music" || kind == "sound" {
+		return []string{".ogg", ".mp3", ".wav"}
+	}
+	return []string{".webp", ".png", ".jpg", ".jpeg"}
 }
 
 type stageLocation struct {
@@ -81,11 +86,13 @@ type stageAssetKey struct {
 	width, height int
 }
 type stageAsset struct {
-	done  chan struct{}
-	image *ui.Bitmap
-	sound *audio.Sound
-	err   error
-	used  uint64
+	cancel   context.CancelFunc
+	duration time.Duration
+	done     chan struct{}
+	image    *ui.Bitmap
+	sound    *audio.Sound
+	err      error
+	used     uint64
 }
 type stageAssets struct {
 	ctx        context.Context
@@ -106,10 +113,12 @@ func (a *stageAssets) get(key stageAssetKey) (*stageAsset, bool) {
 	a.tick++
 	entry := a.cache[key]
 	if entry == nil {
-		entry = &stageAsset{done: make(chan struct{})}
+		ctx, cancel := context.WithCancel(a.ctx)
+		entry = &stageAsset{done: make(chan struct{}), cancel: cancel}
 		a.cache[key] = entry
-		ctx, workers, notify := a.ctx, a.workers, a.onReady
+		workers, notify := a.workers, a.onReady
 		go func() {
+			defer cancel()
 			decodeStageAsset(ctx, workers, key, entry)
 			if notify != nil && ctx.Err() == nil {
 				notify()
@@ -147,6 +156,21 @@ func (a *stageAssets) trim() {
 	}
 }
 
+func (a *stageAssets) cancelInvisible() {
+	for key, entry := range a.cache {
+		if entry.used >= a.frameStart {
+			continue
+		}
+		select {
+		case <-entry.done:
+		default:
+			entry.cancel()
+			delete(a.cache, key)
+		}
+	}
+	a.trim()
+}
+
 func decodeStageAsset(ctx context.Context, workers chan struct{}, key stageAssetKey, out *stageAsset) {
 	defer close(out.done)
 	select {
@@ -156,6 +180,20 @@ func decodeStageAsset(ctx context.Context, workers chan struct{}, key stageAsset
 		return
 	}
 	if ctx.Err() != nil {
+		return
+	}
+	if key.kind == "duration" {
+		file, err := os.Open(key.file.path)
+		if err != nil {
+			out.err = err
+			return
+		}
+		defer file.Close()
+		decoder, _, err := audio.NewDecoder(stageDecodeReader{ctx, file})
+		out.err = err
+		if err == nil && decoder.Len() > 0 {
+			out.duration = time.Duration(float64(time.Second) * float64(decoder.Len()) / float64(decoder.SampleRate()))
+		}
 		return
 	}
 	if key.kind == "sound" {
@@ -172,15 +210,25 @@ func decodeStageAsset(ctx context.Context, workers chan struct{}, key stageAsset
 		return
 	}
 	defer f.Close()
-	img, _, err := image.Decode(f)
+	img, _, err := image.Decode(stageDecodeReader{ctx, f})
 	if err != nil {
 		out.err = err
+		return
+	}
+	if ctx.Err() != nil {
 		return
 	}
 	b := img.Bounds()
 	if key.kind == "portrait-avatar" {
 		dst := image.NewRGBA(image.Rect(0, 0, key.width, key.height))
 		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, speakerAvatarBounds(b), draw.Src, nil)
+		out.image = ui.NewBitmap(dst)
+		return
+	}
+	if key.kind == "asset-background" || key.kind == "asset-portrait" {
+		crop := stageAssetCrop(b, key.width, key.height, key.kind == "asset-portrait")
+		dst := image.NewRGBA(image.Rect(0, 0, key.width, key.height))
+		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, crop, draw.Src, nil)
 		out.image = ui.NewBitmap(dst)
 		return
 	}
@@ -195,4 +243,38 @@ func decodeStageAsset(ctx context.Context, workers chan struct{}, key stageAsset
 		img = dst
 	}
 	out.image = ui.NewBitmap(img)
+}
+
+func stageAssetCrop(bounds image.Rectangle, width, height int, top bool) image.Rectangle {
+	w, h := bounds.Dx(), bounds.Dy()
+	if w*height > h*width {
+		w = max(1, h*width/height)
+	} else {
+		h = max(1, w*height/width)
+	}
+	x, y := bounds.Min.X+(bounds.Dx()-w)/2, bounds.Min.Y
+	if !top {
+		y += (bounds.Dy() - h) / 2
+	}
+	return image.Rect(x, y, x+w, y+h)
+}
+
+// Reading stops promptly when a scrolling thumbnail leaves the viewport.
+type stageDecodeReader struct {
+	ctx    context.Context
+	reader io.ReadSeeker
+}
+
+func (r stageDecodeReader) Read(buffer []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(buffer)
+}
+
+func (r stageDecodeReader) Seek(offset int64, whence int) (int64, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Seek(offset, whence)
 }

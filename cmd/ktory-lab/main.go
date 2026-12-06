@@ -84,7 +84,10 @@ func main() {
 		editor.window.OnFocus(editor.checkExternalFile)
 		editor.window.OnBlur(editor.autoSaveOnBlur)
 		editor.window.OnFileDrop(func(event *mygo.FileDropEvent) { editor.requestFileDrop(event.Paths) })
-		editor.window.OnClosed(editor.closePreview)
+		editor.window.OnClosed(func() {
+			editor.leaveAssetPage()
+			editor.closePreview()
+		})
 		if openError != nil {
 			editor.showFileToast(openErrorMessage(openError))
 		}

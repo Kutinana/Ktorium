@@ -36,7 +36,7 @@ type fileController struct {
 type fileConfirmation struct {
 	Title, Detail, Primary string
 	Discard                bool
-	run                    func()
+	run, cancel            func()
 }
 
 type fileAnswer uint8
@@ -63,11 +63,12 @@ type fileNoticeAction struct {
 }
 
 type fileToast struct {
-	Text    string
-	Until   time.Time
-	Hold    time.Duration
-	Actions []fileNoticeAction
-	Valid   func() bool
+	Text          string
+	Until         time.Time
+	Hold          time.Duration
+	Actions       []fileNoticeAction
+	Valid         func() bool
+	aboveSettings bool
 }
 
 func (a *lab) fileName() string {
@@ -161,6 +162,10 @@ func (a *lab) answerFileConfirmation(answer fileAnswer) {
 	a.files.confirm = nil
 	a.ui.Invalidate()
 	switch answer {
+	case fileCancel:
+		if prompt.cancel != nil {
+			prompt.cancel()
+		}
 	case fileProceed:
 		if !prompt.Discard {
 			prompt.run()
@@ -200,6 +205,7 @@ func (a *lab) replaceDocument(doc *ktory.Document, line int, remember bool) {
 	e.SetMode(before.Mode)
 	placeFileCursor(e, line)
 	a.doc = doc
+	a.leaveAssetPage()
 	a.applyEditingSettings()
 	a.files.notice, a.files.toast = nil, fileToast{}
 	a.files.allowedUnreadable = nil

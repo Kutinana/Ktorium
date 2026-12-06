@@ -322,13 +322,7 @@ func parse(text string, provisionalStart int) Script {
 			}
 			sectionLast = index
 		}
-		if line.IsBeat() || line.Kind == Option {
-			for _, r := range text[line.BodyStart:line.BodyEnd] {
-				if !unicode.IsSpace(r) {
-					script.WordCount++
-				}
-			}
-		}
+
 		script.Lines = append(script.Lines, line)
 		if breakAt < 0 {
 			break
@@ -340,6 +334,12 @@ func parse(text string, provisionalStart int) Script {
 	}
 	for i := range script.Lines {
 		line := &script.Lines[i]
+		switch {
+		case line.IsBeat():
+			script.WordCount += beatWordCount(text, script.Lines, i)
+		case line.Kind == Option:
+			script.WordCount += storyRunes(text[line.BodyStart:line.BodyEnd])
+		}
 		if line.OriginalLocale == "" {
 			if line.SectionStart >= 0 && line.SectionStart != i {
 				line.OriginalLocale = script.Lines[line.SectionStart].OriginalLocale

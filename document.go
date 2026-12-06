@@ -133,7 +133,12 @@ func (d *Document) SaveAs(path string) error {
 }
 
 func WriteTranslationTable(path, csv string) error {
-	_, err := saveTextFile(path, csv)
+	return WriteTextFile(path, csv)
+}
+
+// WriteTextFile atomically replaces a text file, preserving its permissions.
+func WriteTextFile(path, text string) error {
+	_, err := saveTextFile(path, text)
 	return err
 }
 

@@ -351,7 +351,7 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 	if a.applicationOverlayOpen() {
 		switch id {
 		case "app.settings", "app.commandPalette":
-		case "script.speakers", "script.languages", "script.newSpeaker", "script.declareSpeakers":
+		case "script.speakers", "script.languages", "script.assets", "script.statistics", "script.tags", "script.newSpeaker", "script.declareSpeakers":
 			if a.commandPalette.open {
 				return false
 			}

@@ -67,11 +67,16 @@ type settingsPage struct {
 	association                       *fileAssociationStatus
 	speakers                          speakerSettingsState
 	languages                         scriptLanguagePage
+	tags                              tagSettingsPage
+	assetQuery, assetPreedit          string
+	assetFilter                       int
+	assetsMissing                     bool
+	assetRows                         []assetFocusRow
 }
 
 func settingsPageWidth(category string) float32 {
 	switch category {
-	case "shortcuts", "problems":
+	case "shortcuts", "problems", "assets", "tag-detail":
 		return 520
 	default:
 		return 380
@@ -87,7 +92,9 @@ func settingsCardBounds(anchor ui.Rect, width, height float32) ui.Rect {
 func (a *lab) settingsPageComposing() bool {
 	s := a.settingsPage
 	return s.open && (s.queryPreedit != "" || s.shortcutPreedit != "" || s.category == "speakers" &&
-		(s.speakers.fieldPreedit != "" || s.speakers.queryPreedit != ""))
+		(s.speakers.fieldPreedit != "" || s.speakers.queryPreedit != "") ||
+		s.category == "assets" && s.assetPreedit != "" ||
+		s.category == "tags" && (s.tags.preedit != "" || s.tags.fieldPreedit != ""))
 }
 
 func (a *lab) settingsPageRecording() bool {
@@ -112,6 +119,7 @@ func (a *lab) openSettingsPage(category, item string) {
 		}
 		s.returnFocus.CancelFocus()
 		s.open, s.rendered = true, false
+		a.assetBrowser.poll, a.tagPoll = time.Time{}, time.Time{}
 		s.category, s.child = "", 0
 		s.query, s.shortcutQuery = "", ""
 		s.queryPreedit, s.shortcutPreedit = "", ""
@@ -182,6 +190,20 @@ func (a *lab) navigateSettings(target settingsTarget, direction float32, returnK
 	s := a.settingsPage
 	if s.category == "speakers" {
 		a.finishSpeakerSettingsInput()
+	}
+	if s.category == "tags" && s.child != 0 && (target.category != "tags" || target.child != s.child) {
+		a.finishTagInput()
+	}
+	if s.category == "assets" && target.category != "assets" {
+		a.leaveAssetPage()
+	}
+	if target.category != s.category {
+		if target.category == "assets" {
+			a.assetBrowser.poll = time.Time{}
+		}
+		if target.category == "tags" {
+			a.tagPoll = time.Time{}
+		}
 	}
 	a.menu.open = false
 	s.menuFocus = nil
@@ -269,6 +291,12 @@ func (a *lab) closeSettingsPage() {
 	}
 	a.menu.open = false
 	s.languages.dialog.open = false
+	if s.category == "tags" && s.child != 0 {
+		a.finishTagInput()
+	}
+	if s.category == "assets" {
+		a.leaveAssetPage()
+	}
 	s.open, s.focusSearch, s.focusFirst = false, false, false
 	s.queryPreedit, s.shortcutPreedit = "", ""
 	s.menuFocus = nil
@@ -311,6 +339,12 @@ func (a *lab) settingsPageKey(ev ui.InputEvent) bool {
 			a.resetSettingsResults()
 		case s.category == "shortcuts" && s.shortcutQuery != "":
 			s.shortcutQuery = ""
+			s.scroll.reset()
+		case s.category == "assets" && s.assetQuery != "":
+			s.assetQuery = ""
+			s.scroll.reset()
+		case s.category == "tags" && s.child == 0 && s.tags.query != "":
+			s.tags.query = ""
 			s.scroll.reset()
 		case s.category == "speakers" && s.child == 0 && s.speakers.query != "":
 			s.speakers.query = ""
@@ -494,7 +528,11 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 	a.chrome.windowHeight = height
 	box := settingsCardBounds(a.chromeButtonRect(chromeSettings), width, height)
 	limit := max(300, width-76)
-	target := float64(min(settingsPageWidth(s.category), limit))
+	category := s.category
+	if category == "tags" && s.child != 0 {
+		category = "tag-detail"
+	}
+	target := float64(min(settingsPageWidth(category), limit))
 	if s.width.Value == 0 || !s.rendered && s.open && s.transition.Value == 0 {
 		s.width.Snap(target)
 	}
@@ -529,6 +567,14 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 		return ev.Kind == ui.InputScroll || a.handleApplicationOverlayKey(ev)
 	})
 	catalog := a.settingsCatalog()
+	assetPage := s.open && s.category == "assets"
+	if assetPage {
+		b := &a.assetBrowser
+		b.hoverAnchor = ui.Rect{}
+		b.cache.onReady = c.Services().Invalidate
+		b.cache.frameStart = b.cache.tick + 1
+		defer b.cache.cancelInvisible()
+	}
 	card.Children(func() {
 		if len(s.outgoing) != 0 && !advanceSettingsSpring(&s.change, 1, dt, motion.Layout, true, reduced) {
 			s.outgoing = nil
@@ -553,6 +599,9 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 			c.AnimationFrame()
 		}
 	})
+	if assetPage {
+		a.renderAssetHover(c, pal, width, height)
+	}
 	s.rendered = s.open
 }
 
@@ -607,6 +656,12 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 			a.speakerSettings(c, pal, contentWidth, &content)
 		case "languages":
 			a.scriptLanguageSettings(c, pal, contentWidth, &content)
+		case "assets":
+			a.assetSettings(c, pal, contentWidth, &content)
+		case "statistics":
+			a.statisticsSettings(c, pal, contentWidth, &content)
+		case "tags":
+			a.tagSettings(c, pal, contentWidth, &content)
 		case "problems":
 			top += a.problemFilters(c, pal, left, top, contentWidth)
 			a.problemSettings(c, pal, contentWidth, &content)
@@ -645,6 +700,8 @@ func (a *lab) settingsChildTitle(title string) string {
 		return title
 	}
 	switch s.category {
+	case "tags":
+		return s.tags.name
 	case "speakers":
 		entries, _ := a.speakerSettingsState().model()
 		original, _ := a.scriptSettingsLanguages()
@@ -755,6 +812,7 @@ func (a *lab) settingsViewport(c *ui.Context, pal palette, left, top, width, hei
 	ui.Box(c).Key("settings-viewport").Absolute().Left(left).Top(top).Size(width, height).Clip().
 		HandleInput(s.scroll.input).Children(func() {
 		offset := float32(s.scroll.viewport.Value + s.scroll.edge.Value)
+
 		a.settingsSelection(c, pal, width, offset, content)
 		if s.category == "" && len(s.targets) == 0 {
 			ui.Box(c).Size(width, height).Center().Children(func() {
@@ -762,6 +820,9 @@ func (a *lab) settingsViewport(c *ui.Context, pal palette, left, top, width, hei
 			})
 		}
 		for index, item := range content.items {
+			if item.virtual && (item.y+item.height <= offset || item.y >= offset+height) {
+				continue
+			}
 			key := item.id
 			if key == "" {
 				key = fmt.Sprintf("settings-row-%d", index)

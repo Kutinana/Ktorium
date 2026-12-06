@@ -19,7 +19,8 @@ const (
 )
 
 func isScriptSettingsCategory(category string) bool {
-	return category == "speakers" || category == "languages" || category == "problems"
+	return category == "speakers" || category == "languages" || category == "problems" ||
+		category == "assets" || category == "statistics" || category == "tags"
 }
 
 func (a *lab) jumpToScriptLine(line int) {
@@ -36,6 +37,10 @@ func (a *lab) jumpToScriptLine(line int) {
 }
 
 func (a *lab) revealScriptLine(index int) {
+	a.revealScriptLineWithFocus(index, true)
+}
+
+func (a *lab) revealScriptLineWithFocus(index int, focus bool) {
 	e := a.doc.Editor
 	id := e.SourceLineID(index)
 	if manuscriptPosition(e, index).Block != id {
@@ -46,7 +51,7 @@ func (a *lab) revealScriptLine(index int) {
 			a.setMode(ktory.ScriptMode)
 		}
 	}
-	a.goToSourceLine(index)
+	a.positionSourceLine(index, focus)
 }
 
 func (a *lab) scriptSettingsDiagnostic(line int) string {
@@ -94,6 +99,7 @@ type settingsContentItem struct {
 	id        string
 	y, height float32
 	draw      func()
+	virtual   bool
 }
 
 func (content *settingsContent) space(px float32) {
@@ -101,7 +107,7 @@ func (content *settingsContent) space(px float32) {
 }
 
 func (content *settingsContent) add(id string, height float32, render func()) {
-	content.items = append(content.items, settingsContentItem{id, content.height, height, render})
+	content.items = append(content.items, settingsContentItem{id: id, y: content.height, height: height, draw: render})
 	content.height += height
 }
 
@@ -426,11 +432,15 @@ func (a *lab) settingButton(c *ui.Context, pal palette, key string, action setti
 	return a.settingActionButton(c, pal, key, action, 28, 12, 13).AlignSelf(ui.Start)
 }
 
-func (a *lab) settingActionButton(c *ui.Context, pal palette, key string, action settingAction, height, padding, fontSize float32) ui.Element {
+func (a *lab) settingActionButton(c *ui.Context, pal palette, key string, action settingAction, height, padding, fontSize float32, disabled ...bool) ui.Element {
+	inactive := len(disabled) != 0 && disabled[0]
 	width := settingLabelWidth(c, action.name, fontSize) + 2*(padding+1)
 	b := ui.ButtonBase(c).Key(key).Label(action.name).Size(width, height).PaddingX(padding).Radius(8).
-		Border(1, pal.text.Alpha(.15)).Bind(a.settingsPage.focusControl(key)).HandleInput(a.handleApplicationOverlayKey)
-	if b.Hovered() {
+		Border(1, pal.text.Alpha(.15)).Disabled(inactive).
+		Bind(a.settingsPage.focusControl(key, inactive)).HandleInput(a.handleApplicationOverlayKey)
+	if inactive {
+		b.Opacity(.40)
+	} else if b.Hovered() {
 		b.Background(pal.text.Alpha(.08))
 	}
 	color := pal.text

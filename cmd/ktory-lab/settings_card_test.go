@@ -96,9 +96,9 @@ func TestSettingsCardNavigationAndTab(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.SetSize(1000, 300)
 	tt.Key(ui.Ctrl, ui.KeyComma)
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyDown)
+	for range scriptSettingsCategoryCount {
+		tt.Key(0, ui.KeyDown)
+	}
 	tt.Key(0, ui.KeyRight)
 	if a.settingsPage.category != "general" {
 		t.Fatalf("arrow keys did not enter General: %q", a.settingsPage.category)

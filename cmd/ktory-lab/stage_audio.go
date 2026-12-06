@@ -20,6 +20,10 @@ type stageStreamJob struct {
 }
 
 func loadStageMusic(path string) *stageStreamJob {
+	return loadAssetAudio(path, 1)
+}
+
+func loadAssetAudio(path string, volume float64) *stageStreamJob {
 	job := &stageStreamJob{make(chan stageStream), make(chan struct{})}
 	go func() {
 		f, err := os.Open(path)
@@ -28,6 +32,8 @@ func loadStageMusic(path string) *stageStreamJob {
 			p, err = audio.OpenStream(f)
 			if err != nil {
 				f.Close()
+			} else {
+				p.SetVolume(volume)
 			}
 		}
 		select {

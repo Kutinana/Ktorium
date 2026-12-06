@@ -35,6 +35,14 @@ type lab struct {
 	menu                 popupMenu
 	search               searchState
 	problems             problemState
+	statistics           scriptStatisticsState
+	assetBrowser         assetBrowser
+	tagCatalog           tagCatalogState
+	tagCatalogs          map[string]tagCatalogState
+	tagPoll              time.Time
+	overviewJumpEditor   *ktory.Editor
+	overviewJumpText     string
+	overviewJumps        map[string]int
 	appearance           mygo.ThemeSource
 	hideChrome           bool
 	zoomPercent          int
@@ -125,6 +133,7 @@ func (a *lab) view(c *ui.Context) {
 	a.preview.scriptLanguage = a.doc.Editor.Script.Language
 	a.syncPreview(c, a.splitShown || a.previewSession.client != nil ||
 		a.settingsPage.open && isScriptSettingsCategory(a.settingsPage.category))
+	a.syncScriptOverview(c)
 	a.syncProblems(c)
 	if stage := a.preview.stage; stage != nil {
 		stage.scriptIssues = stage.scriptIssues[:0]
@@ -161,6 +170,9 @@ func (a *lab) view(c *ui.Context) {
 	root.Children(func() {
 		a.renderWorkspace(c, width, height, pal)
 		a.renderSettingsPage(c, width, height, pal)
+		if a.files.toast.aboveSettings {
+			a.renderToast(c, height, pal)
+		}
 		a.renderChrome(c, width, height, pal)
 		a.renderSpeakerSettingsDialog(c, pal)
 		a.renderScriptLanguageDialog(c, width, height, pal)
@@ -299,9 +311,10 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	ui.Row(c).Key("manuscript-status").Width(contentWidth).Height(statusHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 		BorderWidth(1, 0, 0, 0).BorderColor(pal.rule).Children(func() {
 		editor := a.doc.Editor
-		status := messages().StatusWordCount(strconv.Itoa(editor.WordCount()))
+		count := counted("statusWordCount", editor.WordCount())
+		var status string
 		if block, ok := editor.CursorBlock(); ok && block.Line.Section != "" {
-			status = block.Line.Section + " · " + status
+			status = block.Line.Section + " · "
 		}
 		if !a.chrome.nameVisible {
 			status = a.fileName() + " · " + status
@@ -309,7 +322,17 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 				status = "● " + status
 			}
 		}
-		ui.Text(c, status).FontSize(12).TextColor(pal.text.Alpha(.56)).MinWidth(0).MaxLines(1)
+		if status != "" {
+			ui.Text(c, status).FontSize(12).TextColor(pal.text.Alpha(.56)).MinWidth(0).MaxLines(1)
+		}
+		words := ui.ButtonBase(c).Key("statistics-status").Label(count).KeepFocus().Height(statusHeight).Shrink(0).
+			Cursor(ui.CursorPointer).OnClick(func() { a.openSettingsPage("statistics", "") })
+		words.Children(func() {
+			label := ui.Text(c, count).FontSize(12).TextColor(pal.text.Alpha(.56))
+			if words.Hovered() {
+				label.Underline()
+			}
+		})
 		errors, warnings, _ := a.problems.counts()
 		if count := errors + warnings; count > 0 {
 			label := messages().ProblemStatus(strconv.Itoa(count))

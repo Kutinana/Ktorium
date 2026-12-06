@@ -128,7 +128,7 @@ func (a *lab) renderToastAt(c *ui.Context, width, height float32, pal palette) {
 	}
 
 	ui.Row(c).Absolute().Top(height - statusHeight - 12 - 30 + float32(slide)).Left(0).Width(width).
-		Height(30).Justify(ui.Center).Role(ui.RoleNone).Children(func() {
+		Height(30).Justify(ui.Center).PassThrough().Role(ui.RoleNone).Children(func() {
 		ui.Row(c).Height(30).MaxWidth(max(0, width-32)).Padding(0, 12).Gap(6).Radius(8).AlignItems(ui.Center).
 			Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).Opacity(float32(opacity)).Children(func() {
 			ui.Text(c, toast.Text).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Tooltip(toast.Text)

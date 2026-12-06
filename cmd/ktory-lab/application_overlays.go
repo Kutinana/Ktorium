@@ -56,6 +56,9 @@ func (a *lab) handleApplicationOverlayKey(ev ui.InputEvent) bool {
 	if !a.commandPalette.open && (a.settingsPageRecording() || ev.Mods == 0 && ev.Key == ui.KeyEscape) {
 		return a.settingsPageKey(ev)
 	}
+	if a.handleTagHistoryKey(ev.Mods, ev.Key) {
+		return true
+	}
 	if a.applicationShortcut(ev) {
 		return true
 	}

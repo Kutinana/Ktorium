@@ -474,15 +474,13 @@ func (e *Editor) PaperBlocks() []Block {
 // WordCount counts only visible story text and the default-language options.
 func (e *Editor) WordCount() int {
 	count := e.Script.WordCount
-	for marker, option := range e.structure.options {
+	for marker := range e.structure.options {
 		line := e.Script.Lines[marker]
-		if marker == option.textLine && option.textStart == line.BodyStart && option.textEnd == line.BodyEnd {
+		option := e.structure.options[marker]
+		if option.textLine == marker && option.textStart == line.BodyStart && option.textEnd == line.BodyEnd && !line.Multiline {
 			continue
 		}
-		count -= storyRunes(e.Text[line.BodyStart:line.BodyEnd])
-		if option.textLine >= 0 {
-			count += storyRunes(e.Text[option.textStart:option.textEnd])
-		}
+		count += e.originalOptionWords(marker) - storyRunes(e.Text[line.BodyStart:line.BodyEnd])
 	}
 	return count
 }
