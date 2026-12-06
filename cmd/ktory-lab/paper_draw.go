@@ -405,6 +405,9 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 		out.Fill(ui.Rect{X: left, Y: linesY, W: p.s(28), H: p.s(1)}, p.palette.rule.Alpha(alpha), 0)
 		out.Fill(ui.Rect{X: right, Y: linesY, W: p.s(28), H: p.s(1)}, p.palette.rule.Alpha(alpha), 0)
 	}
+	if r.invalidSectionName != nil && len(r.texts) > 0 {
+		p.drawSectionNameError(out, r.texts[0], *r.invalidSectionName, x, y, alpha)
+	}
 	for _, text := range r.texts {
 		if text.x < r.body {
 			a := alpha
@@ -446,6 +449,25 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 		out.Clip(ui.Rect{X: x + r.body, Y: y, W: animatedWidth, H: r.height}, 0, body)
 	} else {
 		body()
+	}
+}
+
+func (p *paper) drawSectionNameError(out *ui.Painter, label paperText, name ktory.TextRange, x, y, alpha float32) {
+	if label.field == ktory.StopField {
+		name = ktory.TextRange{End: len(label.value)}
+	}
+	boxes := label.selectionRects(name.Start, name.End)
+	if len(boxes) == 0 {
+		box := label.layout.CaretAt(label.visualCaret(name.Start, ui.TextDownstream))
+		boxes = []ui.Rect{box}
+	}
+	color := errorInk(p.palette.dark).Alpha(alpha)
+	for _, box := range boxes {
+		box = offsetRect(box, x+label.x, y+label.y)
+		box.Y += box.H - p.s(2)
+		box.W = max(box.W, p.s(4))
+		box.H = p.s(1)
+		out.Fill(box, color, 0)
 	}
 }
 

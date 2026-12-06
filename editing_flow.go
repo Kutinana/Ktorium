@@ -90,20 +90,11 @@ type flowInput struct {
 	allTargets   bool
 	listOpen     bool
 	listMoved    bool
+	rejected     bool
 	selected     int
 	choiceID     int
 	choiceLocale string
 	choiceFlags
-}
-
-func validFlowName(name string) bool {
-	for _, r := range name {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
-			r >= '0' && r <= '9' || r == '_' || r == '-') {
-			return false
-		}
-	}
-	return true
 }
 
 func (e *Editor) FlowError() string {
@@ -111,12 +102,8 @@ func (e *Editor) FlowError() string {
 		return ""
 	}
 	name := e.flow.text
-	if !validFlowName(name) {
-		// These aliases are part of jump input and remain accepted in any interface language.
-		if e.flow.kind != FlowJump || !e.flow.listOpen ||
-			(name != "返回" && name != "结束" && !(e.flowCanBreak() && strings.Contains("退出循环", name))) {
-			return locales.Interface().FlowInvalidName()
-		}
+	if (name != "" || e.flow.rejected && e.flow.kind == FlowSection) && !ValidSectionName(name) {
+		return locales.Interface().ProblemInvalidSectionName(name)
 	}
 	if e.flow.kind == FlowSection {
 		switch strings.ToLower(name) {
@@ -427,6 +414,7 @@ func (e *Editor) replaceFlowText(start, end int, text string) {
 		return
 	}
 	f.text = value
+	f.rejected = false
 	f.selected = 0
 	if f.editing && f.text == "" {
 		f.selected = -1
@@ -529,7 +517,8 @@ func (e *Editor) handleFlowKey(input KeyInput) bool {
 
 func (e *Editor) commitFlowName() {
 	f := e.flow
-	if e.FlowError() != "" || !validFlowName(f.text) || f.text == "" && !f.editing {
+	if e.FlowError() != "" || f.text == "" && !f.editing {
+		f.rejected = true
 		e.flowRejected++
 		return
 	}

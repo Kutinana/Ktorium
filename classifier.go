@@ -402,6 +402,7 @@ func classifyLine(text string, start, end, next int) Line {
 		syntaxEnd := scriptSyntaxEnd(text, line.ContentStart, end)
 		trimmed := strings.TrimRightFunc(text[line.ContentStart:syntaxEnd], unicode.IsSpace)
 		if len(trimmed) >= 6 && strings.HasSuffix(trimmed, "===") {
+			// Keep malformed headings editable as sections so diagnostics can point to the name.
 			line.Kind = Section
 			line.BodyEnd = trimSpaceEnd(text, line.ContentStart+3, line.ContentStart+len(trimmed)-3)
 			line.BodyStart = skipSpace(text, line.ContentStart+3, line.BodyEnd)
@@ -466,6 +467,16 @@ func classifyLine(text string, start, end, next int) Line {
 		}
 	}
 	return line
+}
+
+// ValidSectionName reports whether a name uses Ktory Core's section-name characters.
+func ValidSectionName(name string) bool {
+	for _, r := range name {
+		if !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsNumber(r) && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return name != ""
 }
 
 func jumpKind(target string) Kind {

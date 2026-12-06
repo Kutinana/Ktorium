@@ -25,13 +25,13 @@ func TestV6WritingNameFieldPresentationAndCancellation(t *testing.T) {
 		}
 		tt.Type("=")
 		row := a.paper.byID[e.Cursor.Block]
-		if e.Cursor.Field != ktory.FlowNameField || a.client.InputScope() != ui.InputScopeAlphanumericHalfWidth ||
-			row.flowName.placeholder.value != "节名（英文或数字）" || !row.section {
+		if e.Cursor.Field != ktory.FlowNameField || a.client.InputScope() != ui.InputScopeDefault ||
+			row.flowName.placeholder.value != "节名" || !row.section {
 			t.Fatalf("new section name field: cursor %v, row %+v", e.Cursor, row.paperRowLayout)
 		}
 	}
 	for _, invalid := range []struct{ name, message string }{
-		{"中文", "节名只能用英文字母、数字、下划线和 -"},
+		{"中 文", "节名“中 文”无效：只能包含文字、数字、_ 和 -"},
 		{"wAtCh", "已存在重名节"},
 		{"Root", "root 不得用作节名"},
 		{"end", "return、end、break 不得用作节名"},

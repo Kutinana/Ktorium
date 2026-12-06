@@ -91,7 +91,10 @@ func TestWritingFlowValidatesNamesAndCancels(t *testing.T) {
 	for _, test := range []struct {
 		name, message string
 	}{
-		{"月亮", "节名只能用英文字母、数字、下划线和 -"},
+		{"", "节名“”无效：只能包含文字、数字、_ 和 -"},
+		{"第 二 章", "节名“第 二 章”无效：只能包含文字、数字、_ 和 -"},
+		{"序章！", "节名“序章！”无效：只能包含文字、数字、_ 和 -"},
+		{"chapter.2", "节名“chapter.2”无效：只能包含文字、数字、_ 和 -"},
 		{"wAtCh", "已存在重名节"},
 		{"ROOT", "root 不得用作节名"},
 		{"Return", "return、end、break 不得用作节名"},
@@ -105,10 +108,10 @@ func TestWritingFlowValidatesNamesAndCancels(t *testing.T) {
 			typed(e, "===")
 			typed(e, test.name)
 			assertFlow(t, e, FlowSection, test.name)
+			key(e, Enter)
 			if got := e.FlowError(); got != test.message {
 				t.Fatalf("validation = %q, want %q", got, test.message)
 			}
-			key(e, Enter)
 			if e.FlowRejected() != 1 {
 				t.Fatal("invalid Enter did not request the rejection animation")
 			}
@@ -123,13 +126,25 @@ func TestWritingFlowValidatesNamesAndCancels(t *testing.T) {
 			}
 		})
 	}
+	for _, name := range []string{"月亮", "ストーリー", "프롤로그", "Café", "Cafe\u0301_Ⅳ-２"} {
+		t.Run(name, func(t *testing.T) {
+			e := NewEditor("")
+			typed(e, "===")
+			typed(e, name)
+			if got := e.FlowError(); got != "" {
+				t.Fatalf("valid section name: %q", got)
+			}
+			key(e, Enter)
+			wantText(t, e, "=== "+name+" ===")
+		})
+	}
 	t.Run("transfer uses the same character validation", func(t *testing.T) {
 		e := NewEditor("")
 		typed(e, "=>")
-		typed(e, "语")
+		typed(e, "前、后")
 		key(e, Enter)
-		assertFlow(t, e, FlowCall, "语")
-		if got := e.FlowError(); got != locales.Interface().FlowInvalidName() || e.FlowRejected() != 1 {
+		assertFlow(t, e, FlowCall, "前、后")
+		if got := e.FlowError(); got != locales.Interface().ProblemInvalidSectionName("前、后") || e.FlowRejected() != 1 {
 			t.Errorf("invalid call target: %q, rejection count %d", got, e.FlowRejected())
 		}
 	})

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -205,5 +206,86 @@ func TestCoreAndLocalMissingTargetAreOneProblem(t *testing.T) {
 	if len(a.problems.visible) != 2 || !a.problems.visible[0].core || a.problems.visible[0].reason != messages().ProblemMissingJump("missing") ||
 		a.problems.visible[1].reason != messages().StructureUnreachableProblem("There") {
 		t.Fatalf("duplicate missing jump or unrecognized section: %+v", a.problems.visible)
+	}
+}
+
+func TestSectionNameProblems(t *testing.T) {
+	const source = "=== 第一章 ===\n=== ストーリー ===\n=== 프롤로그 ===\n=== Café ===\n=== Cafe\u0301_Ⅳ-２ ===\n" +
+		"=== 第 二 章 ===\n=== 序章！ ===\n=== chapter.2 ===\n===   ==="
+	e := ktory.NewEditor(source)
+	problems := scanScriptProblemsWithAssets(e, "", nil)
+	want := []string{"第 二 章", "序章！", "chapter.2", ""}
+	if len(problems) != len(want) {
+		t.Fatalf("section name problems: %+v", problems)
+	}
+	for i, name := range want {
+		p := problems[i]
+		line := e.Script.Lines[i+5]
+		if line.Kind != ktory.Section || source[line.BodyStart:line.BodyEnd] != name ||
+			p.line != i+5 || p.level != problemError || p.reason != messages().ProblemInvalidSectionName(name) {
+			t.Errorf("name %q: section %+v, problem %+v", name, line, p)
+		}
+	}
+}
+
+func TestInvalidSectionTargetHasOnlyNameProblem(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	transport, err := coreWASM(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer transport.close()
+	for i, prefix := range []string{"->", "=>"} {
+		t.Run(prefix, func(t *testing.T) {
+			const name = "序 章！"
+			const reason = "节名“序 章！”无效：只能包含文字、数字、_ 和 -"
+			source := prefix + " " + name + "\n=== " + name + " ===\n  : 正文"
+			if err := transport.send(coreRequest{ID: uint64(i + 1), Text: source, TargetLine: 1, ChoicePath: []int{}}); err != nil {
+				t.Fatal(err)
+			}
+			var issue coreError
+			select {
+			case response := <-transport.replies():
+				if response.err != nil || response.reply.Error == nil {
+					t.Fatalf("expected Core to reject target: reply %+v, error %v", response.reply, response.err)
+				}
+				issue = *response.reply.Error
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			a, tt := openTestLab(t, source, 940)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			e := a.doc.Editor
+			a.preview.errorSource = source
+			a.preview.errorBar.set(issue)
+			tt.Frame()
+			problems := a.problems.visible
+			if len(problems) != 1 || problems[0].reason != reason || problems[0].lineID != e.SourceLineID(1) {
+				t.Fatalf("problems: %+v", problems)
+			}
+			row := a.paper.byID[e.SourceLineID(1)]
+			if row == nil || !row.section || row.invalidSectionName == nil || row.texts[0].value != name {
+				t.Fatalf("invalid section heading was not marked: %+v", row)
+			}
+			label := row.texts[0]
+			box := label.selectionRects(0, len(name))[0]
+			x := int(row.shiftX() + label.x + box.X + box.W/2)
+			y := int(a.paper.viewportTop + row.y - a.paper.scrollY() + label.y + box.Y + box.H - 1.5)
+			pixel := tt.Image().RGBAAt(x, y)
+			if pixel.R <= pixel.G || pixel.R <= pixel.B {
+				t.Fatalf("section name underline is missing at (%d, %d): %v", x, y, pixel)
+			}
+			a.jumpToProblem(problems[0])
+			if e.Cursor != (ktory.Position{Block: e.SourceLineID(1), Field: ktory.StopField}) {
+				t.Fatalf("problem moved to %+v", e.Cursor)
+			}
+			a.setMode(ktory.ScriptMode)
+			a.jumpToProblem(problems[0])
+			line := e.Script.Lines[1]
+			if e.Cursor != (ktory.Position{Block: e.SourceLineID(1), Field: ktory.RawField, Offset: line.BodyStart - line.Start}) {
+				t.Fatalf("problem in script view moved to %+v", e.Cursor)
+			}
+		})
 	}
 }

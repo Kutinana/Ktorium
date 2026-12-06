@@ -32,7 +32,7 @@ type scriptProblem struct {
 	level                                       problemLevel
 	line, lineID                                int
 	reason, speaker, stageCategory, stageDetail string
-	core, structure                             bool
+	core, structure, invalidSection             bool
 }
 
 type problemState struct {
@@ -131,8 +131,16 @@ func (a *lab) syncProblems(c *ui.Context) {
 			action = "call"
 		}
 		// Core and the local scan can diagnose the same missing section.
-		if action != "" && reason == fmt.Sprintf("Target section '=== %s ===' not found in file (referenced by %s at line %d).", transfer.Target, action, issue.Line) {
-			reason = missingTransferReason(transfer)
+		showCore := true
+		coreMessage := strings.TrimSuffix(reason, fmt.Sprintf(" (Line: %d, Column: %d)", issue.Line, issue.Column))
+		if action != "" && coreMessage == fmt.Sprintf("Target section '=== %s ===' not found in file (referenced by %s at line %d).", transfer.Target, action, issue.Line) {
+			target := structureSectionKey(transfer.Target)
+			showCore = !slices.ContainsFunc(s.scan, func(p scriptProblem) bool {
+				return p.invalidSection && structureSectionKey(e.Script.Lines[p.line].Section) == target
+			})
+			if showCore {
+				reason = missingTransferReason(transfer)
+			}
 		}
 		structure := false
 		if strings.HasPrefix(reason, "Duplicate section '") {
@@ -143,8 +151,10 @@ func (a *lab) syncProblems(c *ui.Context) {
 				}
 			}
 		}
-		s.visible = append(s.visible, scriptProblem{level: problemError, line: index,
-			lineID: e.SourceLineID(index), reason: reason, core: true, structure: structure})
+		if showCore {
+			s.visible = append(s.visible, scriptProblem{level: problemError, line: index,
+				lineID: e.SourceLineID(index), reason: reason, core: true, structure: structure})
+		}
 	}
 	for _, p := range s.scan {
 		if p.level != problemError || p.line != s.hiddenLine {
@@ -205,9 +215,13 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, base string, assets []scriptA
 	var problems []scriptProblem
 	lines := e.Script.Lines
 	sections := make(map[string]bool)
-	for _, line := range lines {
+	for i, line := range lines {
 		if line.Kind == ktory.Section {
-			sections[strings.ToLower(line.Section)] = true
+			sections[structureSectionKey(line.Section)] = true
+			if !ktory.ValidSectionName(line.Section) {
+				problems = append(problems, scriptProblem{level: problemError, line: i,
+					reason: messages().ProblemInvalidSectionName(line.Section), invalidSection: true})
+			}
 		}
 	}
 	manifest, hasManifest := readProblemTagManifest(base)
@@ -219,7 +233,7 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, base string, assets []scriptA
 		switch strings.ToLower(name) {
 		case "", "return", "end", "break", "root":
 		default:
-			if !sections[strings.ToLower(name)] {
+			if !sections[structureSectionKey(name)] {
 				if reason := missingTransferReason(transfer); reason != "" {
 					problems = append(problems, scriptProblem{level: problemError, line: i, reason: reason})
 				}

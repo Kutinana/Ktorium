@@ -2249,16 +2249,6 @@ func (msgs Messages) FlowInMiddle() string {
 	return Catalog.Format(msgs.locale, "flowInMiddle", nil)
 }
 
-// FlowInvalidName says "节名只能用英文字母、数字、下划线和 -"
-// in the language the app shows.
-func FlowInvalidName() string { return In(i18n.Locale()).FlowInvalidName() }
-
-// FlowInvalidName says "节名只能用英文字母、数字、下划线和 -"
-// in the language of msgs.
-func (msgs Messages) FlowInvalidName() string {
-	return Catalog.Format(msgs.locale, "flowInvalidName", nil)
-}
-
 // FlowJumpPlaceholder says "目标节"
 // in the language the app shows.
 func FlowJumpPlaceholder() string { return In(i18n.Locale()).FlowJumpPlaceholder() }
@@ -2309,11 +2299,11 @@ func (msgs Messages) FlowSameName() string {
 	return Catalog.Format(msgs.locale, "flowSameName", nil)
 }
 
-// FlowSectionPlaceholder says "节名（英文或数字）"
+// FlowSectionPlaceholder says "节名"
 // in the language the app shows.
 func FlowSectionPlaceholder() string { return In(i18n.Locale()).FlowSectionPlaceholder() }
 
-// FlowSectionPlaceholder says "节名（英文或数字）"
+// FlowSectionPlaceholder says "节名"
 // in the language of msgs.
 func (msgs Messages) FlowSectionPlaceholder() string {
 	return Catalog.Format(msgs.locale, "flowSectionPlaceholder", nil)
@@ -3509,6 +3499,18 @@ func ProblemMissingCall(name string) string { return In(i18n.Locale()).ProblemMi
 // in the language of msgs.
 func (msgs Messages) ProblemMissingCall(name string) string {
 	return Catalog.Format(msgs.locale, "problemMissingCall", map[string]any{"name": name})
+}
+
+// ProblemInvalidSectionName says "节名“{name}”无效：只能包含文字、数字、_ 和 -"
+// in the language the app shows.
+func ProblemInvalidSectionName(name string) string {
+	return In(i18n.Locale()).ProblemInvalidSectionName(name)
+}
+
+// ProblemInvalidSectionName says "节名“{name}”无效：只能包含文字、数字、_ 和 -"
+// in the language of msgs.
+func (msgs Messages) ProblemInvalidSectionName(name string) string {
+	return Catalog.Format(msgs.locale, "problemInvalidSectionName", map[string]any{"name": name})
 }
 
 // ProblemMissingJump says "未找到目标跳转节“{name}”"

@@ -162,8 +162,8 @@ func TestV8TransferNameReceivesNativeTextAndShowsUnselectedList(t *testing.T) {
 	a, tt := openTestLab(t, source, 940)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	place(t, a, tt, 0, ktory.StopField, 0)
-	if a.client.InputScope() != ui.InputScopeAlphanumericHalfWidth {
-		t.Fatal("transfer stop did not request half-width alphanumeric input")
+	if a.client.InputScope() != ui.InputScopeDefault {
+		t.Fatal("transfer stop did not allow normal input methods")
 	}
 	tt.Key(0, ui.KeyF2)
 	if a.doc.Editor.Copy() != "Old" || len(a.paper.popup.items) != 4 {
