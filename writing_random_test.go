@@ -168,6 +168,7 @@ const (
 	deleteWritingSection
 	deleteWritingMenu
 	deleteEmptyBeat
+	deleteWritingSelection
 	writingActionCount
 )
 
@@ -231,6 +232,8 @@ func (op writingOperation) String() string {
 		return fmt.Sprintf("%s twice on section #%d", writingKeys[op.b%2].label, op.a)
 	case deleteWritingMenu:
 		return fmt.Sprintf("delete %s containing cell #%d from the menu", []string{"option", "group"}[op.b%2], op.a)
+	case deleteWritingSelection:
+		return fmt.Sprintf("%s twice between beats #%d and #%d", writingKeys[op.b%2].label, op.a, op.b)
 	case deleteEmptyBeat:
 		return fmt.Sprintf("%s on empty beat #%d (confirm %t)", writingKeys[op.b%2].label, op.a, op.b%3 != 0)
 	case indentInSourceView:
@@ -477,7 +480,7 @@ func (op writingOperation) checkEmptyBeatKey(e *Editor) string {
 	e.ReleaseKey(key)
 	if end > index+1 || len(block.Line.Tags) > 0 {
 		hint := e.BlockDeletionHint()
-		if e.Text != before || e.Cursor != caret || hint.Key != key || hint.StartLine != index || hint.EndLine != end {
+		if e.Text != before || e.Cursor != caret || hint.Key != key || !slices.Equal(hint.Ranges, []LineRange{{index, end}}) {
 			return fmt.Sprintf("first press on protected empty beat %d changed source, caret or frame: %+v", index, hint)
 		}
 		if op.b%3 == 0 {
@@ -492,6 +495,138 @@ func (op writingOperation) checkEmptyBeatKey(e *Editor) string {
 	}
 	d := randomBlockDeletion{start: index, end: end, firstOptionHeader: -1}
 	return d.check(before, e.Text, lines)
+}
+
+// Use real beat endpoints in either direction. Independently verify the
+// ownership of every hidden row in the preview, then check the source line
+// identities, bytes and order after confirming it.
+func (op writingOperation) checkSelectionKey(e *Editor) string {
+	if e.flow != nil || e.SpeakerTyping || e.emptyBeat != 0 {
+		return ""
+	}
+	var beats []Block
+	for _, block := range e.Blocks {
+		if !block.Draft && block.Line.IsBeat() && !block.Rule {
+			beats = append(beats, block)
+		}
+	}
+	if len(beats) < 2 {
+		return ""
+	}
+	a := op.a % len(beats)
+	b := (a + 1 + op.b%(len(beats)-1)) % len(beats)
+	for j, index := range []int{a, b} {
+		block := beats[index]
+		body, _ := block.Cell(BodyField)
+		offset := offsetChoice(e, body, []int{op.b, op.a}[j])
+		e.SetCursor(Position{block.ID, BodyField, offset}, j == 1)
+	}
+	first, last := e.orderedSelection()
+	head, _ := e.block(first.Block)
+	tail, _ := e.block(last.Block)
+	original, ids, lines := e.Text, e.ids, e.Script.Lines
+	anchor, cursor := e.Anchor, e.Cursor
+	key := writingKeys[op.b%2].key
+	e.Handle(KeyInput{Key: key})
+	hint := e.BlockDeletionHint()
+	removed := make([]bool, len(lines))
+	var excluded []int
+	if hint.Key != 0 {
+		if hint.Key != key || e.Text != original || anchor != e.Anchor || cursor != e.Cursor {
+			return "first selection press changed source or selection, or framed the wrong key"
+		}
+		for _, r := range hint.Ranges {
+			for i := r.StartLine; i < r.EndLine; i++ {
+				removed[i] = true
+				excluded = append(excluded, i)
+			}
+		}
+		// A fully covered section or option owns all its hidden rows.
+		structural := make([]bool, len(lines))
+		for i := head.LineIndex + 1; i <= tail.LineIndex; i++ {
+			if !removed[i] {
+				continue
+			}
+			var r randomBlockDeletion
+			switch {
+			case lines[i].Kind == Section:
+				r = expectedRandomDeletion(e, i, true, false)
+			case lines[i].Kind == Option:
+				r = expectedRandomDeletion(e, i, false, false)
+			case isChoice(original, lines[i]):
+				group := slices.IndexFunc(e.structure.groups, func(g choiceGroup) bool { return g.start == i })
+				if group < 0 || len(e.structure.groups[group].options) == 0 {
+					continue
+				}
+				r = expectedRandomDeletion(e, e.structure.groups[group].options[0], false, true)
+			default:
+				continue
+			}
+			for j := r.start; j < r.end; j++ {
+				if !removed[j] {
+					return fmt.Sprintf("frame split the structure on line %d at line %d", i, j)
+				}
+				structural[j] = true
+			}
+		}
+		for _, i := range excluded {
+			line := lines[i]
+			switch {
+			case structural[i], line.Kind == Blank:
+			case line.IsBeat():
+				if i < head.LineIndex || i > tail.LineIndex || i == head.LineIndex && first.Offset != 0 ||
+					i == tail.LineIndex && last != e.atEnd(last) {
+					return fmt.Sprintf("frame included a partially selected beat on line %d", i)
+				}
+			case (line.Kind == Command && !isChoice(original, line) || line.IsTransfer()) && i > head.LineIndex && i < tail.LineIndex:
+			case line.Kind == Translation || line.Kind == RawContinuation || line.Kind == Attachment:
+				owner := line.Owner
+				if owner >= 0 && lines[owner].Kind == Translation {
+					owner = lines[owner].Owner
+				}
+				if owner < 0 || !lines[owner].IsBeat() || !removed[owner] {
+					return fmt.Sprintf("hidden line %d framed without its beat", i)
+				}
+			default:
+				return fmt.Sprintf("framed unowned hidden line %d", i)
+			}
+		}
+		e.ReleaseKey(key)
+		e.Handle(KeyInput{Key: key})
+	}
+	e.ReleaseKey(key)
+	if err := changedFragment(protectedFragmentsExcept(original, excluded...), protectedFragments(e.Text)); err != "" {
+		return err
+	}
+	previousLine := -1
+	for i, line := range lines {
+		if line.Start == len(original) {
+			continue
+		}
+		j := e.SourceLineIndex(ids[i])
+		if removed[i] {
+			if j >= 0 {
+				return fmt.Sprintf("framed line %d survived", i)
+			}
+			continue
+		}
+		if j <= previousLine {
+			return fmt.Sprintf("unframed line %d moved or vanished", i)
+		}
+		previousLine = j
+		if i != head.LineIndex && i != tail.LineIndex {
+			next := e.Script.Lines[j]
+			want := original[line.Start:line.Next]
+			got := e.Text[next.Start:next.Next]
+			if j == 0 && i != 0 && strings.HasPrefix(original, "\ufeff") {
+				got = strings.TrimPrefix(got, "\ufeff")
+			}
+			if got != want {
+				return fmt.Sprintf("unframed line %d changed bytes", i)
+			}
+		}
+	}
+	return ""
 }
 
 func (op writingOperation) deleteBlock(e *Editor, deletion *randomBlockDeletion) {
@@ -677,8 +812,14 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 	previous := original
 	for i, op := range ops {
 		index = i
-		if op.action == deleteEmptyBeat {
-			if err := op.checkEmptyBeatKey(editor); err != "" {
+		if op.action == deleteEmptyBeat || op.action == deleteWritingSelection {
+			var err string
+			if op.action == deleteEmptyBeat {
+				err = op.checkEmptyBeatKey(editor)
+			} else {
+				err = op.checkSelectionKey(editor)
+			}
+			if err != "" {
 				return err, index
 			}
 			previous = editor.Text
@@ -1143,13 +1284,8 @@ func TestWritingProtectsNewRawPaste(t *testing.T) {
 		}
 	}
 	editor.SelectAll()
-	editor.Handle(KeyInput{Key: Delete})
-	if err := changedFragment(protected, protectedFragments(editor.Text)); err != "" {
-		t.Fatal(err)
-	}
-	if editor.Text == withPaste {
-		t.Fatal("delete did not remove visible text")
-	}
+	confirmWritingDeletion(t, editor, Delete, 0, len(editor.Script.Lines))
+	wantText(t, editor, "")
 	for editor.Undo() {
 	}
 	if editor.Text != source {
@@ -1174,11 +1310,6 @@ func TestWritingSelectionCannotSplitQuotedOptionEscape(t *testing.T) {
 	}
 	editor.SetCursor(option, false)
 	editor.SetCursor(body, true)
-	editor.Handle(KeyInput{Key: Delete})
-	if err := changedFragment(protectedFragments(source), protectedFragments(editor.Text)); err != "" {
-		t.Fatal(err)
-	}
-	if strings.Contains(editor.Text, "分支") {
-		t.Fatalf("delete left the visible selection intact: %q", editor.Text)
-	}
+	confirmWritingDeletion(t, editor, Delete, 3, 4)
+	wantText(t, editor, strings.TrimSuffix(source, "    : 分支\n"))
 }

@@ -20,7 +20,7 @@ func checkEmptyBeatDeletion(t *testing.T, e *Editor, command Key, framed bool, e
 	before, caret, history := e.Text, e.Cursor, len(e.past)
 	block := activeBlock(t, e)
 	if framed {
-		confirmWritingDeletion(t, e, command, block.Kind, block.LineIndex, end)
+		confirmWritingDeletion(t, e, command, block.LineIndex, end)
 	} else {
 		key(e, command)
 	}

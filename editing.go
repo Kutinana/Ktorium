@@ -852,34 +852,11 @@ func (e *Editor) eraseSelectionKeepingStart(keepStart bool) bool {
 	var edits []sourceEdit
 	erased := make(map[int]Block)
 	for _, pos := range e.slots[first : last+1] {
-		cell, _ := e.positionCell(pos)
-		if !cell.Editable {
-			continue
-		}
-		from, to := cell.Start, cell.End
-		if pos.Block == start.Block && pos.Field == start.Field {
-			from += start.Offset
-		}
-		if pos.Block == end.Block && pos.Field == end.Field {
-			to = cell.Start + end.Offset
-		}
-		if from == to {
-			continue
-		}
 		block, _ := e.block(pos.Block)
-		edit := sourceEdit{start: from, end: to}
-		if pos.Field == BodyField {
-			var valid bool
-			edit, valid = e.bodyEdit(block, from, to, "")
-			if !valid {
-				continue
-			}
-		}
-		if pos.Field == SpeakerField {
-			remaining := e.Text[cell.Start:from] + e.Text[to:cell.End]
-			if !e.validSpeaker(remaining) {
-				continue
-			}
+		cell, _ := block.Cell(pos.Field)
+		edit, ok := e.selectedFieldEdit(block, cell, start, end)
+		if !ok {
+			continue
 		}
 		erased[pos.Block] = block
 		edits = append(edits, edit)
@@ -940,6 +917,29 @@ func (e *Editor) eraseSelectionKeepingStart(keepStart bool) bool {
 		}
 	}
 	return true
+}
+
+// selectedFieldEdit trims the field to the selection and validates the resulting source line.
+func (e *Editor) selectedFieldEdit(block Block, cell Cell, start, end Position) (sourceEdit, bool) {
+	from, to := cell.Start, cell.End
+	if block.ID == start.Block && cell.Field == start.Field {
+		from += start.Offset
+	}
+	if block.ID == end.Block && cell.Field == end.Field {
+		to = cell.Start + end.Offset
+	}
+	if !cell.Editable || from == to {
+		return sourceEdit{}, false
+	}
+	switch cell.Field {
+	case BodyField:
+		return e.bodyEdit(block, from, to, "")
+	case SpeakerField:
+		if !e.validSpeaker(e.Text[cell.Start:from] + e.Text[to:cell.End]) {
+			return sourceEdit{}, false
+		}
+	}
+	return sourceEdit{start: from, end: to}, true
 }
 
 func (e *Editor) keepSeparator(block Block) {

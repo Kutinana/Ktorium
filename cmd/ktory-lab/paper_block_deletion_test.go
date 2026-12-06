@@ -21,7 +21,7 @@ func TestPaperBlockDeletionFrameAndCollapse(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	group := a.paper.choices[0].rect()
 	want := ui.Rect{X: group.X - 4, Y: group.Y - 4, W: group.W + 8, H: group.H + 8}
-	if frame.opacity.Value != 1 || frame.key != ktory.Backspace || frame.box != want {
+	if frame.opacity.Value != 1 || frame.key != ktory.Backspace || frame.frames[0].box != want {
 		t.Fatalf("group frame = %+v, want %+v and the Backspace keycap", frame, want)
 	}
 	requireSource(t, a, source)
@@ -38,11 +38,11 @@ func TestPaperBlockDeletionFrameAndCollapse(t *testing.T) {
 
 	tt.Key(0, ui.KeyBackspace)
 	tt.Advance(200 * time.Millisecond)
-	height := frame.box.H
+	height := frame.frames[0].box.H
 	tt.Key(0, ui.KeyBackspace)
 	requireSource(t, a, ": 外面")
 	tt.Advance(45 * time.Millisecond)
-	if !frame.collapsing || !frame.first.exiting || frame.box.H >= height || frame.box.H <= 8 {
+	if !frame.collapsing || !frame.frames[0].first.exiting || frame.frames[0].box.H >= height || frame.frames[0].box.H <= 8 {
 		t.Fatalf("the frame should collapse with the departing group: %+v", frame)
 	}
 	tt.Advance(400 * time.Millisecond)
@@ -59,12 +59,12 @@ func TestPaperBlockDeletionDelKeycapAndCancellation(t *testing.T) {
 	place(t, a, tt, 0, ktory.StopField, 0)
 	frame := &a.paper.blockDeletion
 	tt.Key(0, ui.KeyDelete)
-	if frame.key != ktory.Delete || frame.opacity.Value != 1 || frame.box.H <= a.paper.viewportHeight {
+	if frame.key != ktory.Delete || frame.opacity.Value != 1 || frame.frames[0].box.H <= a.paper.viewportHeight {
 		t.Fatalf("section frame should span the tall section: %+v", frame)
 	}
 	viewport := ui.Rect{Y: 3, W: 800, H: a.paper.viewportHeight}
-	box := blockDeletionKeycap(frame.box, viewport, 24)
-	if box.Y != viewport.Y || box.X+box.W != frame.box.X+frame.box.W || box.H != 16 {
+	box := blockDeletionKeycap(frame.frames[0].box, viewport, 24)
+	if box.Y != viewport.Y || box.X+box.W != frame.frames[0].box.X+frame.frames[0].box.W || box.H != 16 {
 		t.Fatalf("tall-section keycap = %+v", box)
 	}
 	short := ui.Rect{X: 10, Y: 40, W: 60, H: 30}
@@ -177,7 +177,7 @@ func TestPaperFramesOnlyTheSelectedOptionBranch(t *testing.T) {
 	first := a.paper.byID[a.doc.Editor.SourceLineID(1)]
 	last := a.paper.byID[a.doc.Editor.SourceLineID(2)]
 	next := a.paper.byID[a.doc.Editor.SourceLineID(3)]
-	if frame.first != first || frame.last != last || frame.box.Y+frame.box.H > next.y {
+	if frame.frames[0].first != first || frame.frames[0].last != last || frame.frames[0].box.Y+frame.frames[0].box.H > next.y {
 		t.Fatalf("single option frame extended into a sibling: %+v", frame)
 	}
 	tt.ClickAt(first.body+8, a.paper.viewportTop+first.y-a.paper.scrollY()+8)
@@ -206,7 +206,7 @@ func TestPaperFramesEmptyBeatVisibleRows(t *testing.T) {
 		first := p.byID[e.SourceLineID(1)]
 		last := p.byID[e.SourceLineID(lastLine)]
 		frame := &p.blockDeletion
-		if frame.opacity.Value != 1 || frame.key != ktory.Delete || frame.first != first || frame.last != last {
+		if frame.opacity.Value != 1 || frame.key != ktory.Delete || frame.frames[0].first != first || frame.frames[0].last != last {
 			t.Fatalf("mode %d: expected Del frame on visible lines 1..%d, got %+v", mode, lastLine, frame)
 		}
 		left := first.x
@@ -214,17 +214,83 @@ func TestPaperFramesEmptyBeatVisibleRows(t *testing.T) {
 			// The translation's unindented raw continuation extends left of the beat.
 			left = p.byID[e.SourceLineID(4)].x
 		}
-		if frame.box.X != left-4 || frame.box.X+frame.box.W != first.right+4 ||
-			frame.box.Y != first.y-4 || frame.box.Y+frame.box.H != last.y+last.height-last.trailing+4 {
-			t.Fatalf("mode %d: box %+v does not enclose the visible rows", mode, frame.box)
+		if frame.frames[0].box.X != left-4 || frame.frames[0].box.X+frame.frames[0].box.W != first.right+4 ||
+			frame.frames[0].box.Y != first.y-4 || frame.frames[0].box.Y+frame.frames[0].box.H != last.y+last.height-last.trailing+4 {
+			t.Fatalf("mode %d: box %+v does not enclose the visible rows", mode, frame.frames[0].box)
 		}
 		text, width := p.keycapText(frame.key)
 		del := p.shape("Del", interfaceFont(10, keycapHeight, 400), 0, ui.Start)
-		cap := blockDeletionKeycap(frame.box, ui.Rect{H: p.viewportHeight}, width)
-		if text.layout != del.layout || cap.X+cap.W != frame.box.X+frame.box.W || cap.Y+cap.H/2 != frame.box.Y {
+		cap := blockDeletionKeycap(frame.frames[0].box, ui.Rect{H: p.viewportHeight}, width)
+		if text.layout != del.layout || cap.X+cap.W != frame.frames[0].box.X+frame.frames[0].box.W || cap.Y+cap.H/2 != frame.frames[0].box.Y {
 			t.Fatalf("mode %d: expected Del keycap at top right, got %+v", mode, cap)
 		}
 		tt.Key(0, ui.KeyDelete)
 		requireSource(t, a, "a: 甲\nc: 丙")
+	}
+}
+
+func TestPaperSelectionDeletionFramesAndVisibleKeycap(t *testing.T) {
+	const source = "a: 前\n#choice\n  * [甲]\n    : 分支\n    : 支尾\n  * [乙]\n    : 留下"
+	a, tt := openTestLab(t, source, 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	place(t, a, tt, 0, ktory.BodyField, 0)
+	e, p := a.doc.Editor, &a.paper
+	e.SetCursor(positionAt(t, a, 4, ktory.BodyField, len("支")), true)
+	tt.Frame()
+	tt.Key(0, ui.KeyDelete)
+	requireSource(t, a, source)
+	if !slices.Equal(e.BlockDeletionHint().Ranges, []ktory.LineRange{{StartLine: 0, EndLine: 1}, {StartLine: 3, EndLine: 4}}) {
+		t.Fatalf("unexpected source ranges %+v", e.BlockDeletionHint())
+	}
+	state := &p.blockDeletion
+	if len(state.frames) != 2 || len(p.selection) == 0 || state.key != ktory.Delete {
+		t.Fatalf("expected selection, two frames, and Del; got %+v", state)
+	}
+	for index, line := range []int{0, 3} {
+		f := state.frames[index]
+		if f.first != p.byID[e.SourceLineID(line)] || f.last != f.first {
+			t.Fatalf("frame %d covers the wrong rows", index)
+		}
+	}
+	first, second := state.frames[0].box, state.frames[1].box
+	for _, tc := range []struct {
+		scroll float32
+		boxes  []ui.Rect
+	}{{0, []ui.Rect{first, second}}, {first.Y + first.H, []ui.Rect{second}}, {second.Y + second.H, nil}} {
+		viewport := ui.Rect{W: 900, H: p.viewportHeight}
+		for _, keycap := range []bool{false, true} {
+			want := tc.boxes
+			if keycap && len(want) > 0 {
+				want = want[:1]
+			}
+			var got []ui.Rect
+			for r := range state.visibleBoxes(viewport, -tc.scroll, keycap) {
+				got = append(got, offsetRect(r, 0, tc.scroll))
+			}
+			if !slices.Equal(want, got) {
+				t.Fatalf("scroll %v, keycap %t: got %v, want %v", tc.scroll, keycap, got, want)
+			}
+		}
+	}
+}
+
+func TestCoreParsesAfterWholeGroupSelectionDeletion(t *testing.T) {
+	client := realCoreClient(t)
+	editor := ktory.NewEditor(": 前\n#choice.loop\n  + [走]\n    : 分支\n    -> break\n: 后")
+	moveCoreCursor(t, editor, 1, ktory.BodyField)
+	p := editor.Cursor
+	p.Offset = len("前")
+	editor.SetCursor(p, false)
+	editor.SetCursor(ktory.Position{Block: editor.SourceLineID(5), Field: ktory.BodyField}, true)
+	editor.Handle(ktory.KeyInput{Key: ktory.Delete})
+	editor.ReleaseKey(ktory.Delete)
+	editor.Handle(ktory.KeyInput{Key: ktory.Delete})
+	if editor.Text != ": 前\n: 后" {
+		t.Fatalf("residual choice source: %q", editor.Text)
+	}
+	moveCoreCursor(t, editor, 2, ktory.BodyField)
+	reply := checkedLoopReply(t, client, coreRequestAt(editor))
+	if len(reply.Items) != 2 || reply.Items[0].Text != "前" || reply.Items[reply.CurrentIndex].Text != "后" {
+		t.Fatalf("Core did not read the surviving beats: %+v", reply)
 	}
 }

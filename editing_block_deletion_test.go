@@ -6,12 +6,12 @@ import (
 	"testing"
 )
 
-func confirmWritingDeletion(t *testing.T, e *Editor, key Key, kind Kind, start, end int) {
+func confirmWritingDeletion(t *testing.T, e *Editor, key Key, start, end int) {
 	t.Helper()
 	before, cursor := e.Text, e.Cursor
 	e.Handle(KeyInput{Key: key})
 	hint := e.BlockDeletionHint()
-	if hint.Key != key || hint.Kind != kind || hint.StartLine != start || hint.EndLine != end ||
+	if hint.Key != key || !slices.Equal(hint.Ranges, []LineRange{{start, end}}) ||
 		e.Text != before || e.Cursor != cursor {
 		t.Fatalf("first press changed the editor or framed the wrong block: %+v", hint)
 	}
@@ -41,7 +41,7 @@ func TestWritingBlockDeletionLabOption(t *testing.T) {
 	gotoField(t, e, index, OptionField, 0)
 	cursor := e.Cursor
 	previous := e.SourceLineID(index - 4)
-	confirmWritingDeletion(t, e, Backspace, Option, index, next-1)
+	confirmWritingDeletion(t, e, Backspace, index, next-1)
 	wantText(t, e, source[:strings.Index(source, "  * [@zh: \"请他上来\"]")]+source[strings.Index(source, "  * [@zh: \"说不用了\"]"):])
 	if e.Cursor != e.atEnd(Position{Block: previous, Field: BodyField}) {
 		t.Fatalf("Backspace landing = %+v, want the preceding beat's end", e.Cursor)
@@ -65,7 +65,7 @@ func TestWritingBlockDeletionFirstOptionBlankLines(t *testing.T) {
 			e := NewEditor(source)
 			gotoField(t, e, test.line, OptionField, 0)
 			cursor := e.Cursor
-			confirmWritingDeletion(t, e, Backspace, Option, test.line, test.line+2)
+			confirmWritingDeletion(t, e, Backspace, test.line, test.line+2)
 			wantText(t, e, header+test.wantBefore+remaining)
 			checkDeletionUndo(t, e, source, cursor)
 		})
@@ -78,7 +78,7 @@ func TestWritingBlockDeletionEmptyOptionAndSingleton(t *testing.T) {
 	next := Position{Block: e.SourceLineID(5), Field: OptionField}
 	gotoField(t, e, 1, OptionField, 0)
 	cursor := e.Cursor
-	confirmWritingDeletion(t, e, Delete, Option, 1, 4)
+	confirmWritingDeletion(t, e, Delete, 1, 4)
 	wantText(t, e, "#choice\n  * [留着]\n    : 正文\n: 外面")
 	if e.Cursor != next {
 		t.Fatalf("Delete landed at %+v, want %+v", e.Cursor, next)
@@ -88,7 +88,7 @@ func TestWritingBlockDeletionEmptyOptionAndSingleton(t *testing.T) {
 	e = NewEditor("#choice.loop\n  + [唯一]\n    : 分支\n: 外面")
 	next = Position{Block: e.SourceLineID(3), Field: BodyField}
 	gotoField(t, e, 1, OptionField, 0)
-	confirmWritingDeletion(t, e, Backspace, Command, 0, 3)
+	confirmWritingDeletion(t, e, Backspace, 0, 3)
 	wantText(t, e, ": 外面")
 	if e.Cursor != next {
 		t.Fatalf("fallback should land at the beginning of the next beat, got %+v", e.Cursor)
@@ -105,7 +105,7 @@ func TestWritingBlockDeletionSectionOwnership(t *testing.T) {
 	previous := Position{Block: e.SourceLineID(2), Field: StopField}
 	gotoField(t, e, 5, StopField, 0)
 	cursor := e.Cursor
-	confirmWritingDeletion(t, e, Backspace, Section, 5, 16)
+	confirmWritingDeletion(t, e, Backspace, 5, 16)
 	wantText(t, e, bom+"-> Gone\r\n=> Gone\r\n#.next\r\n\t \r\n"+suffix)
 	if e.Cursor != previous {
 		t.Fatalf("section deletion landed at %+v, want preceding rhythm marker %+v", e.Cursor, previous)
@@ -188,11 +188,8 @@ func TestWritingBlockDeletionLeavesOrdinaryTextEdits(t *testing.T) {
 	e := NewEditor(source)
 	gotoField(t, e, 1, OptionField, 0)
 	e.SetCursor(Position{Block: e.SourceLineID(5), Field: BodyField, Offset: len("尾")}, true)
-	key(e, Backspace)
-	if e.BlockDeletionHint().Key != 0 || !strings.Contains(e.Text, "#choice\n  * [") ||
-		!strings.Contains(e.Text, "  * [") || !strings.Contains(e.Text, "=== Keep ===") {
-		t.Fatalf("selection deleted a structural boundary: %q", e.Text)
-	}
+	confirmWritingDeletion(t, e, Backspace, 0, 6)
+	wantText(t, e, "")
 }
 
 func TestWritingBlockDeletionAtFileEdges(t *testing.T) {

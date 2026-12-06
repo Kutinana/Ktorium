@@ -179,8 +179,8 @@ func TestSplitMergeAndClearShorthandNarration(t *testing.T) {
 	anchor := e.Cursor
 	gotoField(t, e, 3, BodyField, len("丙"))
 	e.Anchor = anchor
-	key(e, Delete)
-	wantText(t, e, ":  .wait(1)\n  @ja: 訳\n: 丁")
+	confirmWritingDeletion(t, e, Delete, 0, 4)
+	wantText(t, e, ": 丁")
 	if !e.Undo() {
 		t.Fatal("cross-beat deletion missing from undo history")
 	}

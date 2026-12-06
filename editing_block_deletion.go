@@ -1,18 +1,24 @@
 package ktory
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
-// BlockDeletionHint describes the half-open source line range being confirmed.
-type BlockDeletionHint struct {
+// LineRange is a half-open range of source lines.
+type LineRange struct {
 	StartLine, EndLine int
-	Kind               Kind // Beat kind, Option, Section, or Command for a choice group.
-	ChoiceID           int
-	Key                Key
+}
+
+type BlockDeletionHint struct {
+	Ranges []LineRange
+	Key    Key
 }
 
 type blockDeletionConfirmation struct {
 	BlockDeletionHint
-	released bool
+	anchor, cursor Position
+	released       bool
 }
 
 func (e *Editor) BlockDeletionHint() BlockDeletionHint {
@@ -32,22 +38,31 @@ func (e *Editor) handleBlockDeletionKey(input KeyInput) bool {
 	if input.Key == Escape && pending.Key != 0 {
 		return true
 	}
-	if e.Anchor != e.Cursor || input.Key != Backspace && input.Key != Delete {
+	if input.Key != Backspace && input.Key != Delete {
+		return false
+	}
+	if e.Mode == Writing && e.Anchor.Block != e.Cursor.Block {
+		plan := e.selectionDeletionPlan(input.Key)
+		if e.confirmBlockDeletion(input, pending, plan.ranges, false) {
+			e.applyDeletionPlan(plan)
+		}
+		return true
+	}
+	if e.Anchor != e.Cursor {
 		return false
 	}
 	block, ok := e.CursorBlock()
 	if !ok || block.Draft {
 		return false
 	}
-	var target BlockDeletionHint
+	var target LineRange
 	switch {
 	case block.Line.IsBeat() && block.emptyBeatFields() &&
 		(e.Cursor.Field == SpeakerField || e.Cursor.Field == BodyField && input.Key == Delete):
 		line := block.LineIndex
-		target = BlockDeletionHint{StartLine: line, EndLine: e.structure.lastOwned[line] + 1, Kind: block.Kind}
+		target = LineRange{line, e.structure.lastOwned[line] + 1}
 		if !e.structure.protected[line] {
-			target.Key = input.Key
-			e.deleteWritingBlock(target)
+			e.deleteWritingBlock(target, input.Key)
 			return true
 		}
 	case e.Mode == Writing && block.Kind == Option && e.Cursor.Field == OptionField && e.Cursor.Offset == 0:
@@ -58,26 +73,33 @@ func (e *Editor) handleBlockDeletionKey(input KeyInput) bool {
 		target = e.choiceDeletionRange(block.LineIndex, false)
 	case e.Mode == Writing && block.Kind == Section && e.Cursor.Field == StopField:
 		start := block.LineIndex
-		target = BlockDeletionHint{StartLine: start, EndLine: e.sectionDeletionEnd(start), Kind: Section}
+		target = LineRange{start, e.sectionDeletionEnd(start)}
 	default:
 		return false
 	}
-	e.CancelDeletionConfirmation()
-	e.flowNotice = ""
-	target.Key = input.Key
-	if pending.BlockDeletionHint == target {
-		if pending.released && !input.Repeat {
-			e.deleteWritingBlock(target)
-			e.confirmedBlockDeletions++
-		} else {
-			e.blockDeletion = pending
-		}
-	} else if !input.Repeat || block.Line.IsBeat() {
-		// Holding Backspace can reach a protected beat by clearing its speaker.
-		// A repeat may show its frame, but only a fresh press can confirm it.
-		e.blockDeletion = blockDeletionConfirmation{BlockDeletionHint: target}
+	if e.confirmBlockDeletion(input, pending, []LineRange{target}, block.Line.IsBeat()) {
+		e.deleteWritingBlock(target, input.Key)
 	}
 	return true
+}
+
+func (e *Editor) confirmBlockDeletion(input KeyInput, pending blockDeletionConfirmation, ranges []LineRange, frameOnRepeat bool) bool {
+	e.CancelDeletionConfirmation()
+	e.flowNotice = ""
+	if len(ranges) == 0 {
+		return true
+	}
+	if pending.Key == input.Key && pending.anchor == e.Anchor && pending.cursor == e.Cursor && slices.Equal(pending.Ranges, ranges) {
+		if pending.released && !input.Repeat {
+			e.confirmedBlockDeletions++
+			return true
+		}
+		e.blockDeletion = pending
+	} else if !input.Repeat || frameOnRepeat {
+		// Holding Backspace can reach a protected beat by clearing its speaker.
+		e.blockDeletion = blockDeletionConfirmation{BlockDeletionHint: BlockDeletionHint{ranges, input.Key}, anchor: e.Anchor, cursor: e.Cursor}
+	}
+	return false
 }
 
 func (e *Editor) sectionDeletionEnd(start int) int {
@@ -102,14 +124,14 @@ func isSourceComment(text string, line Line) bool {
 	return line.Kind != RawContinuation && strings.HasPrefix(text[line.ContentStart:line.End], "//")
 }
 
-func (e *Editor) choiceDeletionRange(index int, wholeGroup bool) BlockDeletionHint {
+func (e *Editor) choiceDeletionRange(index int, wholeGroup bool) LineRange {
 	option := e.structure.options[index]
 	lines := e.Script.Lines
-	start, end, kind, choiceID := index, option.end, Option, 0
+	start, end := index, option.end
 	if option.group >= 0 {
 		group := e.structure.groups[option.group]
 		if wholeGroup || len(group.options) == 1 {
-			start, end, kind, choiceID = group.start, group.end, Command, e.ids[group.start]
+			start, end = group.start, group.end
 		}
 	} else {
 		// An unfinished option without #choice has no projected group end.
@@ -134,7 +156,7 @@ func (e *Editor) choiceDeletionRange(index int, wholeGroup bool) BlockDeletionHi
 		}
 		end--
 	}
-	return BlockDeletionHint{StartLine: start, EndLine: end, Kind: kind, ChoiceID: choiceID}
+	return LineRange{start, end}
 }
 
 // DeleteChoice removes the nearest option or group from the navigation menu.
@@ -146,7 +168,7 @@ func (e *Editor) DeleteChoice(wholeGroup bool) bool {
 	if e.choiceInput() && (e.flow.choiceID != 0 || !wholeGroup) {
 		// An uncommitted option exists only on the paper. Keep it in the
 		// undo state without writing it into the source.
-		landing := e.stopOutside(e.draft.atLine, e.draft.atLine, -1)
+		landing := e.stopOutside([]LineRange{{e.draft.atLine, e.draft.atLine}}, Backspace)
 		e.recordBlockDeletion()
 		e.CancelFlow()
 		if landing.Block != 0 {
@@ -160,31 +182,47 @@ func (e *Editor) DeleteChoice(wholeGroup bool) bool {
 		return false
 	}
 	target := e.choiceDeletionRange(option, wholeGroup)
-	target.Key = Backspace
-	e.deleteWritingBlock(target)
+	e.deleteWritingBlock(target, Backspace)
 	return true
 }
 
-func (e *Editor) deleteWritingBlock(target BlockDeletionHint) {
-	start, end := target.StartLine, target.EndLine
-	direction := -1
-	if target.Key == Delete {
-		direction = 1
+type deletionPlan struct {
+	ranges  []LineRange
+	edits   []sourceEdit
+	partial []Block
+	landing Position
+}
+
+func (e *Editor) deleteWritingBlock(target LineRange, key Key) {
+	ranges := []LineRange{e.blockDeletionBlanks(target)}
+	e.applyDeletionPlan(deletionPlan{ranges: ranges, landing: e.stopOutside(ranges, key)})
+}
+
+func (e *Editor) applyDeletionPlan(plan deletionPlan) {
+	if len(plan.ranges) == 0 && len(plan.edits) == 0 {
+		e.place(plan.landing, false)
+		return
 	}
-	edit, landing := e.blockDeletionEdit(start, end, direction)
+	for _, r := range plan.ranges {
+		plan.edits = append(plan.edits, e.blockDeletionEdit(r))
+	}
 	e.recordBlockDeletion()
 	e.flow, e.draft = nil, nil
 	e.emptyBeat, e.SpeakerTyping = 0, false
 	e.closeCandidates()
-	e.apply(edit)
+	for _, block := range plan.partial {
+		e.keepSeparator(block)
+	}
+	e.apply(plan.edits...)
 	if strings.TrimSpace(strings.TrimPrefix(e.Text, "\ufeff")) == "" {
 		e.makeDraft(0, "", 0, -1)
 		return
 	}
-	e.place(landing, false)
+	e.place(plan.landing, false)
 }
 
-func (e *Editor) blockDeletionEdit(start, end, direction int) (sourceEdit, Position) {
+func (e *Editor) blockDeletionBlanks(r LineRange) LineRange {
+	start, end := r.StartLine, r.EndLine
 	lines := e.Script.Lines
 	header := -1
 	if option, ok := e.structure.options[start]; ok && option.group >= 0 {
@@ -213,34 +251,55 @@ func (e *Editor) blockDeletionEdit(start, end, direction int) (sourceEdit, Posit
 		// Preserve any intervening comments and remove the trailing blank lines.
 		end = after
 	}
+	return LineRange{start, end}
+}
+
+func (e *Editor) blockDeletionEdit(r LineRange) sourceEdit {
+	lines := e.Script.Lines
+	start, end := r.StartLine, r.EndLine
 	byteStart := lines[start].Start
 	if byteStart == 0 && strings.HasPrefix(e.Text, "\ufeff") {
 		byteStart = len("\ufeff")
 	}
-	edit := sourceEdit{start: byteStart, end: lines[end-1].Next, dropID: e.ids[start]}
-	return edit, e.stopOutside(start, end, direction)
+	return sourceEdit{start: byteStart, end: lines[end-1].Next, dropID: e.ids[start]}
 }
 
-func (e *Editor) stopOutside(start, end, direction int) Position {
-	var before, after Position
+// Prefer the requested side of the selection. If neither side has a
+// stop, a surviving option or section inside the selection can still host the caret.
+func (e *Editor) stopOutside(ranges []LineRange, key Key) Position {
+	var before, after, inside Position
+	next := 0
 	for _, block := range e.Blocks {
-		if block.Draft {
+		if block.Draft || len(block.Fields) == 0 {
 			continue
 		}
-		if block.LineIndex < start {
-			if p := e.stopOnBlock(block, -1, false); p.Block != 0 {
-				before = p
-			}
-		} else if block.LineIndex >= end {
-			if after = e.stopOnBlock(block, 1, false); after.Block != 0 {
-				break
-			}
+		line := block.LineIndex
+		for next < len(ranges) && line >= ranges[next].EndLine {
+			next++
+		}
+		if next == len(ranges) {
+			after = e.stopOnBlock(block, 1, false)
+			break
+		}
+		if line >= ranges[next].StartLine {
+			continue
+		}
+		switch {
+		case next == 0:
+			before = e.stopOnBlock(block, -1, false)
+		case key == Delete:
+			inside = e.stopOnBlock(block, -1, false)
+		case inside.Block == 0:
+			inside = e.stopOnBlock(block, 1, false)
 		}
 	}
-	if before.Block != 0 && (direction < 0 || after.Block == 0) {
+	if before.Block != 0 && (key == Backspace || after.Block == 0) {
 		return before
 	}
-	return after
+	if after.Block != 0 {
+		return after
+	}
+	return inside
 }
 
 type blockDeletionUndo struct {
