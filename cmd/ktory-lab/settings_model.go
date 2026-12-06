@@ -7,6 +7,7 @@ import (
 )
 
 type programSettings struct {
+	AutoCheckUpdates    bool                `json:"autoCheckUpdates"`
 	Startup             string              `json:"startup"`
 	PaperFont           string              `json:"paperFont"`
 	LineSpacing         string              `json:"lineSpacing"`
@@ -29,7 +30,7 @@ type programSettings struct {
 
 func defaultProgramSettings() programSettings {
 	return programSettings{
-		Startup: "last", PaperFont: "serif", LineSpacing: "standard", PaperWidth: "standard",
+		Startup: "last", AutoCheckUpdates: true, PaperFont: "serif", LineSpacing: "standard", PaperWidth: "standard",
 		ReduceMotion: "system", AutoPair: true, SpeakerSuggestions: true, PhoneticSpeakers: true,
 		SpeakerEnglishInput: true, StageSpeed: "standard", AutoPlayHold: "standard",
 		MusicVolume: 100, EffectsVolume: 100, MarkUntranslated: true, AutoSave: "off", Backup: true,

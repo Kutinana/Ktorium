@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	ktory "ktory-lab"
@@ -22,6 +23,8 @@ type recentFile struct {
 }
 
 type fileState struct {
+	LastUpdateCheck time.Time                   `json:"lastUpdateCheck,omitzero"`
+	UpdateReminders []string                    `json:"notifiedUpdateVersions,omitempty"`
 	StageMode       bool                        `json:"stageMode"`
 	StageMuted      bool                        `json:"stageMuted"`
 	Recent          []recentFile                `json:"recent"`

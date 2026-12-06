@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -84,6 +85,16 @@ func main() {
 		editor.window.OnFocus(editor.checkExternalFile)
 		editor.window.OnBlur(editor.autoSaveOnBlur)
 		editor.window.OnFileDrop(func(event *mygo.FileDropEvent) { editor.requestFileDrop(event.Paths) })
+		if releaseVersion != "" {
+			timer := time.AfterFunc(updateStartupDelay, func() {
+				mygo.RunOnMain(func() {
+					if !editor.window.IsDestroyed() {
+						editor.checkForUpdates(true)
+					}
+				})
+			})
+			editor.window.OnClosed(func() { timer.Stop() })
+		}
 		editor.window.OnClosed(func() {
 			editor.leaveAssetPage()
 			editor.closePreview()

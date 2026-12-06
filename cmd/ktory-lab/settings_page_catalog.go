@@ -84,6 +84,7 @@ func (a *lab) settingsCatalog() []settingsCategory {
 	}
 	startup := []settingRow{
 		choice("Startup", &s.Startup, settingOption{"last", "settingsLastScript"}, settingOption{"blank", "settingsBlankScript"}),
+		toggle("AutoCheckUpdates", &s.AutoCheckUpdates),
 	}
 	theme := settingRow{id: "Theme"}
 	for _, option := range []struct {
@@ -164,6 +165,7 @@ func (a *lab) settingsCatalog() []settingsCategory {
 		}},
 		{id: "about", label: "settingsAbout", keywords: "settingsAboutKeywords", sections: []settingsSection{
 			{rows: []settingRow{
+				{id: "Update"},
 				{id: "Folder", buttons: []settingAction{{name: messages().SettingsOpenFolder(), run: a.openSettingsFolder}}},
 				{id: "Reset", buttons: []settingAction{{name: messages().SettingsResetAll(), run: a.confirmResetProgramSettings, risk: true}}},
 			}},
@@ -243,7 +245,7 @@ func (a *lab) resetSettingsCategory(id string) {
 	s, d := &a.files.state.Settings, defaultFileState()
 	switch id {
 	case "general":
-		s.Startup = d.Settings.Startup
+		s.Startup, s.AutoCheckUpdates = d.Settings.Startup, d.Settings.AutoCheckUpdates
 	case "appearance":
 		s.PaperFont, s.LineSpacing, s.PaperWidth = d.Settings.PaperFont, d.Settings.LineSpacing, d.Settings.PaperWidth
 		s.ReduceMotion = d.Settings.ReduceMotion

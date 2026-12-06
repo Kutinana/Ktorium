@@ -164,7 +164,16 @@ func (a *lab) circleButton(c *ui.Context, r ui.Rect, label string, icon int, sel
 	ink := pal.speaker.Mix(pal.paper, mix)
 	return b.Background(pal.text.Alpha(.08*float32(state.hover.Value)).Over(pal.paper).Mix(pal.text, mix)).
 		Border(1, pal.text.Alpha(.12*(1-mix))).Opacity(float32(opacity)).
-		Draw(func(p *ui.Painter, box ui.Rect) { drawChromeIcon(p, box, icon, ink) })
+		Draw(func(p *ui.Painter, box ui.Rect) {
+			drawChromeIcon(p, box, icon, ink)
+			if icon == settingsIcon && a.update.badge {
+				accent := ui.Hex("#315E97")
+				if pal.dark {
+					accent = ui.Hex("#A6BCDA")
+				}
+				p.Fill(ui.Rect{X: box.X + box.W - 7, Y: box.Y + 1, W: 6, H: 6}, accent, 3)
+			}
+		})
 }
 
 func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {

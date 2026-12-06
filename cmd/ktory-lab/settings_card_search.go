@@ -297,7 +297,7 @@ func (a *lab) settingsSearchResults(category settingsCategory, query string) []s
 	for _, section := range searchSettings([]settingsCategory{category}, query) {
 		for _, row := range section.rows {
 			target := settingsTarget{category: category.id, item: row.id}
-			result := settingsResult{target: target, name: row.name, row: row, navigate: category.id == "shortcuts"}
+			result := settingsResult{target: target, name: row.name, row: row, navigate: category.id == "shortcuts" || row.id == "Update"}
 			for _, action := range row.buttons {
 				result.navigate = result.navigate || action.risk
 			}

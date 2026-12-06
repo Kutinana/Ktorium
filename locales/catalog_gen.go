@@ -4849,6 +4849,28 @@ func (msgs Messages) SettingsAppearanceKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsAppearanceKeywords", nil)
 }
 
+// SettingsAutoCheckUpdates says "自动检查更新"
+// in the language the app shows.
+func SettingsAutoCheckUpdates() string { return In(i18n.Locale()).SettingsAutoCheckUpdates() }
+
+// SettingsAutoCheckUpdates says "自动检查更新"
+// in the language of msgs.
+func (msgs Messages) SettingsAutoCheckUpdates() string {
+	return Catalog.Format(msgs.locale, "settingsAutoCheckUpdates", nil)
+}
+
+// SettingsAutoCheckUpdatesKeywords says "更新 检查更新 版本 update version"
+// in the language the app shows.
+func SettingsAutoCheckUpdatesKeywords() string {
+	return In(i18n.Locale()).SettingsAutoCheckUpdatesKeywords()
+}
+
+// SettingsAutoCheckUpdatesKeywords says "更新 检查更新 版本 update version"
+// in the language of msgs.
+func (msgs Messages) SettingsAutoCheckUpdatesKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsAutoCheckUpdatesKeywords", nil)
+}
+
 // SettingsAutoPair says "引号和括号自动配对"
 // in the language the app shows.
 func SettingsAutoPair() string { return In(i18n.Locale()).SettingsAutoPair() }
@@ -4959,6 +4981,16 @@ func (msgs Messages) SettingsBackupKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsBackupKeywords", nil)
 }
 
+// SettingsBetaVersion says "测试版"
+// in the language the app shows.
+func SettingsBetaVersion() string { return In(i18n.Locale()).SettingsBetaVersion() }
+
+// SettingsBetaVersion says "测试版"
+// in the language of msgs.
+func (msgs Messages) SettingsBetaVersion() string {
+	return Catalog.Format(msgs.locale, "settingsBetaVersion", nil)
+}
+
 // SettingsBlankScript says "新建空白剧本"
 // in the language the app shows.
 func SettingsBlankScript() string { return In(i18n.Locale()).SettingsBlankScript() }
@@ -4987,6 +5019,16 @@ func SettingsCancel() string { return In(i18n.Locale()).SettingsCancel() }
 // in the language of msgs.
 func (msgs Messages) SettingsCancel() string {
 	return Catalog.Format(msgs.locale, "settingsCancel", nil)
+}
+
+// SettingsCheckUpdate says "检查更新"
+// in the language the app shows.
+func SettingsCheckUpdate() string { return In(i18n.Locale()).SettingsCheckUpdate() }
+
+// SettingsCheckUpdate says "检查更新"
+// in the language of msgs.
+func (msgs Messages) SettingsCheckUpdate() string {
+	return Catalog.Format(msgs.locale, "settingsCheckUpdate", nil)
 }
 
 // SettingsClearRecent says "清空列表"
@@ -5289,6 +5331,18 @@ func SettingsLastScript() string { return In(i18n.Locale()).SettingsLastScript()
 // in the language of msgs.
 func (msgs Messages) SettingsLastScript() string {
 	return Catalog.Format(msgs.locale, "settingsLastScript", nil)
+}
+
+// SettingsLastUpdateCheck says "上次检查：{date}"
+// in the language the app shows.
+func SettingsLastUpdateCheck(date string) string {
+	return In(i18n.Locale()).SettingsLastUpdateCheck(date)
+}
+
+// SettingsLastUpdateCheck says "上次检查：{date}"
+// in the language of msgs.
+func (msgs Messages) SettingsLastUpdateCheck(date string) string {
+	return Catalog.Format(msgs.locale, "settingsLastUpdateCheck", map[string]any{"date": date})
 }
 
 // SettingsLight says "浅色"
@@ -5623,6 +5677,18 @@ func SettingsReduceMotionKeywords() string { return In(i18n.Locale()).SettingsRe
 // in the language of msgs.
 func (msgs Messages) SettingsReduceMotionKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsReduceMotionKeywords", nil)
+}
+
+// SettingsReleaseVersion says "版本 {version}"
+// in the language the app shows.
+func SettingsReleaseVersion(version string) string {
+	return In(i18n.Locale()).SettingsReleaseVersion(version)
+}
+
+// SettingsReleaseVersion says "版本 {version}"
+// in the language of msgs.
+func (msgs Messages) SettingsReleaseVersion(version string) string {
+	return Catalog.Format(msgs.locale, "settingsReleaseVersion", map[string]any{"version": version})
 }
 
 // SettingsReset says "所有设置"
@@ -6131,16 +6197,6 @@ func (msgs Messages) SettingsTypingSection() string {
 	return Catalog.Format(msgs.locale, "settingsTypingSection", nil)
 }
 
-// SettingsVolumeSection says "音量"
-// in the language the app shows.
-func SettingsVolumeSection() string { return In(i18n.Locale()).SettingsVolumeSection() }
-
-// SettingsVolumeSection says "音量"
-// in the language of msgs.
-func (msgs Messages) SettingsVolumeSection() string {
-	return Catalog.Format(msgs.locale, "settingsVolumeSection", nil)
-}
-
 // SettingsUpdate says "更新"
 // in the language the app shows.
 func SettingsUpdate() string { return In(i18n.Locale()).SettingsUpdate() }
@@ -6151,6 +6207,78 @@ func (msgs Messages) SettingsUpdate() string {
 	return Catalog.Format(msgs.locale, "settingsUpdate", nil)
 }
 
+// SettingsUpdateAvailable says "有新版本 {version}"
+// in the language the app shows.
+func SettingsUpdateAvailable(version string) string {
+	return In(i18n.Locale()).SettingsUpdateAvailable(version)
+}
+
+// SettingsUpdateAvailable says "有新版本 {version}"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateAvailable(version string) string {
+	return Catalog.Format(msgs.locale, "settingsUpdateAvailable", map[string]any{"version": version})
+}
+
+// SettingsUpdateChecking says "正在检查…"
+// in the language the app shows.
+func SettingsUpdateChecking() string { return In(i18n.Locale()).SettingsUpdateChecking() }
+
+// SettingsUpdateChecking says "正在检查…"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateChecking() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateChecking", nil)
+}
+
+// SettingsUpdateCurrent says "已是最新版本"
+// in the language the app shows.
+func SettingsUpdateCurrent() string { return In(i18n.Locale()).SettingsUpdateCurrent() }
+
+// SettingsUpdateCurrent says "已是最新版本"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateCurrent() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateCurrent", nil)
+}
+
+// SettingsUpdateDownload says "前往下载"
+// in the language the app shows.
+func SettingsUpdateDownload() string { return In(i18n.Locale()).SettingsUpdateDownload() }
+
+// SettingsUpdateDownload says "前往下载"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateDownload() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateDownload", nil)
+}
+
+// SettingsUpdateFailed says "未能检查更新"
+// in the language the app shows.
+func SettingsUpdateFailed() string { return In(i18n.Locale()).SettingsUpdateFailed() }
+
+// SettingsUpdateFailed says "未能检查更新"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateFailed() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateFailed", nil)
+}
+
+// SettingsUpdateKeywords says "更新 检查更新 版本 update version"
+// in the language the app shows.
+func SettingsUpdateKeywords() string { return In(i18n.Locale()).SettingsUpdateKeywords() }
+
+// SettingsUpdateKeywords says "更新 检查更新 版本 update version"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateKeywords", nil)
+}
+
+// SettingsUpdateRetry says "重试"
+// in the language the app shows.
+func SettingsUpdateRetry() string { return In(i18n.Locale()).SettingsUpdateRetry() }
+
+// SettingsUpdateRetry says "重试"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateRetry() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateRetry", nil)
+}
+
 // SettingsUpdateStatus says "发布后可检查更新"
 // in the language the app shows.
 func SettingsUpdateStatus() string { return In(i18n.Locale()).SettingsUpdateStatus() }
@@ -6159,6 +6287,26 @@ func SettingsUpdateStatus() string { return In(i18n.Locale()).SettingsUpdateStat
 // in the language of msgs.
 func (msgs Messages) SettingsUpdateStatus() string {
 	return Catalog.Format(msgs.locale, "settingsUpdateStatus", nil)
+}
+
+// SettingsUpdateToday says "今天 {time}"
+// in the language the app shows.
+func SettingsUpdateToday(time_ string) string { return In(i18n.Locale()).SettingsUpdateToday(time_) }
+
+// SettingsUpdateToday says "今天 {time}"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateToday(time_ string) string {
+	return Catalog.Format(msgs.locale, "settingsUpdateToday", map[string]any{"time": time_})
+}
+
+// SettingsVolumeSection says "音量"
+// in the language the app shows.
+func SettingsVolumeSection() string { return In(i18n.Locale()).SettingsVolumeSection() }
+
+// SettingsVolumeSection says "音量"
+// in the language of msgs.
+func (msgs Messages) SettingsVolumeSection() string {
+	return Catalog.Format(msgs.locale, "settingsVolumeSection", nil)
 }
 
 // SettingsWide says "宽"

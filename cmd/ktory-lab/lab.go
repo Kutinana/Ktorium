@@ -49,6 +49,7 @@ type lab struct {
 	zoomPercent          int
 	chrome               editorChrome
 	settingsPage         *settingsPage
+	update               editorUpdate
 	commandPalette       commandPaletteState
 	overlayFocus         *ui.Handle
 

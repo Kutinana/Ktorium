@@ -236,6 +236,9 @@ func (a *lab) navigateSettings(target settingsTarget, direction float32, returnK
 		a.problems.selected = 0
 	}
 	s.category, s.child = target.category, target.child
+	if s.category == "about" {
+		a.update.badge = false
+	}
 	if s.category != "history" || s.child != 0 {
 		s.history.dialog.open = false
 	}

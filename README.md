@@ -6,6 +6,7 @@
 - **演出**可编辑完整原文。跳转、调用和控制流各有符号，光标进入时露出可编辑的原文。
 - **翻译**可逐拍补对白、旁白、选项和说话人名。源语言只读，目标语言实时写回对应的 `@xx:`、选项文字或 `@speaker` 项。清空译文并离开栏位会删掉空译文。多行文字可点提示到演出修改。
 - **结构**（`Ctrl+5`）以只读分支图显示节、选项、跳转和调用，可查找节名并返回原文。
+- **检查更新**在发布版中默认于启动后检查官网，也可在「设置 → 关于」手动检查并打开官网下载页。
 
 MyGo 固定为 `github.com/egoist/mygo v0.11.1`，通过 `go.mod` 的 `replace` 使用本地副本。稿纸和试读区共享底层 `ui` 的绘制、文字排版和帧时钟。构建用 Go 1.27.3，Windows x64 和 macOS 均使用 `CGO_ENABLED=0`。 [MyGo v0.11.1](https://github.com/egoist/mygo/releases/tag/v0.11.1)
 
@@ -19,7 +20,7 @@ MyGo 固定为 `github.com/egoist/mygo v0.11.1`，通过 `go.mod` 的 `replace` 
 .\dist\ktory-lab.exe .\samples\lab.ktr
 ```
 
-Windows 图标来自 `cmd/ktory-lab` 中的资源文件，换图标时修改源图后在 `cmd/ktory-lab` 运行 `go generate`。设置卡片中「关于」的版本信息取自 Go 的构建信息。
+Windows 图标来自 `cmd/ktory-lab` 中的资源文件，换图标时修改源图后在 `cmd/ktory-lab` 运行 `go generate`。设置卡片中「关于」显示构建时注入的发布版本，开发版显示 Go 的构建信息。
 
 在 macOS 上从项目目录运行。
 
