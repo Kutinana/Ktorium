@@ -46,6 +46,10 @@ var shortcutCommands = []shortcutCommand{
 	{"edit.outdent", "commandEditOutdent", "chromeEdit", "outdent decrease nesting", []shortcutChord{{ui.Ctrl, ui.KeyBracketLeft}}},
 	{"nav.preview", "commandNavPreview", "chromeNavigation", "jump goto preview cursor", []shortcutChord{{ui.Ctrl, ui.KeyJ}}},
 	{"nav.start", "commandNavStart", "chromeNavigation", "start beginning outline", nil},
+	{"script.speakers", "commandScriptSpeakers", "chromeScript", "speaker character names cast", nil},
+	{"script.languages", "commandScriptLanguages", "chromeScript", "language locale translation", nil},
+	{"script.newSpeaker", "commandScriptNewSpeaker", "chromeScript", "new speaker character", nil},
+	{"script.declareSpeakers", "commandScriptDeclareSpeakers", "chromeScript", "declare missing speakers character", nil},
 	{"view.writing", "commandViewWriting", "chromeDisplay", "writing view prose", []shortcutChord{{ui.Ctrl, ui.Key1}}},
 	{"view.performance", "commandViewPerformance", "chromeDisplay", "performance view", []shortcutChord{{ui.Ctrl, ui.Key2}}},
 	{"view.translation", "commandViewTranslation", "chromeDisplay", "translation view", []shortcutChord{{ui.Ctrl, ui.Key3}}},
@@ -65,7 +69,8 @@ var shortcutCommands = []shortcutCommand{
 	{"app.menuFile", "commandAppMenuFile", "shortcutGroupApp", "file menu", []shortcutChord{{ui.Alt, ui.Key1}}},
 	{"app.menuEdit", "commandAppMenuEdit", "shortcutGroupApp", "edit menu", []shortcutChord{{ui.Alt, ui.Key2}}},
 	{"app.menuNavigation", "commandAppMenuNavigation", "shortcutGroupApp", "navigation menu", []shortcutChord{{ui.Alt, ui.Key3}}},
-	{"app.menuDisplay", "commandAppMenuDisplay", "shortcutGroupApp", "display view menu", []shortcutChord{{ui.Alt, ui.Key4}}},
+	{"app.menuScript", "commandAppMenuScript", "shortcutGroupApp", "script menu", []shortcutChord{{ui.Alt, ui.Key4}}},
+	{"app.menuDisplay", "commandAppMenuDisplay", "shortcutGroupApp", "display view menu", []shortcutChord{{ui.Alt, ui.Key5}}},
 	{"app.menuHelp", "commandAppMenuHelp", "shortcutGroupApp", "help menu", nil},
 }
 

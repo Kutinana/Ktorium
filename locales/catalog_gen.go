@@ -105,6 +105,16 @@ func (msgs Messages) ChromeNavigation() string {
 	return Catalog.Format(msgs.locale, "chromeNavigation", nil)
 }
 
+// ChromeScript says "剧本"
+// in the language the app shows.
+func ChromeScript() string { return In(i18n.Locale()).ChromeScript() }
+
+// ChromeScript says "剧本"
+// in the language of msgs.
+func (msgs Messages) ChromeScript() string {
+	return Catalog.Format(msgs.locale, "chromeScript", nil)
+}
+
 // ChromeSettings says "设置"
 // in the language the app shows.
 func ChromeSettings() string { return In(i18n.Locale()).ChromeSettings() }
@@ -269,11 +279,31 @@ func (msgs Messages) CommandAppMenuNavigationKeywords() string {
 	return Catalog.Format(msgs.locale, "commandAppMenuNavigationKeywords", nil)
 }
 
-// CommandAppSettings says "设置"
+// CommandAppMenuScript says "打开剧本菜单"
+// in the language the app shows.
+func CommandAppMenuScript() string { return In(i18n.Locale()).CommandAppMenuScript() }
+
+// CommandAppMenuScript says "打开剧本菜单"
+// in the language of msgs.
+func (msgs Messages) CommandAppMenuScript() string {
+	return Catalog.Format(msgs.locale, "commandAppMenuScript", nil)
+}
+
+// CommandAppMenuScriptKeywords says "打开剧本命令"
+// in the language the app shows.
+func CommandAppMenuScriptKeywords() string { return In(i18n.Locale()).CommandAppMenuScriptKeywords() }
+
+// CommandAppMenuScriptKeywords says "打开剧本命令"
+// in the language of msgs.
+func (msgs Messages) CommandAppMenuScriptKeywords() string {
+	return Catalog.Format(msgs.locale, "commandAppMenuScriptKeywords", nil)
+}
+
+// CommandAppSettings says "打开设置"
 // in the language the app shows.
 func CommandAppSettings() string { return In(i18n.Locale()).CommandAppSettings() }
 
-// CommandAppSettings says "设置"
+// CommandAppSettings says "打开设置"
 // in the language of msgs.
 func (msgs Messages) CommandAppSettings() string {
 	return Catalog.Format(msgs.locale, "commandAppSettings", nil)
@@ -955,6 +985,92 @@ func (msgs Messages) CommandNavStartKeywords() string {
 	return Catalog.Format(msgs.locale, "commandNavStartKeywords", nil)
 }
 
+// CommandScriptDeclareSpeakers says "补上未声明的说话人"
+// in the language the app shows.
+func CommandScriptDeclareSpeakers() string { return In(i18n.Locale()).CommandScriptDeclareSpeakers() }
+
+// CommandScriptDeclareSpeakers says "补上未声明的说话人"
+// in the language of msgs.
+func (msgs Messages) CommandScriptDeclareSpeakers() string {
+	return Catalog.Format(msgs.locale, "commandScriptDeclareSpeakers", nil)
+}
+
+// CommandScriptDeclareSpeakersKeywords says "声明 补齐 角色"
+// in the language the app shows.
+func CommandScriptDeclareSpeakersKeywords() string {
+	return In(i18n.Locale()).CommandScriptDeclareSpeakersKeywords()
+}
+
+// CommandScriptDeclareSpeakersKeywords says "声明 补齐 角色"
+// in the language of msgs.
+func (msgs Messages) CommandScriptDeclareSpeakersKeywords() string {
+	return Catalog.Format(msgs.locale, "commandScriptDeclareSpeakersKeywords", nil)
+}
+
+// CommandScriptLanguages says "语言"
+// in the language the app shows.
+func CommandScriptLanguages() string { return In(i18n.Locale()).CommandScriptLanguages() }
+
+// CommandScriptLanguages says "语言"
+// in the language of msgs.
+func (msgs Messages) CommandScriptLanguages() string {
+	return Catalog.Format(msgs.locale, "commandScriptLanguages", nil)
+}
+
+// CommandScriptLanguagesKeywords says "原文 主语言 副语言 翻译 译文"
+// in the language the app shows.
+func CommandScriptLanguagesKeywords() string {
+	return In(i18n.Locale()).CommandScriptLanguagesKeywords()
+}
+
+// CommandScriptLanguagesKeywords says "原文 主语言 副语言 翻译 译文"
+// in the language of msgs.
+func (msgs Messages) CommandScriptLanguagesKeywords() string {
+	return Catalog.Format(msgs.locale, "commandScriptLanguagesKeywords", nil)
+}
+
+// CommandScriptNewSpeaker says "新建说话人"
+// in the language the app shows.
+func CommandScriptNewSpeaker() string { return In(i18n.Locale()).CommandScriptNewSpeaker() }
+
+// CommandScriptNewSpeaker says "新建说话人"
+// in the language of msgs.
+func (msgs Messages) CommandScriptNewSpeaker() string {
+	return Catalog.Format(msgs.locale, "commandScriptNewSpeaker", nil)
+}
+
+// CommandScriptNewSpeakerKeywords says "角色 添加 人物"
+// in the language the app shows.
+func CommandScriptNewSpeakerKeywords() string {
+	return In(i18n.Locale()).CommandScriptNewSpeakerKeywords()
+}
+
+// CommandScriptNewSpeakerKeywords says "角色 添加 人物"
+// in the language of msgs.
+func (msgs Messages) CommandScriptNewSpeakerKeywords() string {
+	return Catalog.Format(msgs.locale, "commandScriptNewSpeakerKeywords", nil)
+}
+
+// CommandScriptSpeakers says "说话人"
+// in the language the app shows.
+func CommandScriptSpeakers() string { return In(i18n.Locale()).CommandScriptSpeakers() }
+
+// CommandScriptSpeakers says "说话人"
+// in the language of msgs.
+func (msgs Messages) CommandScriptSpeakers() string {
+	return Catalog.Format(msgs.locale, "commandScriptSpeakers", nil)
+}
+
+// CommandScriptSpeakersKeywords says "人物 角色 名字 声明"
+// in the language the app shows.
+func CommandScriptSpeakersKeywords() string { return In(i18n.Locale()).CommandScriptSpeakersKeywords() }
+
+// CommandScriptSpeakersKeywords says "人物 角色 名字 声明"
+// in the language of msgs.
+func (msgs Messages) CommandScriptSpeakersKeywords() string {
+	return Catalog.Format(msgs.locale, "commandScriptSpeakersKeywords", nil)
+}
+
 // CommandViewFocus says "专注模式"
 // in the language the app shows.
 func CommandViewFocus() string { return In(i18n.Locale()).CommandViewFocus() }
@@ -1283,6 +1399,16 @@ func (msgs Messages) MenuZoom(zoom string) string {
 	return Catalog.Format(msgs.locale, "menuZoom", map[string]any{"zoom": zoom})
 }
 
+// PaletteAllCommands says "全部命令"
+// in the language the app shows.
+func PaletteAllCommands() string { return In(i18n.Locale()).PaletteAllCommands() }
+
+// PaletteAllCommands says "全部命令"
+// in the language of msgs.
+func (msgs Messages) PaletteAllCommands() string {
+	return Catalog.Format(msgs.locale, "paletteAllCommands", nil)
+}
+
 // PaletteGroupPrefix says "{name} · "
 // in the language the app shows.
 func PaletteGroupPrefix(name string) string { return In(i18n.Locale()).PaletteGroupPrefix(name) }
@@ -1351,6 +1477,1030 @@ func PaletteTitle() string { return In(i18n.Locale()).PaletteTitle() }
 // in the language of msgs.
 func (msgs Messages) PaletteTitle() string {
 	return Catalog.Format(msgs.locale, "paletteTitle", nil)
+}
+
+// ScriptLanguageAddHelp says "写下第一句译文后，这门语言才会出现在这里。"
+// in the language the app shows.
+func ScriptLanguageAddHelp() string { return In(i18n.Locale()).ScriptLanguageAddHelp() }
+
+// ScriptLanguageAddHelp says "写下第一句译文后，这门语言才会出现在这里。"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageAddHelp() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageAddHelp", nil)
+}
+
+// ScriptLanguageAddTranslation says "添加译文语言…"
+// in the language the app shows.
+func ScriptLanguageAddTranslation() string { return In(i18n.Locale()).ScriptLanguageAddTranslation() }
+
+// ScriptLanguageAddTranslation says "添加译文语言…"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageAddTranslation() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageAddTranslation", nil)
+}
+
+// ScriptLanguageChinese says "中文"
+// in the language the app shows.
+func ScriptLanguageChinese() string { return In(i18n.Locale()).ScriptLanguageChinese() }
+
+// ScriptLanguageChinese says "中文"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageChinese() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageChinese", nil)
+}
+
+// ScriptLanguageChoose says "确定"
+// in the language the app shows.
+func ScriptLanguageChoose() string { return In(i18n.Locale()).ScriptLanguageChoose() }
+
+// ScriptLanguageChoose says "确定"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageChoose() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageChoose", nil)
+}
+
+// ScriptLanguageCode says "语言代码"
+// in the language the app shows.
+func ScriptLanguageCode() string { return In(i18n.Locale()).ScriptLanguageCode() }
+
+// ScriptLanguageCode says "语言代码"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageCode() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageCode", nil)
+}
+
+// ScriptLanguageDelete says "删除"
+// in the language the app shows.
+func ScriptLanguageDelete() string { return In(i18n.Locale()).ScriptLanguageDelete() }
+
+// ScriptLanguageDelete says "删除"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageDelete() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageDelete", nil)
+}
+
+// ScriptLanguageDeleteDetail says "会删掉 {count} 处 {language} 译文（台词、选项和说话人名字）。"
+// in the language the app shows.
+func ScriptLanguageDeleteDetail(count string, language string) string {
+	return In(i18n.Locale()).ScriptLanguageDeleteDetail(count, language)
+}
+
+// ScriptLanguageDeleteDetail says "会删掉 {count} 处 {language} 译文（台词、选项和说话人名字）。"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageDeleteDetail(count string, language string) string {
+	return Catalog.Format(msgs.locale, "scriptLanguageDeleteDetail", map[string]any{"count": count, "language": language})
+}
+
+// ScriptLanguageDeleteTitle says "要删除剧本里全部的 {language} 译文吗？"
+// in the language the app shows.
+func ScriptLanguageDeleteTitle(language string) string {
+	return In(i18n.Locale()).ScriptLanguageDeleteTitle(language)
+}
+
+// ScriptLanguageDeleteTitle says "要删除剧本里全部的 {language} 译文吗？"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageDeleteTitle(language string) string {
+	return Catalog.Format(msgs.locale, "scriptLanguageDeleteTitle", map[string]any{"language": language})
+}
+
+// ScriptLanguageDeleteTranslations says "删除…"
+// in the language the app shows.
+func ScriptLanguageDeleteTranslations() string {
+	return In(i18n.Locale()).ScriptLanguageDeleteTranslations()
+}
+
+// ScriptLanguageDeleteTranslations says "删除…"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageDeleteTranslations() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageDeleteTranslations", nil)
+}
+
+// ScriptLanguageEnglish says "English"
+// in the language the app shows.
+func ScriptLanguageEnglish() string { return In(i18n.Locale()).ScriptLanguageEnglish() }
+
+// ScriptLanguageEnglish says "English"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageEnglish() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageEnglish", nil)
+}
+
+// ScriptLanguageInherit says "沿用"
+// in the language the app shows.
+func ScriptLanguageInherit() string { return In(i18n.Locale()).ScriptLanguageInherit() }
+
+// ScriptLanguageInherit says "沿用"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageInherit() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageInherit", nil)
+}
+
+// ScriptLanguageInherited says "沿用（{language}）"
+// in the language the app shows.
+func ScriptLanguageInherited(language string) string {
+	return In(i18n.Locale()).ScriptLanguageInherited(language)
+}
+
+// ScriptLanguageInherited says "沿用（{language}）"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageInherited(language string) string {
+	return Catalog.Format(msgs.locale, "scriptLanguageInherited", map[string]any{"language": language})
+}
+
+// ScriptLanguageInvalidCode says "请输入语言代码，例如 en、ja 或 zh-Hant。"
+// in the language the app shows.
+func ScriptLanguageInvalidCode() string { return In(i18n.Locale()).ScriptLanguageInvalidCode() }
+
+// ScriptLanguageInvalidCode says "请输入语言代码，例如 en、ja 或 zh-Hant。"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageInvalidCode() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageInvalidCode", nil)
+}
+
+// ScriptLanguageInvalidOff says "只有 @secondaryLang 可以写 off。"
+// in the language the app shows.
+func ScriptLanguageInvalidOff() string { return In(i18n.Locale()).ScriptLanguageInvalidOff() }
+
+// ScriptLanguageInvalidOff says "只有 @secondaryLang 可以写 off。"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageInvalidOff() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageInvalidOff", nil)
+}
+
+// ScriptLanguageInvalidValue says "这里需要一个语言代码。"
+// in the language the app shows.
+func ScriptLanguageInvalidValue() string { return In(i18n.Locale()).ScriptLanguageInvalidValue() }
+
+// ScriptLanguageInvalidValue says "这里需要一个语言代码。"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageInvalidValue() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageInvalidValue", nil)
+}
+
+// ScriptLanguageJapanese says "日本語"
+// in the language the app shows.
+func ScriptLanguageJapanese() string { return In(i18n.Locale()).ScriptLanguageJapanese() }
+
+// ScriptLanguageJapanese says "日本語"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageJapanese() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageJapanese", nil)
+}
+
+// ScriptLanguageKorean says "한국어"
+// in the language the app shows.
+func ScriptLanguageKorean() string { return In(i18n.Locale()).ScriptLanguageKorean() }
+
+// ScriptLanguageKorean says "한국어"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageKorean() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageKorean", nil)
+}
+
+// ScriptLanguageNone says "不写"
+// in the language the app shows.
+func ScriptLanguageNone() string { return In(i18n.Locale()).ScriptLanguageNone() }
+
+// ScriptLanguageNone says "不写"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageNone() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageNone", nil)
+}
+
+// ScriptLanguageOff says "关闭"
+// in the language the app shows.
+func ScriptLanguageOff() string { return In(i18n.Locale()).ScriptLanguageOff() }
+
+// ScriptLanguageOff says "关闭"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageOff() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageOff", nil)
+}
+
+// ScriptLanguageOriginal says "原文语言"
+// in the language the app shows.
+func ScriptLanguageOriginal() string { return In(i18n.Locale()).ScriptLanguageOriginal() }
+
+// ScriptLanguageOriginal says "原文语言"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageOriginal() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageOriginal", nil)
+}
+
+// ScriptLanguageOriginalDeclared says "没标语言的台词都算作这门语言。"
+// in the language the app shows.
+func ScriptLanguageOriginalDeclared() string {
+	return In(i18n.Locale()).ScriptLanguageOriginalDeclared()
+}
+
+// ScriptLanguageOriginalDeclared says "没标语言的台词都算作这门语言。"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageOriginalDeclared() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageOriginalDeclared", nil)
+}
+
+// ScriptLanguageOriginalImplicit says "没写时，有译文的剧本按中文（zh）处理。"
+// in the language the app shows.
+func ScriptLanguageOriginalImplicit() string {
+	return In(i18n.Locale()).ScriptLanguageOriginalImplicit()
+}
+
+// ScriptLanguageOriginalImplicit says "没写时，有译文的剧本按中文（zh）处理。"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageOriginalImplicit() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageOriginalImplicit", nil)
+}
+
+// ScriptLanguageOriginalNone says "没写时，台词不标语言。"
+// in the language the app shows.
+func ScriptLanguageOriginalNone() string { return In(i18n.Locale()).ScriptLanguageOriginalNone() }
+
+// ScriptLanguageOriginalNone says "没写时，台词不标语言。"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageOriginalNone() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageOriginalNone", nil)
+}
+
+// ScriptLanguageOther says "其他…"
+// in the language the app shows.
+func ScriptLanguageOther() string { return In(i18n.Locale()).ScriptLanguageOther() }
+
+// ScriptLanguageOther says "其他…"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageOther() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageOther", nil)
+}
+
+// ScriptLanguagePrimary says "固定主语言"
+// in the language the app shows.
+func ScriptLanguagePrimary() string { return In(i18n.Locale()).ScriptLanguagePrimary() }
+
+// ScriptLanguagePrimary says "固定主语言"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguagePrimary() string {
+	return Catalog.Format(msgs.locale, "scriptLanguagePrimary", nil)
+}
+
+// ScriptLanguagePrimaryHelp says "试读时总先显示这门语言，不跟随试读区的语言选择。"
+// in the language the app shows.
+func ScriptLanguagePrimaryHelp() string { return In(i18n.Locale()).ScriptLanguagePrimaryHelp() }
+
+// ScriptLanguagePrimaryHelp says "试读时总先显示这门语言，不跟随试读区的语言选择。"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguagePrimaryHelp() string {
+	return Catalog.Format(msgs.locale, "scriptLanguagePrimaryHelp", nil)
+}
+
+// ScriptLanguageProgress says "已译 {translated} / {total}"
+// in the language the app shows.
+func ScriptLanguageProgress(translated string, total string) string {
+	return In(i18n.Locale()).ScriptLanguageProgress(translated, total)
+}
+
+// ScriptLanguageProgress says "已译 {translated} / {total}"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageProgress(translated string, total string) string {
+	return Catalog.Format(msgs.locale, "scriptLanguageProgress", map[string]any{"translated": translated, "total": total})
+}
+
+// ScriptLanguageSecondary says "固定副语言"
+// in the language the app shows.
+func ScriptLanguageSecondary() string { return In(i18n.Locale()).ScriptLanguageSecondary() }
+
+// ScriptLanguageSecondary says "固定副语言"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageSecondary() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageSecondary", nil)
+}
+
+// ScriptLanguageSecondaryHelp says "对照显示时固定用这门语言；“关闭”就只显示主语言。"
+// in the language the app shows.
+func ScriptLanguageSecondaryHelp() string { return In(i18n.Locale()).ScriptLanguageSecondaryHelp() }
+
+// ScriptLanguageSecondaryHelp says "对照显示时固定用这门语言；“关闭”就只显示主语言。"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageSecondaryHelp() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageSecondaryHelp", nil)
+}
+
+// ScriptLanguageSection says "节"
+// in the language the app shows.
+func ScriptLanguageSection() string { return In(i18n.Locale()).ScriptLanguageSection() }
+
+// ScriptLanguageSection says "节"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageSection() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageSection", nil)
+}
+
+// ScriptLanguageSections says "各节"
+// in the language the app shows.
+func ScriptLanguageSections() string { return In(i18n.Locale()).ScriptLanguageSections() }
+
+// ScriptLanguageSections says "各节"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageSections() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageSections", nil)
+}
+
+// ScriptLanguageTraditionalChinese says "繁體中文"
+// in the language the app shows.
+func ScriptLanguageTraditionalChinese() string {
+	return In(i18n.Locale()).ScriptLanguageTraditionalChinese()
+}
+
+// ScriptLanguageTraditionalChinese says "繁體中文"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageTraditionalChinese() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageTraditionalChinese", nil)
+}
+
+// ScriptLanguageTranslate says "去翻译"
+// in the language the app shows.
+func ScriptLanguageTranslate() string { return In(i18n.Locale()).ScriptLanguageTranslate() }
+
+// ScriptLanguageTranslate says "去翻译"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageTranslate() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageTranslate", nil)
+}
+
+// ScriptLanguageTranslations says "译文"
+// in the language the app shows.
+func ScriptLanguageTranslations() string { return In(i18n.Locale()).ScriptLanguageTranslations() }
+
+// ScriptLanguageTranslations says "译文"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageTranslations() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageTranslations", nil)
+}
+
+// ScriptLanguageUnfixed says "不固定"
+// in the language the app shows.
+func ScriptLanguageUnfixed() string { return In(i18n.Locale()).ScriptLanguageUnfixed() }
+
+// ScriptLanguageUnfixed says "不固定"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageUnfixed() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageUnfixed", nil)
+}
+
+// ScriptLanguageWhole says "整份剧本"
+// in the language the app shows.
+func ScriptLanguageWhole() string { return In(i18n.Locale()).ScriptLanguageWhole() }
+
+// ScriptLanguageWhole says "整份剧本"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageWhole() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageWhole", nil)
+}
+
+// ScriptLanguageWriteChinese says "写上“中文”"
+// in the language the app shows.
+func ScriptLanguageWriteChinese() string { return In(i18n.Locale()).ScriptLanguageWriteChinese() }
+
+// ScriptLanguageWriteChinese says "写上“中文”"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageWriteChinese() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageWriteChinese", nil)
+}
+
+// ScriptLanguageWrongLocation says "语言声明只能放在文件开头或节开头。"
+// in the language the app shows.
+func ScriptLanguageWrongLocation() string { return In(i18n.Locale()).ScriptLanguageWrongLocation() }
+
+// ScriptLanguageWrongLocation says "语言声明只能放在文件开头或节开头。"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageWrongLocation() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageWrongLocation", nil)
+}
+
+// ScriptManageSpeakers says "管理说话人…"
+// in the language the app shows.
+func ScriptManageSpeakers() string { return In(i18n.Locale()).ScriptManageSpeakers() }
+
+// ScriptManageSpeakers says "管理说话人…"
+// in the language of msgs.
+func (msgs Messages) ScriptManageSpeakers() string {
+	return Catalog.Format(msgs.locale, "scriptManageSpeakers", nil)
+}
+
+// ScriptMenuLanguages says "语言…"
+// in the language the app shows.
+func ScriptMenuLanguages() string { return In(i18n.Locale()).ScriptMenuLanguages() }
+
+// ScriptMenuLanguages says "语言…"
+// in the language of msgs.
+func (msgs Messages) ScriptMenuLanguages() string {
+	return Catalog.Format(msgs.locale, "scriptMenuLanguages", nil)
+}
+
+// ScriptMenuSpeakers says "说话人…"
+// in the language the app shows.
+func ScriptMenuSpeakers() string { return In(i18n.Locale()).ScriptMenuSpeakers() }
+
+// ScriptMenuSpeakers says "说话人…"
+// in the language of msgs.
+func (msgs Messages) ScriptMenuSpeakers() string {
+	return Catalog.Format(msgs.locale, "scriptMenuSpeakers", nil)
+}
+
+// ScriptSpeakerAppearances says "出场"
+// in the language the app shows.
+func ScriptSpeakerAppearances() string { return In(i18n.Locale()).ScriptSpeakerAppearances() }
+
+// ScriptSpeakerAppearances says "出场"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerAppearances() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerAppearances", nil)
+}
+
+// ScriptSpeakerAppearancesCount says "共 {count} 句，第一次在第 {line} 行"
+// in the language the app shows.
+func ScriptSpeakerAppearancesCount(count string, line string) string {
+	return In(i18n.Locale()).ScriptSpeakerAppearancesCount(count, line)
+}
+
+// ScriptSpeakerAppearancesCount says "共 {count} 句，第一次在第 {line} 行"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerAppearancesCount(count string, line string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerAppearancesCount", map[string]any{"count": count, "line": line})
+}
+
+// ScriptSpeakerCount says "{count} 句"
+// in the language the app shows.
+func ScriptSpeakerCount(count string) string { return In(i18n.Locale()).ScriptSpeakerCount(count) }
+
+// ScriptSpeakerCount says "{count} 句"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerCount(count string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerCount", map[string]any{"count": count})
+}
+
+// ScriptSpeakerCustomLanguage says "其他…"
+// in the language the app shows.
+func ScriptSpeakerCustomLanguage() string { return In(i18n.Locale()).ScriptSpeakerCustomLanguage() }
+
+// ScriptSpeakerCustomLanguage says "其他…"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerCustomLanguage() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerCustomLanguage", nil)
+}
+
+// ScriptSpeakerDeclare says "声明"
+// in the language the app shows.
+func ScriptSpeakerDeclare() string { return In(i18n.Locale()).ScriptSpeakerDeclare() }
+
+// ScriptSpeakerDeclare says "声明"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerDeclare() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerDeclare", nil)
+}
+
+// ScriptSpeakerDefaultPortrait says "默认立绘"
+// in the language the app shows.
+func ScriptSpeakerDefaultPortrait() string { return In(i18n.Locale()).ScriptSpeakerDefaultPortrait() }
+
+// ScriptSpeakerDefaultPortrait says "默认立绘"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerDefaultPortrait() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerDefaultPortrait", nil)
+}
+
+// ScriptSpeakerDelete says "删除说话人…"
+// in the language the app shows.
+func ScriptSpeakerDelete() string { return In(i18n.Locale()).ScriptSpeakerDelete() }
+
+// ScriptSpeakerDelete says "删除说话人…"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerDelete() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerDelete", nil)
+}
+
+// ScriptSpeakerDeleteConfirm says "删除"
+// in the language the app shows.
+func ScriptSpeakerDeleteConfirm() string { return In(i18n.Locale()).ScriptSpeakerDeleteConfirm() }
+
+// ScriptSpeakerDeleteConfirm says "删除"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerDeleteConfirm() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerDeleteConfirm", nil)
+}
+
+// ScriptSpeakerDeleteCount says "正文里有 {count} 句是这个说话人说的。"
+// in the language the app shows.
+func ScriptSpeakerDeleteCount(count string) string {
+	return In(i18n.Locale()).ScriptSpeakerDeleteCount(count)
+}
+
+// ScriptSpeakerDeleteCount says "正文里有 {count} 句是这个说话人说的。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerDeleteCount(count string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerDeleteCount", map[string]any{"count": count})
+}
+
+// ScriptSpeakerDeleteDeclarationOnly says "只删除这条声明。"
+// in the language the app shows.
+func ScriptSpeakerDeleteDeclarationOnly() string {
+	return In(i18n.Locale()).ScriptSpeakerDeleteDeclarationOnly()
+}
+
+// ScriptSpeakerDeleteDeclarationOnly says "只删除这条声明。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerDeleteDeclarationOnly() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerDeleteDeclarationOnly", nil)
+}
+
+// ScriptSpeakerDeleteTitle says "要删除说话人“{name}”吗？"
+// in the language the app shows.
+func ScriptSpeakerDeleteTitle(name string) string {
+	return In(i18n.Locale()).ScriptSpeakerDeleteTitle(name)
+}
+
+// ScriptSpeakerDeleteTitle says "要删除说话人“{name}”吗？"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerDeleteTitle(name string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerDeleteTitle", map[string]any{"name": name})
+}
+
+// ScriptSpeakerDisplayName says "显示名"
+// in the language the app shows.
+func ScriptSpeakerDisplayName() string { return In(i18n.Locale()).ScriptSpeakerDisplayName() }
+
+// ScriptSpeakerDisplayName says "显示名"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerDisplayName() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerDisplayName", nil)
+}
+
+// ScriptSpeakerDuplicateID says "这个标识名已被用作标识名或显示名。"
+// in the language the app shows.
+func ScriptSpeakerDuplicateID() string { return In(i18n.Locale()).ScriptSpeakerDuplicateID() }
+
+// ScriptSpeakerDuplicateID says "这个标识名已被用作标识名或显示名。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerDuplicateID() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerDuplicateID", nil)
+}
+
+// ScriptSpeakerEmpty says "还没有说话人。在写作里打对白时写上说话人名字，或点“新建说话人”。"
+// in the language the app shows.
+func ScriptSpeakerEmpty() string { return In(i18n.Locale()).ScriptSpeakerEmpty() }
+
+// ScriptSpeakerEmpty says "还没有说话人。在写作里打对白时写上说话人名字，或点“新建说话人”。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerEmpty() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerEmpty", nil)
+}
+
+// ScriptSpeakerFillConfirm says "补上"
+// in the language the app shows.
+func ScriptSpeakerFillConfirm() string { return In(i18n.Locale()).ScriptSpeakerFillConfirm() }
+
+// ScriptSpeakerFillConfirm says "补上"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerFillConfirm() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerFillConfirm", nil)
+}
+
+// ScriptSpeakerFillDeclarations says "补上声明…"
+// in the language the app shows.
+func ScriptSpeakerFillDeclarations() string { return In(i18n.Locale()).ScriptSpeakerFillDeclarations() }
+
+// ScriptSpeakerFillDeclarations says "补上声明…"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerFillDeclarations() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerFillDeclarations", nil)
+}
+
+// ScriptSpeakerFillHelp says "声明后正文不用改：写的名字会自动对上这个说话人。"
+// in the language the app shows.
+func ScriptSpeakerFillHelp() string { return In(i18n.Locale()).ScriptSpeakerFillHelp() }
+
+// ScriptSpeakerFillHelp says "声明后正文不用改：写的名字会自动对上这个说话人。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerFillHelp() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerFillHelp", nil)
+}
+
+// ScriptSpeakerFillTitle says "补上说话人声明"
+// in the language the app shows.
+func ScriptSpeakerFillTitle() string { return In(i18n.Locale()).ScriptSpeakerFillTitle() }
+
+// ScriptSpeakerFillTitle says "补上说话人声明"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerFillTitle() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerFillTitle", nil)
+}
+
+// ScriptSpeakerGoToLine says "去第 {line} 行改"
+// in the language the app shows.
+func ScriptSpeakerGoToLine(line string) string { return In(i18n.Locale()).ScriptSpeakerGoToLine(line) }
+
+// ScriptSpeakerGoToLine says "去第 {line} 行改"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerGoToLine(line string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerGoToLine", map[string]any{"line": line})
+}
+
+// ScriptSpeakerID says "标识名"
+// in the language the app shows.
+func ScriptSpeakerID() string { return In(i18n.Locale()).ScriptSpeakerID() }
+
+// ScriptSpeakerID says "标识名"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerID() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerID", nil)
+}
+
+// ScriptSpeakerIDForName says "{name}的标识名"
+// in the language the app shows.
+func ScriptSpeakerIDForName(name string) string {
+	return In(i18n.Locale()).ScriptSpeakerIDForName(name)
+}
+
+// ScriptSpeakerIDForName says "{name}的标识名"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerIDForName(name string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerIDForName", map[string]any{"name": name})
+}
+
+// ScriptSpeakerInvalidDeclaration says "说话人声明的写法有误。"
+// in the language the app shows.
+func ScriptSpeakerInvalidDeclaration() string {
+	return In(i18n.Locale()).ScriptSpeakerInvalidDeclaration()
+}
+
+// ScriptSpeakerInvalidDeclaration says "说话人声明的写法有误。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerInvalidDeclaration() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerInvalidDeclaration", nil)
+}
+
+// ScriptSpeakerInvalidEdit says "无法修改这条说话人声明。"
+// in the language the app shows.
+func ScriptSpeakerInvalidEdit() string { return In(i18n.Locale()).ScriptSpeakerInvalidEdit() }
+
+// ScriptSpeakerInvalidEdit says "无法修改这条说话人声明。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerInvalidEdit() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerInvalidEdit", nil)
+}
+
+// ScriptSpeakerInvalidID says "标识名只能使用英文字母、数字、连字符和下划线，且不能为空。"
+// in the language the app shows.
+func ScriptSpeakerInvalidID() string { return In(i18n.Locale()).ScriptSpeakerInvalidID() }
+
+// ScriptSpeakerInvalidID says "标识名只能使用英文字母、数字、连字符和下划线，且不能为空。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerInvalidID() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerInvalidID", nil)
+}
+
+// ScriptSpeakerInvalidModifiers says "默认修饰符的写法有误。"
+// in the language the app shows.
+func ScriptSpeakerInvalidModifiers() string { return In(i18n.Locale()).ScriptSpeakerInvalidModifiers() }
+
+// ScriptSpeakerInvalidModifiers says "默认修饰符的写法有误。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerInvalidModifiers() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerInvalidModifiers", nil)
+}
+
+// ScriptSpeakerInvalidName says "显示名的写法有误。"
+// in the language the app shows.
+func ScriptSpeakerInvalidName() string { return In(i18n.Locale()).ScriptSpeakerInvalidName() }
+
+// ScriptSpeakerInvalidName says "显示名的写法有误。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerInvalidName() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerInvalidName", nil)
+}
+
+// ScriptSpeakerJump says "跳过去"
+// in the language the app shows.
+func ScriptSpeakerJump() string { return In(i18n.Locale()).ScriptSpeakerJump() }
+
+// ScriptSpeakerJump says "跳过去"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerJump() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerJump", nil)
+}
+
+// ScriptSpeakerLanguageCode says "语言代码"
+// in the language the app shows.
+func ScriptSpeakerLanguageCode() string { return In(i18n.Locale()).ScriptSpeakerLanguageCode() }
+
+// ScriptSpeakerLanguageCode says "语言代码"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerLanguageCode() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerLanguageCode", nil)
+}
+
+// ScriptSpeakerLineError says "第 {line} 行写法有误：{reason}"
+// in the language the app shows.
+func ScriptSpeakerLineError(line string, reason string) string {
+	return In(i18n.Locale()).ScriptSpeakerLineError(line, reason)
+}
+
+// ScriptSpeakerLineError says "第 {line} 行写法有误：{reason}"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerLineError(line string, reason string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerLineError", map[string]any{"line": line, "reason": reason})
+}
+
+// ScriptSpeakerListSeparator says "、"
+// in the language the app shows.
+func ScriptSpeakerListSeparator() string { return In(i18n.Locale()).ScriptSpeakerListSeparator() }
+
+// ScriptSpeakerListSeparator says "、"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerListSeparator() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerListSeparator", nil)
+}
+
+// ScriptSpeakerMissingPortraitFolder says "剧本旁边还没有立绘文件夹（portraits）。"
+// in the language the app shows.
+func ScriptSpeakerMissingPortraitFolder() string {
+	return In(i18n.Locale()).ScriptSpeakerMissingPortraitFolder()
+}
+
+// ScriptSpeakerMissingPortraitFolder says "剧本旁边还没有立绘文件夹（portraits）。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerMissingPortraitFolder() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerMissingPortraitFolder", nil)
+}
+
+// ScriptSpeakerModifiers says "其他默认修饰符"
+// in the language the app shows.
+func ScriptSpeakerModifiers() string { return In(i18n.Locale()).ScriptSpeakerModifiers() }
+
+// ScriptSpeakerModifiers says "其他默认修饰符"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerModifiers() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerModifiers", nil)
+}
+
+// ScriptSpeakerModifiersHelp says "每句这个说话人的台词都会带上这些修饰符，本句写了同名的会覆盖。"
+// in the language the app shows.
+func ScriptSpeakerModifiersHelp() string { return In(i18n.Locale()).ScriptSpeakerModifiersHelp() }
+
+// ScriptSpeakerModifiersHelp says "每句这个说话人的台词都会带上这些修饰符，本句写了同名的会覆盖。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerModifiersHelp() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerModifiersHelp", nil)
+}
+
+// ScriptSpeakerMoreNames says "{names}等"
+// in the language the app shows.
+func ScriptSpeakerMoreNames(names string) string {
+	return In(i18n.Locale()).ScriptSpeakerMoreNames(names)
+}
+
+// ScriptSpeakerMoreNames says "{names}等"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerMoreNames(names string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerMoreNames", map[string]any{"names": names})
+}
+
+// ScriptSpeakerNameForLanguage says "{language}显示名"
+// in the language the app shows.
+func ScriptSpeakerNameForLanguage(language string) string {
+	return In(i18n.Locale()).ScriptSpeakerNameForLanguage(language)
+}
+
+// ScriptSpeakerNameForLanguage says "{language}显示名"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerNameForLanguage(language string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerNameForLanguage", map[string]any{"language": language})
+}
+
+// ScriptSpeakerNew says "新建说话人"
+// in the language the app shows.
+func ScriptSpeakerNew() string { return In(i18n.Locale()).ScriptSpeakerNew() }
+
+// ScriptSpeakerNew says "新建说话人"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerNew() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerNew", nil)
+}
+
+// ScriptSpeakerNoPortrait says "无"
+// in the language the app shows.
+func ScriptSpeakerNoPortrait() string { return In(i18n.Locale()).ScriptSpeakerNoPortrait() }
+
+// ScriptSpeakerNoPortrait says "无"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerNoPortrait() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerNoPortrait", nil)
+}
+
+// ScriptSpeakerNoResults says "没有符合条件的说话人"
+// in the language the app shows.
+func ScriptSpeakerNoResults() string { return In(i18n.Locale()).ScriptSpeakerNoResults() }
+
+// ScriptSpeakerNoResults says "没有符合条件的说话人"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerNoResults() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerNoResults", nil)
+}
+
+// ScriptSpeakerOtherLanguage says "+ 其他语言"
+// in the language the app shows.
+func ScriptSpeakerOtherLanguage() string { return In(i18n.Locale()).ScriptSpeakerOtherLanguage() }
+
+// ScriptSpeakerOtherLanguage says "+ 其他语言"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerOtherLanguage() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerOtherLanguage", nil)
+}
+
+// ScriptSpeakerPosition says "位置"
+// in the language the app shows.
+func ScriptSpeakerPosition() string { return In(i18n.Locale()).ScriptSpeakerPosition() }
+
+// ScriptSpeakerPosition says "位置"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerPosition() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerPosition", nil)
+}
+
+// ScriptSpeakerPositionCenter says "中"
+// in the language the app shows.
+func ScriptSpeakerPositionCenter() string { return In(i18n.Locale()).ScriptSpeakerPositionCenter() }
+
+// ScriptSpeakerPositionCenter says "中"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerPositionCenter() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerPositionCenter", nil)
+}
+
+// ScriptSpeakerPositionLeft says "左"
+// in the language the app shows.
+func ScriptSpeakerPositionLeft() string { return In(i18n.Locale()).ScriptSpeakerPositionLeft() }
+
+// ScriptSpeakerPositionLeft says "左"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerPositionLeft() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerPositionLeft", nil)
+}
+
+// ScriptSpeakerPositionRight says "右"
+// in the language the app shows.
+func ScriptSpeakerPositionRight() string { return In(i18n.Locale()).ScriptSpeakerPositionRight() }
+
+// ScriptSpeakerPositionRight says "右"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerPositionRight() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerPositionRight", nil)
+}
+
+// ScriptSpeakerReassignLines says "把这些台词改给另一个说话人："
+// in the language the app shows.
+func ScriptSpeakerReassignLines() string { return In(i18n.Locale()).ScriptSpeakerReassignLines() }
+
+// ScriptSpeakerReassignLines says "把这些台词改给另一个说话人："
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerReassignLines() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerReassignLines", nil)
+}
+
+// ScriptSpeakerRename says "改名"
+// in the language the app shows.
+func ScriptSpeakerRename() string { return In(i18n.Locale()).ScriptSpeakerRename() }
+
+// ScriptSpeakerRename says "改名"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerRename() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerRename", nil)
+}
+
+// ScriptSpeakerRenameNotice says "正文里 {count} 句会一起改成“{name}”"
+// in the language the app shows.
+func ScriptSpeakerRenameNotice(count string, name string) string {
+	return In(i18n.Locale()).ScriptSpeakerRenameNotice(count, name)
+}
+
+// ScriptSpeakerRenameNotice says "正文里 {count} 句会一起改成“{name}”"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerRenameNotice(count string, name string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerRenameNotice", map[string]any{"count": count, "name": name})
+}
+
+// ScriptSpeakerRetainLines says "只删声明，这些台词照旧按写的名字显示"
+// in the language the app shows.
+func ScriptSpeakerRetainLines() string { return In(i18n.Locale()).ScriptSpeakerRetainLines() }
+
+// ScriptSpeakerRetainLines says "只删声明，这些台词照旧按写的名字显示"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerRetainLines() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerRetainLines", nil)
+}
+
+// ScriptSpeakerRowDetail says "{id} · {count} 句"
+// in the language the app shows.
+func ScriptSpeakerRowDetail(id string, count string) string {
+	return In(i18n.Locale()).ScriptSpeakerRowDetail(id, count)
+}
+
+// ScriptSpeakerRowDetail says "{id} · {count} 句"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerRowDetail(id string, count string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerRowDetail", map[string]any{"id": id, "count": count})
+}
+
+// ScriptSpeakerSearch says "找说话人"
+// in the language the app shows.
+func ScriptSpeakerSearch() string { return In(i18n.Locale()).ScriptSpeakerSearch() }
+
+// ScriptSpeakerSearch says "找说话人"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerSearch() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerSearch", nil)
+}
+
+// ScriptSpeakerSelectReplacement says "选择说话人"
+// in the language the app shows.
+func ScriptSpeakerSelectReplacement() string {
+	return In(i18n.Locale()).ScriptSpeakerSelectReplacement()
+}
+
+// ScriptSpeakerSelectReplacement says "选择说话人"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerSelectReplacement() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerSelectReplacement", nil)
+}
+
+// ScriptSpeakerSource says "原文"
+// in the language the app shows.
+func ScriptSpeakerSource() string { return In(i18n.Locale()).ScriptSpeakerSource() }
+
+// ScriptSpeakerSource says "原文"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerSource() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerSource", nil)
+}
+
+// ScriptSpeakerUndeclared says "没有声明"
+// in the language the app shows.
+func ScriptSpeakerUndeclared() string { return In(i18n.Locale()).ScriptSpeakerUndeclared() }
+
+// ScriptSpeakerUndeclared says "没有声明"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerUndeclared() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerUndeclared", nil)
+}
+
+// ScriptSpeakerUndeclaredHelp says "没有声明的说话人会按正文里写的名字显示。"
+// in the language the app shows.
+func ScriptSpeakerUndeclaredHelp() string { return In(i18n.Locale()).ScriptSpeakerUndeclaredHelp() }
+
+// ScriptSpeakerUndeclaredHelp says "没有声明的说话人会按正文里写的名字显示。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerUndeclaredHelp() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerUndeclaredHelp", nil)
+}
+
+// ScriptSpeakerUndeclaredNotice says "正文里有 {count} 个说话人没有声明：{names}"
+// in the language the app shows.
+func ScriptSpeakerUndeclaredNotice(count string, names string) string {
+	return In(i18n.Locale()).ScriptSpeakerUndeclaredNotice(count, names)
+}
+
+// ScriptSpeakerUndeclaredNotice says "正文里有 {count} 个说话人没有声明：{names}"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerUndeclaredNotice(count string, names string) string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerUndeclaredNotice", map[string]any{"count": count, "names": names})
+}
+
+// ScriptSpeakerUnsetPortrait says "不设"
+// in the language the app shows.
+func ScriptSpeakerUnsetPortrait() string { return In(i18n.Locale()).ScriptSpeakerUnsetPortrait() }
+
+// ScriptSpeakerUnsetPortrait says "不设"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerUnsetPortrait() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerUnsetPortrait", nil)
+}
+
+// ScriptSpeakerUnused says "正文里还没有用到"
+// in the language the app shows.
+func ScriptSpeakerUnused() string { return In(i18n.Locale()).ScriptSpeakerUnused() }
+
+// ScriptSpeakerUnused says "正文里还没有用到"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerUnused() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerUnused", nil)
+}
+
+// ScriptTranslationSettings says "语言设置…"
+// in the language the app shows.
+func ScriptTranslationSettings() string { return In(i18n.Locale()).ScriptTranslationSettings() }
+
+// ScriptTranslationSettings says "语言设置…"
+// in the language of msgs.
+func (msgs Messages) ScriptTranslationSettings() string {
+	return Catalog.Format(msgs.locale, "scriptTranslationSettings", nil)
 }
 
 // SettingsAbout says "关于"
@@ -2597,6 +3747,46 @@ func SettingsSaveSection() string { return In(i18n.Locale()).SettingsSaveSection
 // in the language of msgs.
 func (msgs Messages) SettingsSaveSection() string {
 	return Catalog.Format(msgs.locale, "settingsSaveSection", nil)
+}
+
+// SettingsScript says "这份剧本 · {name}"
+// in the language the app shows.
+func SettingsScript(name string) string { return In(i18n.Locale()).SettingsScript(name) }
+
+// SettingsScript says "这份剧本 · {name}"
+// in the language of msgs.
+func (msgs Messages) SettingsScript(name string) string {
+	return Catalog.Format(msgs.locale, "settingsScript", map[string]any{"name": name})
+}
+
+// SettingsScriptLanguages says "语言"
+// in the language the app shows.
+func SettingsScriptLanguages() string { return In(i18n.Locale()).SettingsScriptLanguages() }
+
+// SettingsScriptLanguages says "语言"
+// in the language of msgs.
+func (msgs Messages) SettingsScriptLanguages() string {
+	return Catalog.Format(msgs.locale, "settingsScriptLanguages", nil)
+}
+
+// SettingsScriptSpeakers says "说话人"
+// in the language the app shows.
+func SettingsScriptSpeakers() string { return In(i18n.Locale()).SettingsScriptSpeakers() }
+
+// SettingsScriptSpeakers says "说话人"
+// in the language of msgs.
+func (msgs Messages) SettingsScriptSpeakers() string {
+	return Catalog.Format(msgs.locale, "settingsScriptSpeakers", nil)
+}
+
+// SettingsScriptUntitled says "未命名"
+// in the language the app shows.
+func SettingsScriptUntitled() string { return In(i18n.Locale()).SettingsScriptUntitled() }
+
+// SettingsScriptUntitled says "未命名"
+// in the language of msgs.
+func (msgs Messages) SettingsScriptUntitled() string {
+	return Catalog.Format(msgs.locale, "settingsScriptUntitled", nil)
 }
 
 // SettingsSearch says "搜索设置"

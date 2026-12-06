@@ -332,5 +332,7 @@ func (e *Editor) historyState(target editorState) editorState {
 	if target.blockDeletion != nil {
 		return e.blockDeletionState()
 	}
-	return e.state()
+	state := e.state()
+	state.scriptSettings = target.scriptSettings
+	return state
 }

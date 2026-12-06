@@ -171,6 +171,12 @@ func decodeStageAsset(ctx context.Context, workers chan struct{}, key stageAsset
 		return
 	}
 	b := img.Bounds()
+	if key.kind == "portrait-avatar" {
+		dst := image.NewRGBA(image.Rect(0, 0, key.width, key.height))
+		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, speakerAvatarBounds(b), draw.Src, nil)
+		out.image = ui.NewBitmap(dst)
+		return
+	}
 	widthRatio, heightRatio := float64(key.width)/float64(b.Dx()), float64(key.height)/float64(b.Dy())
 	ratio := min(widthRatio, heightRatio)
 	if key.kind == "background" {

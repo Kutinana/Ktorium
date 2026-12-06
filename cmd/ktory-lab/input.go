@@ -13,6 +13,7 @@ import (
 func (a *lab) observeInput(ev ui.InputEvent) {
 	if ev.Kind == ui.InputText || ev.Kind == ui.InputCompose {
 		a.textEventTime = ev.Time
+		a.paper.popup.manageSelected = false
 	}
 }
 
@@ -166,7 +167,10 @@ func (a *lab) input(ev ui.InputEvent) bool {
 		}
 		if candidate, ok := a.paper.candidateAt(ev.X, ev.Y); ok {
 			a.paper.verticalSet = false
-			if a.paper.popup.flow {
+			if candidate == manageSpeakersCandidate {
+				a.manageSpeakersFromPaper()
+				return true
+			} else if a.paper.popup.flow {
 				e.AcceptFlowCandidate(candidate)
 			} else {
 				e.AcceptCandidate(candidate)
@@ -174,6 +178,7 @@ func (a *lab) input(ev ui.InputEvent) bool {
 			a.paper.userAction(ev.Time, true)
 			return true
 		}
+		a.paper.popup.manageSelected = false
 		if pos, ok := a.paper.hit(ev.X, ev.Y); ok {
 			if pos.Field == multilineHintField {
 				a.setMode(ktory.Performance)
@@ -311,6 +316,9 @@ func (a *lab) key(ev ui.InputEvent) bool {
 	if !contextual && a.applicationShortcut(ev) {
 		return true
 	}
+	if a.speakerManagementKey(ev) {
+		return true
+	}
 	input := ktory.KeyInput{
 		Shift: mods&ui.Shift != 0, Ctrl: mods&ui.Ctrl != 0,
 		Alt: mods&ui.Alt != 0, Repeat: ev.Repeat, At: ev.Time,
@@ -384,6 +392,45 @@ func (a *lab) key(ev ui.InputEvent) bool {
 		}
 	}
 	return handled || contextual && a.applicationShortcut(ev)
+}
+
+func (a *lab) manageSpeakersFromPaper() {
+	a.paper.popup.manageSelected = false
+	a.doc.Editor.Handle(ktory.KeyInput{Key: ktory.Escape, At: a.now})
+	a.rememberPaletteCommand("script.speakers")
+	a.openSettingsPage("speakers", "")
+}
+
+func (a *lab) speakerManagementKey(ev ui.InputEvent) bool {
+	p, e := &a.paper.popup, a.doc.Editor
+	if !p.open || p.manage.layout == nil || e.Candidate < 0 || ev.Mods != 0 {
+		p.manageSelected = false
+		return false
+	}
+	switch ev.Key {
+	case ui.KeyDown, ui.KeyUp:
+		if p.manageSelected {
+			p.manageSelected = false
+			if ev.Key == ui.KeyDown {
+				e.Candidate = 0
+			} else {
+				e.Candidate = len(e.Candidates) - 1
+			}
+			return true
+		}
+		if ev.Key == ui.KeyDown && e.Candidate == len(e.Candidates)-1 || ev.Key == ui.KeyUp && e.Candidate == 0 {
+			p.manageSelected = true
+			return true
+		}
+	case ui.KeyEnter, ui.KeyTab:
+		if p.manageSelected {
+			a.manageSpeakersFromPaper()
+			return true
+		}
+	default:
+		p.manageSelected = false
+	}
+	return false
 }
 
 func (a *lab) selectClick(clicks int) {

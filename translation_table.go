@@ -180,8 +180,17 @@ func (e *Editor) ImportTranslationTable(text string) (TranslationImportResult, e
 	var columns []tableColumn
 	columnByLocale := make(map[string]int)
 	for i, name := range header {
+		switch name {
+		case "id", "type", "section", "speaker":
+			continue
+		}
 		primary, _, _ := strings.Cut(name, "-")
-		if i == idColumn || !validLanguage(name) || primary != strings.ToLower(primary) {
+		if !validLanguage(name) || primary != strings.ToLower(primary) {
+			continue
+		}
+		// Keep ignoring arbitrary extra columns while recognizing custom
+		// long language codes already in the script.
+		if len(primary) > 3 && !slices.ContainsFunc(e.Script.Languages, func(code string) bool { return strings.EqualFold(name, code) }) {
 			continue
 		}
 		key := strings.ToLower(name)
@@ -244,29 +253,34 @@ func (e *Editor) ImportTranslationTable(text string) (TranslationImportResult, e
 	}
 	view.applyTranslationTable(columns, rows, &result)
 	if view.Text != e.Text {
-		e.commitTranslationTable(view)
+		e.commitSourceProjection(view)
 	}
 	return result, nil
 }
 
-func (e *Editor) commitTranslationTable(view *Editor) {
+func (e *Editor) commitSourceProjection(view *Editor) {
 	e.record(0, time.Time{}, false)
 	e.CancelPairDeletion()
-	// Import can add lines before a draft without committing its contents.
+	// Source edits can move the insertion point without committing the draft.
 	remapDraft := func(draft *draftBeat) {
 		if draft == nil {
 			return
 		}
 		draft.option = view.SourceLineIndex(e.SourceLineID(draft.option))
 		draft.sectionStart = view.SourceLineIndex(e.SourceLineID(draft.sectionStart))
-		if id := e.SourceLineID(draft.atLine); id != 0 {
-			draft.atLine = view.SourceLineIndex(id)
+		if index := view.SourceLineIndex(e.SourceLineID(draft.atLine)); index >= 0 {
+			draft.atLine = index
 			draft.at = view.Script.Lines[draft.atLine].Start
+			draft.prefix, draft.suffix = "", view.eol(index-1)
 			if draft.at == 0 && strings.HasPrefix(view.Text, "\ufeff") {
 				draft.at = len("\ufeff")
 			}
 		} else {
 			draft.atLine, draft.at = len(view.ids), len(view.Text)
+			draft.prefix, draft.suffix = "", ""
+			if draft.at > 0 && !strings.HasSuffix(view.Text, "\n") && !strings.HasSuffix(view.Text, "\r") && view.Text != "\ufeff" {
+				draft.prefix = view.eol(draft.atLine - 1)
+			}
 		}
 	}
 	remapDraft(e.draft)

@@ -122,7 +122,7 @@ func (a *lab) view(c *ui.Context) {
 	a.syncSearch()
 	a.syncStageVisibility()
 	a.preview.settings = &a.files.state.Settings
-	a.syncPreview(c, a.splitShown)
+	a.syncPreview(c, a.splitShown || a.settingsPage.open && isScriptSettingsCategory(a.settingsPage.category))
 	dark := c.Theme().Dark
 	switch a.appearance {
 	case mygo.ThemeLight:
@@ -152,6 +152,9 @@ func (a *lab) view(c *ui.Context) {
 			a.renderWorkspace(c, width, height, pal)
 		}
 		a.renderSettingsPage(c, width, height, pal)
+		a.renderSpeakerSettingsDialog(c, pal)
+		a.renderScriptLanguageDialog(c, width, height, pal)
+		a.renderMenu(c, width, height, pal)
 		if a.settingsPage.open {
 			if a.files.notice != nil {
 				ui.Box(c).Absolute().Left(16).Top(28).Size(width-32, 32).Children(func() {
@@ -192,7 +195,6 @@ func (a *lab) renderWorkspace(c *ui.Context, width, height float32, pal palette)
 	}
 	a.renderChrome(c, width, height, pal)
 	a.renderPreviewButtons(c, width, pal)
-	a.renderMenu(c, width, height, pal)
 }
 
 func (a *lab) layoutSplit(c *ui.Context, width float32) {

@@ -213,7 +213,7 @@ func TestV6ScriptSwitchPreviewAndIndentShortcuts(t *testing.T) {
 	a, tt := openTestLab(t, source, 1100)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	e := a.doc.Editor
-	tt.Key(ui.Alt, ui.Key4)
+	tt.Key(ui.Alt, ui.Key5)
 	var scriptItem menuItem
 	for _, item := range a.menu.entries {
 		if item.label == "脚本" {

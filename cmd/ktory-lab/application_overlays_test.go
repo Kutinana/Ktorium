@@ -34,8 +34,42 @@ func TestCommandPaletteMatchesAndRanks(t *testing.T) {
 		t.Fatalf("English keyword results = %v", got)
 	}
 	results := paletteResults(commands, " ", []string{"recent", "unused", "keyword", "interior", "pinyin", "missing"})
-	if len(results) != 10 || !results[0].recent || results[0].top != paletteRecentHeight || results[5].recent || results[5].command.id != "keyword" {
+	if len(results) != 10 || !results[0].recent || results[0].top != paletteRecentHeight || results[5].recent ||
+		!results[5].allHeading || results[5].top != 2*paletteRecentHeight+5*paletteRowHeight || results[5].command.id != "keyword" {
 		t.Fatalf("empty-query ordering = %+v", results)
+	}
+}
+
+func TestCommandPaletteScriptManagementEntries(t *testing.T) {
+	a, tt := openTestLab(t, "Unknown: a beat", 1120)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.KeyP)
+	if !tt.HasText(tr("paletteAllCommands")) || !tt.HasText("文件 · 新建") {
+		t.Fatalf("palette headings or command spacing are missing: %v", tt.Texts())
+	}
+	commands := a.paletteCommands()
+	for _, command := range []struct{ id, name string }{
+		{"script.speakers", "说话人"}, {"script.languages", "语言"},
+		{"script.newSpeaker", "新建说话人"}, {"script.declareSpeakers", "补上未声明的说话人"},
+	} {
+		if !slices.ContainsFunc(commands, func(item paletteCommand) bool {
+			return item.id == command.id && item.group == "剧本" && item.name == command.name && item.shortcut == "" && item.run != nil
+		}) {
+			t.Errorf("missing script command %q", command.id)
+		}
+		if shortcut, ok := shortcutByID(command.id); !ok || len(shortcut.Defaults) != 0 {
+			t.Errorf("%q is not an unbound shortcut", command.id)
+		}
+	}
+	if !slices.ContainsFunc(commands, func(item paletteCommand) bool {
+		return item.id == "app.settings" && item.group == "设置" && item.name == "打开设置"
+	}) {
+		t.Fatal("opening settings has the wrong command name")
+	}
+	tt.Type("新建说话人")
+	tt.Key(0, ui.KeyEnter)
+	if !a.settingsPage.open || a.settingsPage.category != "speakers" || !a.doc.Dirty() {
+		t.Fatal("new speaker command did not add a speaker and open its settings")
 	}
 }
 

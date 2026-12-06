@@ -96,6 +96,7 @@ type editorState struct {
 	performanceRawStart int
 	choice              *choiceUndo
 	blockDeletion       *blockDeletionUndo
+	scriptSettings      bool
 }
 
 type typingRun struct {
@@ -449,7 +450,11 @@ func (e *Editor) state() editorState {
 	if block, ok := e.block(e.performanceRaw); ok {
 		rawStart = block.Line.Start
 	}
-	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart, nil, nil}
+	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart, nil, nil, false}
+}
+
+func (s editorState) canRestoreIn(mode Mode) bool {
+	return s.scriptSettings || s.mode.undoScope() == mode.undoScope()
 }
 
 func (e *Editor) record(key Key, at time.Time, group bool) {
@@ -491,7 +496,7 @@ func (e *Editor) restore(state editorState) {
 // CanUndo reports whether Undo can restore an edit in the current mode.
 func (e *Editor) CanUndo() bool {
 	return e.activeChoiceUndo(e.past) || e.hasUncommittedChoiceText() ||
-		len(e.past) > 0 && e.past[len(e.past)-1].mode.undoScope() == e.Mode.undoScope()
+		len(e.past) > 0 && e.past[len(e.past)-1].canRestoreIn(e.Mode)
 }
 
 // CanRedo reports whether Redo can restore an edit in the current mode.
@@ -503,7 +508,7 @@ func (e *Editor) CanRedo() bool {
 		return false
 	}
 	state := e.future[len(e.future)-1]
-	return state.mode.undoScope() == e.Mode.undoScope() &&
+	return state.canRestoreIn(e.Mode) &&
 		(state.blockDeletion != nil || !e.hasUncommittedChoiceText())
 }
 
@@ -522,7 +527,7 @@ func (e *Editor) Undo() bool {
 		return false
 	}
 	i := len(e.past) - 1
-	if e.past[i].mode.undoScope() != e.Mode.undoScope() {
+	if !e.past[i].canRestoreIn(e.Mode) {
 		return false
 	}
 	state := e.past[i]
@@ -545,7 +550,7 @@ func (e *Editor) Redo() bool {
 		return false
 	}
 	i := len(e.future) - 1
-	if e.future[i].mode.undoScope() != e.Mode.undoScope() {
+	if !e.future[i].canRestoreIn(e.Mode) {
 		return false
 	}
 	state := e.future[i]

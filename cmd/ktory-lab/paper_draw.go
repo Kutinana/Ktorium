@@ -136,17 +136,20 @@ type popupItem struct {
 }
 
 type popupState struct {
-	open          bool
-	flow          bool
-	from, opacity float64
-	since         time.Time
-	items         []popupItem
-	box           ui.Rect
-	highlight     motion.Spring
-	selected      bool
+	open, flow     bool
+	from, opacity  float64
+	since          time.Time
+	items          []popupItem
+	box            ui.Rect
+	highlight      motion.Spring
+	selected       bool
+	manage         shapedText
+	manageSelected bool
 }
 
 const popupHeight float32 = 26
+const popupManageGap float32 = 5
+const manageSpeakersCandidate = -1
 
 func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bool {
 	state := &p.popup
@@ -183,10 +186,11 @@ func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bo
 	state.opacity = state.from + (target-state.from)*progress
 	moving := state.opacity != target
 	if !open {
+		state.manageSelected = false
 		return moving
 	}
 	state.flow = isFlow
-	state.selected = selected >= 0
+	state.selected = selected >= 0 && !state.manageSelected
 	const visible = 6
 	first := max(0, min(len(entries)-visible, selected-visible+1))
 	last := min(first+visible, len(entries))
@@ -198,8 +202,14 @@ func (p *paper) updatePopup(e *ktory.Editor, now time.Time, dt time.Duration) bo
 		width = max(width, name.width+id.width+36)
 		state.items = append(state.items, popupItem{index: first + i, name: name, id: id})
 	}
-	width = min(width, p.viewportWidth-24)
 	height := float32(len(state.items))*popupHeight + 10
+	state.manage = shapedText{}
+	if !isFlow && e.Mode == ktory.Writing {
+		state.manage = p.shape(messages().ScriptManageSpeakers(), interfaceFont(13, popupHeight, 400), 0, ui.Start)
+		width = max(width, state.manage.width+24)
+		height += popupManageGap + popupHeight
+	}
+	width = min(width, p.viewportWidth-24)
 	x := min(max(12, geom.X-24), p.viewportWidth-width-12)
 	y := geom.Y + geom.H + 7
 	if y+height > p.viewportHeight-7 {
@@ -215,8 +225,13 @@ func (p *paper) candidateAt(x, y float32) (int, bool) {
 	if !state.open || !contains(state.box, x, y) || y < state.box.Y+5 {
 		return 0, false
 	}
-	i := int((y - state.box.Y - 5) / popupHeight)
+	offset := y - state.box.Y - 5
+	i := int(offset / popupHeight)
 	if i >= len(state.items) {
+		if state.manage.layout != nil && offset >= float32(len(state.items))*popupHeight+popupManageGap &&
+			offset < float32(len(state.items)+1)*popupHeight+popupManageGap {
+			return manageSpeakersCandidate, true
+		}
 		return 0, false
 	}
 	return state.items[i].index, true
@@ -458,6 +473,15 @@ func (p *paper) drawPopup(out *ui.Painter, viewport ui.Rect) {
 			y := box.Y + 5 + float32(i)*popupHeight
 			out.TextLayout(item.name.layout, box.X+12, y, p.palette.text.Alpha(alpha))
 			out.TextLayout(item.id.layout, box.X+box.W-item.id.width-12, y, p.palette.speaker.Alpha(.67*alpha))
+		}
+		if state.manage.layout != nil {
+			y := box.Y + 5 + float32(len(state.items))*popupHeight
+			out.Fill(ui.Rect{X: box.X + 8, Y: y + 2, W: box.W - 16, H: 1}, p.palette.rule.Alpha(alpha), 0)
+			y += popupManageGap
+			if state.manageSelected {
+				out.Fill(ui.Rect{X: box.X + 4, Y: y, W: box.W - 8, H: popupHeight}, p.palette.tint.Alpha(alpha), 4)
+			}
+			out.TextLayout(state.manage.layout, box.X+12, y, p.palette.speaker.Alpha(.72*alpha))
 		}
 	})
 }

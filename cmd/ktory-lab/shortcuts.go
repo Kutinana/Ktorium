@@ -351,6 +351,10 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 	if a.applicationOverlayOpen() {
 		switch id {
 		case "app.settings", "app.commandPalette", "app.shortcutReference":
+		case "script.speakers", "script.languages", "script.newSpeaker", "script.declareSpeakers":
+			if a.commandPalette.open || a.shortcutReference.open {
+				return false
+			}
 		case "view.zoomIn", "view.zoomOut", "view.zoomReset", "view.typewriter", "view.focus":
 			if a.commandPalette.open || a.shortcutReference.open {
 				return false
@@ -360,7 +364,7 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 		}
 	}
 	switch id {
-	case "app.settings", "app.commandPalette", "app.shortcutReference":
+	case "app.settings", "app.commandPalette", "app.shortcutReference", "script.newSpeaker", "script.declareSpeakers":
 		if repeat {
 			return true
 		}
@@ -372,6 +376,8 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 		a.showChromeMenu(chromeEdit)
 	case "app.menuNavigation":
 		a.showChromeMenu(chromeNavigation)
+	case "app.menuScript":
+		a.showChromeMenu(chromeScript)
 	case "app.menuDisplay":
 		a.showChromeMenu(chromeDisplay)
 	case "app.menuHelp":

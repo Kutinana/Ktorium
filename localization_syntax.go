@@ -2,7 +2,6 @@ package ktory
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -16,26 +15,37 @@ func addLanguage(languages []string, language string) []string {
 }
 
 type speakerPart struct {
-	language             string
-	start, end           int
-	valueStart, valueEnd int
-	quoted               bool
+	language                 string
+	start, end               int
+	valueStart, valueEnd     int
+	literalStart, literalEnd int
+	quoted                   bool
+	quote                    byte
 }
 
 func speakerParts(text string, line Line) (id string, start int, parts []speakerPart) {
-	if line.Kind != SpeakerDeclaration || !strings.HasPrefix(text[line.ContentStart:line.End], "@speaker") {
-		return "", 0, nil
+	id, _, start, parts, _ = speakerDeclarationParts(text, line)
+	return
+}
+
+// speakerDeclarationParts uses the Core's first-colon and pipe-separated
+// declaration grammar, keeping the source ranges needed to edit one field.
+func speakerDeclarationParts(text string, line Line) (id string, idStart, start int, parts []speakerPart, problem error) {
+	const prefix = "@speaker"
+	if line.Kind != SpeakerDeclaration || !strings.HasPrefix(text[line.ContentStart:line.End], prefix) {
+		return "", 0, 0, nil, ErrSpeakerDeclaration
 	}
-	idStart := line.ContentStart + len("@speaker")
-	syntaxEnd := scriptSyntaxEnd(text, idStart, line.End)
-	colon := strings.IndexAny(text[idStart:syntaxEnd], ":：")
+	head := line.ContentStart + len(prefix)
+	syntaxEnd := scriptSyntaxEnd(text, head, line.End)
+	colon := strings.IndexAny(text[head:syntaxEnd], ":：")
 	if colon < 0 {
-		return "", 0, nil
+		return "", 0, 0, nil, ErrSpeakerDeclaration
 	}
-	colon += idStart
-	id = strings.TrimSpace(text[idStart:colon])
-	if id == "" || strings.ContainsFunc(id, unicode.IsSpace) {
-		return "", 0, nil
+	colon += head
+	idStart = skipSpace(text, head, colon)
+	id = text[idStart:trimSpaceEnd(text, idStart, colon)]
+	if id != "" && (idStart == head || !validSpeakerIdentifier(id)) {
+		problem = ErrSpeakerID
 	}
 	_, size := utf8.DecodeRuneInString(text[colon:line.End])
 	start = colon + size
@@ -44,24 +54,57 @@ func speakerParts(text string, line Line) (id string, start int, parts []speaker
 		if pipe := strings.IndexByte(text[at:end], '|'); pipe >= 0 {
 			end = at + pipe
 		}
-		equals := strings.IndexByte(text[at:end], '=')
-		if equals < 0 {
-			equals = strings.IndexByte(text[at:end], ':')
-		}
-		if equals >= 0 {
-			equals += at
-			language := strings.TrimSpace(text[at:equals])
-			if language != "" {
-				from, to := literalBounds(text, equals+1, end)
-				quoted := from > skipSpace(text, equals+1, end)
+		if strings.TrimSpace(text[at:end]) != "" {
+			equals := strings.IndexByte(text[at:end], '=')
+			if equals < 0 {
+				equals = strings.IndexByte(text[at:end], ':')
+			}
+			if equals < 0 {
+				problem = ErrSpeakerDeclaration
+			} else {
+				equals += at
+				language := strings.TrimSpace(text[at:equals])
+				literalStart, literalEnd := skipSpace(text, equals+1, end), trimSpaceEnd(text, equals+1, end)
+				literalEnd = max(literalStart, literalEnd)
+				from, to := literalBounds(text, literalStart, literalEnd)
+				quoted := from > literalStart
+				var quote byte
+				if quoted {
+					quote = text[literalStart]
+				}
 				from, to = skipSpace(text, from, to), trimSpaceEnd(text, from, to)
 				to = max(from, to)
-				parts = append(parts, speakerPart{language, at, end, from, to, quoted})
+				if language == "" || from == to {
+					problem = ErrSpeakerDeclaration
+				}
+				parts = append(parts, speakerPart{language, at, end, from, to, literalStart, literalEnd, quoted, quote})
 			}
 		}
 		at = end + 1
 	}
-	return id, start, parts
+	if len(parts) == 0 && problem == nil {
+		problem = ErrSpeakerNameRequired
+	}
+	return
+}
+
+func (part speakerPart) name(text string) string {
+	name := text[part.valueStart:part.valueEnd]
+	if part.quote != 0 {
+		return unescapeName(name, part.quote)
+	}
+	return name
+}
+
+func unescapeName(text string, quote byte) string {
+	var name strings.Builder
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\\' && i+1 < len(text) && (text[i+1] == quote || text[i+1] == '\\' || text[i+1] == '"') {
+			i++
+		}
+		name.WriteByte(text[i])
+	}
+	return name.String()
 }
 
 type optionLabel struct {

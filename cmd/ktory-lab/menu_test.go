@@ -20,7 +20,7 @@ func TestChromeMenuKeysClicksAndFocusRestoration(t *testing.T) {
 	place(t, a, tt, 0, ktory.BodyField, 2)
 	cursor := a.doc.Editor.Cursor
 
-	for index, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4} {
+	for index, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5} {
 		tt.Key(ui.Alt, key)
 		if !a.menu.open || a.menu.chrome != index {
 			t.Fatalf("Alt+%d opened menu %d, open = %t", index+1, a.menu.chrome, a.menu.open)
@@ -100,6 +100,57 @@ func TestChromeMenuKeysClicksAndFocusRestoration(t *testing.T) {
 	}
 }
 
+func TestScriptMenuAndEditorSettingsEntrances(t *testing.T) {
+	const source = "@defaultLang: en\n@speaker Ada: en=\"Ada\"\n\nAda: hello\n  @fr: bonjour"
+	a, tt := openTestLab(t, source, 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Alt, ui.Key3)
+	tt.Key(0, ui.KeyRight)
+	if !a.menu.open || a.menu.chrome != chromeScript {
+		t.Fatal("Right from navigation should open the script menu")
+	}
+	tt.Key(0, ui.KeyRight)
+	if a.menu.chrome != chromeDisplay {
+		t.Fatal("Right from script should open the display menu")
+	}
+	tt.Key(0, ui.KeyEscape)
+	anchor := a.chromeButtonRect(chromeScript)
+	tt.ClickAt(anchor.X+16, anchor.Y+16)
+	if len(a.menu.entries) != 2 || a.menu.entries[0].label != "说话人…" || a.menu.entries[1].label != "语言…" {
+		t.Fatalf("script menu has the wrong contents: %+v", a.menu.entries)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if !a.settingsPage.open || a.settingsPage.category != "speakers" {
+		t.Fatal("script menu did not open speaker settings")
+	}
+	a.closeSettingsPage()
+	tt.Frame()
+	place(t, a, tt, 3, ktory.SpeakerField, 0)
+	tt.Key(ui.Alt, ui.KeyDown)
+	popup := a.paper.popup
+	if !popup.open || popup.manage.layout == nil || len(popup.items) != 1 {
+		t.Fatalf("missing management row after speaker candidates: %+v", popup)
+	}
+	y := popup.box.Y + 5 + float32(len(popup.items))*popupHeight + popupManageGap + 2
+	if index, ok := a.paper.candidateAt(popup.box.X+10, y); !ok || index != manageSpeakersCandidate {
+		t.Fatal("management entry is not the final row in the suggestion popup")
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	if !a.settingsPage.open || a.settingsPage.category != "speakers" {
+		t.Fatal("keyboard could not activate the final suggestion entry")
+	}
+	a.closeSettingsPage()
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.Key3)
+	if err := tt.Click("语言设置…"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.settingsPage.open || a.settingsPage.category != "languages" || a.doc.Editor.Text != source {
+		t.Fatal("translation bar did not open language settings without editing the script")
+	}
+}
+
 func TestChromeButtonLocationsAndMenuGroups(t *testing.T) {
 	const source = "#choice\n  * [第一项]\n    : 分支"
 	a, tt := openTestLab(t, source, 860)
@@ -112,7 +163,7 @@ func TestChromeButtonLocationsAndMenuGroups(t *testing.T) {
 		label string
 		y     float32
 	}{
-		{"文件", top}, {"编辑", top + 40}, {"导航", top + 80}, {"显示", top + 120},
+		{"文件", top}, {"编辑", top + 40}, {"导航", top + 80}, {"剧本", top + 120}, {"显示", top + 160},
 		{"帮助", 640 - 84}, {"设置", 640 - 44},
 	} {
 		box := a.chromeButtonRect(index)

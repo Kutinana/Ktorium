@@ -3,10 +3,12 @@ package main
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
 	"ktory-lab/motion"
 )
 
@@ -35,6 +37,8 @@ type settingsPage struct {
 	recording                              shortcutRecording
 	licenses                               map[string]bool
 	association                            *fileAssociationStatus
+	speakers                               speakerSettingsState
+	languages                              scriptLanguagePage
 }
 
 type settingsScroll struct {
@@ -61,9 +65,43 @@ func layoutSettingsPage(width float32) settingsPageLayout {
 	return settingsPageLayout{(width - total) / 2, left, gap, max(0, min(680, total-left-gap))}
 }
 
+func layoutScriptSettingsPage(width float32) settingsPageLayout {
+	layout := layoutSettingsPage(width)
+	total := max(0, min(width-112, layout.leftWidth+layout.gap+1000))
+	layout.left = (width - total) / 2
+	layout.rightWidth = max(0, total-layout.leftWidth-layout.gap)
+	return layout
+}
+
+func isScriptSettingsCategory(category string) bool {
+	return category == "speakers" || category == "languages"
+}
+
+func (a *lab) jumpToScriptLine(line int) {
+	if a.client.marked != nil || line < 1 || line > len(a.doc.Editor.Script.Lines) {
+		return
+	}
+	a.closeSettingsPage()
+	index := line - 1
+	e := a.doc.Editor
+	pos := manuscriptPosition(e, index)
+	if pos.Block != e.SourceLineID(index) {
+		a.setMode(ktory.ScriptMode)
+	}
+	a.goToSourceLine(index)
+}
+
+func (a *lab) scriptSettingsDiagnostic(line int) string {
+	if a.preview.errorBar.active && a.preview.errorSource == a.doc.Editor.Text && a.preview.errorBar.issue.Line == line {
+		return a.preview.errorBar.issue.Message
+	}
+	return ""
+}
+
 func (a *lab) settingsPageComposing() bool {
 	s := &a.settingsPage
-	return s.open && (s.queryPreedit != "" || s.shortcutPreedit != "")
+	return s.open && (s.queryPreedit != "" || s.shortcutPreedit != "" || s.category == "speakers" &&
+		(s.speakers.fieldPreedit != "" || s.speakers.queryPreedit != ""))
 }
 
 func (a *lab) settingsPageRecording() bool {
@@ -91,7 +129,7 @@ func (a *lab) openSettingsPage(category, item string) {
 		s.scroll.reset()
 	}
 	if category != "" {
-		s.selectCategory(category)
+		a.selectSettingsCategory(category)
 	} else if s.category == "" {
 		s.selectCategory("general")
 	}
@@ -100,6 +138,14 @@ func (a *lab) openSettingsPage(category, item string) {
 	}
 	a.menu.open = false
 	a.ui.Invalidate()
+}
+
+func (a *lab) selectSettingsCategory(category string) {
+	if a.settingsPage.category == "speakers" && category != "speakers" {
+		a.finishSpeakerSettingsInput()
+	}
+	a.menu.open = false
+	a.settingsPage.selectCategory(category)
 }
 
 func (s *settingsPage) selectCategory(category string) {
@@ -112,6 +158,12 @@ func (s *settingsPage) selectCategory(category string) {
 
 func (a *lab) closeSettingsPage() {
 	s := &a.settingsPage
+	if s.category == "speakers" {
+		a.finishSpeakerSettingsInput()
+		s.speakers.fieldPreedit, s.speakers.queryPreedit = "", ""
+		s.speakers.portraitOpen, s.speakers.dialog.open = false, false
+	}
+	a.menu.open = false
 	s.open, s.focusSearch = false, false
 	s.queryPreedit, s.shortcutPreedit = "", ""
 	s.recording = shortcutRecording{}
@@ -163,6 +215,9 @@ func (s *settingsPage) control(key string) *ui.Handle {
 }
 
 func (s *settingsPage) focusedControl(c *ui.Context) *ui.Handle {
+	if s.speakers.queryInput.Focused(c) {
+		return &s.speakers.queryInput
+	}
 	if s.shortcutInput.Focused(c) {
 		return &s.shortcutInput
 	}
@@ -197,6 +252,9 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 		c.AnimationFrame()
 	}
 	layout := layoutSettingsPage(width)
+	if s.category == "speakers" && searchQuery(s.query, s.queryPreedit) == "" {
+		layout = layoutScriptSettingsPage(width)
+	}
 	catalog := a.settingsCatalog()
 	ui.Box(c).Key("settings-page").Absolute().Left(0).Top(0).Size(width, height).
 		Background(pal.paper).Opacity(s.fade).Disabled(!s.open).Clip().Children(func() {
@@ -207,7 +265,7 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 		}
 		ui.Box(c).Absolute().Left(0).Top(0).Size(width, height).Translate(0, float32(s.slide.Value)).
 			Role(ui.RoleNone).Children(func() {
-			a.settingsSidebar(c, pal, layout, catalog)
+			a.settingsSidebar(c, pal, layout, max(0, height-settingsTop-12), catalog)
 			a.settingsRight(c, pal, layout, max(0, height-settingsTop), catalog)
 		})
 		r := a.chromeButtonRect(0)
@@ -220,7 +278,7 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 	})
 }
 
-func (a *lab) settingsSidebar(c *ui.Context, pal palette, layout settingsPageLayout, catalog []settingsCategory) {
+func (a *lab) settingsSidebar(c *ui.Context, pal palette, layout settingsPageLayout, height float32, catalog []settingsCategory) {
 	s := &a.settingsPage
 	ui.Column(c).Key("settings-categories").Absolute().Left(layout.left).Top(settingsTop).Width(layout.leftWidth).
 		Children(func() {
@@ -229,37 +287,66 @@ func (a *lab) settingsSidebar(c *ui.Context, pal palette, layout settingsPageLay
 			pageSearch(c, "settings-search", layout.leftWidth, pal, &s.query, messages().SettingsSearch(), &s.queryInput,
 				&s.queryPreedit, &s.focusSearch, func() {
 					s.recording = shortcutRecording{}
+					if s.category == "speakers" && searchQuery(s.query, s.queryPreedit) != "" {
+						a.finishSpeakerSettingsInput()
+					}
 					s.scroll.reset()
 				}, a.handleApplicationOverlayKey)
 			ui.Box(c).Height(20)
-			ui.Text(c, messages().SettingsProgram()).FontSize(11).TextColor(pal.speaker).FixedLineHeight(22)
-			ui.Column(c).Width(layout.leftWidth).Children(func() {
-				selected := -1
-				for i, category := range catalog {
-					if category.id == s.category && searchQuery(s.query, s.queryPreedit) == "" {
-						selected = i
-						break
-					}
-				}
-				if selected >= 0 {
-					if step(&s.selection, float64(32*selected), a.frameDelta(), motion.Caret, false, a.reduceMotion(c)) {
-						c.AnimationFrame()
-					}
-					ui.Box(c).Absolute().Top(float32(s.selection.Value)).Left(0).Size(layout.leftWidth, 32).
-						Radius(6).Background(pal.text.Alpha(.10)).Role(ui.RoleNone).IgnoreInput(true)
-				}
-				for i, category := range catalog {
-					name := tr(category.label)
-					b := ui.ButtonBase(c).Key(category.id).Label(name).Size(layout.leftWidth, 32).PaddingX(10).
-						Radius(6).Justify(ui.Start).AccessSelected(selected == i).Bind(s.control("category." + category.id)).HandleInput(a.handleApplicationOverlayKey)
-					if i != selected && b.Hovered() {
-						b.Background(pal.text.Alpha(.06))
-					}
-					b.Children(func() { ui.Text(c, name).FontSize(13).TextColor(pal.text) })
-					b.OnClick(func() { s.selectCategory(category.id) })
-				}
+			fileName := messages().SettingsScriptUntitled()
+			if a.doc.Path != "" {
+				fileName = filepath.Base(a.doc.Path)
+			}
+			ui.Scroll(c).Width(layout.leftWidth).Height(max(0, height-97)).Children(func() {
+				ui.Column(c).Width(layout.leftWidth).Children(func() {
+					a.settingsCategories(c, pal, layout.leftWidth, catalog, fileName)
+				})
 			})
 		})
+}
+
+func (a *lab) settingsCategories(c *ui.Context, pal palette, width float32, catalog []settingsCategory, fileName string) {
+	s := &a.settingsPage
+	ui.Text(c, messages().SettingsScript(fileName)).FontSize(11).TextColor(pal.speaker).
+		FixedLineHeight(22).SingleLine().Tooltip(fileName)
+	ui.Column(c).Width(width).Children(func() {
+		selected := -1
+		const programHeadingSpace float32 = 34
+		rowY := func(index int) float32 {
+			y := float32(index * 32)
+			if index >= scriptSettingsCategoryCount {
+				y += programHeadingSpace
+			}
+			return y
+		}
+		for i, category := range catalog {
+			if category.id == s.category && searchQuery(s.query, s.queryPreedit) == "" {
+				selected = i
+				break
+			}
+		}
+		if selected >= 0 {
+			if step(&s.selection, float64(rowY(selected)), a.frameDelta(), motion.Caret, false, a.reduceMotion(c)) {
+				c.AnimationFrame()
+			}
+			ui.Box(c).Absolute().Top(float32(s.selection.Value)).Left(0).Size(width, 32).
+				Radius(6).Background(pal.text.Alpha(.10)).Role(ui.RoleNone).IgnoreInput(true)
+		}
+		for i, category := range catalog {
+			if i == scriptSettingsCategoryCount {
+				ui.Box(c).Height(programHeadingSpace - 22)
+				ui.Text(c, messages().SettingsProgram()).FontSize(11).TextColor(pal.speaker).FixedLineHeight(22)
+			}
+			name := tr(category.label)
+			b := ui.ButtonBase(c).Key(category.id).Label(name).Size(width, 32).PaddingX(10).
+				Radius(6).Justify(ui.Start).AccessSelected(selected == i).Bind(s.control("category." + category.id)).HandleInput(a.handleApplicationOverlayKey)
+			if i != selected && b.Hovered() {
+				b.Background(pal.text.Alpha(.06))
+			}
+			b.Children(func() { ui.Text(c, name).FontSize(13).TextColor(pal.text) })
+			b.OnClick(func() { a.selectSettingsCategory(category.id) })
+		}
+	})
 }
 
 func pageSearch(c *ui.Context, key string, width float32, pal palette, value *string, placeholder string, ref *ui.Handle,
@@ -322,7 +409,7 @@ func (a *lab) settingsRight(c *ui.Context, pal palette, layout settingsPageLayou
 	s := &a.settingsPage
 	width := layout.rightWidth
 	left := layout.left + layout.leftWidth + layout.gap
-	category := catalog[0]
+	category := catalog[scriptSettingsCategoryCount]
 	for _, entry := range catalog {
 		if entry.id == s.category {
 			category = entry
@@ -335,9 +422,23 @@ func (a *lab) settingsRight(c *ui.Context, pal palette, layout settingsPageLayou
 	var content settingsContent
 	if searching {
 		title = messages().SettingsResults()
+		for _, scriptCategory := range catalog[:scriptSettingsCategoryCount] {
+			label := tr(scriptCategory.label)
+			if matchesSettingsText(query, label, tr(scriptCategory.keywords)) {
+				content.add("search-"+scriptCategory.id, 40, func() {
+					a.settingButton(c, pal, "search-"+scriptCategory.id, settingAction{name: label, run: func() {
+						a.selectSettingsCategory(scriptCategory.id)
+					}})
+				})
+			}
+		}
 		a.settingSections(c, pal, width, &content, searchSettings(catalog, query))
 	} else {
 		switch category.id {
+		case "speakers":
+			a.speakerSettings(c, pal, width, max(0, height-60), &content)
+		case "languages":
+			a.scriptLanguageSettings(c, pal, width, &content)
 		case "shortcuts":
 			a.shortcutSettings(c, pal, width, &content)
 		case "about":

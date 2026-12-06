@@ -54,6 +54,8 @@ type settingAction struct {
 
 type settingOption struct{ value, name string }
 
+const scriptSettingsCategoryCount = 2
+
 func (a *lab) settingsCatalog() []settingsCategory {
 	s := &a.files.state.Settings
 	choice := func(id string, value *string, options ...settingOption) settingRow {
@@ -105,6 +107,8 @@ func (a *lab) settingsCatalog() []settingsCategory {
 	backup := toggle("Backup", &s.Backup)
 	backup.footer = settingAction{name: messages().SettingsOpenBackups(), run: a.openBackups}
 	categories := []settingsCategory{
+		{id: "speakers", label: "settingsScriptSpeakers", keywords: "commandScriptSpeakersKeywords"},
+		{id: "languages", label: "settingsScriptLanguages", keywords: "commandScriptLanguagesKeywords"},
 		{id: "general", label: "settingsGeneral", keywords: "settingsGeneralKeywords", sections: []settingsSection{
 			{heading: "settingsStartupSection", rows: startup},
 		}},
@@ -180,7 +184,7 @@ func (a *lab) settingsCatalog() []settingsCategory {
 
 func (a *lab) settingsCommands() []settingsCommand {
 	var commands []settingsCommand
-	for _, category := range a.settingsCatalog() {
+	for _, category := range a.settingsCatalog()[scriptSettingsCategoryCount:] {
 		group := tr(category.label)
 		commands = append(commands, settingsCommand{
 			id: "settings.category." + category.id, group: messages().SettingsTitle(),

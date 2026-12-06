@@ -17,6 +17,7 @@ const (
 	chromeFile = iota
 	chromeEdit
 	chromeNavigation
+	chromeScript
 	chromeDisplay
 	chromeHelp
 	chromeSettings
@@ -29,17 +30,18 @@ const (
 	helpIcon = autoPlayIcon + 1 + iota
 	settingsIcon
 	backIcon
+	displayIcon
 )
 
 var chromeLabels = [chromeCount]string{
-	"chromeFile", "chromeEdit", "chromeNavigation", "chromeDisplay", "chromeHelp", "chromeSettings",
+	"chromeFile", "chromeEdit", "chromeNavigation", "chromeScript", "chromeDisplay", "chromeHelp", "chromeSettings",
 }
 
 var chromeCommandIDs = [chromeCount]string{
-	"app.menuFile", "app.menuEdit", "app.menuNavigation", "app.menuDisplay", "app.menuHelp", "app.settings",
+	"app.menuFile", "app.menuEdit", "app.menuNavigation", "app.menuScript", "app.menuDisplay", "app.menuHelp", "app.settings",
 }
 
-var chromeIcons = [chromeCount]int{chromeFile, chromeEdit, chromeNavigation, chromeDisplay, helpIcon, settingsIcon}
+var chromeIcons = [chromeCount]int{chromeFile, chromeEdit, chromeNavigation, chromeScript, displayIcon, helpIcon, settingsIcon}
 
 type circleMotion struct {
 	hover, active motion.Spring
@@ -265,7 +267,14 @@ func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
 		line(1, 3, 15, 3)
 		line(1, 8, 15, 8)
 		line(1, 13, 15, 13)
-	case chromeDisplay:
+	case chromeScript:
+		var path ui.Path
+		path.MoveTo(x+8, y+4).QuadTo(x+5, y+1, x+1, y+2).LineTo(x+1, y+12).
+			QuadTo(x+5, y+11, x+8, y+14).QuadTo(x+11, y+11, x+15, y+12).
+			LineTo(x+15, y+2).QuadTo(x+11, y+1, x+8, y+4).Close()
+		p.StrokePath(&path, 1.5, ink)
+		line(8, 4, 8, 14)
+	case displayIcon:
 		p.Stroke(ui.Rect{X: x + 1, Y: y + 2, W: 14, H: 12}, ink, 2, 1.5)
 		line(8, 2, 8, 14)
 	case settingsIcon:
@@ -336,12 +345,29 @@ func (a *lab) chromeMenuItems(index int, includeUnavailable bool) []menuItem {
 		return a.editMenu(includeUnavailable)
 	case chromeNavigation:
 		return a.navigationMenu()
+	case chromeScript:
+		return a.scriptMenu(includeUnavailable)
 	case chromeDisplay:
 		return a.displayMenu()
 	case chromeHelp:
 		return a.helpMenu()
 	}
 	return nil
+}
+
+func (a *lab) scriptMenu(paletteEntries bool) []menuItem {
+	items := []menuItem{
+		a.menuCommand("script.speakers", func() { a.openSettingsPage("speakers", "") }),
+		a.menuCommand("script.languages", func() { a.openSettingsPage("languages", "") }),
+	}
+	if paletteEntries {
+		return append(items,
+			a.menuCommand("script.newSpeaker", a.newScriptSpeaker),
+			a.menuCommand("script.declareSpeakers", a.openDeclareSpeakers))
+	}
+	items[0].label = messages().ScriptMenuSpeakers()
+	items[1].label = messages().ScriptMenuLanguages()
+	return items
 }
 
 type categorizedMenuItem struct {

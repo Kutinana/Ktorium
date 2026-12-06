@@ -21,9 +21,10 @@ type paletteCommand struct {
 }
 
 type paletteResult struct {
-	command paletteCommand
-	recent  bool
-	top     float32
+	command    paletteCommand
+	recent     bool
+	allHeading bool
+	top        float32
 }
 
 type commandPaletteState struct {
@@ -139,8 +140,10 @@ func paletteResults(commands []paletteCommand, query string, recent []string) []
 				appendResult(commands[i], true)
 			}
 		}
-		for _, command := range commands {
+		top += paletteRecentHeight
+		for i, command := range commands {
 			appendResult(command, false)
+			results[len(results)-1].allHeading = i == 0
 		}
 		return results
 	}
@@ -266,6 +269,9 @@ func (a *lab) renderCommandPalette(c *ui.Context, width, height float32, pal pal
 		if p.results[0].recent {
 			headerHeight = paletteRecentHeight
 		}
+		if p.resultQuery == "" {
+			headerHeight += paletteRecentHeight
+		}
 	}
 	listHeight := min(contentHeight, 10*paletteRowHeight+headerHeight, max(0, height-72-45-6-24))
 	ui.Overlay(c, func() {
@@ -344,7 +350,14 @@ func (a *lab) renderPaletteResults(c *ui.Context, width, height, contentHeight f
 				if result.recent {
 					key += "-recent"
 				}
-				row := ui.ButtonBase(c).Key(key).Label(command.name).
+				if result.allHeading {
+					ui.Row(c).Absolute().Top(result.top - paletteRecentHeight).Left(16).Height(paletteRecentHeight).
+						AlignItems(ui.Center).Children(func() {
+						ui.Text(c, messages().PaletteAllCommands()).FontSize(11).TextColor(pal.speaker)
+					})
+				}
+				prefix := messages().PaletteGroupPrefix(command.group)
+				row := ui.ButtonBase(c).Key(key).Label(prefix+command.name).
 					Absolute().Top(result.top).Left(0).Size(width, paletteRowHeight).PaddingX(16).
 					KeepFocus().Disabled(!p.open || command.disabled).Row().AlignItems(ui.Center).
 					HandleInput(a.handleApplicationOverlayKey)
@@ -357,9 +370,8 @@ func (a *lab) renderPaletteResults(c *ui.Context, width, height, contentHeight f
 					c.AnimationFrame()
 				}
 				row.OnClick(func() { a.runPaletteCommand(result) }).Children(func() {
-					ui.Text(c, messages().PaletteGroupPrefix(command.group)).
-						FontSize(12).TextColor(pal.speaker.Alpha(.60)).Shrink(0)
-					ui.Text(c, command.name).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0)
+					ui.RichText(c, ui.Span{Text: prefix, Size: 12, Color: pal.speaker.Alpha(.60)},
+						ui.Span{Text: command.name, Color: pal.text}).FontSize(13).SingleLine().MinWidth(0)
 					ui.Box(c).Grow(1)
 					if command.shortcut != "" {
 						ui.Text(c, command.shortcut).FontSize(11).TextColor(pal.speaker.Alpha(.75)).Shrink(0).MarginLeft(8)

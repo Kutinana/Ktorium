@@ -20,7 +20,7 @@ type shortcutReferenceEntry struct {
 }
 
 var shortcutReferenceGroups = [...]string{
-	"chromeFile", "chromeEdit", "chromeNavigation", "chromeDisplay", "shortcutGroupWriting",
+	"chromeFile", "chromeEdit", "chromeNavigation", "chromeScript", "chromeDisplay", "shortcutGroupWriting",
 	"shortcutGroupScript", "shortcutGroupTranslation", "shortcutGroupPreview", "shortcutGroupApp",
 }
 

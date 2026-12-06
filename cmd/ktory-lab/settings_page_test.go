@@ -40,6 +40,33 @@ func TestSettingsPageKeepsCursorAndSearchFocus(t *testing.T) {
 	}
 }
 
+func TestScriptSettingsUseDiagnosticsForTheCurrentSource(t *testing.T) {
+	const source = "@speaker guide: zh=Pilot\n  .voice(soft)\n\nguide: hello"
+	a, tt := openTestLab(t, source, 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openSettingsPage("speakers", "")
+	tt.Frame()
+	issue := coreError{Line: 2, Message: "Invalid voice"}
+	a.preview.follow(coreRequest{Text: source + "\n"})
+	a.preview.apply(coreReply{Error: &issue})
+	tt.Frame()
+	if tt.HasText(issue.Message) || !tt.HasText(tr("scriptSpeakerDefaultPortrait")) {
+		t.Fatal("an error on an earlier source snapshot hid the speaker form")
+	}
+	a.preview.follow(coreRequest{Text: source})
+	a.preview.apply(coreReply{Error: &issue})
+	tt.Frame()
+	if !tt.HasText(issue.Message) || tt.HasText(tr("scriptSpeakerDefaultPortrait")) {
+		t.Fatal("a Core error on a speaker's modifier should replace the form with its error card")
+	}
+	if err := tt.Click(messages().ScriptSpeakerGoToLine("2")); err != nil {
+		t.Fatal(err)
+	}
+	if a.settingsPage.open || a.doc.Editor.Cursor.Block != a.doc.Editor.SourceLineID(1) || a.doc.Editor.Text != source {
+		t.Fatal("the error card did not reach the source line without changing the manuscript")
+	}
+}
+
 func TestSettingsSearchMatchesNamesPinyinAndKeywords(t *testing.T) {
 	a := newLab(ktory.NewDocument())
 	catalog := a.settingsCatalog()

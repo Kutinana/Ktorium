@@ -220,6 +220,10 @@ func parse(text string, provisionalStart int) Script {
 				break
 			}
 			name, _ := headerDirective(content)
+			if !ValidLanguageDeclarationValue(line.Language) || name != "secondaryLang" && strings.EqualFold(line.Language, "off") {
+				line.Language = ""
+				break
+			}
 			if name == "defaultLang" {
 				if section < 0 {
 					script.Language = line.Language
@@ -232,12 +236,11 @@ func parse(text string, provisionalStart int) Script {
 				languages = addLanguage(languages, line.Language)
 			}
 		case SpeakerDeclaration:
-			speaker := parseSpeaker(text, line)
+			speaker, declaredLanguages := parseSpeaker(text, line)
+			for _, language := range declaredLanguages {
+				languages = addLanguage(languages, language)
+			}
 			if speaker.ID != "" {
-				_, _, parts := speakerParts(text, line)
-				for _, part := range parts {
-					languages = addLanguage(languages, part.language)
-				}
 				if existing, ok := speakerIndices[speaker.ID]; ok {
 					for language, name := range speaker.Names {
 						script.Speakers[existing].Names[language] = name
@@ -512,13 +515,8 @@ func headerDirective(content string) (name, value string) {
 	if name == "" {
 		return "", ""
 	}
-	value = strings.TrimLeftFunc(content[marker+1:], unicode.IsSpace)
-	if end := strings.IndexFunc(value, unicode.IsSpace); end >= 0 {
-		value = value[:end]
-	}
-	if value == "" {
-		return "", ""
-	}
+	syntaxEnd := scriptSyntaxEnd(content, marker+1, len(content))
+	value = strings.TrimSpace(content[marker+1 : syntaxEnd])
 	return name, value
 }
 
@@ -541,16 +539,21 @@ func indentColumns(indent string) int {
 	return columns
 }
 
-func parseSpeaker(text string, line Line) Speaker {
-	id, _, parts := speakerParts(text, line)
-	if id == "" {
-		return Speaker{}
+func parseSpeaker(text string, line Line) (Speaker, []string) {
+	id, _, _, parts, problem := speakerDeclarationParts(text, line)
+	if problem != nil {
+		return Speaker{}, nil
 	}
 	speaker := Speaker{ID: id, Names: make(map[string]string)}
+	languages := make([]string, 0, len(parts))
 	for _, part := range parts {
-		speaker.Names[strings.ToLower(part.language)] = text[part.valueStart:part.valueEnd]
+		name := part.name(text)
+		speaker.Names[strings.ToLower(part.language)] = name
+		if len(parts) != 1 || !IsSpeakerFallbackName(id, part.language, name) {
+			languages = append(languages, part.language)
+		}
 	}
-	return speaker
+	return speaker, languages
 }
 
 func skipSpace(text string, start, end int) int {
@@ -562,22 +565,7 @@ func trimSpaceEnd(text string, start, end int) int {
 }
 
 func validLanguage(language string) bool {
-	primary, rest, more := strings.Cut(language, "-")
-	if len(primary) < 2 || len(primary) > 3 || strings.ContainsFunc(primary, func(r rune) bool {
-		return !asciiLetter(r)
-	}) {
-		return false
-	}
-	for more {
-		var part string
-		part, rest, more = strings.Cut(rest, "-")
-		if len(part) == 0 || len(part) > 8 || strings.ContainsFunc(part, func(r rune) bool {
-			return !asciiLetter(r) && !(r >= '0' && r <= '9')
-		}) {
-			return false
-		}
-	}
-	return true
+	return ValidScriptLanguage(language)
 }
 
 func trailingTags(text string, start, end int) (int, []Tag) {

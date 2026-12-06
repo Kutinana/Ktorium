@@ -79,6 +79,7 @@ type previewPane struct {
 	languages                  []string
 	ended, limitHit            bool
 	errorBar                   previewErrorBar
+	errorSource                string
 	historyDim                 motion.Spring
 	lastFrame, wheelUntil      time.Time
 	scroll                     motion.Viewport
@@ -139,10 +140,12 @@ func (p *previewPane) apply(reply coreReply) {
 		if reply.Error != nil && reply.Error.Message != "" {
 			issue = *reply.Error
 		}
+		p.errorSource = p.request.Text
 		p.showError(issue)
 		return
 	}
 	p.errorBar.dismiss()
+	p.errorSource = ""
 	// The loop lookahead is present both when the last requested step landed
 	// on dialogue and when the reader explicitly continued to the choice.
 	// Count from the cursor result, before any extra steps were requested.

@@ -190,10 +190,11 @@ func (a *lab) renderTranslationBar(c *ui.Context, width float32, pal palette) {
 			a.translationDropdown(c, false, from, pal)
 			languageBarLabel(c, "译成", color)
 			a.translationDropdown(c, true, to, pal)
+			ui.Box(c).Grow(1)
 			if to == "" {
+				a.translationSettingsButton(c, pal)
 				return
 			}
-			ui.Box(c).Grow(1)
 			label := fmt.Sprintf("已译 %d / %d", progress, total)
 			if progress == total {
 				label = "全部译完"
@@ -209,7 +210,15 @@ func (a *lab) renderTranslationBar(c *ui.Context, width float32, pal palette) {
 				barButton(c, button, pal, false, func() { a.moveUntranslated(false) }).
 					Disabled(progress == total).Tooltip(hint)
 			}
+			a.translationSettingsButton(c, pal)
 		})
+	})
+}
+
+func (a *lab) translationSettingsButton(c *ui.Context, pal palette) {
+	barButton(c, messages().ScriptTranslationSettings(), pal, false, func() {
+		a.rememberPaletteCommand("script.languages")
+		a.openSettingsPage("languages", "")
 	})
 }
 
