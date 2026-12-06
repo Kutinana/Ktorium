@@ -9,6 +9,7 @@ const (
 	mutedIcon
 	playIcon
 	pauseIcon
+	restartIcon
 	autoPlayIcon
 )
 
@@ -24,16 +25,18 @@ type previewCircle struct {
 }
 
 var previewPlayButton = previewCircle{"播放", "", playIcon}
+var previewRestartButton = previewCircle{"从头播放", "", restartIcon}
 var previewAutoButton = previewCircle{"自动播放：关", "", autoPlayIcon}
 var stagePreviewButtons = [...]previewCircle{
 	previewPlayButton,
+	previewRestartButton,
 	previewAutoButton,
 	{"素材文件夹", folderMenu, folderIcon},
 	{"画面比例", aspectMenu, aspectIcon},
 	{"声音：开", "", soundIcon},
 }
 var previewButtonLists = map[bool][]previewCircle{
-	false: {previewPlayButton, previewAutoButton},
+	false: {previewPlayButton, previewRestartButton, previewAutoButton},
 	true:  stagePreviewButtons[:],
 }
 
@@ -88,6 +91,8 @@ func (a *lab) renderPreviewButtons(c *ui.Context, width float32, pal palette) {
 					a.playPreviewBeat(c.Now())
 				case pauseIcon:
 					a.setPreviewActive(false, c.Now())
+				case restartIcon:
+					a.restartPreview(c.Now())
 				case autoPlayIcon:
 					a.togglePreviewAutoPlay(c.Now())
 				case soundIcon, mutedIcon:

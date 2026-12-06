@@ -3,7 +3,9 @@
     "bg": {
       "params": [
         {"name": "id", "type": "string", "required": true, "positional": true},
-        {"name": "seconds", "type": "number", "positional": true}
+        {"name": "seconds", "type": "number", "positional": true},
+        {"name": "transition", "type": "string"},
+        {"name": "from", "type": "string"}
       ]
     },
     "bgPan": {

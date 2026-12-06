@@ -105,6 +105,25 @@ func portraitRect(frame ui.Rect, side int, aspect float32, pos stagePlacement) u
 		Y: frame.Y + frame.H*(portraitTop+float32(pos.y/100)), W: w, H: h}
 }
 
+func smoothstep(t float32) float32 {
+	return t * t * (3 - 2*t)
+}
+
+func stageWipeGradient(from string, progress float32) ui.LinearGradient {
+	const edge = .08
+	front := smoothstep(progress) * (1 + edge)
+	angle := float32(90)
+	switch from {
+	case "right":
+		angle = 270
+	case "up":
+		angle = 180
+	case "down":
+		angle = 0
+	}
+	return ui.LinearGradient{From: ui.RGB(255, 255, 255), To: ui.Transparent, Angle: angle, Start: front - edge, End: front}
+}
+
 // Crop in source pixels: ImageRegion keeps its source rectangle fractional
 // even when the destination rectangle is snapped to the screen.
 func backgroundCrop(frame ui.Rect, w, h float32, pan stagePan, elapsed time.Duration, reduced bool) (ui.Rect, bool) {

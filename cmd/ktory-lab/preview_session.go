@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
+	"ktory-lab/motion"
 )
 
 const previewEditDelay = 250 * time.Millisecond
@@ -155,9 +156,13 @@ func (a *lab) setPreviewActive(active bool, now time.Time) {
 	if p.active == active {
 		return
 	}
+	if !active {
+		p.backgroundAt, p.playBackground = time.Time{}, false
+	}
 	if s := p.stage; s != nil {
 		s.advanceClock(now, p.active)
 		s.audio.setFrozen(!active)
+		// Freeze on the completed scenery and keep the pan clock in place.
 		if !active {
 			s.stopTyping()
 			s.playCurrent = false
@@ -173,10 +178,47 @@ func (a *lab) setPreviewActive(active bool, now time.Time) {
 func (a *lab) playPreviewBeat(now time.Time) {
 	if !a.preview.active {
 		a.setPreviewActive(true, now)
+		a.preview.playBackground = true
 		if s := a.preview.stage; s != nil {
 			s.playCurrent = true
 		}
 	}
+}
+
+func (a *lab) restartPreview(now time.Time) {
+	p, s := &a.preview, &a.previewSession
+	if !s.observed {
+		return
+	}
+	e := a.doc.Editor
+	req := coreRequest{Text: e.Text, TargetLine: 1, ChoicePath: []int{}}
+	for i, line := range e.Script.Lines {
+		if line.SectionStart < 0 && line.Depth == 0 && (line.IsBeat() || line.Kind == ktory.Command || line.IsTransfer()) {
+			req.TargetLine = i + 1
+			break
+		}
+	}
+	s.replay = &req
+	s.choicePath, s.extraSteps, s.lineID = nil, 0, 0
+	s.recalculate = false
+	if s.client != nil {
+		s.client.resetDocument()
+	}
+	p.lastReply, p.stageReply, p.stageTarget = nil, nil, stageTarget{}
+	p.rows, p.leaving, p.pending = nil, nil, nil
+	p.current, p.ended, p.limitHit, p.readingStartKnown = -1, false, false, false
+	p.manual = false
+	p.scroll = motion.Viewport{}
+	p.wheel.Reset()
+	p.edge.Snap(0)
+	p.errorBar.dismiss()
+	p.backgroundAt, p.playBackground = time.Time{}, false
+	if stage := p.stage; stage != nil {
+		stage.resetPlayback()
+	}
+	a.setPreviewActive(true, now)
+	a.submitPreview()
+	a.ui.Invalidate()
 }
 
 func (a *lab) freezePreviewAtCursor(now time.Time) {
@@ -221,7 +263,7 @@ func (a *lab) tickPreviewTiming(c *ui.Context) {
 	}
 	// A play-button click is handled after the stage rendered this frame.
 	// Give the current beat its effects before issuing a zero-delay advance.
-	if p.stage != nil && (p.stage.playCurrent || p.stage.reply != r) {
+	if p.playBackground || p.stage != nil && (p.stage.playCurrent || p.stage.reply != r) {
 		c.Invalidate()
 		return
 	}
@@ -234,16 +276,20 @@ func (a *lab) tickPreviewTiming(c *ui.Context) {
 	if s.holdSince.IsZero() {
 		s.holdSince = now
 	}
+	backgroundUntil := time.Time{}
+	if t.Kind == "directive" && !p.backgroundAt.IsZero() {
+		backgroundUntil = p.backgroundAt.Add(time.Duration(p.stageState().BackgroundSeconds * float64(time.Second)))
+	}
 	var seconds float64
 	switch {
 	case t.AutoAdvance != nil:
 		seconds = *t.AutoAdvance
 	case t.Kind == "line" && a.previewAutoPlay:
 		seconds = max(t.Reading, t.MinimumHold)
-	default:
+	case backgroundUntil.IsZero():
 		return
 	}
-	wait := time.Duration(seconds*float64(time.Second)) - now.Sub(s.holdSince)
+	wait := max(s.holdSince.Add(time.Duration(seconds*float64(time.Second))).Sub(now), backgroundUntil.Sub(now))
 	if wait > 0 {
 		c.After(wait)
 	} else {
@@ -341,6 +387,8 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	if a.preview.stage != nil {
 		a.preview.stage.readNext = action.advance
 	}
+	a.preview.backgroundAt = time.Time{}
+	a.preview.playBackground = false
 	if s.due.IsZero() || !now.Before(s.due) {
 		a.submitPreview()
 	}

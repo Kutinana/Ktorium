@@ -2,12 +2,89 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
 )
+
+func TestPreviewRestartFromAuxiliarySection(t *testing.T) {
+	for _, mode := range []string{"text", "stage"} {
+		t.Run(mode, func(t *testing.T) {
+			source := "@defaultLang: zh\n#.bg(opening, transition=black)\n: First\n" + strings.Repeat(": Middle\n", 35) +
+				"=== Watch ===\n  : Auxiliary"
+			a, tt := openTestLab(t, source, 1200)
+			client := &coreClient{wake: make(chan struct{}, 1)}
+			a.previewSession = previewSession{started: true, client: client}
+			a.setStageMode(mode == "stage")
+			t.Cleanup(a.closeStage)
+			place(t, a, tt, 39, ktory.BodyField, -1)
+			old := stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","lineNumber":40,"text":"Auxiliary"}],
+				"stage":{"events":[{"kind":"line","name":"bg","positionalArgs":["aux"],"itemIndex":0,"afterItem":-1,"reached":true},
+				{"kind":"line","name":"playBgm","positionalArgs":["aux-theme"],"itemIndex":0,"afterItem":-1,"reached":true}]}}`)
+			deliverStage(t, tt, client, old)
+			a.applyPreviewAction(previewAction{choiceLine: 30}, tt.Now())
+			deliverStage(t, tt, client, old)
+			tt.Advance(time.Second)
+			cursor, scroll := a.doc.Editor.Cursor, a.paper.scrollY()
+
+			timingClick(t, tt, "从头播放")
+			req := client.latest()
+			if req == nil || req.TargetLine != 2 || req.EntryBlock != nil || len(req.ChoicePath) != 0 || req.ExtraSteps != 0 ||
+				req.Text != source || !a.preview.active || a.doc.Editor.Cursor != cursor || a.paper.scrollY() != scroll ||
+				a.preview.lastReply != nil || len(a.preview.rows) != 0 {
+				t.Fatal("restart did not reset the preview independently of the manuscript", req, a.preview.active, a.doc.Editor.Cursor, a.paper.scrollY())
+			}
+			stage := a.preview.stage
+			if stage != nil && (stage.layers[0].target.id != "" || stage.line != nil || stage.audio.goal.Track != "" || stage.baseline.counts != nil) {
+				t.Fatal("the old stage remained visible on restart")
+			}
+			opening := stageJSON(t, `{"ok":true,"currentIndex":-1,"stopLine":2,"timing":{"kind":"directive","autoAdvance":0},
+				"stage":{"events":[{"beat":0,"kind":"directive","name":"bg","positionalArgs":["opening"],"namedArgs":{"transition":"black"},
+				"afterItem":-1,"reached":true,"atCurrent":true},
+				{"beat":0,"kind":"directive","name":"playBgm","positionalArgs":["opening-theme"],"afterItem":-1,"reached":true,"atCurrent":true},
+				{"beat":0,"kind":"directive","name":"flash","afterItem":-1,"reached":true,"atCurrent":true}]}}`)
+			deliverStage(t, tt, client, opening)
+			if stage != nil && (stage.layers[0].target.id != "" || stage.backgroundAt.IsZero()) {
+				t.Fatal("the opening transition did not begin from an empty stage")
+			}
+			if stage != nil && (stage.audio.goal.Track != "opening-theme" || len(stage.pulses) != 1) {
+				t.Fatal("the opening music or one-shot effect did not start")
+			}
+			tt.Advance(500 * time.Millisecond)
+			tt.Frame()
+			if stage != nil && stage.layers[0].target.id != "opening" {
+				t.Fatal("the opening background did not appear at the transition midpoint")
+			}
+			if client.latest() != req {
+				t.Fatal("the opening directive advanced early")
+			}
+			tt.Advance(500 * time.Millisecond)
+			tt.Frame()
+			if step := client.latest(); step.ExtraSteps != 1 || step.EntryBlock != nil || step.TargetLine != 2 {
+				t.Fatal("the active preview did not continue from the opening directive", step)
+			}
+			line := coreReply{OK: true, CurrentIndex: 0, Items: []coreItem{{Kind: "line", Text: "First", LineNumber: 3}}, Timing: &coreTiming{Kind: "line", Reading: 1}}
+			deliverStage(t, tt, client, line)
+			tt.Advance(2 * time.Second)
+			if client.latest().ExtraSteps != 1 || a.paper.scrollY() != scroll || a.doc.Editor.Cursor != cursor {
+				t.Fatal("the first sentence did not wait or the manuscript moved")
+			}
+			rect, ok := a.paper.caret(cursor)
+			if !ok {
+				t.Fatal("manuscript caret unavailable")
+			}
+			tt.ClickAt(rect.X, toolbarHeight+rect.Y+rect.H/2)
+			tt.Frame()
+			req = client.latest()
+			if a.preview.active || req == nil || !sameOptionalString(req.EntryBlock, new("Watch")) || req.TargetLine != 40 || req.ExtraSteps != 0 {
+				t.Fatal("clicking the manuscript did not resume frozen cursor following", req, a.preview.active)
+			}
+		})
+	}
+}
 
 func TestPreviewSessionDebouncesTypingAndFollowsBeatChanges(t *testing.T) {
 	a, tt := openTestLab(t, ": Alpha\n: Beta", 1080)

@@ -69,6 +69,41 @@ func TestStageBackgroundAndPanReduction(t *testing.T) {
 	}
 }
 
+func TestStageBackgroundTransitionArguments(t *testing.T) {
+	for _, tc := range []struct {
+		args, transition, from string
+		seconds                float64
+	}{
+		{`"positionalArgs":["sea"]`, "fade", "left", .5},
+		{`"positionalArgs":["sea"],"namedArgs":{"transition":"FaDe","from":false}`, "fade", "left", .5},
+		{`"positionalArgs":["sea"],"namedArgs":{"TRANSITION":"BLACK"}`, "black", "left", 1},
+		{`"positionalArgs":["sea"],"namedArgs":{"transition":"white"}`, "white", "left", 1},
+		{`"positionalArgs":["sea"],"namedArgs":{"transition":"WiPe"}`, "wipe", "left", 1},
+		{`"positionalArgs":["sea",1.2],"namedArgs":{"transition":"wipe","from":"RIGHT"}`, "wipe", "right", 1.2},
+		{`"positionalArgs":["sea"],"namedArgs":{"transition":"wipe","from":"Up","seconds":0}`, "wipe", "up", 0},
+		{`"positionalArgs":["none"],"namedArgs":{"transition":"wipe","from":"down"}`, "wipe", "down", 1},
+	} {
+		r := stageJSON(t, `{"stage":{"events":[{"name":"bg","reached":true,"atCurrent":true,`+tc.args+`}]}}`)
+		got := reduceStage(&r, -1)
+		if !got.BackgroundChange || got.Transition != tc.transition || got.From != tc.from ||
+			got.BackgroundSeconds != tc.seconds || len(got.Issues) != 0 {
+			t.Errorf("%s: %+v", tc.args, got)
+		}
+	}
+	for _, tc := range []struct{ args, want string }{
+		{`"positionalArgs":["sea"],"namedArgs":{"transition":"cut"}`, "transition 需要 fade、black、white 或 wipe"},
+		{`"positionalArgs":["sea"],"namedArgs":{"transition":false}`, "transition 需要 fade、black、white 或 wipe"},
+		{`"positionalArgs":["sea"],"namedArgs":{"transition":"wipe","from":"middle"}`, "from 需要 left、right、up 或 down"},
+		{`"positionalArgs":["sea",0.5,"black"]`, "位置参数过多"},
+	} {
+		r := stageJSON(t, `{"stage":{"events":[{"name":"bg","lineNumber":3,"reached":true,"atCurrent":true,`+tc.args+`}]}}`)
+		got := reduceStage(&r, -1)
+		if got.BackgroundChange || !slices.Equal(got.Issues, []stageIssue{{"invalid", "bg · 第 3 行：" + tc.want}}) {
+			t.Errorf("%s: %+v", tc.args, got)
+		}
+	}
+}
+
 // Core includes the @speaker declaration's effective tags on each line.
 // An explicit portrait on a later line supersedes the declaration for that line.
 func TestStageEffectivePortraitPlacement(t *testing.T) {

@@ -257,6 +257,11 @@ func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
 			path.MoveTo(x+dx, y+3).LineTo(x+dx+7, y+8).LineTo(x+dx, y+13).Close()
 			p.FillPath(&path, ink)
 		}
+	case restartIcon:
+		line(3, 2, 3, 14)
+		var path ui.Path
+		path.MoveTo(x+14, y+2).LineTo(x+4.5, y+8).LineTo(x+14, y+14).Close()
+		p.FillPath(&path, ink)
 	case pauseIcon:
 		line(5, 2, 5, 14)
 		line(11, 2, 11, 14)

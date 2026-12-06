@@ -117,17 +117,15 @@ func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, se
 		}
 		l.target = pic
 	}
-	l.sprites = slices.DeleteFunc(l.sprites, func(s stageSprite) bool { return s.to == 0 && (reduced || s.progress(now) >= 1) })
+	instant := reduced || frozen
+	l.sprites = slices.DeleteFunc(l.sprites, func(s stageSprite) bool { return s.to == 0 && (instant || s.progress(now) >= 1) })
 	moving := false
 	for i := range l.sprites {
 		s := &l.sprites[i]
 		if s.to == 1 && s.placement != placement {
 			s.previousPlacement, s.placement, s.movedAt = s.position(now), placement, now
-			if frozen {
-				s.movedAt = time.Time{}
-			}
 		}
-		if reduced {
+		if instant {
 			s.duration = 0
 			s.movedAt = time.Time{}
 		}
@@ -152,12 +150,19 @@ type stageView struct {
 	target                stageTarget
 	baseline              stageBaseline
 	locations             map[stageResource]stageLocation
+	beforeLocations       map[stageResource]stageLocation
 	assets                stageAssets
 	audio                 stageAudio
 	pending               []stageEffect
 	pulses                []stagePulse
 	shakeX, shakeY, flash float32
 	layers                [4]stageLayer
+	outgoing              stageLayer
+	backgroundAt          time.Time
+	backgroundProgress    float32
+	beforeMidpoint        bool
+	speakerSide           string
+	wipeCanvas            *ui.Canvas
 	scale                 float32
 	service               ui.Services
 	muted, expanded       bool
@@ -180,6 +185,23 @@ type stageView struct {
 	optionScroll, optionLimit  float32
 	hoverX, hoverY             float32
 	over                       bool
+}
+
+func (s *stageView) resetPlayback() {
+	s.audio.close()
+	s.reply = nil
+	s.target, s.baseline = stageTarget{}, stageBaseline{}
+	s.locations, s.beforeLocations, s.prefetch = nil, nil, nil
+	s.layers, s.outgoing = [4]stageLayer{}, stageLayer{}
+	s.backgroundAt, s.beforeMidpoint, s.wipeCanvas = time.Time{}, false, nil
+	s.pending, s.pulses = nil, nil
+	s.shakeX, s.shakeY, s.flash = 0, 0, 0
+	s.line, s.choice, s.runes = nil, nil, nil
+	s.caption, s.options, s.optionItem = stageCaption{}, nil, nil
+	s.summary, s.detail = "", ""
+	s.stopTyping()
+	s.readNext, s.playCurrent = true, true
+	s.scroll, s.optionScroll = 0, 0
 }
 
 func (s *stageView) advanceClock(wallTime time.Time, active bool) {
@@ -211,7 +233,7 @@ func (s *stageView) accept(p *previewPane, now time.Time, configChanged bool) {
 	fresh := r != s.reply
 	// reached and atCurrent refer to the core cursor, including when text
 	// mode exposes a trailing pending choice from a legacy reply.
-	s.target = reduceStage(r, r.CurrentIndex)
+	s.target = p.stageState()
 	if configChanged {
 		s.baseline = stageBaseline{}
 		s.pending = nil
@@ -271,26 +293,36 @@ func (s *stageView) setDialogue(p *previewPane, r *coreReply, now time.Time) {
 
 func (s *stageView) locate() {
 	s.locations = map[stageResource]stageLocation{}
+	s.beforeLocations = nil
 	s.prefetch = s.prefetch[:0]
 	for _, id := range s.target.PrefetchSounds {
 		if loc := locateStageResource(s.base, s.cfg, stageResource{"sound", id}); loc.file.path != "" {
 			s.prefetch = append(s.prefetch, loc.file)
 		}
 	}
-	add := func(kind, id string) {
+	add := func(locations map[stageResource]stageLocation, kind, id string) {
 		r := stageResource{kind, id}
-		if _, ok := s.locations[r]; !ok && id != "" {
-			s.locations[r] = locateStageResource(s.base, s.cfg, r)
+		if _, ok := locations[r]; !ok && id != "" {
+			locations[r] = locateStageResource(s.base, s.cfg, r)
 		}
 	}
-	add("background", s.target.Background)
+	add(s.locations, "background", s.target.Background)
 	for _, portrait := range s.target.Portraits {
-		add("portrait", portrait.id)
+		add(s.locations, "portrait", portrait.id)
 	}
-	add("music", s.target.Music.Track)
+	if s.target.BackgroundChange {
+		s.beforeLocations = map[stageResource]stageLocation{}
+		add(s.beforeLocations, "background", s.target.Before.Background)
+		if s.target.Transition == "black" || s.target.Transition == "white" {
+			for _, portrait := range s.target.Before.Portraits {
+				add(s.beforeLocations, "portrait", portrait.id)
+			}
+		}
+	}
+	add(s.locations, "music", s.target.Music.Track)
 	for _, f := range s.target.Shots {
 		if f.Kind == "playse" {
-			add("sound", f.ID)
+			add(s.locations, "sound", f.ID)
 		}
 	}
 }
@@ -313,6 +345,7 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	if poll || fresh || changed {
 		s.locate()
 	}
+	s.updateBackgroundMotion(p.backgroundAt, wallTime)
 	aspect := stageAspects[s.cfg.aspect]
 	s.frame = stageFrame(p.width, p.height, p.historyY, p.height-p.historyBottom, aspect, stageButtonColumn(p.width, p.historyBottom))
 	s.hoverX, s.hoverY, s.over = x, y, over
@@ -341,13 +374,24 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	return s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
 }
 
+func (s *stageView) updateBackgroundMotion(start, wallTime time.Time) {
+	if start.IsZero() || wallTime.Sub(start).Seconds() >= s.target.BackgroundSeconds {
+		s.backgroundAt = time.Time{}
+		s.outgoing, s.wipeCanvas = stageLayer{}, nil
+		return
+	}
+	if start != s.backgroundAt && (s.target.Transition == "fade" || s.target.Transition == "wipe") {
+		s.outgoing, s.layers[0] = s.layers[0], stageLayer{}
+	}
+	s.backgroundAt = start
+	s.backgroundProgress = float32(wallTime.Sub(start).Seconds() / s.target.BackgroundSeconds)
+}
+
 func (s *stageView) updatePictures(now time.Time, reduced, frozen bool) (bool, []stageIssue) {
 	var issues []stageIssue
-	moving := false
-	scale := 2 * s.scale
-	if scale <= 0 {
-		scale = 2
-	}
+	transitioning := !s.backgroundAt.IsZero()
+	moving := transitioning
+	scale := s.pixelScale() * 2
 	limit := func(size float32) int {
 		n := max(1, int(size*scale))
 		if n > 64 {
@@ -355,43 +399,77 @@ func (s *stageView) updatePictures(now time.Time, reduced, frozen bool) (bool, [
 		}
 		return n
 	}
-	for i := range s.layers {
-		r := stageResource{"background", s.target.Background}
-		var placement stagePlacement
-		if i > 0 {
-			portrait := s.target.Portraits[i-1]
-			r, placement = stageResource{"portrait", portrait.id}, portrait.placement
-		}
+	width, height := limit(s.frame.W), limit(s.frame.H)
+	picture := func(r stageResource, previous bool, layer *stageLayer) (stagePicture, bool) {
 		pic := stagePicture{id: r.id}
-		if file := s.locations[r].file; file.path != "" {
-			entry, ok := s.assets.get(stageAssetKey{file, r.kind, limit(s.frame.W), limit(s.frame.H)})
+		locations := s.locations
+		if previous {
+			locations = s.beforeLocations
+		}
+		if file := locations[r].file; file.path != "" {
+			entry, ok := s.assets.get(stageAssetKey{file, r.kind, width, height})
 			if !ok {
 				moving = true
-				if !frozen {
-					continue
+				if r.id == layer.target.id {
+					pic = layer.target
 				}
-				if r.id == s.layers[i].target.id {
-					pic = s.layers[i].target
-				}
-			} else {
-				if entry.err != nil {
-					issues = append(issues, stageIssue{"decode", file.path + " · " + entry.err.Error()})
-				}
-				pic.bitmap = entry.image
+				return pic, false
+			}
+			if entry.err != nil && !previous {
+				issues = append(issues, stageIssue{"decode", file.path + " · " + entry.err.Error()})
+			}
+			pic.bitmap = entry.image
+		}
+		return pic, true
+	}
+	background := func(layer *stageLayer, pic stagePicture, scenery stageScenery) {
+		layer.change(now, pic, true, 0, stagePlacement{}, reduced, true)
+		for i := range layer.sprites {
+			sprite := &layer.sprites[i]
+			sprite.pan.set(scenery.Pan, scenery.PanStopped, now, reduced)
+			if sprite.picture.bitmap != nil {
+				w, h := sprite.picture.bitmap.Size()
+				_, panning := sprite.pan.crop(s.frame, float32(w), float32(h), now, reduced)
+				moving = moving || panning && !frozen
 			}
 		}
-		layerMoving := s.layers[i].change(now, pic, i == 0, s.target.BackgroundSeconds, placement, reduced, frozen)
-		moving = moving || layerMoving && !frozen
 	}
-	for i := range s.layers[0].sprites {
-		sprite := &s.layers[0].sprites[i]
-		if sprite.to == 1 && sprite.picture.id == s.target.Background {
-			sprite.pan.set(s.target.Pan, s.target.PanStopped, now, reduced)
+
+	curtain := s.target.BackgroundChange && (s.target.Transition == "black" || s.target.Transition == "white")
+	before := curtain && transitioning && s.backgroundProgress < .5
+	if s.beforeMidpoint && !before {
+		// The new background gets its own pan, even when it uses the same image.
+		s.layers[0] = stageLayer{}
+	}
+	s.beforeMidpoint = before
+	visible := s.target.stageScenery
+	if before {
+		visible = s.target.Before
+	}
+	bg := &s.layers[0]
+	pic, _ := picture(stageResource{"background", s.target.Background}, false, bg)
+	if before {
+		pic, _ = picture(stageResource{"background", visible.Background}, true, bg)
+	}
+	background(bg, pic, visible)
+	if transitioning && !curtain {
+		old := s.target.Before
+		pic, _ := picture(stageResource{"background", old.Background}, true, &s.outgoing)
+		background(&s.outgoing, pic, old)
+	}
+	s.speakerSide = visible.SpeakerSide
+	for i, portrait := range s.target.Portraits {
+		layer := &s.layers[i+1]
+		pos := portrait.placement
+		pic, ready := picture(stageResource{"portrait", portrait.id}, false, layer)
+		if before {
+			prior := visible.Portraits[i]
+			pic, _ = picture(stageResource{"portrait", prior.id}, true, layer)
+			pos = prior.placement
 		}
-		if sprite.picture.bitmap != nil {
-			w, h := sprite.picture.bitmap.Size()
-			_, panning := sprite.pan.crop(s.frame, float32(w), float32(h), now, reduced)
-			moving = moving || panning && !frozen
+		if ready || frozen || reduced || curtain {
+			animating := layer.change(now, pic, false, 0, pos, reduced, frozen || curtain)
+			moving = moving || animating && !frozen
 		}
 	}
 	return moving, issues

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"path/filepath"
 	"strings"
 	"time"
@@ -237,10 +238,19 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 	frame := offsetRect(s.frame, x, y)
 	out.Clip(frame, stageFrameRadius, func() {
 		out.Fill(frame, stageBlack, 0)
-		for i, layer := range s.layers {
+		s.drawBackground(out, p, frame)
+		for i, layer := range s.layers[1:] {
 			for _, sprite := range layer.sprites {
-				s.drawSprite(out, p, frame, i, sprite)
+				s.drawSprite(out, p, frame, i+1, sprite, sprite.alpha(s.now))
 			}
+		}
+		if !s.backgroundAt.IsZero() && (s.target.Transition == "black" || s.target.Transition == "white") {
+			ink := ui.RGB(0, 0, 0)
+			if s.target.Transition == "white" {
+				ink = ui.RGB(255, 255, 255)
+			}
+			alpha := smoothstep(2 * min(s.backgroundProgress, 1-s.backgroundProgress))
+			out.Fill(frame, ink.Alpha(alpha), 0)
 		}
 		s.drawDialogue(out, frame)
 		s.drawOptions(out, frame)
@@ -268,9 +278,50 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 	}
 }
 
-func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i int, sprite stageSprite) {
+func (s *stageView) drawBackground(out *ui.Painter, p *previewPane, frame ui.Rect) {
+	paint := func(out *ui.Painter, frame ui.Rect, layer stageLayer, alpha float32) {
+		for _, sprite := range layer.sprites {
+			s.drawSprite(out, p, frame, 0, sprite, alpha)
+		}
+	}
+	switch {
+	case !s.backgroundAt.IsZero() && s.target.Transition == "fade":
+		paint(out, frame, s.outgoing, 1-s.backgroundProgress)
+		paint(out, frame, s.layers[0], s.backgroundProgress)
+	case !s.backgroundAt.IsZero() && s.target.Transition == "wipe":
+		paint(out, frame, s.outgoing, 1)
+		if s.backgroundProgress <= 0 {
+			return
+		}
+		// Composite the picture and its matte before masking, so transparent
+		// pixels and missing images cover the old background as one layer.
+		scale := out.Scale()
+		w := max(1, int(math.Round(float64(frame.W*scale))))
+		h := max(1, int(math.Round(float64(frame.H*scale))))
+		canvasW, canvasH := 0, 0
+		if s.wipeCanvas != nil {
+			canvasW, canvasH = s.wipeCanvas.Size()
+		}
+		if canvasW != w || canvasH != h {
+			s.wipeCanvas = ui.NewCanvas(w, h)
+		}
+		s.wipeCanvas.Draw(out, func(canvas *ui.Painter) {
+			canvas.Fill(ui.Rect{W: float32(w), H: float32(h)}, stageBlack, 0)
+			box := ui.Rect{W: frame.W, H: frame.H}
+			canvas.Transform(ui.Scaling(float32(w)/box.W, float32(h)/box.H), 0, 0, func() {
+				paint(canvas, box, s.layers[0], 1)
+			})
+		})
+		out.ClipLinearGradient(frame, stageWipeGradient(s.target.From, s.backgroundProgress), func() {
+			out.ImageRegion(s.wipeCanvas.Bitmap(), ui.Rect{}, frame, ui.ImageOptions{})
+		})
+	default:
+		paint(out, frame, s.layers[0], 1)
+	}
+}
+
+func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i int, sprite stageSprite, alpha float32) {
 	now := s.now
-	alpha := sprite.alpha(now)
 	if alpha <= 0 {
 		return
 	}
@@ -285,7 +336,7 @@ func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i
 		}
 		rect = portraitRect(rect, i-1, aspect, sprite.position(now))
 		rect.Y += frame.H * sprite.rise * (1 - sprite.progress(now))
-		if s.target.SpeakerSide != "" && s.target.SpeakerSide != stageSides[i-1] {
+		if s.speakerSide != "" && s.speakerSide != stageSides[i-1] {
 			brightness = .8
 		}
 	}

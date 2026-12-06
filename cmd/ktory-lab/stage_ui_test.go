@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"image"
 	"image/color"
+	"image/draw"
+	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -256,6 +259,121 @@ func TestStageReloadsAssetsWithoutCoreReply(t *testing.T) {
 	waitStageFrame(t, tt, func() bool { return s.layers[0].target.bitmap != nil && s.layers[0].target.bitmap != first })
 
 }
+
+func TestStageBackgroundTransitionFrames(t *testing.T) {
+	a, tt, client := stageLab(t)
+	a.setStageMode(true)
+	tt.SetPreferences(ui.Preferences{})
+	dir := filepath.Join(filepath.Dir(a.doc.Path), "backgrounds")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	oldInk, newInk := color.RGBA{R: 240, A: 255}, color.RGBA{B: 240, A: 255}
+	for id, ink := range map[string]color.RGBA{"old": oldInk, "new": newInk} {
+		img := image.NewRGBA(image.Rect(0, 0, 320, 80))
+		draw.Draw(img, img.Bounds(), image.NewUniform(ink), image.Point{}, draw.Src)
+		var data bytes.Buffer
+		if err := png.Encode(&data, img); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, id+".png"), data.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tt.Frame()
+	transition := stageJSON(t, `{"ok":true,"currentIndex":-1,"stopLine":3,"stage":{"events":[
+		{"beat":0,"kind":"directive","name":"bg","positionalArgs":["old"],"afterItem":-1,"reached":true},
+		{"beat":0,"kind":"directive","name":"portrait","positionalArgs":["a","right"],"afterItem":-1,"reached":true},
+		{"beat":1,"kind":"directive","name":"bgPan","positionalArgs":["left",2],"afterItem":-1,"reached":true},
+		{"beat":2,"kind":"directive","name":"bg","positionalArgs":["new"],"namedArgs":{"transition":"black"},"afterItem":-1,"reached":true,"atCurrent":true},
+		{"beat":2,"kind":"directive","name":"portrait","positionalArgs":["b","right"],"afterItem":-1,"reached":true,"atCurrent":true}]}}`)
+	old := transition
+	old.StopLine = new(2)
+	old.Stage = &coreStage{Events: transition.Stage.Events[:3]}
+	deliverStage(t, tt, client, old)
+	s := a.preview.stage
+	waitStageFrame(t, tt, func() bool { return s.layers[0].target.bitmap != nil })
+	deliverStage(t, tt, client, transition)
+	waitStageFrame(t, tt, func() bool { return s.layers[0].target.bitmap != nil })
+	sample := func(x float32) color.RGBA {
+		px := int(a.editorWidth + dividerWidth + s.frame.X + x*s.frame.W)
+		return tt.Image().RGBAAt(px, int(s.frame.Y+s.frame.H*.025))
+	}
+	if sample(.2) != newInk || s.layers[3].target.id != "b" || !s.backgroundAt.IsZero() {
+		t.Fatal("frozen beat did not show the completed stage")
+	}
+	timingClick(t, tt, "播放")
+	seek := func(elapsed time.Duration) {
+		t.Helper()
+		tt.Advance(a.preview.backgroundAt.Add(elapsed).Sub(tt.Now()))
+		tt.Frame()
+	}
+	seek(250 * time.Millisecond)
+	pixel := sample(.2)
+	if pixel.R < 100 || pixel.R > 180 || pixel.B > 3 || s.layers[0].target.id != "old" || s.layers[3].target.id != "a" {
+		t.Fatal("quarterway through black", pixel, s.layers[0].target.id, s.layers[3].target.id)
+	}
+	seek(500 * time.Millisecond)
+	if sample(.2) != (color.RGBA{A: 255}) || s.layers[0].target.id != "new" || s.layers[3].target.id != "b" ||
+		len(s.layers[3].sprites) != 1 || s.layers[3].sprites[0].alpha(s.now) != 1 {
+		t.Fatal("full cover did not swap the scenery", sample(.2), s.layers[0], s.layers[3])
+	}
+	seek(750 * time.Millisecond)
+	pixel = sample(.2)
+	if pixel.B < 100 || pixel.B > 180 || pixel.R > 3 {
+		t.Fatal("black did not lift off the new background", pixel)
+	}
+	seek(time.Second)
+	if sample(.2) != newInk || !s.backgroundAt.IsZero() {
+		t.Fatal("black persisted after the transition", sample(.2))
+	}
+
+	a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+	deliverStage(t, tt, client, old)
+	pan := s.layers[0].sprites[0].pan
+	tt.Advance(300 * time.Millisecond)
+	a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+	transition.Stage.Events[3].Named["transition"] = "wipe"
+	deliverStage(t, tt, client, transition)
+	seek(500 * time.Millisecond)
+	if left, edge, right := sample(.2), sample(.5), sample(.8); left != newInk || right != oldInk ||
+		edge.R < 70 || edge.R > 170 || edge.B < 70 || edge.B > 170 {
+		t.Fatal("wipe did not reveal the left half with a soft edge", left, edge, right)
+	}
+	if outgoing := s.outgoing.sprites[0].pan; outgoing != pan || s.layers[0].sprites[0].pan.pan != (stagePan{}) {
+		t.Fatal("wipe changed the outgoing pan or carried it to the new background", outgoing, pan, s.layers[0].sprites[0].pan)
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	if sample(.8) != newInk || !s.backgroundAt.IsZero() {
+		t.Fatal("reduced motion did not complete the transition", sample(.8))
+	}
+
+	tt.SetPreferences(ui.Preferences{})
+	a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+	clear := stageJSON(t, `{"ok":true,"currentIndex":-1,"stopLine":4,"stage":{"events":[
+		{"beat":0,"kind":"directive","name":"bg","positionalArgs":["new"],"afterItem":-1,"reached":true},
+		{"beat":1,"kind":"directive","name":"bg","positionalArgs":["none"],"namedArgs":{"transition":"white"},"afterItem":-1,"reached":true,"atCurrent":true}]}}`)
+	deliverStage(t, tt, client, clear)
+	seek(500 * time.Millisecond)
+	if sample(.2) != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) || s.layers[0].target.id != "" {
+		t.Fatal("white did not cover the stage and clear the background", sample(.2))
+	}
+	stageClick(tt, a, s.frame)
+	tt.Frame()
+	if sample(.2) != (color.RGBA{R: 14, G: 13, B: 12, A: 255}) || !s.backgroundAt.IsZero() {
+		t.Fatal("manual continuation did not finish the white transition", sample(.2))
+	}
+	cut := clear
+	cut.StopLine = new(5)
+	cut.Stage = &coreStage{Events: slices.Clone(clear.Stage.Events)}
+	cut.Stage.Events[1].Positional = []any{"old", 0.0}
+	deliverStage(t, tt, client, cut)
+	if sample(.2) != oldInk || !s.backgroundAt.IsZero() {
+		t.Fatal("a zero-second transition did not cut to the new background", sample(.2))
+	}
+}
+
 func waitStageFrame(t *testing.T, tt *ui.Tester, ready func() bool) {
 	t.Helper()
 	end := time.Now().Add(4 * time.Second)
@@ -540,7 +658,7 @@ func TestStageSoundWarmupAndTransitions(t *testing.T) {
 func TestStageCaptionAndChoiceMeasurements(t *testing.T) {
 	a, tt, c := stageLab(t)
 	a.previewFraction = 1016. / 2048
-	tt.SetSize(2048, 850)
+	tt.SetSize(2048, 890)
 	a.setStageMode(true)
 	r := stageJSON(t, `{"ok":true,"locale":"zh","currentIndex":1,"items":[
 	{"kind":"line","speakerName":"白夜","text":""},
@@ -595,7 +713,7 @@ func TestStageCaptionAndChoiceMeasurements(t *testing.T) {
 	s := a.preview.stage
 	old := s.caption
 	a.previewFraction = 536. / 1152
-	tt.SetSize(1152, 600)
+	tt.SetSize(1152, 640)
 	tt.SetScale(2)
 	tt.Frame()
 	hi := s.caption
@@ -658,7 +776,7 @@ func TestPreviewCirclesAndPopups(t *testing.T) {
 		}
 	}
 	checkAbsent()
-	if got, want := rect("播放"), a.previewButtonRect(0, 2); got != want {
+	if got, want := rect("播放"), a.previewButtonRect(0, 3); got != want {
 		t.Fatal("text preview button", got, want)
 	}
 	secondary := func() {
@@ -677,8 +795,8 @@ func TestPreviewCirclesAndPopups(t *testing.T) {
 		t.Fatal(mode, rect("舞台"))
 	}
 	secondary()
-	for i, label := range []string{"播放", "自动播放：关", "素材文件夹", "画面比例", "声音：开"} {
-		want := ui.Rect{X: 1800 - 14 - 32, Y: 680 - 12 - 32 - float32(4-i)*40, W: 32, H: 32}
+	for i, label := range []string{"播放", "从头播放", "自动播放：关", "素材文件夹", "画面比例", "声音：开"} {
+		want := ui.Rect{X: 1800 - 14 - 32, Y: 680 - 12 - 32 - float32(5-i)*40, W: 32, H: 32}
 		if got := rect(label); got != want {
 			t.Fatal(label, got, want)
 		}
@@ -785,7 +903,7 @@ func TestPreviewCirclesTypingAndHover(t *testing.T) {
 	if a.chrome.previewOpacity.Value != .35 {
 		t.Fatal(a.chrome.previewOpacity)
 	}
-	r := a.previewButtonRect(2, len(stagePreviewButtons))
+	r := a.previewButtonRect(3, len(stagePreviewButtons))
 	tt.Move(r.X+16, r.Y+16)
 	if a.chrome.previewOpacity.Value != 1 || a.chrome.opacity.Value != .35 {
 		t.Fatal("wrong edge revealed controls")

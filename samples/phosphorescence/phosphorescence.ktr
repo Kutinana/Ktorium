@@ -60,6 +60,8 @@
   @ja: 彼は意味ありげに笑って首を振り、ただついて来いとだけ言った。
   @en: He gave me a mysterious smile, shook his head, and simply told me to follow him.
 
+#.bg(restaurant, seconds=1.2, transition=black)
+
 他先是带我来到了小镇上唯一的一家餐馆。我说我天天在这儿吃，已经把菜单上能点的都点过一遍了。
   @ja: 彼がまず連れて行ったのは、町に一軒しかない食堂だった。ここなら毎日食べているし、メニューにあるものはもう全部頼んだ、と私は言った。
   @en: First he took me to the only restaurant in town. I told him I ate there every day and had already ordered everything on the menu.
@@ -147,6 +149,8 @@ phos: 怎么样，要继续跟我逛逛吗？
 跟着他走能吃到免费的饭，哪有不去的道理。
   @ja: ついて行けばただでご飯が食べられるのだから、行かない理由はない。
   @en: If following him meant free meals, there was no reason not to.
+
+#.bg(cliff, seconds=1.5)
 
 吃过饭之后，他带着我去了我们住处房顶本被锁住的天台，钥匙似乎是他从房东那儿偷来的。
   @ja: 食事のあと、彼は私たちの宿の、本来は鍵がかかっている屋上へ連れて行ってくれた。鍵はどうやら大家さんからくすねてきたらしい。

@@ -60,6 +60,10 @@ type previewPane struct {
 	readingStart               int
 	readingStartKnown          bool
 	lastReply                  *coreReply
+	stageReply                 *coreReply
+	stageTarget                stageTarget
+	backgroundAt               time.Time
+	playBackground             bool
 	stage                      *stageView
 	selectMode                 func(bool)
 	request, appliedRequest    coreRequest
@@ -139,6 +143,12 @@ func (p *previewPane) apply(reply coreReply) {
 	// on dialogue and when the reader explicitly continued to the choice.
 	// Count from the cursor result, before any extra steps were requested.
 	steps := p.request.ExtraSteps
+	if p.active && (p.lastReply == nil || !samePreviewTarget(p.appliedRequest, p.request) ||
+		p.appliedRequest.ExtraSteps != steps ||
+		stageBeatAt(p.lastReply, p.lastReply.CurrentIndex) != stageBeatAt(&reply, reply.CurrentIndex)) {
+		p.backgroundAt = time.Time{}
+		p.playBackground = true
+	}
 	if steps == 0 {
 		p.readingStart, p.readingStartKnown = reply.CurrentIndex, true
 	} else if p.appliedRequest.Text != p.request.Text || p.appliedRequest.TargetLine != p.request.TargetLine ||
@@ -183,6 +193,31 @@ func (p *previewPane) apply(reply coreReply) {
 	for _, row := range p.rows {
 		if row.item.Kind == "choice" && row.item.Pending {
 			p.pending = row
+		}
+	}
+}
+
+func (p *previewPane) stageState() stageTarget {
+	if p.stageReply != p.lastReply {
+		p.stageReply = p.lastReply
+		p.stageTarget = stageTarget{}
+		if p.lastReply != nil {
+			p.stageTarget = reduceStage(p.lastReply, p.lastReply.CurrentIndex)
+		}
+	}
+	return p.stageTarget
+}
+
+func (p *previewPane) updateBackground(now time.Time) {
+	if !p.active || p.reduced {
+		p.backgroundAt, p.playBackground = time.Time{}, false
+		return
+	}
+	if p.playBackground && !p.waiting && !p.errorBar.active && p.lastReply != nil {
+		p.playBackground = false
+		target := p.stageState()
+		if target.BackgroundChange && target.BackgroundSeconds > 0 {
+			p.backgroundAt = now
 		}
 	}
 }
@@ -397,6 +432,7 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 	}
 	p.lastFrame = now
 	p.reduced = c.Preferences().ReduceMotion
+	p.updateBackground(now)
 	dark := c.Theme().Dark
 	p.palette = colors(dark)
 	p.choiceFill = .04

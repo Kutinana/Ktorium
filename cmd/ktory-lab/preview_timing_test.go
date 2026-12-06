@@ -140,16 +140,17 @@ func TestPreviewAutoPlayButtonBothModes(t *testing.T) {
 		a.setStageMode(stage)
 		tt.Frame()
 		play, ok := tt.Find("播放")
-		auto, ok2 := tt.Find("自动播放：关")
-		if !ok || !ok2 || auto.Y-play.Y != 40 {
-			t.Fatal("AUTO button position", play, auto)
+		restart, ok2 := tt.Find("从头播放")
+		auto, ok3 := tt.Find("自动播放：关")
+		if !ok || !ok2 || !ok3 || restart.Y-play.Y != 40 || auto.Y-restart.Y != 40 {
+			t.Fatal("preview button positions", play, restart, auto)
 		}
 		timingClick(t, tt, "自动播放：关")
-		if !a.preview.active || !a.previewAutoPlay || a.chrome.previewButtons[1].active.Target != 1 {
+		if !a.preview.active || !a.previewAutoPlay || a.chrome.previewButtons[2].active.Target != 1 {
 			t.Fatal("AUTO not selected or active")
 		}
 		timingClick(t, tt, "自动播放：开")
-		if !a.preview.active || a.previewAutoPlay || a.chrome.previewButtons[1].active.Target != 0 {
+		if !a.preview.active || a.previewAutoPlay || a.chrome.previewButtons[2].active.Target != 0 {
 			t.Fatal("disabling AUTO changed activity or selection")
 		}
 		timingClick(t, tt, "暂停")
@@ -192,5 +193,95 @@ func TestPreviewErrorCancelsTiming(t *testing.T) {
 	tt.Advance(2 * time.Second)
 	if client.latest().ExtraSteps != 0 {
 		t.Fatal("error advanced")
+	}
+}
+
+func TestPreviewBackgroundDirectiveTiming(t *testing.T) {
+	for _, stage := range []bool{false, true} {
+		for _, tc := range []struct {
+			name            string
+			auto            float64
+			wait            time.Duration
+			replay, reduced bool
+		}{
+			{"arrival", 0, 1200 * time.Millisecond, false, false},
+			{"longer wait", 2, 2 * time.Second, false, false},
+			{"play from frozen", 0, 1200 * time.Millisecond, true, false},
+			{"reduced motion", 0, 0, true, true},
+		} {
+			mode := "text"
+			if stage {
+				mode = "stage"
+			}
+			t.Run(mode+"/"+tc.name, func(t *testing.T) {
+				a, tt, client := stageLab(t)
+				a.setStageMode(stage)
+				tt.SetPreferences(ui.Preferences{ReduceMotion: tc.reduced})
+				tt.Frame()
+				base := client.latest()
+				if !tc.replay {
+					timingClick(t, tt, "播放")
+					a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+					base = client.latest()
+				}
+				r := stageJSON(t, `{"ok":true,"currentIndex":-1,"stopLine":2,"stage":{"events":[
+					{"beat":0,"kind":"directive","name":"bg","positionalArgs":["old"],"afterItem":-1,"reached":true},
+					{"beat":1,"kind":"directive","name":"bg","positionalArgs":["x"],"namedArgs":{"transition":"black","seconds":1.2},"afterItem":-1,"reached":true,"atCurrent":true}]}}`)
+				r.Timing = &coreTiming{Kind: "directive", MinimumHold: tc.auto, AutoAdvance: &tc.auto}
+				deliverStage(t, tt, client, r)
+				if tc.replay {
+					tt.Advance(3 * time.Second)
+					if client.latest() != base {
+						t.Fatal("frozen beat advanced")
+					}
+					timingClick(t, tt, "播放")
+				}
+				if tc.wait > 0 {
+					start := a.preview.backgroundAt
+					if stage && a.preview.stage.layers[0].target.id != "old" {
+						t.Fatal("the previous background did not appear at the start of the transition")
+					}
+					if stage && tc.name == "arrival" {
+						tt.Advance(300 * time.Millisecond)
+						a.setStageMode(false)
+						tt.Frame()
+						a.setStageMode(true)
+						tt.Frame()
+						if a.preview.stage.backgroundAt != start || a.preview.stage.backgroundProgress < .24 {
+							t.Fatal("switching modes restarted the transition")
+						}
+					}
+					deadline := start.Add(tc.wait)
+					tt.Advance(deadline.Add(-time.Millisecond).Sub(tt.Now()))
+					tt.Frame()
+					if client.latest() != base {
+						t.Fatal("continued before the transition or wait finished", client.latest())
+					}
+					tt.Advance(time.Millisecond)
+					tt.Frame()
+				}
+				if client.latest().ExtraSteps != base.ExtraSteps+1 {
+					t.Fatal("did not continue at the deadline", client.latest())
+				}
+			})
+		}
+	}
+}
+
+func TestPreviewInlineBackgroundDoesNotDelayNext(t *testing.T) {
+	a, tt, client := stageLab(t)
+	a.setStageMode(true)
+	tt.SetPreferences(ui.Preferences{})
+	tt.Frame()
+	r := stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","text":"First"}],
+		"timing":{"kind":"line","autoAdvance":0.1},"stage":{"events":[
+		{"beat":0,"kind":"line","name":"bg","positionalArgs":["x",1.2],"namedArgs":{"transition":"black"},
+		 "itemIndex":0,"afterItem":-1,"reached":true,"atCurrent":true}]}}`)
+	deliverStage(t, tt, client, r)
+	timingClick(t, tt, "播放")
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if client.latest().ExtraSteps != 1 || a.preview.stage.layers[0].target.id != "x" || !a.preview.stage.backgroundAt.IsZero() {
+		t.Fatal("inline transition delayed or outlasted the advance", client.latest(), a.preview.stage.layers[0])
 	}
 }

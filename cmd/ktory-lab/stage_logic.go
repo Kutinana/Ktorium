@@ -28,6 +28,7 @@ type coreStage struct {
 
 type stageEffect struct {
 	Kind, ID, Side, Direction string
+	Transition, From          string
 	Seconds, Volume, Strength float64
 	Placement                 stagePlacement
 	Loop                      bool
@@ -46,7 +47,7 @@ type stagePan struct {
 }
 
 var stageParams = map[string][]string{
-	"bg":           {"id", "seconds"},
+	"bg":           {"id", "seconds", "transition", "from"},
 	"bgpan":        {"direction", "seconds"},
 	"portrait":     {"id", "side", "x", "y", "scale"},
 	"playbgm":      {"track", "volume", "loop"},
@@ -62,7 +63,7 @@ func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
 	f := stageEffect{Kind: strings.ToLower(e.Name)}
 	switch f.Kind {
 	case "bg":
-		f.Seconds = .5
+		f.Transition, f.From = "fade", "left"
 	case "bgpan":
 		f.Seconds = 40
 	case "portrait":
@@ -76,7 +77,11 @@ func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
 	case "flash":
 		f.Seconds = .3
 	}
-	if len(e.Positional) > len(params) {
+	positionalCount := len(params)
+	if f.Kind == "bg" {
+		positionalCount = 2
+	}
+	if len(e.Positional) > positionalCount {
 		return f, fmt.Errorf("位置参数过多")
 	}
 	args := make(map[string]any, len(e.Positional)+len(e.Named))
@@ -103,6 +108,25 @@ func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
 			continue
 		}
 		switch name {
+		case "transition":
+			s, _ := v.(string)
+			f.Transition = strings.ToLower(s)
+			switch f.Transition {
+			case "fade", "black", "white", "wipe":
+			default:
+				return f, fmt.Errorf("transition 需要 fade、black、white 或 wipe")
+			}
+		case "from":
+			if f.Transition != "wipe" {
+				continue
+			}
+			s, _ := v.(string)
+			f.From = strings.ToLower(s)
+			switch f.From {
+			case "left", "right", "up", "down":
+			default:
+				return f, fmt.Errorf("from 需要 left、right、up 或 down")
+			}
 		case "id", "track", "side", "direction":
 			s, ok := v.(string)
 			if !ok || strings.TrimSpace(s) == "" {
@@ -155,6 +179,12 @@ func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
 			}
 		}
 	}
+	if _, explicit := args["seconds"]; f.Kind == "bg" && !explicit {
+		f.Seconds = 1
+		if f.Transition == "fade" {
+			f.Seconds = .5
+		}
+	}
 	return f, nil
 }
 
@@ -183,14 +213,21 @@ func compareStageMusic(before, after stageMusic, fileChanged bool) stageMusicCha
 }
 
 type stageIssue struct{ Category, Detail string }
+type stageScenery struct {
+	Pan         stagePan
+	PanStopped  bool
+	Background  string
+	Portraits   [3]stagePortrait
+	SpeakerSide string
+}
+
 type stageTarget struct {
-	PrefetchSounds    []string
-	Pan               stagePan
-	PanStopped        bool
-	Background        string
+	stageScenery
+	Before            stageScenery
+	BackgroundChange  bool
 	BackgroundSeconds float64
-	Portraits         [3]stagePortrait
-	SpeakerSide       string
+	Transition, From  string
+	PrefetchSounds    []string
 	Music             stageMusic
 	Shots             []stageEffect
 	Issues            []stageIssue
@@ -259,6 +296,7 @@ func reduceStage(reply *coreReply, current int) stageTarget {
 			continue
 		}
 		clearThrough(first.AfterItem)
+		before := t.stageScenery
 		if first.ItemIndex != nil {
 			nextItem = max(nextItem, *first.ItemIndex+1)
 		}
@@ -275,6 +313,8 @@ func reduceStage(reply *coreReply, current int) stageTarget {
 			switch f.Kind {
 			case "bg":
 				t.Background, t.BackgroundSeconds = f.ID, f.Seconds
+				t.Transition, t.From = f.Transition, f.From
+				t.BackgroundChange, t.Before = e.AtCurrent, before
 				t.Pan, t.PanStopped = stagePan{}, false
 				if strings.EqualFold(f.ID, "none") {
 					t.Background = ""
