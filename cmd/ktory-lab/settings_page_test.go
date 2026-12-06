@@ -1,10 +1,6 @@
 package main
 
 import (
-	"fmt"
-	"image/color"
-	"math"
-	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -13,7 +9,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
-	"ktory-lab/motion"
 )
 
 func clickSettingsCircle(t *testing.T, tt *ui.Tester) {
@@ -59,220 +54,13 @@ func TestSettingsPageKeepsCursorAndSearchFocus(t *testing.T) {
 	}
 }
 
-func TestSettingsPanelBoundsAndToolbar(t *testing.T) {
-	const width, height = 1120, 640
-	a, tt := openTestLab(t, ": text", width)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	tt.SetTitleBar(ui.TitleBar{Right: 138, Height: 32})
-	a.hideChrome = true
-	a.paper.lastTyping = tt.Now()
-	tt.Move(400, 400)
-	tt.Frame()
-	if a.chrome.opacity.Value != 0 {
-		t.Fatal("test must start with the toolbar faded out")
-	}
-	baseline := tt.Image()
-	tt.Key(ui.Cmd, ui.KeyComma)
-	if !a.settingsPage.open || a.settingsPage.transition.Value != 1 {
-		t.Fatal("opening with reduced motion should settle immediately")
-	}
-	pal := colors(false)
-	pixel := func(c ui.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
-	frame := tt.Image()
-	if frame.RGBAAt(59, 360) == pixel(pal.paper) || frame.RGBAAt(60, 360) != pixel(pal.text.Alpha(.10).Over(pal.paper)) ||
-		frame.RGBAAt(61, 360) != pixel(pal.paper) || frame.RGBAAt(width-1, 0) != pixel(pal.paper) ||
-		frame.RGBAAt(width-1, height-1) != pixel(pal.paper) {
-		t.Fatal("panel did not begin at x=60 and reach the right, top and bottom edges")
-	}
-	if frame.RGBAAt(4, 360) == baseline.RGBAAt(4, 360) || frame.RGBAAt(60, 0) == pixel(pal.paper) {
-		t.Fatal("mask or rounded left corner was not painted")
-	}
-	for i, key := range chromeLabels {
-		box := a.chromeButtonRect(i)
-		if !slices.ContainsFunc(tt.AccessAll(), func(button ui.AccessInfo) bool {
-			return button.Role == ui.RoleButton && button.Name == tr(key) && button.Bounds == box
-		}) {
-			t.Errorf("toolbar button %s is missing at %v", key, box)
-		}
-		fill := pal.paper
-		if i == chromeSettings {
-			fill = pal.text
-		}
-		if got := frame.RGBAAt(int(box.X+box.W/2), int(box.Y+26)); got != pixel(fill) {
-			t.Errorf("button %s fill = %v, want %v", key, got, pixel(fill))
-		}
-	}
-	for i := 0; i < chromeMenuCount; i++ {
-		box := a.chromeButtonRect(i)
-		tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
-		if a.settingsPage.open || a.settingsPage.transition.Value != 0 || !a.menu.open || a.menu.chrome != i {
-			t.Fatalf("clicking %s should close settings and open its menu", chromeLabels[i])
-		}
-		clickSettingsCircle(t, tt)
-		if !a.settingsPage.open || a.menu.open {
-			t.Fatalf("settings button should close the menu and reopen settings from %s", chromeLabels[i])
-		}
-	}
-	tt.ClickAt(59, 20)
-	if a.settingsPage.open || a.settingsPage.transition.Value != 0 || a.menu.open {
-		t.Fatal("clicking the exposed mask should close settings immediately")
-	}
-}
-
-func TestSettingsPanelSlidesAsOneSurface(t *testing.T) {
-	const width = 1120
-	const travel = width - settingsPanelLeft
-	a, tt := openTestLab(t, ": text", width)
-	tt.Key(ui.Cmd, ui.KeyComma)
-	if !a.settingsPage.open || a.settingsPage.transition.Value != 0 {
-		t.Fatal("panel should start outside the right edge")
-	}
-	var searchY, searchWidth float32
-	checkTranslation := func(offset float32) {
-		t.Helper()
-		search, ok := tt.Find(tr("settingsSearch"))
-		layout := layoutSettingsPage(travel)
-		// The input begins after the search box border, padding, icon and gap.
-		wantX := settingsPanelLeft + layout.left + 1 + 10 + 14 + 8 + offset
-		if searchWidth == 0 {
-			searchY, searchWidth = search.Y, search.W
-		}
-		if !ok || math.Abs(float64(search.X-wantX)) > 1 || search.Y != searchY || search.W != searchWidth {
-			t.Fatalf("search translated to %v, want x=%.1f, y=%.1f, width=%.1f", search, wantX, searchY, searchWidth)
-		}
-	}
-	last := float32(travel)
-	for range 3 {
-		tt.Advance(70 * time.Millisecond)
-		tt.Frame()
-		offset := travel * (1 - float32(a.settingsPage.transition.Value))
-		if offset <= 0 || offset >= last {
-			t.Fatalf("opening offset = %v, previous = %v", offset, last)
-		}
-		checkTranslation(offset)
-		last = offset
-	}
-	tt.Advance(2 * motion.Layout)
-	tt.Frame()
-	if a.settingsPage.transition.Value != 1 {
-		t.Fatal("opening spring did not settle")
-	}
-	checkTranslation(0)
-	tt.Key(0, ui.KeyEscape)
-	if a.settingsPage.open || a.settingsPage.transition.Value != 1 {
-		t.Fatal("Escape should start closing from the current position")
-	}
-	tt.Advance(motion.Control / 4)
-	tt.Frame()
-	before := a.settingsPage.transition
-	if before.Value <= 0 || before.Value >= 1 || before.Velocity >= 0 {
-		t.Fatalf("closing spring = %+v", before)
-	}
-	checkTranslation(travel * (1 - float32(before.Value)))
-	tt.Key(ui.Cmd, ui.KeyComma)
-	if after := a.settingsPage.transition; !a.settingsPage.open || after.Value != before.Value || after.Velocity != before.Velocity {
-		t.Fatalf("reopening jumped from %+v to %+v", before, after)
-	}
-	checkTranslation(travel * (1 - float32(before.Value)))
-	tt.Advance(2 * motion.Layout)
-	if a.settingsPage.transition.Value != 1 {
-		t.Fatal("reopened panel did not settle")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Advance(2 * motion.Control)
-	if a.settingsPage.transition.Value != 0 || !tt.Focused("剧本") {
-		t.Fatal("closed panel did not settle with manuscript focus restored")
-	}
-}
-
-func TestSettingsCategoriesShareSidebar(t *testing.T) {
-	a, tt := openTestLab(t, "@speaker guide: zh=Pilot\n\nguide: hello", 1440)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	for _, width := range []int{1440, 1040, 760} {
-		tt.SetSize(width, 640)
-		a.openSettingsPage("general", "")
-		tt.Frame()
-		want, ok := tt.Find(tr("settingsSearch"))
-		if !ok || want.W == 0 {
-			t.Fatal("settings sidebar is missing")
-		}
-		for _, key := range []string{"settingsScriptSpeakers", "settingsScriptLanguages", "settingsAppearance"} {
-			if err := tt.Click(tr(key)); err != nil {
-				t.Fatal(err)
-			}
-			if got, ok := tt.Find(tr("settingsSearch")); !ok || got != want {
-				t.Errorf("width %d, category %s: search moved from %v to %v", width, key, want, got)
-			}
-			if key == "settingsScriptSpeakers" {
-				listWidth := layoutSettingsPage(float32(width) - settingsPanelLeft).rightWidth
-				if listWidth >= 560 {
-					listWidth = 220
-				}
-				if got := settingsButtonBounds(t, tt, "Pilot").W; got != listWidth {
-					t.Errorf("width %d: speaker list width = %v, want %v", width, got, listWidth)
-				}
-			}
-		}
-	}
-}
-
-func TestSettingsScriptControlsPaintAndAlign(t *testing.T) {
-	const source = "@defaultLang: zh\n@speaker guide: zh=Pilot\n\nTraveler: hello\n  @en: translation"
-	a, tt := openTestLab(t, source, 1440)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	a.openSettingsPage("speakers", "")
-	tt.Frame()
-	find := func(label string) ui.Rect {
-		t.Helper()
-		box, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("missing text %q", label)
-		}
-		return box
-	}
-	checkChevron := func(label string) {
-		t.Helper()
-		if labels := tt.Texts(); slices.Contains(labels, "v") || slices.Contains(labels, "⌄") {
-			t.Fatalf("%q paints a text glyph instead of a line chevron", label)
-		}
-		box := settingsButtonBounds(t, tt, label)
-		img := tt.Image()
-		x, y := int(box.X+box.W-15), int(box.Y+box.H/2)
-		bg := img.RGBAAt(x, y-5)
-		for _, point := range [][2]int{{x - 4, y - 2}, {x, y + 2}, {x + 4, y - 2}} {
-			if img.RGBAAt(point[0], point[1]) == bg {
-				t.Errorf("%q chevron is missing ink at %v", label, point)
-			}
-		}
-	}
-	checkChevron(tr("scriptSpeakerUnsetPortrait"))
-	declare := settingsButtonBounds(t, tt, tr("scriptSpeakerDeclare"))
-	name := find("Traveler")
-	// The centered label block has lines of 17 and 15 px.
-	if declare.H != 24 || math.Abs(float64(declare.Y+declare.H/2-name.Y-16)) > 1 {
-		t.Errorf("declaration button %v is misaligned with speaker row text %v", declare, name)
-	}
-	fill := settingsButtonBounds(t, tt, tr("scriptSpeakerFillDeclarations"))
-	notice := find(speakerNotice(a.doc.Editor.UndeclaredSpeakers()))
-	if math.Abs(float64(fill.Y+fill.H/2-notice.Y-notice.H/2)) > 1 {
-		t.Errorf("fill button %v is misaligned with notice text %v", fill, notice)
-	}
-	a.openSettingsPage("languages", "")
-	tt.Frame()
-	checkChevron(tr("scriptLanguageOriginal") + " · " + scriptLanguageLabel("zh"))
-	translate := settingsButtonBounds(t, tt, tr("scriptLanguageTranslate"))
-	progress := find(scriptLanguageName("en"))
-	if translate.H != 28 || math.Abs(float64(translate.Y+translate.H/2-progress.Y-progress.H/2)) > 1 {
-		t.Errorf("translate button %v is misaligned with progress text %v", translate, progress)
-	}
-}
-
 func TestScriptSettingsUseDiagnosticsForTheCurrentSource(t *testing.T) {
 	const source = "@speaker guide: zh=Pilot\n  .voice(soft)\n\nguide: hello"
 	a, tt := openTestLab(t, source, 900)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.openSettingsPage("speakers", "")
 	tt.Frame()
+	clickSpeakerSetting(t, tt, "Pilot")
 	issue := coreError{Line: 2, Message: "Invalid voice"}
 	a.preview.follow(coreRequest{Text: source + "\n"})
 	a.preview.apply(coreReply{Error: &issue})
@@ -325,7 +113,8 @@ func TestSettingsCanChangeControlsAndRevealItems(t *testing.T) {
 	if a.settingsPage.highlighted != "Zoom" {
 		t.Fatal("opening a setting item did not reveal its row")
 	}
-	slider, ok := tt.Find(tr("settingsZoom"))
+	sliderInfo, ok := tt.AccessByRole(ui.RoleSlider, tr("settingsZoom"))
+	slider := sliderInfo.Bounds
 	if !ok {
 		t.Fatal("no font size slider")
 	}
@@ -347,7 +136,8 @@ func TestSettingsCanChangeControlsAndRevealItems(t *testing.T) {
 	}
 	a.openSettingsPage("stage", "MusicVolume")
 	tt.Frame()
-	slider, ok = tt.Find(tr("settingsMusicVolume"))
+	sliderInfo, ok = tt.AccessByRole(ui.RoleSlider, tr("settingsMusicVolume"))
+	slider = sliderInfo.Bounds
 	if !ok {
 		t.Fatal("no music volume slider")
 	}
@@ -361,9 +151,12 @@ func TestSettingsCanChangeControlsAndRevealItems(t *testing.T) {
 	}
 	a.openSettingsPage("editing", "SpeakerSuggestions")
 	tt.Frame()
-	if err := tt.Click(tr("settingsSpeakerSuggestions")); err != nil {
-		t.Fatal(err)
+	switchControl, ok := tt.AccessByRole(ui.RoleSwitch, tr("settingsSpeakerSuggestions"))
+	if !ok {
+		t.Fatal("speaker switch is absent")
 	}
+	r := switchControl.Bounds
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	if a.files.state.Settings.SpeakerSuggestions {
 		t.Fatal("speaker switch did not change its setting")
 	}
@@ -475,60 +268,6 @@ func TestSettingsLicenseExpandsAndCanBeCopied(t *testing.T) {
 	}
 }
 
-func TestSettingsControlRightEdgeIsPainted(t *testing.T) {
-	const width = 760
-	a, tt := openTestLab(t, ": text", width)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	a.files.state.Recent = []recentFile{{Path: a.doc.Path}}
-	layout := layoutSettingsPage(width - settingsPanelLeft)
-	right := settingsPanelLeft + layout.left + layout.leftWidth + layout.gap + layout.rightWidth
-	type edgeCase struct {
-		category, item, label, query string
-		segment, leftAligned         bool
-	}
-	tests := []edgeCase{
-		{category: "general", item: "Startup", label: "settingsBlankScript", segment: true},
-		{category: "appearance", item: "Theme", label: "settingsDark", segment: true},
-		{category: "editing", item: "AutoPair", label: "settingsAutoPair"},
-		{category: "stage", item: "StageSpeed", label: "settingsInstant", segment: true},
-		{category: "files", item: "AutoSave", label: "settingsAutosaveBlur", segment: true},
-		{category: "files", item: "Recent", label: "settingsClearRecent"},
-		{category: "about", item: "Reset", label: "settingsResetAll", leftAligned: true},
-		{category: "general", item: "Startup", label: "settingsBlankScript", query: tr("settingsStartup"), segment: true},
-		{category: "files", item: "Recent", label: "settingsClearRecent", query: tr("settingsRecent")},
-		{category: "shortcuts", item: "RestoreShortcuts", label: "settingsRestoreShortcuts", query: tr("settingsRestoreShortcuts")},
-		{category: "about", item: "Reset", label: "settingsResetAll", query: tr("settingsReset")},
-	}
-	if runtime.GOOS == "windows" {
-		tests = append(tests,
-			edgeCase{category: "general", item: "Association", label: "settingsOpenSystemSettings"},
-			edgeCase{category: "general", item: "Association", label: "settingsOpenSystemSettings", query: tr("settingsAssociation")},
-		)
-	}
-	for _, test := range tests {
-		a.openSettingsPage(test.category, test.item)
-		a.settingsPage.query = test.query
-		tt.Frame()
-		box, ok := tt.Find(tr(test.label))
-		if !ok {
-			t.Fatalf("missing %s in %s, query %q", test.label, test.category, test.query)
-		}
-		edge := box.X + box.W
-		if test.segment {
-			edge += 2 // The segmented control has 2 px of padding around its buttons.
-		}
-		x := int(math.Round(float64(edge)))
-		y := int(box.Y + box.H/2)
-		if edge > right || !test.leftAligned && x < int(right)-1 {
-			t.Errorf("%s ends at %v, content column ends at %v", test.label, edge, right)
-		}
-		img := tt.Image()
-		if img.RGBAAt(x-1, y) == img.RGBAAt(x+2, y) {
-			t.Errorf("%s has no painted right edge at (%d,%d), query %q", test.label, x-1, y, test.query)
-		}
-	}
-}
-
 func TestSettingsSliderThumbClearsValue(t *testing.T) {
 	a, tt := openTestLab(t, ": text", 880)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -543,7 +282,8 @@ func TestSettingsSliderThumbClearsValue(t *testing.T) {
 		{"settingsMusicVolume", "100%", true},
 		{"settingsEffectsVolume", "0%", false},
 	} {
-		track, trackOK := tt.Find(tr(test.label))
+		trackInfo, trackOK := tt.AccessByRole(ui.RoleSlider, tr(test.label))
+		track := trackInfo.Bounds
 		value, valueOK := tt.Find(test.percent)
 		if !trackOK || !valueOK {
 			t.Fatalf("missing slider or value for %s", test.label)
@@ -572,71 +312,5 @@ func TestSettingsSliderThumbClearsValue(t *testing.T) {
 		if float32(last+1)+8 > value.X {
 			t.Errorf("%s thumb right edge %d is too close to value at %v", test.percent, last+1, value.X)
 		}
-	}
-}
-
-func TestSettingsWheelRoutesToSidebarContentAndLists(t *testing.T) {
-	var source strings.Builder
-	source.WriteString("@defaultLang: zh\n")
-	for i := range 24 {
-		fmt.Fprintf(&source, "@speaker voice%d: zh=Voice%d\n", i, i)
-	}
-	for i := range 24 {
-		fmt.Fprintf(&source, "\n=== Section%d ===\n  @primaryLang: en-A%c\n  : words\n", i, 'A'+i)
-	}
-
-	const width = 1260
-	a, tt := openTestLab(t, source.String(), width)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	tt.SetSize(width, 360)
-	layout := layoutSettingsPage(width - settingsPanelLeft)
-	y := float32(192)
-	left := settingsPanelLeft + layout.left
-	right := left + layout.leftWidth + layout.gap
-	for _, category := range []string{"general", "appearance", "editing", "stage", "files", "about", "shortcuts", "languages", "speakers"} {
-		t.Run(category, func(t *testing.T) {
-			if category == "general" {
-				tt.SetSize(width, 230)
-				defer tt.SetSize(width, 360)
-			}
-			a.openSettingsPage(category, "")
-			tt.Frame()
-			scroll := &a.settingsPage.scroll
-			if scroll.limit <= 0 {
-				t.Fatalf("test needs an overflowing category, got limit %g", scroll.limit)
-			}
-			x := right + layout.rightWidth - 12
-			tt.Wheel(x, y, 0, 100000)
-			if offset := scroll.viewport.Value; offset != scroll.limit {
-				t.Fatalf("wheel offset = %g, want end %g", offset, scroll.limit)
-			}
-			tt.Wheel(x, y, 0, -100000)
-			if offset := scroll.viewport.Value; offset != 0 {
-				t.Fatalf("wheel offset = %g, want top", offset)
-			}
-		})
-	}
-
-	s := &a.settingsPage
-	tt.Wheel(left+16, y, 0, 40)
-	if s.sidebar.viewport.Value <= 0 || s.scroll.viewport.Value != 0 {
-		t.Fatal("wheel did not scroll the sidebar independently")
-	}
-	tt.Wheel(right+16, 222, 0, 40)
-	if s.speakers.listScroll.viewport.Value <= 0 || s.scroll.viewport.Value != 0 {
-		t.Fatal("wheel did not scroll the speaker list independently")
-	}
-
-	a.openSettingsPage("languages", "")
-	tt.Frame()
-	clickLanguageSetting(t, tt, tr("scriptLanguagePrimary")+" · "+tr("scriptLanguageUnfixed"))
-	menu := &a.menu
-	if !menu.open || menu.limit <= 0 {
-		t.Fatalf("test needs an overflowing language dropdown (open = %t, %d entries, limit = %g)", menu.open, len(menu.entries), menu.limit)
-	}
-	x, y := menu.box.X+menu.box.W/2, menu.box.Y+menu.box.H/2
-	tt.Wheel(x, y, 0, 100000)
-	if menu.viewport.Value != menu.limit || s.scroll.viewport.Value != 0 {
-		t.Fatal("dropdown did not consume the wheel independently")
 	}
 }

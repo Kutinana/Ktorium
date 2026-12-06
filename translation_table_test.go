@@ -233,7 +233,7 @@ func TestTranslationTableImportSkipsUnsafeOrUnmatchedCells(t *testing.T) {
 		t.Fatalf("import = %+v, %v, want %+v", result, err, want)
 	}
 	wantText(t, editor, strings.Replace(source, "ja=名前", "ja=名前 | ko=새 이름", 1))
-	const message = "已导入：改了 0 处，新增 1 处；跳过 5 行（原文已改动 1，找不到位置 1，多行文字 2，格式不合 1）"
+	const message = "已导入：改了 0 处，新增 1 处；跳过 5 行（原文已改动 1，找不到位置 1，多行文字 2，格式不对 1）"
 	if result.Message() != message {
 		t.Fatalf("message = %q", result.Message())
 	}

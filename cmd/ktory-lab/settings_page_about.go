@@ -63,7 +63,7 @@ func (a *lab) aboutSettings(c *ui.Context, pal palette, width float32, content *
 	}
 	content.space(28)
 	content.heading(c, pal, messages().SettingsLicenses())
-	s := &a.settingsPage
+	s := a.settingsPage
 	if s.licenses == nil {
 		s.licenses = make(map[string]*licensePanel)
 	}
@@ -78,7 +78,7 @@ func (a *lab) aboutSettings(c *ui.Context, pal palette, width float32, content *
 		isOpen := panel.open
 		content.add(key, 36, func() {
 			button := ui.ButtonBase(c).Key(key).Label(name).Width(width).Height(36).PaddingX(10).
-				Role(ui.RoleDisclosure).Expanded(isOpen).Radius(6).Gap(8).Justify(ui.Start).Bind(s.control(key)).HandleInput(a.handleApplicationOverlayKey)
+				Role(ui.RoleDisclosure).Expanded(isOpen).Radius(6).Gap(8).Justify(ui.Start).Bind(s.focusControl(key)).HandleInput(a.handleApplicationOverlayKey)
 			if button.Hovered() {
 				button.Background(pal.text.Alpha(.06))
 			}
@@ -100,8 +100,8 @@ func (a *lab) aboutSettings(c *ui.Context, pal palette, width float32, content *
 			target = float64(text.box.H + 20)
 		}
 		dt, reduced := a.frameDelta(), a.reduceMotion(c)
-		fading := stepVisibility(&panel.opacity, isOpen, dt, reduced)
-		if step(&panel.height, target, dt, motion.Layout, false, reduced) || fading {
+		fading := !s.paintingOutgoing && stepVisibility(&panel.opacity, isOpen, dt, reduced)
+		if !s.paintingOutgoing && (step(&panel.height, target, dt, motion.Layout, false, reduced) || fading) {
 			c.AnimationFrame()
 		}
 		if height := float32(panel.height.Value); height > 0 {
@@ -111,7 +111,7 @@ func (a *lab) aboutSettings(c *ui.Context, pal palette, width float32, content *
 					IgnoreInput(!isOpen).AccessHidden(!isOpen).Children(func() {
 					ui.Text(c, license.Text).Width(max(1, width-20)).Margin(8, 10, 12, 10).
 						FontSize(12).FixedLineHeight(18).TextColor(pal.speaker).Selectable().
-						Bind(s.control(key + ".text")).HandleInput(a.handleApplicationOverlayKey)
+						Bind(s.focusControl(key + ".text")).HandleInput(a.handleApplicationOverlayKey)
 				})
 			})
 		}

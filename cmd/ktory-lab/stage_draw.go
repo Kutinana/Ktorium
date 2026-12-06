@@ -42,6 +42,20 @@ type stageButton struct {
 	badge           previewBadge
 }
 
+var stageEndingTitles = map[string]string{
+	"zh": "— 完 —",
+	"ja": "— 終 —",
+	"en": "— The End —",
+}
+
+func stageEndingTitle(language string) string {
+	base, _, _ := strings.Cut(strings.ToLower(language), "-")
+	if title := stageEndingTitles[base]; title != "" {
+		return title
+	}
+	return stageEndingTitles["zh"]
+}
+
 func stageFont(actual, fallback string, size float32) ui.Font {
 	if actual == "" {
 		actual = fallback
@@ -285,14 +299,8 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 			if title == 0 {
 				return
 			}
-			end := messages().PreviewEnd()
-			switch strings.ToLower(strings.Split(p.locale, "-")[0]) {
-			case "ja":
-				end = messages().StageJapaneseEnd()
-			case "en":
-				end = "— The End —"
-			}
-			stageCentered(out, end, frame, stageFont(p.locale, "", frame.H*endFontSize), stageInk.Alpha(.65*title))
+			end := stageEndingTitle(p.scriptLanguage)
+			stageCentered(out, end, frame, stageFont(p.scriptLanguage, "", frame.H*endFontSize), stageInk.Alpha(.65*title))
 		}
 	})
 	font := interfaceFont(12, 16, 400)

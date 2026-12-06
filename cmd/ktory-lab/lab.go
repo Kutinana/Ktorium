@@ -38,7 +38,7 @@ type lab struct {
 	hideChrome           bool
 	zoomPercent          int
 	chrome               editorChrome
-	settingsPage         settingsPage
+	settingsPage         *settingsPage
 	commandPalette       commandPaletteState
 	overlayFocus         *ui.Handle
 
@@ -64,7 +64,7 @@ type lab struct {
 func newLab(doc *ktory.Document) *lab {
 	defaults := defaultFileState()
 	a := &lab{
-		doc: doc, stageConfig: defaultStageConfig(),
+		doc: doc, settingsPage: new(settingsPage), stageConfig: defaultStageConfig(),
 		appearance: defaults.Appearance, typewriter: defaults.Typewriter,
 		previewFraction: defaults.PreviewFraction, hideChrome: defaults.HideChrome, zoomPercent: defaults.Zoom,
 	}
@@ -121,6 +121,7 @@ func (a *lab) view(c *ui.Context) {
 	a.syncSearch()
 	a.syncStageVisibility()
 	a.preview.settings = &a.files.state.Settings
+	a.preview.scriptLanguage = a.doc.Editor.Script.Language
 	a.syncPreview(c, a.splitShown || a.settingsPage.open && isScriptSettingsCategory(a.settingsPage.category))
 	dark := c.Theme().Dark
 	switch a.appearance {
@@ -161,8 +162,7 @@ func (a *lab) view(c *ui.Context) {
 }
 
 func (a *lab) renderWorkspace(c *ui.Context, width, height float32, pal palette) {
-	blocked := a.settingsPage.open
-	ui.Row(c).Size(width, height).IgnoreInput(blocked).AccessHidden(blocked).Children(func() {
+	ui.Row(c).Size(width, height).Children(func() {
 		ui.Column(c).Size(a.editorWidth, height).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
 			a.editorView(c, a.editorWidth, height, pal)
 		})

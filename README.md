@@ -18,7 +18,7 @@ MyGo 固定为 `github.com/egoist/mygo v0.11.1`，通过 `go.mod` 的 `replace` 
 .\dist\ktory-lab.exe .\samples\lab.ktr
 ```
 
-Windows 图标来自 `cmd/ktory-lab` 中的资源文件，换图标时修改源图后在 `cmd/ktory-lab` 运行 `go generate`。设置页「关于」的版本信息取自 Go 的构建信息。
+Windows 图标来自 `cmd/ktory-lab` 中的资源文件，换图标时修改源图后在 `cmd/ktory-lab` 运行 `go generate`。设置卡片中「关于」的版本信息取自 Go 的构建信息。
 
 在 macOS 上从项目目录运行。
 
@@ -32,6 +32,8 @@ sh ./run.sh samples/scarborough.ktr
 「设置 → 文件与保存」可以选择停手 2 秒后自动保存，或切到别的窗口时自动保存。自动保存只处理已经存过且有改动的剧本。默认在覆盖文件前把磁盘上的上一版留在用户数据文件夹的 `backups` 中，每个剧本最多保留 20 份，内容相同的备份会跳过。可在该页打开备份文件夹或清空最近打开的列表。
 
 在 Windows 上，要用双击打开 `.ktr`，先在「设置 → 通用 → 剧本文件的打开方式」点击「登记 Ktory」，再点「打开系统设置」，将 `.ktr` 的默认应用选成 Ktory。登记只写当前用户的设置。移过程序时，可用「改为登记这一个」更新路径。
+
+左下角设置按钮或 `Ctrl+,` 打开设置卡片。可以按分类进入，也可以搜索设置；调节主题、字体和行距时可直接看稿纸变化。
 
 最近文件及光标行、窗口位置和大小、分隔比例、程序设置和翻译语言对保存在 `state-mygo.json`。Windows 路径为 `%APPDATA%\KtoryLab\`，macOS 路径为 `~/Library/Application Support/KtoryLab/`。复核可直接运行可执行文件并传入 `--theme=light` 或 `--theme=dark`，配合 `--snapshot` 启动时跳过状态读写。启动选项可以放在剧本路径前面或后面，例如 `ktory-lab.exe .\samples\lab.ktr --theme=light --snapshot`。窗口小于 980 px 时自动收起试读区。
 

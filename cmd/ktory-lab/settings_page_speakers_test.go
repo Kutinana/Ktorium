@@ -56,6 +56,8 @@ func TestSpeakerSettingsErrorCardAndLiveSource(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.openSettingsPage("speakers", "")
 	tt.Frame()
+	guide := settingsButtonBounds(t, tt, "guide")
+	tt.ClickAt(guide.X+guide.W/2, guide.Y+guide.H/2)
 	jump := speakerMessage("scriptSpeakerGoToLine", map[string]any{"line": 1})
 	if !tt.HasText(jump) || tt.HasText(tr("scriptSpeakerDefaultPortrait")) || a.doc.Editor.Text != broken {
 		t.Fatalf("a broken declaration should show only its error card: %v, %q", tt.Texts(), a.doc.Editor.Text)
@@ -72,6 +74,7 @@ func TestSpeakerSettingsErrorCardAndLiveSource(t *testing.T) {
 	}
 	a.openSettingsPage("speakers", "")
 	tt.Frame()
+	clickSpeakerSetting(t, tt, "Pilot")
 	if tt.HasText(jump) || !tt.HasText("Pilot") || !tt.HasText(tr("scriptSpeakerDefaultPortrait")) {
 		t.Fatalf("speaker settings did not pick up the corrected source: %v", tt.Texts())
 	}
@@ -83,6 +86,7 @@ func TestSpeakerSettingsRenameAndNewFocus(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.openSettingsPage("speakers", "")
 	tt.Frame()
+	clickSpeakerSetting(t, tt, "Pilot")
 	id, ok := tt.AccessByRole(ui.RoleTextField, tr("scriptSpeakerID"))
 	if !ok {
 		t.Fatal("identifier field is absent")
@@ -99,6 +103,7 @@ func TestSpeakerSettingsRenameAndNewFocus(t *testing.T) {
 		!strings.Contains(got, "\nranger: hello\nPilot: guide") {
 		t.Fatalf("rename confirmation did not update only ID uses: %q", got)
 	}
+	tt.Key(ui.Alt, ui.KeyLeft)
 	clickSpeakerSetting(t, tt, tr("scriptSpeakerNew"))
 	if list := a.doc.Editor.ScriptSpeakers(); len(list) != 2 || list[1].ID != "speaker" ||
 		!tt.Focused(tr("scriptSpeakerID")) {
@@ -141,6 +146,7 @@ func TestSpeakerSettingsPortraitPickerWriteback(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.openSettingsPage("speakers", "")
 	tt.Frame()
+	clickSpeakerSetting(t, tt, "Pilot")
 	clickSpeakerSetting(t, tt, tr("scriptSpeakerUnsetPortrait"))
 	if !tt.HasText(tr("scriptSpeakerMissingPortraitFolder")) {
 		t.Fatalf("the picker did not explain the missing portraits folder: %v", tt.Texts())
@@ -195,7 +201,8 @@ func TestSpeakerSettingsDeleteDialogOptions(t *testing.T) {
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			a.openSettingsPage("speakers", "")
 			tt.Frame()
-			tt.Scroll(1010, 550, 0, 650)
+			clickSpeakerSetting(t, tt, "Pilot")
+			tt.Scroll(250, 550, 0, 650)
 			clickSpeakerSetting(t, tt, tr("scriptSpeakerDelete"))
 			if !tt.HasText(tr("scriptSpeakerRetainLines")) || !tt.HasText(tr("scriptSpeakerReassignLines")) {
 				t.Fatalf("the deletion dialog should present both ways to handle dialogue: %v", tt.Texts())
@@ -224,6 +231,7 @@ func TestSpeakerPortraitWheelStaysInPicker(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.openSettingsPage("speakers", "")
 	tt.Frame()
+	clickSpeakerSetting(t, tt, "Pilot")
 	clickSpeakerSetting(t, tt, tr("scriptSpeakerUnsetPortrait"))
 	s := &a.settingsPage.speakers
 	s.portraitFolder = true
@@ -239,5 +247,9 @@ func TestSpeakerPortraitWheelStaysInPicker(t *testing.T) {
 	tt.Wheel(tile.X+tile.W/2, tile.Y+tile.H/2, 0, 100000)
 	if s.portraitScroll.viewport.Value != s.portraitScroll.limit || a.settingsPage.scroll.viewport.Value != settingsOffset {
 		t.Fatal("wheel did not reach the bottom of the picker independently")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if s.portraitOpen || !a.settingsPage.open || a.settingsPage.child == 0 {
+		t.Fatal("Escape should close the portrait picker and keep the detail page")
 	}
 }

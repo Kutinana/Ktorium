@@ -219,7 +219,6 @@ func (a *lab) applySpeakerDeclarations(s *speakerSettingsState) {
 		}
 	}
 	s.query, s.queryPreedit = "", ""
-	s.reveal = true
 	dialog.open = false
 	a.settingsPage.scroll.reset()
 	a.ui.Invalidate()
@@ -296,5 +295,6 @@ func (a *lab) deleteSpeaker(s *speakerSettingsState) {
 	}
 	dialog.open = false
 	s.selectSpeaker(0)
+	a.backSettingsPage()
 	a.ui.Invalidate()
 }

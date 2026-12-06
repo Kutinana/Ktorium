@@ -3,9 +3,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"path/filepath"
-	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktory-lab"
@@ -13,48 +10,13 @@ import (
 )
 
 const (
-	settingsTop                 float32 = 64
-	settingsPanelLeft           float32 = 60
-	settingsPanelRadius         float32 = 12
-	settingsProgramHeadingSpace float32 = 34
-	settingSliderTrackWidth             = 160
-	settingSliderGap                    = 8
-	settingSliderThumbSize              = 14
-	settingSliderFontSize               = 12
+	settingsCardRadius      = 12
+	settingsHeaderHeight    = 48
+	settingSliderTrackWidth = 120
+	settingSliderGap        = 8
+	settingSliderThumbSize  = 14
+	settingSliderFontSize   = 12
 )
-
-type settingsPage struct {
-	open, focusSearch                      bool
-	category, query, shortcutQuery         string
-	queryPreedit, shortcutPreedit          string
-	queryInput, shortcutInput, recordInput ui.Handle
-	controls                               map[string]*ui.Handle
-	transition                             motion.Spring
-	selection                              motion.Spring
-	scroll, sidebar                        panelScroll
-	controlPositions                       map[string]*motion.Spring
-	reveal, highlighted                    string
-	highlight                              motion.Spring
-	recording                              shortcutRecording
-	licenses                               map[string]*licensePanel
-	association                            *fileAssociationStatus
-	speakers                               speakerSettingsState
-	languages                              scriptLanguagePage
-}
-
-type settingsPageLayout struct {
-	left, leftWidth, gap, rightWidth float32
-}
-
-func layoutSettingsPage(panelWidth float32) settingsPageLayout {
-	total := max(0, min(panelWidth-2*48, 980))
-	left, gap := float32(220), float32(48)
-	if panelWidth+settingsPanelLeft < 900 {
-		left, gap = 180, 32
-	}
-	left = min(left, total)
-	return settingsPageLayout{(panelWidth - total) / 2, left, gap, max(0, min(680, total-left-gap))}
-}
 
 func isScriptSettingsCategory(category string) bool {
 	return category == "speakers" || category == "languages"
@@ -81,294 +43,9 @@ func (a *lab) scriptSettingsDiagnostic(line int) string {
 	return ""
 }
 
-func (a *lab) settingsPageComposing() bool {
-	s := &a.settingsPage
-	return s.open && (s.queryPreedit != "" || s.shortcutPreedit != "" || s.category == "speakers" &&
-		(s.speakers.fieldPreedit != "" || s.speakers.queryPreedit != ""))
-}
-
-func (a *lab) settingsPageRecording() bool {
-	return a.settingsPage.open && a.settingsPage.recording.id != ""
-}
-
-func (a *lab) toggleSettingsPage() {
-	if a.settingsPage.open {
-		a.closeSettingsPage()
-		return
-	}
-	a.rememberPaletteCommand("app.settings")
-	a.openSettingsPage("", "")
-}
-
-func (a *lab) openSettingsPage(category, item string) {
-	s := &a.settingsPage
-	if !s.open {
-		a.paperRef.CancelFocus()
-		a.previewRef.CancelFocus()
-		a.search.input.CancelFocus()
-		s.open, s.focusSearch = true, true
-		s.query, s.shortcutQuery = "", ""
-		s.queryPreedit, s.shortcutPreedit = "", ""
-		s.association = nil
-		s.scroll.reset()
-	}
-	if category != "" {
-		a.selectSettingsCategory(category)
-	} else if s.category == "" {
-		s.selectCategory("general")
-	}
-	if item != "" {
-		s.reveal = item
-	}
-	a.menu.open = false
-	a.ui.Invalidate()
-}
-
-func (a *lab) selectSettingsCategory(category string) {
-	if a.settingsPage.category == "speakers" && category != "speakers" {
-		a.finishSpeakerSettingsInput()
-	}
-	a.menu.open = false
-	a.settingsPage.selectCategory(category)
-}
-
-func (s *settingsPage) selectCategory(category string) {
-	s.category, s.query, s.shortcutQuery = category, "", ""
-	s.queryPreedit, s.shortcutPreedit = "", ""
-	s.reveal, s.highlighted = "", ""
-	s.recording = shortcutRecording{}
-	s.scroll.reset()
-}
-
-func (a *lab) closeSettingsPage() {
-	s := &a.settingsPage
-	if s.category == "speakers" {
-		a.finishSpeakerSettingsInput()
-		s.speakers.fieldPreedit, s.speakers.queryPreedit = "", ""
-		s.speakers.portraitOpen, s.speakers.dialog.open = false, false
-	}
-	a.menu.open = false
-	s.open, s.focusSearch = false, false
-	s.queryPreedit, s.shortcutPreedit = "", ""
-	s.recording = shortcutRecording{}
-	a.paperRef.Focus()
-	a.ui.Invalidate()
-}
-
-func (a *lab) settingsPageKey(ev ui.InputEvent) bool {
-	s := &a.settingsPage
-	if !s.open || a.files.confirm != nil || ev.Kind != ui.InputKeyDown {
-		return false
-	}
-	if s.recording.id != "" {
-		return a.recordSettingsShortcut(ev)
-	}
-	if a.settingsPageComposing() {
-		return false
-	}
-	switch {
-	case a.matchesShortcut(ev, "edit.find"):
-		s.focusSearch = true
-	case ev.Mods == 0 && ev.Key == ui.KeyEscape:
-		switch {
-		case s.query != "":
-			s.query = ""
-			s.scroll.reset()
-		case s.shortcutQuery != "":
-			s.shortcutQuery = ""
-			s.scroll.reset()
-		default:
-			a.closeSettingsPage()
-		}
-	default:
-		return false
-	}
-	a.ui.Invalidate()
-	return true
-}
-
-func (s *settingsPage) control(key string) *ui.Handle {
-	if s.controls == nil {
-		s.controls = make(map[string]*ui.Handle)
-	}
-	if s.controls[key] == nil {
-		s.controls[key] = new(ui.Handle)
-	}
-	return s.controls[key]
-}
-
-func (s *settingsPage) focusedControl(c *ui.Context) *ui.Handle {
-	if s.speakers.queryInput.Focused(c) {
-		return &s.speakers.queryInput
-	}
-	if s.shortcutInput.Focused(c) {
-		return &s.shortcutInput
-	}
-	for _, ref := range s.controls {
-		if ref.Focused(c) {
-			return ref
-		}
-	}
-	return &s.queryInput
-}
-
-func (s *settingsPage) advanceTransition(dt time.Duration, reduced bool) bool {
-	period, target := motion.Control, 0.
-	if s.open {
-		period, target = motion.Layout, 1
-	}
-	// A new target takes effect at this frame, carrying over the velocity
-	// from the previous direction without advancing through past time.
-	if s.transition.Target != target {
-		dt = 0
-	}
-	return step(&s.transition, target, dt, period, true, reduced)
-}
-
-func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palette) {
-	s := &a.settingsPage
-	if s.advanceTransition(a.frameDelta(), a.reduceMotion(c)) {
-		c.AnimationFrame()
-	}
-	if !s.open && s.transition.Value == 0 {
-		return
-	}
-	maskAlpha, shadowAlpha := float32(.06), float32(.16)
-	if pal.dark {
-		maskAlpha, shadowAlpha = .24, .40
-	}
-	black := ui.Hex("#000000")
-	mask := ui.Box(c).Key("settings-mask").Absolute().Left(0).Top(0).Size(settingsPanelLeft, height).
-		Background(black.Alpha(maskAlpha * float32(s.transition.Value))).Role(ui.RoleNone).KeepFocus()
-	if s.open {
-		mask.HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputPointerDown && ev.Button == 0 && !ev.Canceled {
-				a.closeSettingsPage()
-			}
-			return true
-		})
-	} else {
-		mask.PassThrough()
-	}
-	panelWidth := max(0, width-settingsPanelLeft)
-	layout := layoutSettingsPage(panelWidth)
-	catalog := a.settingsCatalog()
-	ui.Box(c).Key("settings-page").Absolute().Left(settingsPanelLeft).Top(0).Size(panelWidth, height).
-		Translate(panelWidth*(1-float32(s.transition.Value)), 0).Background(pal.paper).Radius(settingsPanelRadius, 0, 0, settingsPanelRadius).
-		Shadow(-6, 0, 32, 0, black.Alpha(shadowAlpha)).Clip().Role(ui.RoleNone).
-		TabStop(false).FocusRing(false).HandleInput(a.handleApplicationOverlayKey).
-		IgnoreInput(!s.open).AccessHidden(!s.open).Draw(func(p *ui.Painter, box ui.Rect) {
-		drawSettingsPanelEdge(p, box, pal.text.Alpha(.10))
-	}).Children(func() {
-		bar := c.TitleBar()
-		left := max(0, bar.Left-settingsPanelLeft)
-		if ui.Box(c).Absolute().Top(0).Left(left).Size(max(0, panelWidth-left-bar.Right), 44).
-			DragWindow().WindowDoubleClicked() {
-			a.toggleWindowMaximize()
-		}
-		a.settingsSidebar(c, pal, layout, max(0, height-settingsTop-12), catalog)
-		a.settingsRight(c, pal, layout, max(0, height-settingsTop), catalog)
-		if a.files.notice != nil {
-			noticeWidth := max(0, panelWidth-left-bar.Right)
-			ui.Box(c).Absolute().Left(left+16).Top(12).Size(max(0, noticeWidth-32), 32).Children(func() {
-				a.renderFileNotice(c, noticeWidth, 32, pal)
-			})
-		}
-		if s.open {
-			a.renderToastAt(c, panelWidth, height, pal)
-		}
-	})
-}
-
-func drawSettingsPanelEdge(p *ui.Painter, box ui.Rect, ink ui.Color) {
-	const inset = .5
-	const radius = settingsPanelRadius - inset
-	const tangent = radius * .55228475 // Bézier approximation of a quarter circle.
-	x, top, bottom := box.X+inset, box.Y+inset, box.Y+box.H-inset
-	var edge ui.Path
-	edge.MoveTo(x+radius, top).CubeTo(x+radius-tangent, top, x, top+radius-tangent, x, top+radius).
-		LineTo(x, bottom-radius).CubeTo(x, bottom-radius+tangent, x+radius-tangent, bottom, x+radius, bottom)
-	p.StrokePath(&edge, 1, ink)
-}
-
-func (a *lab) settingsSidebar(c *ui.Context, pal palette, layout settingsPageLayout, height float32, catalog []settingsCategory) {
-	s := &a.settingsPage
-	ui.Column(c).Key("settings-categories").Absolute().Left(layout.left).Top(settingsTop).Width(layout.leftWidth).
-		Children(func() {
-			ui.Text(c, messages().SettingsTitle()).FontSize(22).FontWeight(600).FixedLineHeight(27).TextColor(pal.text)
-			ui.Box(c).Height(16)
-			pageSearch(c, "settings-search", layout.leftWidth, pal, &s.query, messages().SettingsSearch(), &s.queryInput,
-				&s.queryPreedit, &s.focusSearch, func() {
-					s.recording = shortcutRecording{}
-					if s.category == "speakers" && searchQuery(s.query, s.queryPreedit) != "" {
-						a.finishSpeakerSettingsInput()
-					}
-					s.scroll.reset()
-				}, a.handleApplicationOverlayKey)
-			ui.Box(c).Height(20)
-			fileName := messages().SettingsScriptUntitled()
-			if a.doc.Path != "" {
-				fileName = filepath.Base(a.doc.Path)
-			}
-			scroll := &s.sidebar
-			scroll.height = max(0, height-97)
-			scroll.limit = float64(max(0, 22+settingsProgramHeadingSpace+float32(len(catalog)*32)-scroll.height))
-			scroll.clampEdges = true
-			scroll.update(c, a.now, a.frameDelta(), a.reduceMotion(c))
-			ui.Box(c).Width(layout.leftWidth).Height(scroll.height).Clip().HandleInput(scroll.input).Children(func() {
-				ui.Column(c).Absolute().Top(-float32(scroll.viewport.Value)).Left(0).Width(layout.leftWidth).Children(func() {
-					a.settingsCategories(c, pal, layout.leftWidth, catalog, fileName)
-				})
-			})
-		})
-}
-
-func (a *lab) settingsCategories(c *ui.Context, pal palette, width float32, catalog []settingsCategory, fileName string) {
-	s := &a.settingsPage
-	ui.Text(c, messages().SettingsScript(fileName)).FontSize(11).TextColor(pal.speaker).
-		FixedLineHeight(22).SingleLine().Tooltip(fileName)
-	ui.Column(c).Width(width).Children(func() {
-		selected := -1
-		rowY := func(index int) float32 {
-			y := float32(index * 32)
-			if index >= scriptSettingsCategoryCount {
-				y += settingsProgramHeadingSpace
-			}
-			return y
-		}
-		for i, category := range catalog {
-			if category.id == s.category && searchQuery(s.query, s.queryPreedit) == "" {
-				selected = i
-				break
-			}
-		}
-		if selected >= 0 {
-			if step(&s.selection, float64(rowY(selected)), a.frameDelta(), motion.Caret, false, a.reduceMotion(c)) {
-				c.AnimationFrame()
-			}
-			ui.Box(c).Absolute().Top(float32(s.selection.Value)).Left(0).Size(width, 32).
-				Radius(6).Background(pal.text.Alpha(.10)).Role(ui.RoleNone).IgnoreInput(true)
-		}
-		for i, category := range catalog {
-			if i == scriptSettingsCategoryCount {
-				ui.Box(c).Height(settingsProgramHeadingSpace - 22)
-				ui.Text(c, messages().SettingsProgram()).FontSize(11).TextColor(pal.speaker).FixedLineHeight(22)
-			}
-			name := tr(category.label)
-			b := ui.ButtonBase(c).Key(category.id).Label(name).Size(width, 32).PaddingX(10).
-				Radius(6).Justify(ui.Start).AccessSelected(selected == i).Bind(s.control("category." + category.id)).HandleInput(a.handleApplicationOverlayKey)
-			if i != selected && b.Hovered() {
-				b.Background(pal.text.Alpha(.06))
-			}
-			b.Children(func() { ui.Text(c, name).FontSize(13).TextColor(pal.text) })
-			b.OnClick(func() { a.selectSettingsCategory(category.id) })
-		}
-	})
-}
-
 func pageSearch(c *ui.Context, key string, width float32, pal palette, value *string, placeholder string, ref *ui.Handle,
 	preedit *string, focus *bool, onChange func(), onInput func(ui.InputEvent) bool) {
-	ui.Row(c).Key(key).Size(width, 34).Radius(8).PaddingX(10).Gap(8).AlignItems(ui.Center).
+	ui.Row(c).Key(key).Size(width, 32).Radius(8).PaddingX(10).Gap(8).AlignItems(ui.Center).
 		Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).Children(func() {
 		ui.Box(c).Size(14, 14).Shrink(0).Role(ui.RoleNone).Draw(func(out *ui.Painter, box ui.Rect) {
 			out.Stroke(ui.Rect{X: box.X + 1, Y: box.Y + 1, W: 9, H: 9}, pal.speaker, 4.5, 1.4)
@@ -415,132 +92,19 @@ func (content *settingsContent) add(id string, height float32, render func()) {
 	content.height += height
 }
 
-func (content *settingsContent) heading(c *ui.Context, pal palette, label string) {
+func (content *settingsContent) heading(c *ui.Context, pal palette, label string) *settingsContentItem {
 	content.add("", 18, func() {
 		ui.Text(c, label).FontSize(12).TextColor(pal.speaker).Role(ui.RoleHeading).Level(3)
 	})
-	content.space(8)
-}
-
-func (a *lab) settingsRight(c *ui.Context, pal palette, layout settingsPageLayout, height float32, catalog []settingsCategory) {
-	s := &a.settingsPage
-	width := layout.rightWidth
-	left := layout.left + layout.leftWidth + layout.gap
-	category := catalog[scriptSettingsCategoryCount]
-	for _, entry := range catalog {
-		if entry.id == s.category {
-			category = entry
-			break
-		}
-	}
-	query := searchQuery(s.query, s.queryPreedit)
-	searching := query != ""
-	title := tr(category.label)
-	var content settingsContent
-	if searching {
-		title = messages().SettingsResults()
-		for _, scriptCategory := range catalog[:scriptSettingsCategoryCount] {
-			label := tr(scriptCategory.label)
-			if matchesSettingsText(query, label, tr(scriptCategory.keywords)) {
-				content.add("search-"+scriptCategory.id, 40, func() {
-					a.settingButton(c, pal, "search-"+scriptCategory.id, settingAction{name: label, run: func() {
-						a.selectSettingsCategory(scriptCategory.id)
-					}})
-				})
-			}
-		}
-		a.settingSections(c, pal, width, &content, searchSettings(catalog, query))
-	} else {
-		switch category.id {
-		case "speakers":
-			a.speakerSettings(c, pal, width, max(0, height-60), &content)
-		case "languages":
-			a.scriptLanguageSettings(c, pal, width, &content)
-		case "shortcuts":
-			a.shortcutSettings(c, pal, width, &content)
-		case "about":
-			a.aboutSettings(c, pal, width, &content, category.sections)
-		default:
-			a.settingSections(c, pal, width, &content, category.sections)
-			content.space(24)
-			content.add("", 24, func() {
-				a.settingTextButton(c, pal, "restore-category", messages().SettingsRestoreCategory(), func() {
-					a.resetSettingsCategory(category.id)
-				})
-			})
-		}
-	}
-	ui.Text(c, title).Key("settings-content-title").Absolute().Left(left).Top(settingsTop).Width(width).
-		FontSize(20).FontWeight(600).FixedLineHeight(24).TextColor(pal.text).Role(ui.RoleHeading).Level(2)
-	y := settingsTop + 48
-	if !searching && category.id == "shortcuts" {
-		ui.Box(c).Absolute().Left(left).Top(y).Width(width).Children(func() {
-			focus := false
-			pageSearch(c, "settings-shortcut-search", width, pal, &s.shortcutQuery, messages().SettingsSearchShortcuts(),
-				&s.shortcutInput, &s.shortcutPreedit, &focus, func() { s.scroll.reset() }, a.handleApplicationOverlayKey)
-		})
-		y += 48
-	}
-	viewportHeight := max(0, height-(y-settingsTop)-12)
-	if searching && len(content.items) == 0 {
-		ui.Row(c).Absolute().Left(left).Top(y).Size(width, viewportHeight).Center().Children(func() {
-			ui.Text(c, messages().SettingsNoResults()).FontSize(13).TextColor(pal.speaker)
-		})
-		return
-	}
-	s.scroll.height = viewportHeight
-	s.scroll.limit = max(0, float64(content.height-viewportHeight))
-	if s.highlighted != "" {
-		if step(&s.highlight, 0, a.frameDelta(), motion.Control, true, a.reduceMotion(c)) {
-			c.AnimationFrame()
-		} else if a.frameDelta() > 0 {
-			s.highlighted = ""
-		}
-	}
-	if s.reveal != "" {
-		for _, item := range content.items {
-			if item.id == s.reveal {
-				s.scroll.wheel.Reset()
-				s.scroll.edge.Snap(0)
-				target := min(s.scroll.limit, max(0, float64(item.y-(viewportHeight-item.height)/2)))
-				if a.reduceMotion(c) {
-					s.scroll.viewport.Snap(target)
-				} else {
-					s.scroll.viewport.Retarget(target)
-				}
-				s.highlighted = item.id
-				s.highlight.Snap(1)
-				break
-			}
-		}
-		s.reveal = ""
-	}
-	s.scroll.update(c, a.now, a.frameDelta(), a.reduceMotion(c))
-	ui.Box(c).Key("settings-viewport").Absolute().Left(left).Top(y).Size(width, viewportHeight).Clip().
-		HandleInput(s.scroll.input).Children(func() {
-		offset := float32(s.scroll.viewport.Value + s.scroll.edge.Value)
-		for index, item := range content.items {
-			if item.y+item.height < offset-32 || item.y > offset+viewportHeight+32 {
-				continue
-			}
-			key := item.id
-			if key == "" {
-				key = fmt.Sprintf("settings-content-%d", index)
-			}
-			node := ui.Column(c).Key(key).Absolute().Left(0).Top(item.y-offset).Size(width, item.height)
-			if item.id != "" && item.id == s.highlighted {
-				node.Radius(6).Background(pal.text.Alpha(.08 * float32(s.highlight.Value)))
-			}
-			node.Children(item.draw)
-		}
-	})
+	content.space(4)
+	return &content.items[len(content.items)-1]
 }
 
 func (a *lab) settingSections(c *ui.Context, pal palette, width float32, content *settingsContent, sections []settingsSection) {
 	for index, section := range sections {
 		if section.heading != "" {
 			if index > 0 {
-				content.space(28)
+				content.space(20)
 			}
 			content.heading(c, pal, tr(section.heading))
 		}
@@ -555,55 +119,144 @@ func (a *lab) settingRow(c *ui.Context, pal palette, width float32, content *set
 		row = a.settingAssociationRow(row)
 	}
 	controlWidth := measureSettingControl(c, row)
-	// Leave one pixel between the controls and the viewport clip.
-	const rightInset = 1
-	labelWidth := max(1, width-rightInset-controlWidth-24)
-	name := newPreviewText(row.name, interfaceFont(14, 18, 400), labelWidth, 0, 0)
-	detail := newPreviewText(row.detail, interfaceFont(12, 18, 400), labelWidth, 0, 0)
-	status := newPreviewText(row.status, interfaceFont(12, 18, 400), labelWidth, 0, 0)
-	if row.detail == "" {
-		detail.box.H = 0
+	nameWidth := settingLabelWidth(c, row.name, 14)
+	dropdown := len(row.options) != 0 && (len(row.options) > 3 || nameWidth+16+controlWidth > width)
+	if dropdown {
+		controlWidth = settingsDropdownWidth(c, activeSettingChoice(row))
 	}
-	if row.status == "" {
-		status.box.H = 0
-	}
-	height := max(56, 24+name.box.H+detail.box.H+status.box.H)
+	stack := width < 320 && (dropdown || row.slider != nil)
+	buttonsBelow := len(row.buttons) != 0 && nameWidth+16+controlWidth > width
+	var footer func()
 	if row.footer.run != nil {
+		footer = func() { a.settingButton(c, pal, row.id+".footer", row.footer) }
+	}
+	control := func() { a.settingControl(c, pal, row, controlWidth, dropdown) }
+	height := float32(0)
+	switch {
+	case row.toggle != nil:
+		height = 20
+	case row.slider != nil:
+		height = 24
+	case controlWidth != 0:
+		height = 28
+	}
+	a.settingsFormRow(c, pal, width, content, row, controlWidth, height, stack, buttonsBelow, separator, control, footer)
+}
+
+func (a *lab) settingsFormRow(c *ui.Context, pal palette, width float32, content *settingsContent,
+	row settingRow, controlWidth, controlHeight float32, stack, buttonsBelow, separator bool, control, footer func()) {
+	nameWidth := width
+	if !stack && !buttonsBelow && controlWidth > 0 {
+		nameWidth = max(1, width-controlWidth-16)
+	}
+	name := newPreviewText(row.name, interfaceFont(14, 18, 400), nameWidth, 0, 0)
+	detail := newPreviewText(row.detail, interfaceFont(12, 18, 400), width, 0, 0)
+	status := newPreviewText(row.status, interfaceFont(12, 18, 400), width, 0, 0)
+	titleHeight := name.box.H
+	if !stack && !buttonsBelow {
+		titleHeight = max(titleHeight, controlHeight)
+	}
+	height := 20 + titleHeight
+	if stack || buttonsBelow {
+		height += 6 + controlHeight
+	}
+	if row.detail != "" {
+		height += 4 + detail.box.H
+	}
+	if row.status != "" {
+		height += 4 + status.box.H
+	}
+	if footer != nil {
 		height += 34
 	}
 	content.add(row.id, height, func() {
-		group := ui.Column(c).Height(height).Width(width).Disabled(row.disabled)
+		group := ui.Column(c).Width(width).Height(height).PaddingY(10).Disabled(row.disabled)
 		if row.disabled {
 			group.Opacity(.40)
 		}
 		if separator {
-			group.BorderWidth(1, 0, 0, 0).BorderColor(pal.text.Alpha(.08))
+			group.Draw(func(p *ui.Painter, box ui.Rect) {
+				p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: 1}, pal.text.Alpha(.08), 0)
+			})
 		}
 		group.Children(func() {
-			bodyHeight := height
-			if row.footer.run != nil {
-				bodyHeight -= 34
-			}
-			ui.Row(c).Width(width).Height(bodyHeight).PaddingRight(rightInset).AlignItems(ui.Center).
-				Justify(ui.SpaceBetween).Children(func() {
-				ui.Box(c).Size(labelWidth, name.box.H+detail.box.H+status.box.H).Shrink(0).
-					Role(ui.RoleText).Label(strings.TrimSpace(row.name + " " + row.detail + " " + row.status)).
-					Draw(func(out *ui.Painter, box ui.Rect) {
-						paintPreviewText(out, name, box.X, box.Y, pal.text)
-						if row.detail != "" {
-							paintPreviewText(out, detail, box.X, box.Y+name.box.H, pal.speaker.Alpha(.75))
-						}
-						if row.status != "" {
-							paintPreviewText(out, status, box.X, box.Y+name.box.H+detail.box.H, pal.speaker)
-						}
-					})
-				a.settingControl(c, pal, row, controlWidth)
+			ui.Row(c).Width(width).Height(titleHeight).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				settingsFormText(c, row.name, name, nameWidth, pal.text)
+				if !stack && !buttonsBelow {
+					control()
+				}
 			})
-			if row.footer.run != nil {
-				a.settingButton(c, pal, row.id+".footer", row.footer)
+			if stack {
+				ui.Box(c).Height(6)
+				control()
+			}
+			if row.detail != "" {
+				ui.Box(c).Height(4)
+				settingsFormText(c, row.detail, detail, width, pal.speaker.Alpha(.75))
+			}
+			if row.status != "" {
+				ui.Box(c).Height(4)
+				settingsFormText(c, row.status, status, width, pal.speaker)
+			}
+			if buttonsBelow {
+				ui.Box(c).Height(6)
+				control()
+			}
+			if footer != nil {
+				ui.Box(c).Height(6)
+				footer()
 			}
 		})
 	})
+}
+
+func settingsFormText(c *ui.Context, label string, text previewText, width float32, ink ui.Color) ui.Element {
+	return ui.Box(c).Size(width, text.box.H).Shrink(0).Role(ui.RoleText).Label(label).Draw(func(p *ui.Painter, box ui.Rect) {
+		paintPreviewText(p, text, box.X, box.Y, ink)
+	})
+}
+
+func activeSettingChoice(row settingRow) string {
+	for _, choice := range row.options {
+		if choice.active {
+			return tr(choice.name)
+		}
+	}
+	return tr(row.options[0].name)
+}
+
+func settingsDropdownWidth(c *ui.Context, label string) float32 {
+	return min(180, settingLabelWidth(c, label, 13)+40)
+}
+
+func (a *lab) settingChoiceDropdown(c *ui.Context, pal palette, row settingRow, width float32) {
+	key := "setting-choice-" + row.id
+	entries := make([]menuItem, 0, len(row.options))
+	for _, choice := range row.options {
+		entries = append(entries, menuItem{label: tr(choice.name), checked: choice.active, action: choice.choose})
+	}
+	a.settingsDropdown(c, pal, key, row.name, activeSettingChoice(row), width, false, row.disabled, entries)
+}
+
+func (a *lab) settingsDropdown(c *ui.Context, pal palette, key, name, label string, width float32, italic, disabled bool, entries []menuItem) {
+	button := a.scriptLanguageButton(c, pal, key, name, label, width, true, italic, disabled).HasPopup(ui.PopupMenu)
+	a.bindSettingsMenu(key, button, entries)
+}
+
+func (a *lab) bindSettingsMenu(key string, button ui.Element, entries []menuItem) {
+	s := a.settingsPage
+	if s.paintingOutgoing || !s.open {
+		return
+	}
+	anchor := button.Bounds()
+	if button.Clicked() {
+		a.openDropdown(key, anchor, entries)
+		if a.menu.open && a.menu.id == key {
+			a.menu.settings = true
+			s.menuFocus = s.control(key)
+		}
+	}
+	a.refreshDropdown(key, entries, anchor)
 }
 
 func measureSettingControl(c *ui.Context, row settingRow) float32 {
@@ -632,12 +285,14 @@ func settingLabelWidth(c *ui.Context, text string, size float32) float32 {
 	return float32(math.Ceil(float64(w)))
 }
 
-func (a *lab) settingControl(c *ui.Context, pal palette, row settingRow, width float32) {
+func (a *lab) settingControl(c *ui.Context, pal palette, row settingRow, width float32, dropdown bool) {
 	switch {
 	case row.toggle != nil:
 		a.settingToggle(c, pal, row)
 	case row.slider != nil:
 		a.settingSlider(c, pal, row, width)
+	case dropdown:
+		a.settingChoiceDropdown(c, pal, row, width)
 	case len(row.options) != 0:
 		ui.Row(c).Size(width, 28).Shrink(0).Padding(2).Radius(8).Background(pal.text.Alpha(.06)).
 			Children(func() {
@@ -645,7 +300,7 @@ func (a *lab) settingControl(c *ui.Context, pal palette, row settingRow, width f
 					name := tr(choice.name)
 					button := ui.ButtonBase(c).Key(choice.name).Label(name).Role(ui.RoleRadio).
 						Checked(choice.active).Size(settingLabelWidth(c, name, 12.5)+24, 24).Radius(6).
-						Bind(a.settingsPage.control(fmt.Sprintf("%s.option.%d", row.id, i))).HandleInput(a.handleApplicationOverlayKey)
+						Bind(a.settingsPage.focusControl(fmt.Sprintf("%s.option.%d", row.id, i), row.disabled)).HandleInput(a.handleApplicationOverlayKey)
 					ink := pal.text
 					if choice.active {
 						button.Background(pal.text)
@@ -666,11 +321,14 @@ func (a *lab) settingControl(c *ui.Context, pal palette, row settingRow, width f
 }
 
 func (a *lab) settingPosition(c *ui.Context, id string, target float64) float32 {
-	s := &a.settingsPage
+	s := a.settingsPage
 	if s.controlPositions == nil {
 		s.controlPositions = make(map[string]*motion.Spring)
 	}
 	position := s.controlPositions[id]
+	if s.paintingOutgoing && position != nil {
+		return float32(position.Value)
+	}
 	if position == nil {
 		position = new(motion.Spring)
 		position.Snap(target)
@@ -683,7 +341,7 @@ func (a *lab) settingPosition(c *ui.Context, id string, target float64) float32 
 }
 
 func (a *lab) settingToggle(c *ui.Context, pal palette, row settingRow) {
-	s := &a.settingsPage
+	s := a.settingsPage
 	target := 0.
 	if row.on {
 		target = 16
@@ -691,7 +349,7 @@ func (a *lab) settingToggle(c *ui.Context, pal palette, row settingRow) {
 	thumb := a.settingPosition(c, row.id, target)
 	track := pal.text.Alpha(.18 + .82*thumb/16)
 	ui.ButtonBase(c).Key("switch").Label(row.name).Role(ui.RoleSwitch).Checked(row.on).
-		Size(36, 20).Radius(10).Background(track).Bind(s.control(row.id)).HandleInput(a.handleApplicationOverlayKey).
+		Size(36, 20).Radius(10).Background(track).Bind(s.focusControl(row.id, row.disabled)).HandleInput(a.handleApplicationOverlayKey).
 		Draw(func(out *ui.Painter, box ui.Rect) {
 			out.Fill(ui.Rect{X: box.X + 2 + thumb, Y: box.Y + 2, W: 16, H: 16}, pal.paper, 8)
 		}).OnClick(row.toggle)
@@ -705,7 +363,7 @@ func (a *lab) settingSlider(c *ui.Context, pal palette, row settingRow, width fl
 	percent := fmt.Sprintf("%d%%", r.value)
 	ui.Row(c).Size(width, 24).Shrink(0).AlignItems(ui.Center).Gap(settingSliderGap).Children(func() {
 		track := ui.Box(c).Key("slider").Size(trackWidth, 24).Shrink(0).Focusable().Role(ui.RoleSlider).Label(row.name).
-			Range(float64(r.minimum), float64(r.maximum), float64(r.value)).Bind(a.settingsPage.control(row.id))
+			Range(float64(r.minimum), float64(r.maximum), float64(r.value)).Bind(a.settingsPage.focusControl(row.id, row.disabled))
 		position := a.settingPosition(c, row.id, float64(travel)*float64(r.value-r.minimum)/float64(r.maximum-r.minimum))
 		track.HandleInput(func(ev ui.InputEvent) bool {
 			switch ev.Kind {
@@ -758,7 +416,7 @@ func (a *lab) settingButton(c *ui.Context, pal palette, key string, action setti
 func (a *lab) settingActionButton(c *ui.Context, pal palette, key string, action settingAction, height, padding, fontSize float32) ui.Element {
 	width := settingLabelWidth(c, action.name, fontSize) + 2*(padding+1)
 	b := ui.ButtonBase(c).Key(key).Label(action.name).Size(width, height).PaddingX(padding).Radius(8).
-		Border(1, pal.text.Alpha(.15)).Bind(a.settingsPage.control(key)).HandleInput(a.handleApplicationOverlayKey)
+		Border(1, pal.text.Alpha(.15)).Bind(a.settingsPage.focusControl(key)).HandleInput(a.handleApplicationOverlayKey)
 	if b.Hovered() {
 		b.Background(pal.text.Alpha(.08))
 	}
@@ -773,7 +431,7 @@ func (a *lab) settingActionButton(c *ui.Context, pal palette, key string, action
 }
 
 func (a *lab) settingTextButton(c *ui.Context, pal palette, key, label string, run func()) ui.Element {
-	b := ui.ButtonBase(c).Key(key).Label(label).Height(24).AlignSelf(ui.Start).Bind(a.settingsPage.control(key)).HandleInput(a.handleApplicationOverlayKey)
+	b := ui.ButtonBase(c).Key(key).Label(label).Height(24).AlignSelf(ui.Start).Bind(a.settingsPage.focusControl(key)).HandleInput(a.handleApplicationOverlayKey)
 	hover := b.Hovered()
 	return b.Children(func() {
 		text := ui.Text(c, label).FontSize(12).TextColor(pal.speaker)
@@ -785,9 +443,6 @@ func (a *lab) settingTextButton(c *ui.Context, pal palette, key, label string, r
 
 func settingDropdownChevron(button ui.Element, ink ui.Color) {
 	button.PaddingRight(26).Draw(func(p *ui.Painter, box ui.Rect) {
-		const width, stroke = 10, 1.5
-		const halfSpan = (width - stroke) / 2 // Include the round caps in the icon width.
-		x, y := box.X+box.W-10-width/2, box.Y+box.H/2
-		p.StrokePolyline([][2]float32{{x - halfSpan, y - 2.5}, {x, y + 2.5}, {x + halfSpan, y - 2.5}}, stroke, ink)
+		drawSettingsChevron(p, box.X+box.W-15, box.Y+box.H/2, ui.KeyDown, ink)
 	})
 }

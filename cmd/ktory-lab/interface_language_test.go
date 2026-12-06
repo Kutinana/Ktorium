@@ -71,8 +71,25 @@ func TestChineseInterfaceTextUsesCatalog(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		var stageTitles ast.Expr
+		if path == "stage_draw.go" {
+			for _, decl := range file.Decls {
+				if g, ok := decl.(*ast.GenDecl); ok && g.Tok == token.VAR {
+					for _, spec := range g.Specs {
+						v := spec.(*ast.ValueSpec)
+						if len(v.Names) == 1 && v.Names[0].Name == "stageEndingTitles" {
+							// 舞台结尾字随剧本语言，不随界面语言。
+							stageTitles = v.Values[0]
+						}
+					}
+				}
+			}
+		}
 		var lines []int
 		ast.Inspect(file, func(node ast.Node) bool {
+			if node != nil && node == stageTitles {
+				return false
+			}
 			literal, ok := node.(*ast.BasicLit)
 			if ok && literal.Kind == token.STRING {
 				value, _ := strconv.Unquote(literal.Value)
@@ -89,5 +106,22 @@ func TestChineseInterfaceTextUsesCatalog(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStageEndingTitleUsesScriptLanguage(t *testing.T) {
+	previous := locales.InterfaceChoice()
+	t.Cleanup(func() { locales.SetInterfaceChoice(previous) })
+	a, tt := openTestLab(t, "@defaultLang: zh\n: text", 1120)
+	a.files.state.Settings.Language = "en"
+	a.refreshLanguage()
+	tt.Frame()
+	if got := stageEndingTitle(a.preview.scriptLanguage); got != "— 完 —" || currentInterfaceLanguage() != "en" {
+		t.Fatalf("stage ending = %q for script %q and interface %q", got, a.preview.scriptLanguage, currentInterfaceLanguage())
+	}
+	for language, want := range map[string]string{"ja-JP": "— 終 —", "en": "— The End —", "de": "— 完 —"} {
+		if got := stageEndingTitle(language); got != want {
+			t.Errorf("ending for %q = %q, want %q", language, got, want)
+		}
 	}
 }

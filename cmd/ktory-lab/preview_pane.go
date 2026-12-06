@@ -55,6 +55,7 @@ type previewRow struct {
 }
 
 type previewPane struct {
+	scriptLanguage             string
 	settings                   *programSettings
 	speakers                   []ktory.Speaker // declarations paired with the last successful reply
 	modeX                      float32

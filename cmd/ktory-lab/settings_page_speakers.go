@@ -2,9 +2,9 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -13,12 +13,7 @@ import (
 	"ktory-lab/locales"
 )
 
-const (
-	speakerListWidth  = 220
-	speakerListGap    = 24
-	speakerMinColumns = 560
-	speakerRowHeight  = 48
-)
+const speakerRowHeight = 48
 
 type speakerDraft struct {
 	value, source, errorText string
@@ -33,8 +28,7 @@ type speakerSettingsState struct {
 	selected                          int
 	query, queryPreedit, fieldPreedit string
 	queryInput                        ui.Handle
-	listScroll                        panelScroll
-	reveal, focusID, rename           bool
+	focusID, rename                   bool
 	id, modifiers                     speakerDraft
 	names                             map[string]*speakerDraft
 	extraCodes                        []string
@@ -100,14 +94,14 @@ func (a *lab) finishSpeakerSettingsInput() {
 
 func (a *lab) newScriptSpeaker() {
 	a.finishSpeakerSettingsInput()
-	a.openSettingsPage("speakers", "")
-	a.settingsPage.focusSearch = false
+	if !a.settingsPage.open || a.settingsPage.category != "speakers" {
+		a.openSettingsPage("speakers", "")
+	}
 	s := a.speakerSettingsState()
-	s.selectSpeaker(a.doc.Editor.NewSpeaker())
+	key := a.doc.Editor.NewSpeaker()
 	s.query, s.queryPreedit = "", ""
-	s.reveal, s.focusID = true, true
-	a.settingsPage.scroll.reset()
-	a.ui.Invalidate()
+	a.navigateSettings(settingsTarget{category: "speakers", child: key}, 1, speakerListKey(key))
+	s.focusID = true
 }
 
 func speakerMessage(key string, params map[string]any) string {
@@ -210,7 +204,21 @@ func (a *lab) editableSpeaker(key int) (ktory.ScriptSpeaker, bool) {
 	return ktory.ScriptSpeaker{}, false
 }
 
-func (a *lab) speakerSettings(c *ui.Context, pal palette, width, viewportHeight float32, content *settingsContent) {
+func speakerListKey(key int) string { return fmt.Sprintf("speaker-list-%d", key) }
+
+func speakerUseKey(name string) string { return "speaker-use-" + name }
+
+func (a *lab) moveSettingsSpeaker(delta int) {
+	s := a.settingsPage
+	entries, _ := a.speakerSettingsState().model()
+	index := slices.IndexFunc(entries, func(entry ktory.ScriptSpeaker) bool { return entry.Key == s.child })
+	if index >= 0 && index+delta >= 0 && index+delta < len(entries) {
+		a.navigateSettings(settingsTarget{category: "speakers", child: entries[index+delta].Key}, float32(delta), "")
+	}
+}
+
+func (a *lab) speakerSettings(c *ui.Context, pal palette, width float32, content *settingsContent) {
+	page := a.settingsPage
 	s := a.speakerSettingsState()
 	original, languages := a.scriptSettingsLanguages()
 	if original == "" {
@@ -219,189 +227,120 @@ func (a *lab) speakerSettings(c *ui.Context, pal palette, width, viewportHeight 
 	entries, uses := s.model()
 	s.assets.frameStart = s.assets.tick + 1
 	s.assets.trim()
+	if page.child != 0 {
+		for _, entry := range entries {
+			if entry.Key == page.child {
+				a.speakerDetails(c, pal, s, width, content, entry, original, languages)
+				return
+			}
+		}
+		return
+	}
 
-	content.add("script-speaker-top", 34, func() {
+	content.add("script-speaker-top", 32, func() {
 		name := tr("scriptSpeakerNew")
 		buttonWidth := settingButtonWidth(c, settingAction{name: name})
-		ui.Row(c).Size(width, 34).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			pageSearch(c, "script-speaker-search", min(220, max(0, width-buttonWidth-8)), pal,
-				&s.query, tr("scriptSpeakerSearch"), &s.queryInput, &s.queryPreedit, new(bool), func() {
-					a.finishSpeakerSettingsInput()
-					s.listScroll.reset()
+		ui.Row(c).Size(width, 32).Gap(8).AlignItems(ui.Center).Children(func() {
+			pageSearch(c, "script-speaker-search", max(1, width-buttonWidth-8), pal,
+				&s.query, tr("scriptSpeakerSearch"), page.registerFocus(&s.queryInput), &s.queryPreedit, new(bool), func() {
+					page.scroll.reset()
 				}, a.handleApplicationOverlayKey)
-			a.settingButton(c, pal, "script-speaker-new", settingAction{name: name, run: a.newScriptSpeaker})
+			a.settingActionButton(c, pal, "script-speaker-new", settingAction{name: name, run: a.newScriptSpeaker}, 32, 12, 13)
 		})
 	})
 
 	if len(uses) != 0 {
 		content.space(12)
-		content.add("script-speaker-undeclared-notice", 32, func() {
+		label := speakerNotice(uses)
+		text := newPreviewText(label, interfaceFont(13, 18, 400), width-16, 0, 0)
+		height := text.box.H + 36
+		content.add("script-speaker-undeclared-notice", height, func() {
 			ink := ui.Hex("#B77A1C")
 			if pal.dark {
 				ink = ui.Hex("#E2A643")
 			}
-			ui.Row(c).Size(width, 32).Gap(8).PaddingX(8).AlignItems(ui.Center).Radius(8).
-				Background(ink.Alpha(.12)).Children(func() {
-				label := speakerNotice(uses)
-				ui.Text(c, label).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1).
-					Tooltip(label + "\n" + tr("scriptSpeakerUndeclaredHelp"))
-				a.settingTextButton(c, pal, "script-speaker-fill", tr("scriptSpeakerFillDeclarations"), a.openDeclareSpeakers).AlignSelf(ui.Center)
+			ui.Column(c).Size(width, height).Padding(6, 8).Radius(8).Background(ink.Alpha(.12)).Children(func() {
+				settingsFormText(c, label, text, width-16, pal.text).Tooltip(label + "\n" + tr("scriptSpeakerUndeclaredHelp"))
+				ui.Row(c).Width(width - 16).Height(24).Justify(ui.End).Children(func() {
+					a.settingTextButton(c, pal, "script-speaker-fill", tr("scriptSpeakerFillDeclarations"), a.openDeclareSpeakers)
+				})
 			})
 		})
 	}
 	content.space(12)
 	query := strings.ToLower(strings.TrimSpace(searchQuery(s.query, s.queryPreedit)))
-	shown := make([]ktory.ScriptSpeaker, 0, len(entries))
-	var selected ktory.ScriptSpeaker
-	selectedIndex := -1
+	shown := false
 	for _, entry := range entries {
-		if speakerEntryMatches(entry, query) || (entry.ID == "" && query == "") {
-			if entry.Key == s.selected {
-				selected, selectedIndex = entry, len(shown)
-			}
-			shown = append(shown, entry)
+		if !speakerEntryMatches(entry, query) {
+			continue
 		}
+		shown = true
+		key := speakerListKey(entry.Key)
+		y := content.height
+		content.add(key, speakerRowHeight, func() {
+			name := speakerDisplayName(entry, original)
+			if name == "" {
+				name = tr("scriptSpeakerInvalidDeclaration")
+			}
+			detail := speakerMessage("scriptSpeakerRowDetail", map[string]any{"id": entry.ID, "count": entry.Count})
+			line, _ := a.speakerEntryError(entry)
+			button := ui.ButtonBase(c).Key(key).Label(name).
+				Size(width, speakerRowHeight).Radius(6).PaddingX(8).Row().AlignItems(ui.Center).
+				Bind(page.focusControl(key)).HandleInput(a.handleApplicationOverlayKey)
+			if button.Hovered() {
+				button.Background(pal.text.Alpha(.06))
+			}
+			button.Children(func() {
+				portrait := ""
+				offset := float32(page.scroll.viewport.Value)
+				if line == 0 && y >= offset-speakerRowHeight && y <= offset+page.scroll.height {
+					portrait = entry.PortraitID
+				}
+				a.speakerAvatar(c, pal, name, portrait, 32, false)
+				speakerListLabel(c, pal, name, detail, line != 0)
+				ui.Box(c).Size(10, 12).Shrink(0).Draw(func(p *ui.Painter, box ui.Rect) {
+					drawSettingsChevron(p, box.X+5, box.Y+6, ui.KeyRight, pal.speaker)
+				})
+			}).OnClick(func() { a.navigateSettings(settingsTarget{category: "speakers", child: entry.Key}, 1, key) })
+		})
 	}
-	if selectedIndex < 0 && len(shown) != 0 {
-		selected, selectedIndex = shown[0], 0
-		s.selectSpeaker(selected.Key)
-	}
-	var shownUses []ktory.SpeakerUse
+	undeclared := false
 	for _, use := range uses {
-		if speakerMatches(query, use.Name) {
-			shownUses = append(shownUses, use)
+		if !speakerMatches(query, use.Name) {
+			continue
 		}
-	}
-
-	listWidth, listHeight := width, max(96, min(float32(6*speakerRowHeight), speakerListHeight(len(shown), len(shownUses))))
-	stacked := width < speakerMinColumns
-	detailWidth := width
-	if !stacked {
-		listWidth, detailWidth = speakerListWidth, width-speakerListWidth-speakerListGap
-		listHeight = max(120, viewportHeight-content.height)
-	}
-	if s.reveal && selectedIndex >= 0 {
-		top := float32(selectedIndex * speakerRowHeight)
-		s.listScroll.wheel.Reset()
-		s.listScroll.viewport.Snap(float64(max(0, top-listHeight+speakerRowHeight)))
-		s.reveal = false
-	}
-
-	var detail settingsContent
-	if selectedIndex >= 0 {
-		a.speakerDetails(c, pal, s, detailWidth, &detail, selected, original, languages)
-	}
-	switch {
-	case stacked:
-		content.add("script-speaker-list", listHeight, func() {
-			a.speakerList(c, pal, listWidth, listHeight, s, original, shown, shownUses)
-		})
-		if detail.height != 0 {
-			content.space(speakerListGap)
-			if s.focusID && content.height+56 > viewportHeight {
-				a.settingsPage.scroll.viewport.Snap(float64(max(0, content.height-16)))
+		shown = true
+		if !undeclared {
+			undeclared = true
+			content.add("", 22, func() {
+				ui.Text(c, tr("scriptSpeakerUndeclared")).Height(22).PaddingX(8).FontSize(11).TextColor(pal.speaker)
+			})
+		}
+		content.add(speakerUseKey(use.Name), speakerRowHeight, func() {
+			row := ui.Row(c).Size(width, speakerRowHeight).PaddingX(8).Radius(6).AlignItems(ui.Center)
+			if row.Hovered() {
+				row.Background(pal.text.Alpha(.06))
 			}
-			content.add("script-speaker-detail", detail.height, func() {
-				drawSpeakerDetail(c, detail, detailWidth, 0)
+			row.Children(func() {
+				a.speakerAvatar(c, pal, use.Name, "", 32, false)
+				speakerListLabel(c, pal, use.Name, speakerCount(use.Count), false)
+				a.settingActionButton(c, pal, "script-speaker-declare-"+use.Name, settingAction{
+					name: tr("scriptSpeakerDeclare"), run: func() { a.openDeclareSpeakerUses(use.Name) },
+				}, 24, 10, 12)
 			})
-		}
-	default:
-		content.add("script-speaker-columns", max(listHeight, detail.height), func() {
-			ui.Box(c).Absolute().Top(0).Left(0).Size(listWidth, listHeight).Children(func() {
-				a.speakerList(c, pal, listWidth, listHeight, s, original, shown, shownUses)
-			})
-			drawSpeakerDetail(c, detail, detailWidth, listWidth+speakerListGap)
 		})
 	}
-}
-
-func drawSpeakerDetail(c *ui.Context, detail settingsContent, width, left float32) {
-	for index, item := range detail.items {
-		key := item.id
-		if key == "" {
-			key = "script-speaker-detail-" + strconv.Itoa(index)
-		}
-		ui.Column(c).Key(key).Absolute().Top(item.y).Left(left).Size(width, item.height).Children(item.draw)
-	}
-}
-
-func speakerListHeight(declared, undeclared int) float32 {
-	height := float32((declared + undeclared) * speakerRowHeight)
-	if undeclared > 0 {
-		height += 22
-	}
-	return height
-}
-
-func (a *lab) speakerList(c *ui.Context, pal palette, width, height float32, s *speakerSettingsState,
-	original string, entries []ktory.ScriptSpeaker, uses []ktory.SpeakerUse) {
-	listHeight := speakerListHeight(len(entries), len(uses))
-	if listHeight == 0 {
+	if !shown {
 		label := tr("scriptSpeakerEmpty")
-		if searchQuery(s.query, s.queryPreedit) != "" {
+		if query != "" {
 			label = tr("scriptSpeakerNoResults")
 		}
-		ui.Column(c).Size(width, height).Center().PaddingX(8).Children(func() {
-			ui.Text(c, label).FontSize(13).TextColor(pal.speaker).TextAlign(ui.Center).MaxWidth(max(1, width-16))
+		content.add("", 64, func() {
+			ui.Column(c).Size(width, 64).Center().Children(func() {
+				ui.Text(c, label).FontSize(13).TextColor(pal.speaker).TextAlign(ui.Center).MaxWidth(width)
+			})
 		})
-		return
 	}
-	scroll := &s.listScroll
-	scroll.height, scroll.limit = height, float64(max(0, listHeight-height))
-	scroll.clampEdges = true
-	scroll.update(c, a.now, a.frameDelta(), a.reduceMotion(c))
-	offset := float32(scroll.viewport.Value)
-	ui.Box(c).Key("script-speaker-scroll").Size(width, height).Clip().HandleInput(scroll.input).Children(func() {
-		ui.Column(c).Absolute().Top(-offset).Left(0).Width(width).Height(listHeight).Children(func() {
-			for index, entry := range entries {
-				name := speakerDisplayName(entry, original)
-				if name == "" {
-					name = tr("scriptSpeakerInvalidDeclaration")
-				}
-				detail := speakerMessage("scriptSpeakerRowDetail", map[string]any{"id": entry.ID, "count": entry.Count})
-				line, _ := a.speakerEntryError(entry)
-				button := ui.ButtonBase(c).Key(entry.Key).Label(name).
-					Size(width, speakerRowHeight).Radius(6).PaddingX(8).Row().AlignItems(ui.Center).
-					AccessSelected(s.selected == entry.Key).Bind(a.settingsPage.control("speaker-list-" + strconv.Itoa(entry.Key))).
-					HandleInput(a.handleApplicationOverlayKey)
-				if s.selected == entry.Key {
-					button.Background(pal.text.Alpha(.10))
-				} else if button.Hovered() {
-					button.Background(pal.text.Alpha(.06))
-				}
-				button.Children(func() {
-					portrait := ""
-					if line == 0 && float32(index*speakerRowHeight) >= offset-speakerRowHeight &&
-						float32(index*speakerRowHeight) <= offset+height {
-						portrait = entry.PortraitID
-					}
-					a.speakerAvatar(c, pal, name, portrait, 32, false)
-					speakerListLabel(c, pal, name, detail, line != 0)
-				}).OnClick(func() {
-					a.finishSpeakerSettingsInput()
-					if !s.rename || s.selected == entry.Key {
-						s.selectSpeaker(entry.Key)
-					}
-				})
-			}
-			if len(uses) > 0 {
-				ui.Text(c, tr("scriptSpeakerUndeclared")).Height(22).PaddingX(8).FontSize(11).TextColor(pal.speaker)
-			}
-			for _, use := range uses {
-				row := ui.Row(c).Key(use.Name).Size(width, speakerRowHeight).PaddingX(8).Radius(6).AlignItems(ui.Center)
-				if row.Hovered() {
-					row.Background(pal.text.Alpha(.06))
-				}
-				row.Children(func() {
-					a.speakerAvatar(c, pal, use.Name, "", 32, false)
-					speakerListLabel(c, pal, use.Name, speakerCount(use.Count), false)
-					a.settingActionButton(c, pal, "script-speaker-declare-"+use.Name, settingAction{
-						name: tr("scriptSpeakerDeclare"), run: func() { a.openDeclareSpeakerUses(use.Name) },
-					}, 24, 10, 12)
-				})
-			}
-		})
-	})
 }
 
 func speakerListLabel(c *ui.Context, pal palette, name, detail string, invalid bool) {
@@ -445,23 +384,26 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 	})
 	speakerFieldError(c, pal, content, &s.id)
 	if s.rename {
-		content.add("script-speaker-rename", 30, func() {
-			ui.Row(c).Width(width).Height(30).AlignItems(ui.Center).Gap(8).Children(func() {
-				label := speakerMessage("scriptSpeakerRenameNotice", map[string]any{"count": entry.IDCount, "name": s.id.value})
-				ui.Text(c, label).FontSize(12).TextColor(pal.speaker).MinWidth(0).Grow(1)
+		label := speakerMessage("scriptSpeakerRenameNotice", map[string]any{"count": entry.IDCount, "name": s.id.value})
+		text := newPreviewText(label, interfaceFont(12, 18, 400), width, 0, 0)
+		content.add("script-speaker-rename", text.box.H+34, func() {
+			settingsFormText(c, label, text, width, pal.speaker)
+			ui.Box(c).Height(6)
+			ui.Row(c).Width(width).Height(28).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
 				a.settingButton(c, pal, "script-speaker-rename-confirm", settingAction{
 					name: tr("scriptSpeakerRename"), run: func() { a.renameSpeaker(s, entry.Key) },
 				})
 				a.settingTextButton(c, pal, "script-speaker-rename-cancel", tr("settingsCancel"), func() {
 					s.rename = false
 					s.id.value, s.id.errorText = s.id.source, ""
+					a.settingsPage.pendingFocus = a.settingsPage.control("script-speaker-id-input")
 				})
 			})
 		})
 	}
 
 	content.space(20)
-	content.heading(c, pal, tr("scriptSpeakerDisplayName"))
+	content.heading(c, pal, tr("scriptSpeakerDisplayName")).id = "script-speaker-display-names"
 	codes := appendSpeakerLanguages(nil, original)
 	codes = appendSpeakerLanguages(codes, languages...)
 	codes = appendSpeakerLanguages(codes, s.extraCodes...)
@@ -473,20 +415,30 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 			s.names[lang] = draft
 		}
 		draft.sync(entry.Names[lang])
-		content.add("script-speaker-name-"+lang, 36, func() {
-			ui.Row(c).Size(width, 30).Gap(8).AlignItems(ui.Center).Children(func() {
-				label := scriptLanguageLabel(code)
-				ui.Text(c, label).Width(min(120, width*.4)).Shrink(0).FontSize(13).
-					TextColor(pal.text).MinWidth(0).SingleLine()
+		height := float32(36)
+		if width < 320 {
+			height = 56
+		}
+		content.add("script-speaker-name-"+lang, height, func() {
+			label := scriptLanguageLabel(code)
+			field := func(fieldWidth float32) {
 				a.speakerInput(c, pal, "script-speaker-name-input-"+lang,
 					speakerMessage("scriptSpeakerNameForLanguage", map[string]any{"language": label}),
-					max(1, width-min(120, width*.4)-8), 30, draft, false,
-					func() {
+					fieldWidth, 30, draft, false, func() {
 						a.commitSpeakerDraft(entry.Key, draft, func(value string) error {
 							return a.doc.Editor.SetScriptSpeakerName(entry.Key, code, value)
 						})
 					})
-			})
+			}
+			if width < 320 {
+				ui.Text(c, label).Height(20).FontSize(13).TextColor(pal.text)
+				field(width)
+			} else {
+				ui.Row(c).Size(width, 30).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, label).Width(96).Shrink(0).FontSize(13).TextColor(pal.text).SingleLine()
+					field(width - 104)
+				})
+			}
 		})
 		speakerFieldError(c, pal, content, draft)
 	}
@@ -549,7 +501,8 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 	rawHeight := max(18, newPreviewText(entry.Raw, rawFont, max(1, width-20), 0, 0).box.H) + 20
 	content.add("script-speaker-source", rawHeight, func() {
 		ui.Column(c).Size(width, rawHeight).Padding(10).Radius(8).Background(pal.text.Alpha(.04)).Children(func() {
-			ui.Text(c, entry.Raw).Font(rawFont.Family).FontSize(rawFont.Size).FixedLineHeight(18).TextColor(pal.text).Selectable()
+			ui.Text(c, entry.Raw).Font(rawFont.Family).FontSize(rawFont.Size).FixedLineHeight(18).TextColor(pal.text).Selectable().
+				Bind(a.settingsPage.focusControl("script-speaker-source-text")).HandleInput(a.handleApplicationOverlayKey)
 		})
 	})
 	content.space(20)
@@ -588,7 +541,7 @@ func (a *lab) speakerLanguageMenu(c *ui.Context, pal palette, s *speakerSettings
 	const id = "script-speaker-language-menu"
 	label := tr("scriptSpeakerOtherLanguage")
 	button := ui.ButtonBase(c).Key(id).Label(label).Height(24).AlignSelf(ui.Start).HasPopup(ui.PopupMenu).
-		Bind(a.settingsPage.control(id)).HandleInput(a.handleApplicationOverlayKey)
+		Bind(a.settingsPage.focusControl(id)).HandleInput(a.handleApplicationOverlayKey)
 	button.Children(func() {
 		text := ui.Text(c, label).FontSize(12).TextColor(pal.speaker)
 		if button.Hovered() {
@@ -611,10 +564,7 @@ func (a *lab) speakerLanguageMenu(c *ui.Context, pal palette, s *speakerSettings
 			})
 		}})
 	}
-	button.OnClick(func() { a.openDropdown(id, button.Bounds(), items()) })
-	if a.menu.open && a.menu.id == id {
-		a.refreshDropdown(id, items(), button.Bounds())
-	}
+	a.bindSettingsMenu(id, button, items())
 }
 
 func (a *lab) speakerInput(c *ui.Context, pal palette, key, label string, width, height float32,
@@ -637,7 +587,7 @@ func (a *lab) speakerInput(c *ui.Context, pal palette, key, label string, width,
 	}
 	input = input.Label(label).Size(width, height).MinWidth(0).Radius(6).PaddingX(8).
 		Background(popupFill(pal)).TextColor(pal.text).CaretColor(pal.text).FocusRing(false).
-		Bind(a.settingsPage.control(key)).HandleInput(a.handleApplicationOverlayKey).ObserveInput(func(event ui.InputEvent) {
+		Bind(a.settingsPage.focusControl(key)).HandleInput(a.handleApplicationOverlayKey).ObserveInput(func(event ui.InputEvent) {
 		trackSearchPreedit(event, &s.fieldPreedit)
 	}).OnChange(func() {
 		draft.errorText = ""
@@ -646,11 +596,11 @@ func (a *lab) speakerInput(c *ui.Context, pal palette, key, label string, width,
 		}
 	})
 	outline := pal.text.Alpha(.12)
-	if input.Focused() {
+	if !a.settingsPage.paintingOutgoing && input.Focused() {
 		outline = pal.text.Alpha(.40)
 		s.commit = commit
 	}
-	if input.FocusLeft() {
+	if !a.settingsPage.paintingOutgoing && input.FocusLeft() {
 		s.fieldPreedit = ""
 		commit()
 		c.AnimationFrame()
@@ -695,6 +645,7 @@ func (a *lab) renameSpeaker(s *speakerSettingsState, key int) {
 	}
 	s.id.sync(wanted)
 	s.rename = false
+	a.settingsPage.pendingFocus = a.settingsPage.control("script-speaker-id-input")
 	a.ui.Invalidate()
 }
 

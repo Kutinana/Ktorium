@@ -115,8 +115,8 @@ func TestCommandPaletteKeyboardFocusAndActions(t *testing.T) {
 		t.Fatal("palette should open while settings is open")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if !a.settingsPage.open || !tt.Focused(tr("settingsSearch")) {
-		t.Fatal("palette should restore the settings search field")
+	if !a.settingsPage.open || !tt.Focused(tr("settingsSystem")) {
+		t.Fatal("palette should restore focus to the settings control")
 	}
 }
 
@@ -176,9 +176,9 @@ func TestSettingsAndShortcutSearchesFilterDuringComposition(t *testing.T) {
 		open                            func(*testing.T, *lab, *ui.Tester)
 		query                           func(*lab) string
 	}{
-		{"settings", "zhu' ti", tr("settingsTheme"), tr("settingsStartup"),
+		{"settings", "zhu' ti", tr("settingsTheme"), tr("settingsGeneral"),
 			func(t *testing.T, a *lab, tt *ui.Tester) {
-				a.openSettingsPage("general", "")
+				a.openSettingsPage("", "")
 				tt.Frame()
 			}, func(a *lab) string { return a.settingsPage.query }},
 		{"shortcut settings", "bao' cun", tr("commandFileSave"), tr("commandFileNew"),

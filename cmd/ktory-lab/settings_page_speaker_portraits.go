@@ -131,8 +131,8 @@ func (a *lab) speakerPortraitControls(c *ui.Context, pal palette, s *speakerSett
 			label = tr("scriptSpeakerUnsetPortrait")
 		}
 		button := speakerDropdown(c, pal, "script-speaker-portrait-picker", label, min(250, max(1, width-66))).
-			HasPopup(ui.PopupDialog).Bind(a.settingsPage.control("script-speaker-portrait-picker")).
-			HandleInput(a.speakerPortraitKey).
+			HasPopup(ui.PopupDialog).Bind(a.settingsPage.focusControl("script-speaker-portrait-picker")).
+			HandleInput(a.handleApplicationOverlayKey).
 			OnClick(func() {
 				a.finishSpeakerSettingsInput()
 				s.portraitOpen = !s.portraitOpen
@@ -141,11 +141,14 @@ func (a *lab) speakerPortraitControls(c *ui.Context, pal palette, s *speakerSett
 					s.portraitChoices, s.portraitFolder = speakerPortraitFiles(a.speakerPortraitBase(), a.stageConfig)
 				}
 			})
+		if a.settingsPage.paintingOutgoing {
+			return
+		}
 		alpha, offset := a.animateOverlay(c, &s.portraitMotion, s.portraitOpen, -4)
 		visible := s.portraitOpen || alpha > 0
 		ui.PopoverBase(c, button, &visible, func(panel ui.Element) {
 			panel.Translate(0, offset).Opacity(alpha).IgnoreInput(!s.portraitOpen).AccessHidden(!s.portraitOpen)
-			a.speakerPortraitPicker(c, pal, s, panel, entry)
+			a.speakerPortraitPicker(c, pal, s, panel, entry, width)
 		})
 		if s.portraitOpen && !visible {
 			s.portraitOpen = false
@@ -154,19 +157,8 @@ func (a *lab) speakerPortraitControls(c *ui.Context, pal palette, s *speakerSett
 	})
 }
 
-func (a *lab) speakerPortraitKey(event ui.InputEvent) bool {
-	s := &a.settingsPage.speakers
-	if s.portraitOpen && event.Kind == ui.InputKeyDown && event.Key == ui.KeyEscape && event.Mods == 0 {
-		s.portraitOpen = false
-		a.ui.Invalidate()
-		return true
-	}
-	return a.handleApplicationOverlayKey(event)
-}
-
-func (a *lab) speakerPortraitPicker(c *ui.Context, pal palette, s *speakerSettingsState, panel ui.Element, entry ktory.ScriptSpeaker) {
-	windowWidth, windowHeight := c.Size()
-	panelWidth := min(float32(360), max(1, windowWidth-20))
+func (a *lab) speakerPortraitPicker(c *ui.Context, pal palette, s *speakerSettingsState, panel ui.Element, entry ktory.ScriptSpeaker, panelWidth float32) {
+	_, windowHeight := c.Size()
 	panel.Height(0).Width(panelWidth).Radius(8).Background(popupFill(pal)).
 		Border(1, pal.text.Alpha(.10)).Shadow(0, 2, 14, 0, ui.RGBA(0, 0, 0, .14)).
 		Children(func() {
@@ -216,7 +208,7 @@ func (a *lab) speakerPortraitTile(c *ui.Context, pal palette, s *speakerSettings
 		label = tr("scriptSpeakerUnsetPortrait")
 	}
 	cell := ui.ButtonBase(c).Key(id).Label(label).Size(72, 96).Radius(6).Clip().Padding(2).Column().
-		AlignItems(ui.Center).AccessSelected(id == entry.PortraitID).HandleInput(a.speakerPortraitKey)
+		AlignItems(ui.Center).AccessSelected(id == entry.PortraitID).HandleInput(a.handleApplicationOverlayKey)
 	if cell.Hovered() || id == entry.PortraitID {
 		cell.Background(pal.text.Alpha(.10))
 	}
@@ -243,7 +235,7 @@ func (a *lab) speakerPortraitSide(c *ui.Context, pal palette, entry ktory.Script
 	if side == "" {
 		side = "center"
 	}
-	row := settingRow{id: "script-speaker-portrait-position"}
+	row := settingRow{id: "script-speaker-portrait-position", disabled: entry.PortraitID == ""}
 	for _, option := range []struct{ value, key string }{
 		{"left", "scriptSpeakerPositionLeft"},
 		{"center", "scriptSpeakerPositionCenter"},
@@ -258,7 +250,7 @@ func (a *lab) speakerPortraitSide(c *ui.Context, pal palette, entry ktory.Script
 		if entry.PortraitID == "" {
 			group.Opacity(.40)
 		}
-		group.Children(func() { a.settingControl(c, pal, row, measureSettingControl(c, row)) })
+		group.Children(func() { a.settingControl(c, pal, row, measureSettingControl(c, row), false) })
 	})
 }
 

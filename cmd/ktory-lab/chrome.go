@@ -209,9 +209,7 @@ func (a *lab) renderWorkspaceHints(c *ui.Context, width, height float32, pal pal
 			a.showFileToast(notice)
 		}
 	}
-	if !a.settingsPage.open {
-		a.renderToast(c, height, pal)
-	}
+	a.renderToast(c, height, pal)
 }
 
 type tooltipMotion struct {
@@ -251,8 +249,7 @@ func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
 		x = bar.Left + 12
 	}
 	room := min(200, (width-modeSwitcherWidth)/2-x-20)
-	// The settings panel starts 2 px right of the name, which would peek out.
-	a.chrome.nameVisible = room >= 56 && !a.settingsPage.open && a.settingsPage.transition.Value == 0
+	a.chrome.nameVisible = room >= 56
 	a.chrome.nameHint = false
 	a.menu.fileAnchor = ui.Rect{}
 	if !a.chrome.nameVisible {
@@ -261,8 +258,12 @@ func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
 	}
 	r := ui.Rect{X: x, Y: 13, W: room, H: 26}
 	a.menu.fileAnchor = r
+	opacity := float32(a.chrome.opacity.Value)
+	if a.settingsPage.open {
+		opacity = 1
+	}
 	b := ui.ButtonBase(c).Label(a.fileName()).KeepFocus().Absolute().Left(x).Top(r.Y).Size(r.W, r.H).
-		Row().Gap(6).Justify(ui.Start).AlignItems(ui.Center).Opacity(float32(a.chrome.opacity.Value))
+		Row().Gap(6).Justify(ui.Start).AlignItems(ui.Center).Opacity(opacity)
 	if b.Clicked() {
 		a.toggleChromeMenu(0)
 	}

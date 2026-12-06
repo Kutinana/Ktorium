@@ -45,11 +45,11 @@ func (msgs Messages) BackupFolderError() string {
 	return Catalog.Format(msgs.locale, "backupFolderError", nil)
 }
 
-// BackupWriteError says "没能保存：无法备份磁盘上的剧本。"
+// BackupWriteError says "没能保存：无法备份原来的剧本，检查磁盘空间或权限后再试。"
 // in the language the app shows.
 func BackupWriteError() string { return In(i18n.Locale()).BackupWriteError() }
 
-// BackupWriteError says "没能保存：无法备份磁盘上的剧本。"
+// BackupWriteError says "没能保存：无法备份原来的剧本，检查磁盘空间或权限后再试。"
 // in the language of msgs.
 func (msgs Messages) BackupWriteError() string {
 	return Catalog.Format(msgs.locale, "backupWriteError", nil)
@@ -135,11 +135,11 @@ func (msgs Messages) CliSingleScript() string {
 	return Catalog.Format(msgs.locale, "cliSingleScript", nil)
 }
 
-// CliThemeChoices says "外观只接受 light 或 dark"
+// CliThemeChoices says "主题只接受 light 或 dark"
 // in the language the app shows.
 func CliThemeChoices() string { return In(i18n.Locale()).CliThemeChoices() }
 
-// CliThemeChoices says "外观只接受 light 或 dark"
+// CliThemeChoices says "主题只接受 light 或 dark"
 // in the language of msgs.
 func (msgs Messages) CliThemeChoices() string {
 	return Catalog.Format(msgs.locale, "cliThemeChoices", nil)
@@ -1357,11 +1357,11 @@ func (msgs Messages) FileAssociationRegisterError() string {
 	return Catalog.Format(msgs.locale, "fileAssociationRegisterError", nil)
 }
 
-// FileAssociationSettingsError says "没能打开 Windows 的默认应用设置。"
+// FileAssociationSettingsError says "没能打开 Windows 默认应用设置，可以手动到系统设置里改。"
 // in the language the app shows.
 func FileAssociationSettingsError() string { return In(i18n.Locale()).FileAssociationSettingsError() }
 
-// FileAssociationSettingsError says "没能打开 Windows 的默认应用设置。"
+// FileAssociationSettingsError says "没能打开 Windows 默认应用设置，可以手动到系统设置里改。"
 // in the language of msgs.
 func (msgs Messages) FileAssociationSettingsError() string {
 	return Catalog.Format(msgs.locale, "fileAssociationSettingsError", nil)
@@ -1407,21 +1407,21 @@ func (msgs Messages) FileExternalReadError(name string) string {
 	return Catalog.Format(msgs.locale, "fileExternalReadError", map[string]any{"name": name})
 }
 
-// FileExternalReloaded says "文件在别处改过，已重新载入"
+// FileExternalReloaded says "剧本在别处改过，已重新载入"
 // in the language the app shows.
 func FileExternalReloaded() string { return In(i18n.Locale()).FileExternalReloaded() }
 
-// FileExternalReloaded says "文件在别处改过，已重新载入"
+// FileExternalReloaded says "剧本在别处改过，已重新载入"
 // in the language of msgs.
 func (msgs Messages) FileExternalReloaded() string {
 	return Catalog.Format(msgs.locale, "fileExternalReloaded", nil)
 }
 
-// FileKeepChanges says "保留我的修改"
+// FileKeepChanges says "保留修改"
 // in the language the app shows.
 func FileKeepChanges() string { return In(i18n.Locale()).FileKeepChanges() }
 
-// FileKeepChanges says "保留我的修改"
+// FileKeepChanges says "保留修改"
 // in the language of msgs.
 func (msgs Messages) FileKeepChanges() string {
 	return Catalog.Format(msgs.locale, "fileKeepChanges", nil)
@@ -1537,21 +1537,21 @@ func (msgs Messages) FileSaveAsTitle() string {
 	return Catalog.Format(msgs.locale, "fileSaveAsTitle", nil)
 }
 
-// FileSaveBusy says "没能保存：文件正被别的程序占用。"
+// FileSaveBusy says "没能保存：文件正被别的程序占用，关掉后再试。"
 // in the language the app shows.
 func FileSaveBusy() string { return In(i18n.Locale()).FileSaveBusy() }
 
-// FileSaveBusy says "没能保存：文件正被别的程序占用。"
+// FileSaveBusy says "没能保存：文件正被别的程序占用，关掉后再试。"
 // in the language of msgs.
 func (msgs Messages) FileSaveBusy() string {
 	return Catalog.Format(msgs.locale, "fileSaveBusy", nil)
 }
 
-// FileSaveDiskFull says "没能保存：磁盘空间不足。"
+// FileSaveDiskFull says "没能保存：磁盘空间不足，腾出空间后再试。"
 // in the language the app shows.
 func FileSaveDiskFull() string { return In(i18n.Locale()).FileSaveDiskFull() }
 
-// FileSaveDiskFull says "没能保存：磁盘空间不足。"
+// FileSaveDiskFull says "没能保存：磁盘空间不足，腾出空间后再试。"
 // in the language of msgs.
 func (msgs Messages) FileSaveDiskFull() string {
 	return Catalog.Format(msgs.locale, "fileSaveDiskFull", nil)
@@ -1567,31 +1567,31 @@ func (msgs Messages) FileSaveError() string {
 	return Catalog.Format(msgs.locale, "fileSaveError", nil)
 }
 
-// FileSaveFolderMissing says "没能保存：原来的文件夹已经不在了，请用“另存为”。"
+// FileSaveFolderMissing says "没能保存：原来的文件夹不在了，改用“另存为”。"
 // in the language the app shows.
 func FileSaveFolderMissing() string { return In(i18n.Locale()).FileSaveFolderMissing() }
 
-// FileSaveFolderMissing says "没能保存：原来的文件夹已经不在了，请用“另存为”。"
+// FileSaveFolderMissing says "没能保存：原来的文件夹不在了，改用“另存为”。"
 // in the language of msgs.
 func (msgs Messages) FileSaveFolderMissing() string {
 	return Catalog.Format(msgs.locale, "fileSaveFolderMissing", nil)
 }
 
-// FileSaveNotFile says "没能保存：所选位置不是文件。"
+// FileSaveNotFile says "没能保存：这个位置不是文件，改用“另存为”。"
 // in the language the app shows.
 func FileSaveNotFile() string { return In(i18n.Locale()).FileSaveNotFile() }
 
-// FileSaveNotFile says "没能保存：所选位置不是文件。"
+// FileSaveNotFile says "没能保存：这个位置不是文件，改用“另存为”。"
 // in the language of msgs.
 func (msgs Messages) FileSaveNotFile() string {
 	return Catalog.Format(msgs.locale, "fileSaveNotFile", nil)
 }
 
-// FileSavePermission says "没能保存：没有写入这个文件夹的权限。"
+// FileSavePermission says "没能保存：没有这个文件夹的写入权限，改用“另存为”。"
 // in the language the app shows.
 func FileSavePermission() string { return In(i18n.Locale()).FileSavePermission() }
 
-// FileSavePermission says "没能保存：没有写入这个文件夹的权限。"
+// FileSavePermission says "没能保存：没有这个文件夹的写入权限，改用“另存为”。"
 // in the language of msgs.
 func (msgs Messages) FileSavePermission() string {
 	return Catalog.Format(msgs.locale, "fileSavePermission", nil)
@@ -1687,11 +1687,11 @@ func (msgs Messages) FlowEndCandidate() string {
 	return Catalog.Format(msgs.locale, "flowEndCandidate", nil)
 }
 
-// FlowInMiddle says "不能插在中间，请到末尾新建节"
+// FlowInMiddle says "不能插在中间，到末尾新建节"
 // in the language the app shows.
 func FlowInMiddle() string { return In(i18n.Locale()).FlowInMiddle() }
 
-// FlowInMiddle says "不能插在中间，请到末尾新建节"
+// FlowInMiddle says "不能插在中间，到末尾新建节"
 // in the language of msgs.
 func (msgs Messages) FlowInMiddle() string {
 	return Catalog.Format(msgs.locale, "flowInMiddle", nil)
@@ -2039,43 +2039,43 @@ func (msgs Messages) PreviewContinueHint() string {
 	return Catalog.Format(msgs.locale, "previewContinueHint", nil)
 }
 
-// PreviewCoreConnectionError says "试读核心连接失败：{error}"
+// PreviewCoreConnectionError says "连不上试读程序：{error}"
 // in the language the app shows.
 func PreviewCoreConnectionError(error string) string {
 	return In(i18n.Locale()).PreviewCoreConnectionError(error)
 }
 
-// PreviewCoreConnectionError says "试读核心连接失败：{error}"
+// PreviewCoreConnectionError says "连不上试读程序：{error}"
 // in the language of msgs.
 func (msgs Messages) PreviewCoreConnectionError(error string) string {
 	return Catalog.Format(msgs.locale, "previewCoreConnectionError", map[string]any{"error": error})
 }
 
-// PreviewCoreExited says "试读核心已退出"
+// PreviewCoreExited says "试读程序已退出"
 // in the language the app shows.
 func PreviewCoreExited() string { return In(i18n.Locale()).PreviewCoreExited() }
 
-// PreviewCoreExited says "试读核心已退出"
+// PreviewCoreExited says "试读程序已退出"
 // in the language of msgs.
 func (msgs Messages) PreviewCoreExited() string {
 	return Catalog.Format(msgs.locale, "previewCoreExited", nil)
 }
 
-// PreviewCoreMissing says "找不到试读核心 ktory-core-host"
+// PreviewCoreMissing says "找不到试读程序（ktory-core-host），重新安装 Ktory 试试"
 // in the language the app shows.
 func PreviewCoreMissing() string { return In(i18n.Locale()).PreviewCoreMissing() }
 
-// PreviewCoreMissing says "找不到试读核心 ktory-core-host"
+// PreviewCoreMissing says "找不到试读程序（ktory-core-host），重新安装 Ktory 试试"
 // in the language of msgs.
 func (msgs Messages) PreviewCoreMissing() string {
 	return Catalog.Format(msgs.locale, "previewCoreMissing", nil)
 }
 
-// PreviewCoreReplyErrorPrefix says "试读核心回复无法读取："
+// PreviewCoreReplyErrorPrefix says "无法读取试读程序的回复："
 // in the language the app shows.
 func PreviewCoreReplyErrorPrefix() string { return In(i18n.Locale()).PreviewCoreReplyErrorPrefix() }
 
-// PreviewCoreReplyErrorPrefix says "试读核心回复无法读取："
+// PreviewCoreReplyErrorPrefix says "无法读取试读程序的回复："
 // in the language of msgs.
 func (msgs Messages) PreviewCoreReplyErrorPrefix() string {
 	return Catalog.Format(msgs.locale, "previewCoreReplyErrorPrefix", nil)
@@ -2305,13 +2305,13 @@ func (msgs Messages) ScriptLanguageDelete() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageDelete", nil)
 }
 
-// ScriptLanguageDeleteDetail says "会删掉 {count} 处 {language} 译文（台词、选项和说话人名字）。"
+// ScriptLanguageDeleteDetail says "会删掉 {count} 处 {language} 译文（台词、选项和说话人名）。"
 // in the language the app shows.
 func ScriptLanguageDeleteDetail(count string, language string) string {
 	return In(i18n.Locale()).ScriptLanguageDeleteDetail(count, language)
 }
 
-// ScriptLanguageDeleteDetail says "会删掉 {count} 处 {language} 译文（台词、选项和说话人名字）。"
+// ScriptLanguageDeleteDetail says "会删掉 {count} 处 {language} 译文（台词、选项和说话人名）。"
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageDeleteDetail(count string, language string) string {
 	return Catalog.Format(msgs.locale, "scriptLanguageDeleteDetail", map[string]any{"count": count, "language": language})
@@ -2329,13 +2329,13 @@ func (msgs Messages) ScriptLanguageDeleteTitle(language string) string {
 	return Catalog.Format(msgs.locale, "scriptLanguageDeleteTitle", map[string]any{"language": language})
 }
 
-// ScriptLanguageDeleteTranslations says "删除…"
+// ScriptLanguageDeleteTranslations says "删除"
 // in the language the app shows.
 func ScriptLanguageDeleteTranslations() string {
 	return In(i18n.Locale()).ScriptLanguageDeleteTranslations()
 }
 
-// ScriptLanguageDeleteTranslations says "删除…"
+// ScriptLanguageDeleteTranslations says "删除"
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageDeleteTranslations() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageDeleteTranslations", nil)
@@ -2361,23 +2361,23 @@ func (msgs Messages) ScriptLanguageInherit() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageInherit", nil)
 }
 
-// ScriptLanguageInherited says "沿用（{language}）"
+// ScriptLanguageInherited says "沿用剧本（{language}）"
 // in the language the app shows.
 func ScriptLanguageInherited(language string) string {
 	return In(i18n.Locale()).ScriptLanguageInherited(language)
 }
 
-// ScriptLanguageInherited says "沿用（{language}）"
+// ScriptLanguageInherited says "沿用剧本（{language}）"
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageInherited(language string) string {
 	return Catalog.Format(msgs.locale, "scriptLanguageInherited", map[string]any{"language": language})
 }
 
-// ScriptLanguageInvalidCode says "请输入语言代码，例如 en、ja 或 zh-Hant。"
+// ScriptLanguageInvalidCode says "填一个语言代码，例如 en、ja 或 zh-Hant。"
 // in the language the app shows.
 func ScriptLanguageInvalidCode() string { return In(i18n.Locale()).ScriptLanguageInvalidCode() }
 
-// ScriptLanguageInvalidCode says "请输入语言代码，例如 en、ja 或 zh-Hant。"
+// ScriptLanguageInvalidCode says "填一个语言代码，例如 en、ja 或 zh-Hant。"
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageInvalidCode() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageInvalidCode", nil)
@@ -2631,11 +2631,11 @@ func (msgs Messages) ScriptLanguageWriteChinese() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageWriteChinese", nil)
 }
 
-// ScriptLanguageWrongLocation says "语言声明只能放在文件开头或节开头。"
+// ScriptLanguageWrongLocation says "语言声明只能放在剧本开头或节开头。"
 // in the language the app shows.
 func ScriptLanguageWrongLocation() string { return In(i18n.Locale()).ScriptLanguageWrongLocation() }
 
-// ScriptLanguageWrongLocation says "语言声明只能放在文件开头或节开头。"
+// ScriptLanguageWrongLocation says "语言声明只能放在剧本开头或节开头。"
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageWrongLocation() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageWrongLocation", nil)
@@ -2799,21 +2799,21 @@ func (msgs Messages) ScriptSpeakerDisplayName() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerDisplayName", nil)
 }
 
-// ScriptSpeakerDuplicateID says "这个标识名已被用作标识名或显示名。"
+// ScriptSpeakerDuplicateID says "这个代号和已有代号或显示名重复。"
 // in the language the app shows.
 func ScriptSpeakerDuplicateID() string { return In(i18n.Locale()).ScriptSpeakerDuplicateID() }
 
-// ScriptSpeakerDuplicateID says "这个标识名已被用作标识名或显示名。"
+// ScriptSpeakerDuplicateID says "这个代号和已有代号或显示名重复。"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerDuplicateID() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerDuplicateID", nil)
 }
 
-// ScriptSpeakerEmpty says "还没有说话人。在写作里打对白时写上说话人名字，或点“新建说话人”。"
+// ScriptSpeakerEmpty says "还没有说话人。在写作里写台词时写上说话人名，或点“新建说话人”。"
 // in the language the app shows.
 func ScriptSpeakerEmpty() string { return In(i18n.Locale()).ScriptSpeakerEmpty() }
 
-// ScriptSpeakerEmpty says "还没有说话人。在写作里打对白时写上说话人名字，或点“新建说话人”。"
+// ScriptSpeakerEmpty says "还没有说话人。在写作里写台词时写上说话人名，或点“新建说话人”。"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerEmpty() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerEmpty", nil)
@@ -2869,23 +2869,23 @@ func (msgs Messages) ScriptSpeakerGoToLine(line string) string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerGoToLine", map[string]any{"line": line})
 }
 
-// ScriptSpeakerID says "标识名"
+// ScriptSpeakerID says "代号"
 // in the language the app shows.
 func ScriptSpeakerID() string { return In(i18n.Locale()).ScriptSpeakerID() }
 
-// ScriptSpeakerID says "标识名"
+// ScriptSpeakerID says "代号"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerID() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerID", nil)
 }
 
-// ScriptSpeakerIDForName says "{name}的标识名"
+// ScriptSpeakerIDForName says "{name}的代号"
 // in the language the app shows.
 func ScriptSpeakerIDForName(name string) string {
 	return In(i18n.Locale()).ScriptSpeakerIDForName(name)
 }
 
-// ScriptSpeakerIDForName says "{name}的标识名"
+// ScriptSpeakerIDForName says "{name}的代号"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerIDForName(name string) string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerIDForName", map[string]any{"name": name})
@@ -2913,21 +2913,21 @@ func (msgs Messages) ScriptSpeakerInvalidEdit() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerInvalidEdit", nil)
 }
 
-// ScriptSpeakerInvalidID says "标识名只能使用英文字母、数字、连字符和下划线，且不能为空。"
+// ScriptSpeakerInvalidID says "代号不能为空，只能用英文字母、数字、下划线和 -"
 // in the language the app shows.
 func ScriptSpeakerInvalidID() string { return In(i18n.Locale()).ScriptSpeakerInvalidID() }
 
-// ScriptSpeakerInvalidID says "标识名只能使用英文字母、数字、连字符和下划线，且不能为空。"
+// ScriptSpeakerInvalidID says "代号不能为空，只能用英文字母、数字、下划线和 -"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerInvalidID() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerInvalidID", nil)
 }
 
-// ScriptSpeakerInvalidModifiers says "默认修饰符的写法有误。"
+// ScriptSpeakerInvalidModifiers says "默认标签的写法有误。"
 // in the language the app shows.
 func ScriptSpeakerInvalidModifiers() string { return In(i18n.Locale()).ScriptSpeakerInvalidModifiers() }
 
-// ScriptSpeakerInvalidModifiers says "默认修饰符的写法有误。"
+// ScriptSpeakerInvalidModifiers says "默认标签的写法有误。"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerInvalidModifiers() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerInvalidModifiers", nil)
@@ -2997,21 +2997,21 @@ func (msgs Messages) ScriptSpeakerMissingPortraitFolder() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerMissingPortraitFolder", nil)
 }
 
-// ScriptSpeakerModifiers says "其他默认修饰符"
+// ScriptSpeakerModifiers says "其他默认标签"
 // in the language the app shows.
 func ScriptSpeakerModifiers() string { return In(i18n.Locale()).ScriptSpeakerModifiers() }
 
-// ScriptSpeakerModifiers says "其他默认修饰符"
+// ScriptSpeakerModifiers says "其他默认标签"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerModifiers() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerModifiers", nil)
 }
 
-// ScriptSpeakerModifiersHelp says "每句这个说话人的台词都会带上这些修饰符，本句写了同名的会覆盖。"
+// ScriptSpeakerModifiersHelp says "这个说话人的每句台词都会带上这些标签，台词里写了同名标签时以台词为准。"
 // in the language the app shows.
 func ScriptSpeakerModifiersHelp() string { return In(i18n.Locale()).ScriptSpeakerModifiersHelp() }
 
-// ScriptSpeakerModifiersHelp says "每句这个说话人的台词都会带上这些修饰符，本句写了同名的会覆盖。"
+// ScriptSpeakerModifiersHelp says "这个说话人的每句台词都会带上这些标签，台词里写了同名标签时以台词为准。"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerModifiersHelp() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerModifiersHelp", nil)
@@ -3061,11 +3061,11 @@ func (msgs Messages) ScriptSpeakerNoPortrait() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerNoPortrait", nil)
 }
 
-// ScriptSpeakerNoResults says "没有符合条件的说话人"
+// ScriptSpeakerNoResults says "没有找到说话人"
 // in the language the app shows.
 func ScriptSpeakerNoResults() string { return In(i18n.Locale()).ScriptSpeakerNoResults() }
 
-// ScriptSpeakerNoResults says "没有符合条件的说话人"
+// ScriptSpeakerNoResults says "没有找到说话人"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerNoResults() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerNoResults", nil)
@@ -3207,33 +3207,33 @@ func (msgs Messages) ScriptSpeakerSource() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerSource", nil)
 }
 
-// ScriptSpeakerUndeclared says "没有声明"
+// ScriptSpeakerUndeclared says "未声明"
 // in the language the app shows.
 func ScriptSpeakerUndeclared() string { return In(i18n.Locale()).ScriptSpeakerUndeclared() }
 
-// ScriptSpeakerUndeclared says "没有声明"
+// ScriptSpeakerUndeclared says "未声明"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerUndeclared() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerUndeclared", nil)
 }
 
-// ScriptSpeakerUndeclaredHelp says "没有声明的说话人会按正文里写的名字显示。"
+// ScriptSpeakerUndeclaredHelp says "未声明的说话人会按正文里写的名字显示。"
 // in the language the app shows.
 func ScriptSpeakerUndeclaredHelp() string { return In(i18n.Locale()).ScriptSpeakerUndeclaredHelp() }
 
-// ScriptSpeakerUndeclaredHelp says "没有声明的说话人会按正文里写的名字显示。"
+// ScriptSpeakerUndeclaredHelp says "未声明的说话人会按正文里写的名字显示。"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerUndeclaredHelp() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerUndeclaredHelp", nil)
 }
 
-// ScriptSpeakerUndeclaredNotice says "正文里有 {count} 个说话人没有声明：{names}"
+// ScriptSpeakerUndeclaredNotice says "正文里有 {count} 个说话人未声明：{names}"
 // in the language the app shows.
 func ScriptSpeakerUndeclaredNotice(count string, names string) string {
 	return In(i18n.Locale()).ScriptSpeakerUndeclaredNotice(count, names)
 }
 
-// ScriptSpeakerUndeclaredNotice says "正文里有 {count} 个说话人没有声明：{names}"
+// ScriptSpeakerUndeclaredNotice says "正文里有 {count} 个说话人未声明：{names}"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerUndeclaredNotice(count string, names string) string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerUndeclaredNotice", map[string]any{"count": count, "names": names})
@@ -3409,13 +3409,13 @@ func (msgs Messages) SettingsAssociationRegistered() string {
 	return Catalog.Format(msgs.locale, "settingsAssociationRegistered", nil)
 }
 
-// SettingsAssociationUnregistered says "还没登记"
+// SettingsAssociationUnregistered says "未登记"
 // in the language the app shows.
 func SettingsAssociationUnregistered() string {
 	return In(i18n.Locale()).SettingsAssociationUnregistered()
 }
 
-// SettingsAssociationUnregistered says "还没登记"
+// SettingsAssociationUnregistered says "未登记"
 // in the language of msgs.
 func (msgs Messages) SettingsAssociationUnregistered() string {
 	return Catalog.Format(msgs.locale, "settingsAssociationUnregistered", nil)
@@ -3451,11 +3451,11 @@ func (msgs Messages) SettingsAutoPairKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsAutoPairKeywords", nil)
 }
 
-// SettingsAutoPlayHold says "自动播放的停留"
+// SettingsAutoPlayHold says "自动播放停留时间"
 // in the language the app shows.
 func SettingsAutoPlayHold() string { return In(i18n.Locale()).SettingsAutoPlayHold() }
 
-// SettingsAutoPlayHold says "自动播放的停留"
+// SettingsAutoPlayHold says "自动播放停留时间"
 // in the language of msgs.
 func (msgs Messages) SettingsAutoPlayHold() string {
 	return Catalog.Format(msgs.locale, "settingsAutoPlayHold", nil)
@@ -3491,11 +3491,11 @@ func (msgs Messages) SettingsAutoSave() string {
 	return Catalog.Format(msgs.locale, "settingsAutoSave", nil)
 }
 
-// SettingsAutoSaveDetail says "自动保存已经有文件名的剧本。"
+// SettingsAutoSaveDetail says "自动保存已命名的剧本。"
 // in the language the app shows.
 func SettingsAutoSaveDetail() string { return In(i18n.Locale()).SettingsAutoSaveDetail() }
 
-// SettingsAutoSaveDetail says "自动保存已经有文件名的剧本。"
+// SettingsAutoSaveDetail says "自动保存已命名的剧本。"
 // in the language of msgs.
 func (msgs Messages) SettingsAutoSaveDetail() string {
 	return Catalog.Format(msgs.locale, "settingsAutoSaveDetail", nil)
@@ -3551,11 +3551,11 @@ func (msgs Messages) SettingsBackup() string {
 	return Catalog.Format(msgs.locale, "settingsBackup", nil)
 }
 
-// SettingsBackupDetail says "覆盖文件前先保留原来的内容。相同内容只留一份，每份剧本最多保留 20 份备份。"
+// SettingsBackupDetail says "覆盖原剧本前先保留一份。相同内容只留一份，每份剧本最多留 20 份。"
 // in the language the app shows.
 func SettingsBackupDetail() string { return In(i18n.Locale()).SettingsBackupDetail() }
 
-// SettingsBackupDetail says "覆盖文件前先保留原来的内容。相同内容只留一份，每份剧本最多保留 20 份备份。"
+// SettingsBackupDetail says "覆盖原剧本前先保留一份。相同内容只留一份，每份剧本最多留 20 份。"
 // in the language of msgs.
 func (msgs Messages) SettingsBackupDetail() string {
 	return Catalog.Format(msgs.locale, "settingsBackupDetail", nil)
@@ -3873,6 +3873,16 @@ func (msgs Messages) SettingsGeneralKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsGeneralKeywords", nil)
 }
 
+// SettingsGoToSection says "去这一节"
+// in the language the app shows.
+func SettingsGoToSection() string { return In(i18n.Locale()).SettingsGoToSection() }
+
+// SettingsGoToSection says "去这一节"
+// in the language of msgs.
+func (msgs Messages) SettingsGoToSection() string {
+	return Catalog.Format(msgs.locale, "settingsGoToSection", nil)
+}
+
 // SettingsHideChrome says "打字时隐藏按钮和文件名"
 // in the language the app shows.
 func SettingsHideChrome() string { return In(i18n.Locale()).SettingsHideChrome() }
@@ -3901,6 +3911,16 @@ func SettingsHideChromeKeywords() string { return In(i18n.Locale()).SettingsHide
 // in the language of msgs.
 func (msgs Messages) SettingsHideChromeKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsHideChromeKeywords", nil)
+}
+
+// SettingsInheritScript says "沿用剧本"
+// in the language the app shows.
+func SettingsInheritScript() string { return In(i18n.Locale()).SettingsInheritScript() }
+
+// SettingsInheritScript says "沿用剧本"
+// in the language of msgs.
+func (msgs Messages) SettingsInheritScript() string {
+	return Catalog.Format(msgs.locale, "settingsInheritScript", nil)
 }
 
 // SettingsInstant says "立即显示"
@@ -4137,6 +4157,16 @@ func (msgs Messages) SettingsNarrow() string {
 	return Catalog.Format(msgs.locale, "settingsNarrow", nil)
 }
 
+// SettingsNextSpeaker says "下一位"
+// in the language the app shows.
+func SettingsNextSpeaker() string { return In(i18n.Locale()).SettingsNextSpeaker() }
+
+// SettingsNextSpeaker says "下一位"
+// in the language of msgs.
+func (msgs Messages) SettingsNextSpeaker() string {
+	return Catalog.Format(msgs.locale, "settingsNextSpeaker", nil)
+}
+
 // SettingsNoResults says "没有找到相关设置"
 // in the language the app shows.
 func SettingsNoResults() string { return In(i18n.Locale()).SettingsNoResults() }
@@ -4321,6 +4351,16 @@ func (msgs Messages) SettingsPreviewSection() string {
 	return Catalog.Format(msgs.locale, "settingsPreviewSection", nil)
 }
 
+// SettingsPreviousSpeaker says "上一位"
+// in the language the app shows.
+func SettingsPreviousSpeaker() string { return In(i18n.Locale()).SettingsPreviousSpeaker() }
+
+// SettingsPreviousSpeaker says "上一位"
+// in the language of msgs.
+func (msgs Messages) SettingsPreviousSpeaker() string {
+	return Catalog.Format(msgs.locale, "settingsPreviousSpeaker", nil)
+}
+
 // SettingsProgram says "程序"
 // in the language the app shows.
 func SettingsProgram() string { return In(i18n.Locale()).SettingsProgram() }
@@ -4421,11 +4461,11 @@ func (msgs Messages) SettingsRegisterAssociation() string {
 	return Catalog.Format(msgs.locale, "settingsRegisterAssociation", nil)
 }
 
-// SettingsRegisterHere says "改为登记这一个"
+// SettingsRegisterHere says "登记这个"
 // in the language the app shows.
 func SettingsRegisterHere() string { return In(i18n.Locale()).SettingsRegisterHere() }
 
-// SettingsRegisterHere says "改为登记这一个"
+// SettingsRegisterHere says "登记这个"
 // in the language of msgs.
 func (msgs Messages) SettingsRegisterHere() string {
 	return Catalog.Format(msgs.locale, "settingsRegisterHere", nil)
@@ -4441,11 +4481,11 @@ func (msgs Messages) SettingsReset() string {
 	return Catalog.Format(msgs.locale, "settingsReset", nil)
 }
 
-// SettingsResetAll says "重置所有设置"
+// SettingsResetAll says "全部恢复默认"
 // in the language the app shows.
 func SettingsResetAll() string { return In(i18n.Locale()).SettingsResetAll() }
 
-// SettingsResetAll says "重置所有设置"
+// SettingsResetAll says "全部恢复默认"
 // in the language of msgs.
 func (msgs Messages) SettingsResetAll() string {
 	return Catalog.Format(msgs.locale, "settingsResetAll", nil)
@@ -4461,21 +4501,21 @@ func (msgs Messages) SettingsResetDetail() string {
 	return Catalog.Format(msgs.locale, "settingsResetDetail", nil)
 }
 
-// SettingsResetKeywords says "重置 恢复 默认 reset restore default"
+// SettingsResetKeywords says "重置 恢复 默认 reset all settings restore default"
 // in the language the app shows.
 func SettingsResetKeywords() string { return In(i18n.Locale()).SettingsResetKeywords() }
 
-// SettingsResetKeywords says "重置 恢复 默认 reset restore default"
+// SettingsResetKeywords says "重置 恢复 默认 reset all settings restore default"
 // in the language of msgs.
 func (msgs Messages) SettingsResetKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsResetKeywords", nil)
 }
 
-// SettingsRestoreCategory says "恢复这一类的默认设置"
+// SettingsRestoreCategory says "恢复本页默认"
 // in the language the app shows.
 func SettingsRestoreCategory() string { return In(i18n.Locale()).SettingsRestoreCategory() }
 
-// SettingsRestoreCategory says "恢复这一类的默认设置"
+// SettingsRestoreCategory says "恢复本页默认"
 // in the language of msgs.
 func (msgs Messages) SettingsRestoreCategory() string {
 	return Catalog.Format(msgs.locale, "settingsRestoreCategory", nil)
@@ -4491,23 +4531,23 @@ func (msgs Messages) SettingsRestoreDefault() string {
 	return Catalog.Format(msgs.locale, "settingsRestoreDefault", nil)
 }
 
-// SettingsRestoreShortcuts says "恢复全部默认快捷键"
+// SettingsRestoreShortcuts says "恢复默认快捷键"
 // in the language the app shows.
 func SettingsRestoreShortcuts() string { return In(i18n.Locale()).SettingsRestoreShortcuts() }
 
-// SettingsRestoreShortcuts says "恢复全部默认快捷键"
+// SettingsRestoreShortcuts says "恢复默认快捷键"
 // in the language of msgs.
 func (msgs Messages) SettingsRestoreShortcuts() string {
 	return Catalog.Format(msgs.locale, "settingsRestoreShortcuts", nil)
 }
 
-// SettingsRestoreShortcutsDetail says "清除改过的快捷键，恢复编辑器原来的按键。"
+// SettingsRestoreShortcutsDetail says "清除改过的快捷键，恢复默认快捷键。"
 // in the language the app shows.
 func SettingsRestoreShortcutsDetail() string {
 	return In(i18n.Locale()).SettingsRestoreShortcutsDetail()
 }
 
-// SettingsRestoreShortcutsDetail says "清除改过的快捷键，恢复编辑器原来的按键。"
+// SettingsRestoreShortcutsDetail says "清除改过的快捷键，恢复默认快捷键。"
 // in the language of msgs.
 func (msgs Messages) SettingsRestoreShortcutsDetail() string {
 	return Catalog.Format(msgs.locale, "settingsRestoreShortcutsDetail", nil)
@@ -4523,16 +4563,6 @@ func SettingsRestoreShortcutsKeywords() string {
 // in the language of msgs.
 func (msgs Messages) SettingsRestoreShortcutsKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsRestoreShortcutsKeywords", nil)
-}
-
-// SettingsResults says "搜索结果"
-// in the language the app shows.
-func SettingsResults() string { return In(i18n.Locale()).SettingsResults() }
-
-// SettingsResults says "搜索结果"
-// in the language of msgs.
-func (msgs Messages) SettingsResults() string {
-	return Catalog.Format(msgs.locale, "settingsResults", nil)
 }
 
 // SettingsSans says "黑体"
@@ -4555,14 +4585,14 @@ func (msgs Messages) SettingsSaveSection() string {
 	return Catalog.Format(msgs.locale, "settingsSaveSection", nil)
 }
 
-// SettingsScript says "这份剧本 · {name}"
+// SettingsScript says "这份剧本"
 // in the language the app shows.
-func SettingsScript(name string) string { return In(i18n.Locale()).SettingsScript(name) }
+func SettingsScript() string { return In(i18n.Locale()).SettingsScript() }
 
-// SettingsScript says "这份剧本 · {name}"
+// SettingsScript says "这份剧本"
 // in the language of msgs.
-func (msgs Messages) SettingsScript(name string) string {
-	return Catalog.Format(msgs.locale, "settingsScript", map[string]any{"name": name})
+func (msgs Messages) SettingsScript() string {
+	return Catalog.Format(msgs.locale, "settingsScript", nil)
 }
 
 // SettingsScriptLanguages says "语言"
@@ -4585,16 +4615,6 @@ func (msgs Messages) SettingsScriptSpeakers() string {
 	return Catalog.Format(msgs.locale, "settingsScriptSpeakers", nil)
 }
 
-// SettingsScriptUntitled says "未命名"
-// in the language the app shows.
-func SettingsScriptUntitled() string { return In(i18n.Locale()).SettingsScriptUntitled() }
-
-// SettingsScriptUntitled says "未命名"
-// in the language of msgs.
-func (msgs Messages) SettingsScriptUntitled() string {
-	return Catalog.Format(msgs.locale, "settingsScriptUntitled", nil)
-}
-
 // SettingsSearch says "搜索设置"
 // in the language the app shows.
 func SettingsSearch() string { return In(i18n.Locale()).SettingsSearch() }
@@ -4613,6 +4633,18 @@ func SettingsSearchShortcuts() string { return In(i18n.Locale()).SettingsSearchS
 // in the language of msgs.
 func (msgs Messages) SettingsSearchShortcuts() string {
 	return Catalog.Format(msgs.locale, "settingsSearchShortcuts", nil)
+}
+
+// SettingsSectionOverrides says "改了 {count} 项"
+// in the language the app shows.
+func SettingsSectionOverrides(count string) string {
+	return In(i18n.Locale()).SettingsSectionOverrides(count)
+}
+
+// SettingsSectionOverrides says "改了 {count} 项"
+// in the language of msgs.
+func (msgs Messages) SettingsSectionOverrides(count string) string {
+	return Catalog.Format(msgs.locale, "settingsSectionOverrides", map[string]any{"count": count})
 }
 
 // SettingsSerif says "宋体"
@@ -4657,11 +4689,11 @@ func (msgs Messages) SettingsShortcutConflict(name string) string {
 	return Catalog.Format(msgs.locale, "settingsShortcutConflict", map[string]any{"name": name})
 }
 
-// SettingsShortcutFixed says "固定按键"
+// SettingsShortcutFixed says "固定快捷键"
 // in the language the app shows.
 func SettingsShortcutFixed() string { return In(i18n.Locale()).SettingsShortcutFixed() }
 
-// SettingsShortcutFixed says "固定按键"
+// SettingsShortcutFixed says "固定快捷键"
 // in the language of msgs.
 func (msgs Messages) SettingsShortcutFixed() string {
 	return Catalog.Format(msgs.locale, "settingsShortcutFixed", nil)
@@ -4875,6 +4907,62 @@ func (msgs Messages) SettingsStartupSection() string {
 	return Catalog.Format(msgs.locale, "settingsStartupSection", nil)
 }
 
+// SettingsSummaryEmpty says "还没有"
+// in the language the app shows.
+func SettingsSummaryEmpty() string { return In(i18n.Locale()).SettingsSummaryEmpty() }
+
+// SettingsSummaryEmpty says "还没有"
+// in the language of msgs.
+func (msgs Messages) SettingsSummaryEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsSummaryEmpty", nil)
+}
+
+// SettingsSummaryNoOriginal says "未设原文语言"
+// in the language the app shows.
+func SettingsSummaryNoOriginal() string { return In(i18n.Locale()).SettingsSummaryNoOriginal() }
+
+// SettingsSummaryNoOriginal says "未设原文语言"
+// in the language of msgs.
+func (msgs Messages) SettingsSummaryNoOriginal() string {
+	return Catalog.Format(msgs.locale, "settingsSummaryNoOriginal", nil)
+}
+
+// SettingsSummarySpeakers says "{count} 位"
+// in the language the app shows.
+func SettingsSummarySpeakers(count string) string {
+	return In(i18n.Locale()).SettingsSummarySpeakers(count)
+}
+
+// SettingsSummarySpeakers says "{count} 位"
+// in the language of msgs.
+func (msgs Messages) SettingsSummarySpeakers(count string) string {
+	return Catalog.Format(msgs.locale, "settingsSummarySpeakers", map[string]any{"count": count})
+}
+
+// SettingsSummaryTranslations says "{count} 门译文"
+// in the language the app shows.
+func SettingsSummaryTranslations(count string) string {
+	return In(i18n.Locale()).SettingsSummaryTranslations(count)
+}
+
+// SettingsSummaryTranslations says "{count} 门译文"
+// in the language of msgs.
+func (msgs Messages) SettingsSummaryTranslations(count string) string {
+	return Catalog.Format(msgs.locale, "settingsSummaryTranslations", map[string]any{"count": count})
+}
+
+// SettingsSummaryUndeclared says "{count} 位未声明"
+// in the language the app shows.
+func SettingsSummaryUndeclared(count string) string {
+	return In(i18n.Locale()).SettingsSummaryUndeclared(count)
+}
+
+// SettingsSummaryUndeclared says "{count} 位未声明"
+// in the language of msgs.
+func (msgs Messages) SettingsSummaryUndeclared(count string) string {
+	return Catalog.Format(msgs.locale, "settingsSummaryUndeclared", map[string]any{"count": count})
+}
+
 // SettingsSystem says "跟随系统"
 // in the language the app shows.
 func SettingsSystem() string { return In(i18n.Locale()).SettingsSystem() }
@@ -4945,11 +5033,11 @@ func (msgs Messages) SettingsTypewriter() string {
 	return Catalog.Format(msgs.locale, "settingsTypewriter", nil)
 }
 
-// SettingsTypewriterDetail says "编辑时把光标所在的行保持在稿纸视野中央附近。"
+// SettingsTypewriterDetail says "编辑时把光标所在行保持在稿纸中央附近。"
 // in the language the app shows.
 func SettingsTypewriterDetail() string { return In(i18n.Locale()).SettingsTypewriterDetail() }
 
-// SettingsTypewriterDetail says "编辑时把光标所在的行保持在稿纸视野中央附近。"
+// SettingsTypewriterDetail says "编辑时把光标所在行保持在稿纸中央附近。"
 // in the language of msgs.
 func (msgs Messages) SettingsTypewriterDetail() string {
 	return Catalog.Format(msgs.locale, "settingsTypewriterDetail", nil)
@@ -5015,11 +5103,11 @@ func (msgs Messages) SettingsZoom() string {
 	return Catalog.Format(msgs.locale, "settingsZoom", nil)
 }
 
-// SettingsZoomDetail says "放大或缩小稿纸和试读中的文字。"
+// SettingsZoomDetail says "放大或缩小稿纸和试读区的文字。"
 // in the language the app shows.
 func SettingsZoomDetail() string { return In(i18n.Locale()).SettingsZoomDetail() }
 
-// SettingsZoomDetail says "放大或缩小稿纸和试读中的文字。"
+// SettingsZoomDetail says "放大或缩小稿纸和试读区的文字。"
 // in the language of msgs.
 func (msgs Messages) SettingsZoomDetail() string {
 	return Catalog.Format(msgs.locale, "settingsZoomDetail", nil)
@@ -5055,23 +5143,23 @@ func (msgs Messages) ShortcutAppCancelConfirmation() string {
 	return Catalog.Format(msgs.locale, "shortcutAppCancelConfirmation", nil)
 }
 
-// ShortcutAppClearRecordedBinding says "录制时清除当前绑定"
+// ShortcutAppClearRecordedBinding says "录制时清除当前快捷键"
 // in the language the app shows.
 func ShortcutAppClearRecordedBinding() string {
 	return In(i18n.Locale()).ShortcutAppClearRecordedBinding()
 }
 
-// ShortcutAppClearRecordedBinding says "录制时清除当前绑定"
+// ShortcutAppClearRecordedBinding says "录制时清除当前快捷键"
 // in the language of msgs.
 func (msgs Messages) ShortcutAppClearRecordedBinding() string {
 	return Catalog.Format(msgs.locale, "shortcutAppClearRecordedBinding", nil)
 }
 
-// ShortcutAppCloseOverlay says "关闭菜单或浮层"
+// ShortcutAppCloseOverlay says "关闭菜单或弹窗"
 // in the language the app shows.
 func ShortcutAppCloseOverlay() string { return In(i18n.Locale()).ShortcutAppCloseOverlay() }
 
-// ShortcutAppCloseOverlay says "关闭菜单或浮层"
+// ShortcutAppCloseOverlay says "关闭菜单或弹窗"
 // in the language of msgs.
 func (msgs Messages) ShortcutAppCloseOverlay() string {
 	return Catalog.Format(msgs.locale, "shortcutAppCloseOverlay", nil)
@@ -5087,13 +5175,13 @@ func (msgs Messages) ShortcutAppConfirm() string {
 	return Catalog.Format(msgs.locale, "shortcutAppConfirm", nil)
 }
 
-// ShortcutAppFullscreenNavigation says "切换控件焦点"
+// ShortcutAppFullscreenNavigation says "在按钮和输入框之间移动"
 // in the language the app shows.
 func ShortcutAppFullscreenNavigation() string {
 	return In(i18n.Locale()).ShortcutAppFullscreenNavigation()
 }
 
-// ShortcutAppFullscreenNavigation says "切换控件焦点"
+// ShortcutAppFullscreenNavigation says "在按钮和输入框之间移动"
 // in the language of msgs.
 func (msgs Messages) ShortcutAppFullscreenNavigation() string {
 	return Catalog.Format(msgs.locale, "shortcutAppFullscreenNavigation", nil)
@@ -5469,11 +5557,11 @@ func (msgs Messages) ShortcutScriptOutdent() string {
 	return Catalog.Format(msgs.locale, "shortcutScriptOutdent", nil)
 }
 
-// ShortcutSystemReserved says "这个组合被系统占用"
+// ShortcutSystemReserved says "这个快捷键已被系统占用"
 // in the language the app shows.
 func ShortcutSystemReserved() string { return In(i18n.Locale()).ShortcutSystemReserved() }
 
-// ShortcutSystemReserved says "这个组合被系统占用"
+// ShortcutSystemReserved says "这个快捷键已被系统占用"
 // in the language of msgs.
 func (msgs Messages) ShortcutSystemReserved() string {
 	return Catalog.Format(msgs.locale, "shortcutSystemReserved", nil)
@@ -5563,21 +5651,21 @@ func (msgs Messages) ShortcutWriteAddBeat() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteAddBeat", nil)
 }
 
-// ShortcutWriteAddOption says "从空草稿拍新建选项"
+// ShortcutWriteAddOption says "在空拍新建选项"
 // in the language the app shows.
 func ShortcutWriteAddOption() string { return In(i18n.Locale()).ShortcutWriteAddOption() }
 
-// ShortcutWriteAddOption says "从空草稿拍新建选项"
+// ShortcutWriteAddOption says "在空拍新建选项"
 // in the language of msgs.
 func (msgs Messages) ShortcutWriteAddOption() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteAddOption", nil)
 }
 
-// ShortcutWriteAddRepeat says "从空草稿拍新建可重复选项"
+// ShortcutWriteAddRepeat says "在空拍新建可重复选项"
 // in the language the app shows.
 func ShortcutWriteAddRepeat() string { return In(i18n.Locale()).ShortcutWriteAddRepeat() }
 
-// ShortcutWriteAddRepeat says "从空草稿拍新建可重复选项"
+// ShortcutWriteAddRepeat says "在空拍新建可重复选项"
 // in the language of msgs.
 func (msgs Messages) ShortcutWriteAddRepeat() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteAddRepeat", nil)
@@ -5603,31 +5691,31 @@ func (msgs Messages) ShortcutWriteCloseCandidates() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteCloseCandidates", nil)
 }
 
-// ShortcutWriteCreateCall says "从空草稿拍新建调用"
+// ShortcutWriteCreateCall says "在空拍新建调用"
 // in the language the app shows.
 func ShortcutWriteCreateCall() string { return In(i18n.Locale()).ShortcutWriteCreateCall() }
 
-// ShortcutWriteCreateCall says "从空草稿拍新建调用"
+// ShortcutWriteCreateCall says "在空拍新建调用"
 // in the language of msgs.
 func (msgs Messages) ShortcutWriteCreateCall() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteCreateCall", nil)
 }
 
-// ShortcutWriteCreateJump says "从空草稿拍新建跳转"
+// ShortcutWriteCreateJump says "在空拍新建跳转"
 // in the language the app shows.
 func ShortcutWriteCreateJump() string { return In(i18n.Locale()).ShortcutWriteCreateJump() }
 
-// ShortcutWriteCreateJump says "从空草稿拍新建跳转"
+// ShortcutWriteCreateJump says "在空拍新建跳转"
 // in the language of msgs.
 func (msgs Messages) ShortcutWriteCreateJump() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteCreateJump", nil)
 }
 
-// ShortcutWriteCreateSection says "从空草稿拍新建节"
+// ShortcutWriteCreateSection says "在空拍新建节"
 // in the language the app shows.
 func ShortcutWriteCreateSection() string { return In(i18n.Locale()).ShortcutWriteCreateSection() }
 
-// ShortcutWriteCreateSection says "从空草稿拍新建节"
+// ShortcutWriteCreateSection says "在空拍新建节"
 // in the language of msgs.
 func (msgs Messages) ShortcutWriteCreateSection() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteCreateSection", nil)
@@ -5643,11 +5731,11 @@ func (msgs Messages) ShortcutWriteEditJump() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteEditJump", nil)
 }
 
-// ShortcutWriteLeaveBranch says "从空草稿拍退出选项组或节"
+// ShortcutWriteLeaveBranch says "在空拍退出选项组或节"
 // in the language the app shows.
 func ShortcutWriteLeaveBranch() string { return In(i18n.Locale()).ShortcutWriteLeaveBranch() }
 
-// ShortcutWriteLeaveBranch says "从空草稿拍退出选项组或节"
+// ShortcutWriteLeaveBranch says "在空拍退出选项组或节"
 // in the language of msgs.
 func (msgs Messages) ShortcutWriteLeaveBranch() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteLeaveBranch", nil)
@@ -5683,43 +5771,43 @@ func (msgs Messages) ShortcutWriteSpeakerList() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteSpeakerList", nil)
 }
 
-// ShortcutWriteSpeakerNavigate says "移动候选项"
+// ShortcutWriteSpeakerNavigate says "切换候选项"
 // in the language the app shows.
 func ShortcutWriteSpeakerNavigate() string { return In(i18n.Locale()).ShortcutWriteSpeakerNavigate() }
 
-// ShortcutWriteSpeakerNavigate says "移动候选项"
+// ShortcutWriteSpeakerNavigate says "切换候选项"
 // in the language of msgs.
 func (msgs Messages) ShortcutWriteSpeakerNavigate() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteSpeakerNavigate", nil)
 }
 
-// StageArgumentNonnegative says "{name} 需要非负数"
+// StageArgumentNonnegative says "{name} 不能小于 0"
 // in the language the app shows.
 func StageArgumentNonnegative(name string) string {
 	return In(i18n.Locale()).StageArgumentNonnegative(name)
 }
 
-// StageArgumentNonnegative says "{name} 需要非负数"
+// StageArgumentNonnegative says "{name} 不能小于 0"
 // in the language of msgs.
 func (msgs Messages) StageArgumentNonnegative(name string) string {
 	return Catalog.Format(msgs.locale, "stageArgumentNonnegative", map[string]any{"name": name})
 }
 
-// StageArgumentNumber says "{name} 需要数值"
+// StageArgumentNumber says "{name} 要填数字"
 // in the language the app shows.
 func StageArgumentNumber(name string) string { return In(i18n.Locale()).StageArgumentNumber(name) }
 
-// StageArgumentNumber says "{name} 需要数值"
+// StageArgumentNumber says "{name} 要填数字"
 // in the language of msgs.
 func (msgs Messages) StageArgumentNumber(name string) string {
 	return Catalog.Format(msgs.locale, "stageArgumentNumber", map[string]any{"name": name})
 }
 
-// StageArgumentString says "{name} 需要非空字符串"
+// StageArgumentString says "{name} 要填文字，不能为空"
 // in the language the app shows.
 func StageArgumentString(name string) string { return In(i18n.Locale()).StageArgumentString(name) }
 
-// StageArgumentString says "{name} 需要非空字符串"
+// StageArgumentString says "{name} 要填文字，不能为空"
 // in the language of msgs.
 func (msgs Messages) StageArgumentString(name string) string {
 	return Catalog.Format(msgs.locale, "stageArgumentString", map[string]any{"name": name})
@@ -5797,11 +5885,11 @@ func (msgs Messages) StageDuplicateArgument(name string) string {
 	return Catalog.Format(msgs.locale, "stageDuplicateArgument", map[string]any{"name": name})
 }
 
-// StageExtraArguments says "位置参数过多"
+// StageExtraArguments says "参数填多了"
 // in the language the app shows.
 func StageExtraArguments() string { return In(i18n.Locale()).StageExtraArguments() }
 
-// StageExtraArguments says "位置参数过多"
+// StageExtraArguments says "参数填多了"
 // in the language of msgs.
 func (msgs Messages) StageExtraArguments() string {
 	return Catalog.Format(msgs.locale, "stageExtraArguments", nil)
@@ -5827,11 +5915,11 @@ func (msgs Messages) StageFolderField(name string) string {
 	return Catalog.Format(msgs.locale, "stageFolderField", map[string]any{"name": name})
 }
 
-// StageFolderListHint says "按剧本所在文件夹，多个用逗号隔开"
+// StageFolderListHint says "从剧本所在文件夹算起，多个用逗号隔开"
 // in the language the app shows.
 func StageFolderListHint() string { return In(i18n.Locale()).StageFolderListHint() }
 
-// StageFolderListHint says "按剧本所在文件夹，多个用逗号隔开"
+// StageFolderListHint says "从剧本所在文件夹算起，多个用逗号隔开"
 // in the language of msgs.
 func (msgs Messages) StageFolderListHint() string {
 	return Catalog.Format(msgs.locale, "stageFolderListHint", nil)
@@ -5899,21 +5987,11 @@ func (msgs Messages) StageInvalidTags(count string) string {
 	return Catalog.Format(msgs.locale, "stageInvalidTags", map[string]any{"count": count})
 }
 
-// StageJapaneseEnd says "— 終 —"
-// in the language the app shows.
-func StageJapaneseEnd() string { return In(i18n.Locale()).StageJapaneseEnd() }
-
-// StageJapaneseEnd says "— 終 —"
-// in the language of msgs.
-func (msgs Messages) StageJapaneseEnd() string {
-	return Catalog.Format(msgs.locale, "stageJapaneseEnd", nil)
-}
-
-// StageLoopBoolean says "loop 需要布尔值"
+// StageLoopBoolean says "loop 只能填 true 或 false"
 // in the language the app shows.
 func StageLoopBoolean() string { return In(i18n.Locale()).StageLoopBoolean() }
 
-// StageLoopBoolean says "loop 需要布尔值"
+// StageLoopBoolean says "loop 只能填 true 或 false"
 // in the language of msgs.
 func (msgs Messages) StageLoopBoolean() string {
 	return Catalog.Format(msgs.locale, "stageLoopBoolean", nil)
@@ -5929,11 +6007,11 @@ func (msgs Messages) StageMissingArgument(name string) string {
 	return Catalog.Format(msgs.locale, "stageMissingArgument", map[string]any{"name": name})
 }
 
-// StageMissingAssets says "{count} 个资源找不到"
+// StageMissingAssets says "{count} 个素材找不到"
 // in the language the app shows.
 func StageMissingAssets(count string) string { return In(i18n.Locale()).StageMissingAssets(count) }
 
-// StageMissingAssets says "{count} 个资源找不到"
+// StageMissingAssets says "{count} 个素材找不到"
 // in the language of msgs.
 func (msgs Messages) StageMissingAssets(count string) string {
 	return Catalog.Format(msgs.locale, "stageMissingAssets", map[string]any{"count": count})
@@ -5989,11 +6067,11 @@ func (msgs Messages) StageRestart() string {
 	return Catalog.Format(msgs.locale, "stageRestart", nil)
 }
 
-// StageSaveForAssets says "先保存剧本，才能查找资源"
+// StageSaveForAssets says "先保存剧本，才能查找素材"
 // in the language the app shows.
 func StageSaveForAssets() string { return In(i18n.Locale()).StageSaveForAssets() }
 
-// StageSaveForAssets says "先保存剧本，才能查找资源"
+// StageSaveForAssets says "先保存剧本，才能查找素材"
 // in the language of msgs.
 func (msgs Messages) StageSaveForAssets() string {
 	return Catalog.Format(msgs.locale, "stageSaveForAssets", nil)
@@ -6071,13 +6149,13 @@ func (msgs Messages) StageUnknownTags(count string) string {
 	return Catalog.Format(msgs.locale, "stageUnknownTags", map[string]any{"count": count})
 }
 
-// StageUnreadableAssets says "{count} 个资源无法读取"
+// StageUnreadableAssets says "{count} 个素材无法读取"
 // in the language the app shows.
 func StageUnreadableAssets(count string) string {
 	return In(i18n.Locale()).StageUnreadableAssets(count)
 }
 
-// StageUnreadableAssets says "{count} 个资源无法读取"
+// StageUnreadableAssets says "{count} 个素材无法读取"
 // in the language of msgs.
 func (msgs Messages) StageUnreadableAssets(count string) string {
 	return Catalog.Format(msgs.locale, "stageUnreadableAssets", map[string]any{"count": count})
@@ -6149,21 +6227,21 @@ func (msgs Messages) TranslationCSVImported(changed string, added string) string
 	return Catalog.Format(msgs.locale, "translationCSVImported", map[string]any{"changed": changed, "added": added})
 }
 
-// TranslationCSVInvalid says "没能导入：这不是 Ktory 译文表（缺少 id 列或语言列）。"
+// TranslationCSVInvalid says "没能导入：这不是 Ktory 译文表（缺少 id 列或语言列），换一份从 Ktory 导出的译文表再试。"
 // in the language the app shows.
 func TranslationCSVInvalid() string { return In(i18n.Locale()).TranslationCSVInvalid() }
 
-// TranslationCSVInvalid says "没能导入：这不是 Ktory 译文表（缺少 id 列或语言列）。"
+// TranslationCSVInvalid says "没能导入：这不是 Ktory 译文表（缺少 id 列或语言列），换一份从 Ktory 导出的译文表再试。"
 // in the language of msgs.
 func (msgs Messages) TranslationCSVInvalid() string {
 	return Catalog.Format(msgs.locale, "translationCSVInvalid", nil)
 }
 
-// TranslationCSVInvalidRow says "格式不合"
+// TranslationCSVInvalidRow says "格式不对"
 // in the language the app shows.
 func TranslationCSVInvalidRow() string { return In(i18n.Locale()).TranslationCSVInvalidRow() }
 
-// TranslationCSVInvalidRow says "格式不合"
+// TranslationCSVInvalidRow says "格式不对"
 // in the language of msgs.
 func (msgs Messages) TranslationCSVInvalidRow() string {
 	return Catalog.Format(msgs.locale, "translationCSVInvalidRow", nil)
@@ -6263,11 +6341,11 @@ func (msgs Messages) TranslationComplete() string {
 	return Catalog.Format(msgs.locale, "translationComplete", nil)
 }
 
-// TranslationEditMultiline says "多行文字请到“演出”里改"
+// TranslationEditMultiline says "多行文字到“演出”里改"
 // in the language the app shows.
 func TranslationEditMultiline() string { return In(i18n.Locale()).TranslationEditMultiline() }
 
-// TranslationEditMultiline says "多行文字请到“演出”里改"
+// TranslationEditMultiline says "多行文字到“演出”里改"
 // in the language of msgs.
 func (msgs Messages) TranslationEditMultiline() string {
 	return Catalog.Format(msgs.locale, "translationEditMultiline", nil)

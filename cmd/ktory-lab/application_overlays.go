@@ -53,7 +53,7 @@ func (a *lab) handleApplicationOverlayKey(ev ui.InputEvent) bool {
 	if ev.Kind != ui.InputKeyDown || !a.applicationOverlayOpen() || a.overlayComposing() || a.files.confirm != nil {
 		return false
 	}
-	if a.settingsPageRecording() {
+	if !a.commandPalette.open && (a.settingsPageRecording() || ev.Mods == 0 && ev.Key == ui.KeyEscape) {
 		return a.settingsPageKey(ev)
 	}
 	if a.applicationShortcut(ev) {

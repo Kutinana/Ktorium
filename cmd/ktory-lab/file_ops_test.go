@@ -146,7 +146,7 @@ func TestSaveErrorKeepsChangesAndRetryUsesSamePath(t *testing.T) {
 	tt.Key(ui.Ctrl, ui.KeyS)
 	notice := a.files.notice
 	if !a.doc.Dirty() || notice == nil || !notice.Error || !notice.Dismissible || len(notice.Actions) != 2 ||
-		notice.Text != "没能保存：原来的文件夹已经不在了，请用“另存为”。" {
+		notice.Text != "没能保存：原来的文件夹不在了，改用“另存为”。" {
 		t.Fatalf("wrong save failure state: %+v", notice)
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -165,7 +165,7 @@ func TestExternalFileChangesUntilReloadKeepOrRecreate(t *testing.T) {
 	writeTestScript(t, path, ": 外部改稿\n: 第二句")
 	a.checkExternalFile()
 	if a.doc.Editor.Text != ": 外部改稿\n: 第二句" || fileCursorLine(a.doc.Editor) != 2 ||
-		a.files.toast.Text != "文件在别处改过，已重新载入" {
+		a.files.toast.Text != "剧本在别处改过，已重新载入" {
 		t.Fatalf("clean reload: line %v, toast %+v", fileCursorLine(a.doc.Editor), a.files.toast)
 	}
 

@@ -205,7 +205,7 @@ func TestTranslationTableFileMenuAndDialogs(t *testing.T) {
 
 	writeTestScript(t, dialogs.openPath, "id,type,section,speaker\n")
 	menu[6].action()
-	if a.doc.Dirty() || a.files.toast.Text != "没能导入：这不是 Ktory 译文表（缺少 id 列或语言列）。" {
+	if a.doc.Dirty() || a.files.toast.Text != "没能导入：这不是 Ktory 译文表（缺少 id 列或语言列），换一份从 Ktory 导出的译文表再试。" {
 		t.Fatalf("invalid header changed the document or displayed the wrong error: %+v", a.files.toast)
 	}
 	dialogs.openPath = filepath.Join(dir, "不存在.csv")

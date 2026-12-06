@@ -224,7 +224,11 @@ func searchSettings(catalog []settingsCategory, query string) []settingsSection 
 		group := settingsSection{heading: category.label}
 		for _, section := range category.sections {
 			for _, row := range section.rows {
-				if matchesSettingsText(query, row.name, row.detail, tr(category.label), row.keywords) {
+				terms := []string{row.name, row.detail, tr(category.label), row.keywords, row.footer.name}
+				for _, button := range row.buttons {
+					terms = append(terms, button.name)
+				}
+				if matchesSettingsText(query, terms...) {
 					group.rows = append(group.rows, row)
 				}
 			}
@@ -279,7 +283,7 @@ func (a *lab) confirmRestoreShortcuts() {
 }
 
 func (a *lab) settingAssociationRow(row settingRow) settingRow {
-	s := &a.settingsPage
+	s := a.settingsPage
 	if s.association == nil {
 		status := a.associationStatus()
 		s.association = &status

@@ -65,139 +65,146 @@ func (a *lab) refreshScriptLanguagePage() {
 			continue
 		}
 		translated, total := e.TranslationProgressFor(code)
-		s.translations = append(s.translations, scriptTranslationSummary{code, translated, total, e.TranslationRemovalCount(code, line)})
+		removal := e.TranslationRemovalCount(code, line)
+		if translated != 0 || removal != 0 {
+			s.translations = append(s.translations, scriptTranslationSummary{code, translated, total, removal})
+		}
 	}
 }
 
 func (a *lab) scriptLanguageSettings(c *ui.Context, pal palette, width float32, content *settingsContent) {
 	a.refreshScriptLanguagePage()
-	s := &a.settingsPage.languages
+	page := a.settingsPage
+	s := &page.languages
+	if page.child != 0 {
+		section := a.settingsLanguageSection(page.child)
+		if section == nil {
+			return
+		}
+		for field := scriptOriginalLanguage; field < scriptLanguageFieldCount; field++ {
+			resolved := s.model.file.value(field)
+			if resolved == "" && field == scriptOriginalLanguage && !a.doc.Editor.Script.HasDefaultLanguage {
+				resolved = a.doc.Editor.Script.Language
+			}
+			a.scriptLanguageRow(c, pal, width, content, section, page.child, field, resolved)
+		}
+		id := page.child
+		content.space(16)
+		content.add("script-language-section-jump", 24, func() {
+			a.settingTextButton(c, pal, "script-language-section-jump", tr("settingsGoToSection"), func() {
+				a.jumpToScriptLine(a.doc.Editor.SourceLineIndex(id) + 1)
+			})
+		})
+		return
+	}
 	content.heading(c, pal, tr("scriptLanguageWhole"))
 	for field := scriptOriginalLanguage; field < scriptLanguageFieldCount; field++ {
-		a.scriptLanguageFileRow(c, pal, width, content, &s.model.file, field)
+		a.scriptLanguageRow(c, pal, width, content, &s.model.file, 0, field, "")
 	}
 	if len(s.model.sections) > 0 {
-		content.space(28)
+		content.space(20)
 		content.heading(c, pal, tr("scriptLanguageSections"))
-		a.scriptLanguageSectionTable(c, pal, width, content, &s.model)
+		for i := range s.model.sections {
+			section := &s.model.sections[i]
+			id := a.doc.Editor.SourceLineID(section.line - 1)
+			key := fmt.Sprintf("script-language-section-%d", id)
+			summary := tr("scriptLanguageInherit")
+			if count := sectionLanguageOverrideCount(section); count > 0 {
+				summary = scriptLanguageMessage("settingsSectionOverrides", map[string]any{"count": count})
+			}
+			content.add(key, 36, func() {
+				a.settingsNavigationRow(c, pal, width, key, section.name, summary, false, func() {
+					a.navigateSettings(settingsTarget{category: "languages", child: id}, 1, key)
+				})
+			})
+		}
 	}
-	content.space(28)
+	content.space(20)
 	content.heading(c, pal, tr("scriptLanguageTranslations"))
 	for _, translation := range s.translations {
 		a.scriptTranslationRow(c, pal, width, content, translation)
 	}
 	const buttonKey = "script-add-translation"
 	label, help := tr("scriptLanguageAddTranslation"), tr("scriptLanguageAddHelp")
-	buttonWidth := settingLabelWidth(c, label, 13) + 26
-	stack := width < buttonWidth+16+settingLabelWidth(c, help, 12)
-	height := float32(36)
-	if stack {
-		height = 58
-	}
-	content.add(buttonKey, height, func() {
-		body := func() {
-			button := a.scriptLanguageButton(c, pal, buttonKey, label, label, buttonWidth, false, false, false)
-			if button.Clicked() {
-				a.openDropdown(buttonKey, button.Bounds(), a.scriptAddTranslationMenu())
-			}
-			ui.Text(c, help).FontSize(12).TextColor(pal.speaker).MinWidth(0)
-		}
-		if stack {
-			ui.Column(c).Width(width).PaddingTop(4).Gap(4).Children(body)
-		} else {
-			ui.Row(c).Width(width).Height(height).AlignItems(ui.Center).Gap(12).Children(body)
-		}
+	text := newPreviewText(help, interfaceFont(12, 18, 400), width, 0, 0)
+	content.add(buttonKey, 38+text.box.H, func() {
+		button := a.scriptLanguageButton(c, pal, buttonKey, label, label, settingButtonWidth(c, settingAction{name: label}), false, false, false)
+		a.bindSettingsMenu(buttonKey, button, a.scriptAddTranslationMenu())
+		ui.Box(c).Height(6)
+		settingsFormText(c, help, text, width, pal.speaker.Alpha(.75))
 	})
 }
 
-func (a *lab) scriptLanguageFileRow(c *ui.Context, pal palette, width float32, content *settingsContent, file *scriptLanguageScope, field scriptLanguageField) {
-	name := tr(scriptLanguageFields[field].label)
-	value := file.value(field)
-	detail := tr("scriptLanguageOriginalDeclared")
-	implicit := field == scriptOriginalLanguage && value == "" && !a.doc.Editor.Script.HasDefaultLanguage &&
-		strings.EqualFold(a.doc.Editor.Script.Language, "zh")
-	switch {
-	case field == scriptPrimaryLanguage:
-		detail = tr("scriptLanguagePrimaryHelp")
-	case field == scriptSecondaryLanguage:
-		detail = tr("scriptLanguageSecondaryHelp")
-	case implicit:
-		detail = tr("scriptLanguageOriginalImplicit")
-	case value == "":
-		detail = tr("scriptLanguageOriginalNone")
-	}
-	dropdownWidth := min(float32(174), width*.42)
-	labelWidth := max(1, width-dropdownWidth-24)
-	measurement := newPreviewText(detail, interfaceFont(12, 18, 400), labelWidth, 0, 0)
-	height := max(56, 42+measurement.box.H)
-	key := "script-language-file-" + scriptLanguageFields[field].name
-	disabled := file.hasIssue(field)
-	content.add(key, height, func() {
-		row := ui.Row(c).Size(width, height).PaddingRight(1).AlignItems(ui.Center).Justify(ui.SpaceBetween)
-		if field != scriptOriginalLanguage {
-			row.BorderWidth(1, 0, 0, 0).BorderColor(pal.text.Alpha(.08))
+func sectionLanguageOverrideCount(section *scriptLanguageScope) int {
+	count := 0
+	for field := scriptOriginalLanguage; field < scriptLanguageFieldCount; field++ {
+		if section.value(field) != "" {
+			count++
 		}
-		row.Children(func() {
-			ui.Column(c).Width(labelWidth).Children(func() {
-				ui.Text(c, name).FontSize(14).TextColor(pal.text)
-				ui.Text(c, detail).FontSize(12).FixedLineHeight(18).TextColor(pal.speaker)
-			})
-			a.scriptLanguageDropdown(c, pal, key, name, 0, field, value, "", dropdownWidth, disabled)
-		})
-	})
+	}
+	return count
+}
+
+func (a *lab) settingsLanguageSection(id int) *scriptLanguageScope {
+	a.refreshScriptLanguagePage()
+	sections := a.settingsPage.languages.model.sections
+	line := a.doc.Editor.SourceLineIndex(id) + 1
+	for i := range sections {
+		if sections[i].line == line {
+			return &sections[i]
+		}
+	}
+	return nil
+}
+
+func (a *lab) scriptLanguageRow(c *ui.Context, pal palette, width float32, content *settingsContent,
+	scope *scriptLanguageScope, sectionID int, field scriptLanguageField, resolved string) {
+	name := tr(scriptLanguageFields[field].label)
+	value := scope.value(field)
+	detail := ""
+	key := "script-language-file-" + scriptLanguageFields[field].name
+	implicit := sectionID == 0 && field == scriptOriginalLanguage && value == "" && !a.doc.Editor.Script.HasDefaultLanguage &&
+		strings.EqualFold(a.doc.Editor.Script.Language, "zh")
+	if sectionID != 0 {
+		key = fmt.Sprintf("script-language-section-%d-%s", sectionID, scriptLanguageFields[field].name)
+	} else {
+		switch {
+		case field == scriptPrimaryLanguage:
+			detail = tr("scriptLanguagePrimaryHelp")
+		case field == scriptSecondaryLanguage:
+			detail = tr("scriptLanguageSecondaryHelp")
+		case implicit:
+			detail = tr("scriptLanguageOriginalImplicit")
+		case value == "":
+			detail = tr("scriptLanguageOriginalNone")
+		default:
+			detail = tr("scriptLanguageOriginalDeclared")
+		}
+	}
+	disabled := scope.hasIssue(field)
+	inherited := sectionID != 0 && value == ""
+	label := scriptLanguageLabel(value)
+	if value == "" {
+		label = scriptLanguageUnset(sectionID != 0, field)
+		if inherited && resolved != "" {
+			label = scriptLanguageMessage("scriptLanguageInherited", map[string]any{"language": resolved})
+		}
+	}
+	dropdownWidth := settingsDropdownWidth(c, label)
+	var footer func()
 	if implicit && !disabled {
-		content.add(key+"-chinese", 28, func() {
+		footer = func() {
 			a.settingTextButton(c, pal, key+"-chinese", tr("scriptLanguageWriteChinese"), func() {
 				a.writeScriptLanguage(0, scriptOriginalLanguage, "zh")
 			})
-		})
-	}
-	a.scriptLanguageErrors(c, pal, width, content, file.declarations[field])
-}
-
-func (a *lab) scriptLanguageSectionTable(c *ui.Context, pal palette, width float32, content *settingsContent, model *scriptLanguageModel) {
-	cellWidth := width / 4
-	content.add("script-language-section-heading", 24, func() {
-		ui.Row(c).Size(width, 24).AlignItems(ui.Center).Children(func() {
-			headers := []string{tr("scriptLanguageSection"), tr("scriptLanguageOriginal"), tr("scriptLanguagePrimary"), tr("scriptLanguageSecondary")}
-			for _, heading := range headers {
-				ui.Text(c, heading).Width(cellWidth).FontSize(11).TextColor(pal.speaker).SingleLine()
-			}
-		})
-	})
-	var inherited [scriptLanguageFieldCount]string
-	for field := scriptOriginalLanguage; field < scriptLanguageFieldCount; field++ {
-		inherited[field] = model.file.value(field)
-	}
-	if inherited[scriptOriginalLanguage] == "" && !a.doc.Editor.Script.HasDefaultLanguage {
-		inherited[scriptOriginalLanguage] = a.doc.Editor.Script.Language
-	}
-	for index := range model.sections {
-		section := &model.sections[index]
-		sectionID := a.doc.Editor.SourceLineID(section.line - 1)
-		key := fmt.Sprintf("script-language-section-%d", sectionID)
-		content.add(key, 40, func() {
-			ui.Row(c).Size(width, 40).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(pal.text.Alpha(.08)).Children(func() {
-				ui.Box(c).Width(cellWidth).Children(func() {
-					ui.ButtonBase(c).Key(key + "-jump").Label(section.name).Width(max(1, cellWidth-8)).Height(28).
-						Radius(6).Justify(ui.Start).Bind(a.settingsPage.control(key + "-jump")).HandleInput(a.handleApplicationOverlayKey).
-						OnClick(func() { a.jumpToScriptLine(a.doc.Editor.SourceLineIndex(sectionID) + 1) }).Children(func() {
-						ui.Text(c, section.name).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0)
-					})
-				})
-				for field := scriptOriginalLanguage; field < scriptLanguageFieldCount; field++ {
-					id := key + "-" + scriptLanguageFields[field].name
-					ui.Box(c).Width(cellWidth).Children(func() {
-						name := section.name + " · " + tr(scriptLanguageFields[field].label)
-						a.scriptLanguageDropdown(c, pal, id, name, sectionID, field, section.value(field), inherited[field], max(1, cellWidth-8), section.hasIssue(field))
-					})
-				}
-			})
-		})
-		for _, declarations := range section.declarations {
-			a.scriptLanguageErrors(c, pal, width, content, declarations)
 		}
 	}
+	a.settingsFormRow(c, pal, width, content, settingRow{id: key, name: name, detail: detail}, dropdownWidth, 28,
+		width < 320, false, field != scriptOriginalLanguage, func() {
+			a.settingsDropdown(c, pal, key, name, label, dropdownWidth, inherited, disabled,
+				a.scriptLanguageMenu(sectionID, field, value, resolved))
+		}, footer)
+	a.scriptLanguageErrors(c, pal, width, content, scope.declarations[field])
 }
 
 func (a *lab) scriptLanguageErrors(c *ui.Context, pal palette, width float32, content *settingsContent, declarations []scriptLanguageDeclaration) {
@@ -223,7 +230,7 @@ func (a *lab) scriptLanguageErrors(c *ui.Context, pal palette, width float32, co
 
 func scriptLanguageUnset(section bool, field scriptLanguageField) string {
 	if section {
-		return tr("scriptLanguageInherit")
+		return tr("settingsInheritScript")
 	}
 	if field == scriptOriginalLanguage {
 		return tr("scriptLanguageNone")
@@ -231,27 +238,12 @@ func scriptLanguageUnset(section bool, field scriptLanguageField) string {
 	return tr("scriptLanguageUnfixed")
 }
 
-func (a *lab) scriptLanguageDropdown(c *ui.Context, pal palette, key, name string, sectionID int, field scriptLanguageField, value, resolved string, width float32, disabled bool) {
-	label := scriptLanguageLabel(value)
-	inherited := sectionID != 0 && value == ""
-	if value == "" {
-		label = scriptLanguageUnset(sectionID != 0, field)
-		if inherited && resolved != "" {
-			label = scriptLanguageMessage("scriptLanguageInherited", map[string]any{"language": resolved})
-		}
-	}
-	button := a.scriptLanguageButton(c, pal, key, name, label, width, true, inherited, disabled)
-	if button.Clicked() {
-		a.openDropdown(key, button.Bounds(), a.scriptLanguageMenu(sectionID, field, value))
-	}
-}
-
 func (a *lab) scriptLanguageButton(c *ui.Context, pal palette, key, name, label string, width float32, arrow, italic, disabled bool) ui.Element {
 	if arrow {
 		name += " · " + label
 	}
 	button := ui.ButtonBase(c).Key(key).Label(name).Size(width, 28).PaddingX(12).Radius(8).Shrink(0).
-		Border(1, pal.text.Alpha(.15)).AlignSelf(ui.Center).Disabled(disabled).
+		Border(1, pal.text.Alpha(.15)).AlignSelf(ui.Start).Disabled(disabled).
 		Bind(a.settingsPage.control(key)).HandleInput(a.handleApplicationOverlayKey)
 	if button.Hovered() {
 		button.Background(pal.text.Alpha(.08))
@@ -275,12 +267,16 @@ func (a *lab) scriptLanguageButton(c *ui.Context, pal palette, key, name, label 
 	return button
 }
 
-func (a *lab) scriptLanguageMenu(sectionID int, field scriptLanguageField, value string) []menuItem {
+func (a *lab) scriptLanguageMenu(sectionID int, field scriptLanguageField, value, resolved string) []menuItem {
 	choose := func(code string) { a.writeScriptLanguage(sectionID, field, code) }
 	item := func(label, code string) menuItem {
 		return menuItem{label: label, checked: strings.EqualFold(value, code), radio: true, action: func() { choose(code) }}
 	}
-	items := []menuItem{item(scriptLanguageUnset(sectionID != 0, field), "")}
+	unset := scriptLanguageUnset(sectionID != 0, field)
+	if sectionID != 0 && resolved != "" {
+		unset = scriptLanguageMessage("scriptLanguageInherited", map[string]any{"language": resolved})
+	}
+	items := []menuItem{item(unset, "")}
 	if field == scriptSecondaryLanguage {
 		items = append(items, item(tr("scriptLanguageOff"), "off"))
 	}
@@ -305,52 +301,42 @@ func (a *lab) scriptLanguageMenu(sectionID int, field scriptLanguageField, value
 func (a *lab) scriptTranslationRow(c *ui.Context, pal palette, width float32, content *settingsContent, summary scriptTranslationSummary) {
 	key := "script-translation-" + strings.ToLower(summary.code)
 	progress := scriptLanguageMessage("scriptLanguageProgress", map[string]any{"translated": summary.translated, "total": summary.total})
-	stack := width < 440
-	height := float32(44)
-	if stack {
-		height = 66
-	}
-	content.add(key, height, func() {
-		actions := func() {
-			a.settingButton(c, pal, key+"-goto", settingAction{
-				name: tr("scriptLanguageTranslate"), run: func() { a.goToScriptTranslation(summary.code) },
-			}).AlignSelf(ui.Center)
-			label := tr("scriptLanguageDeleteTranslations")
-			button := ui.ButtonBase(c).Key(key + "-delete").Label(label).Height(24).Disabled(summary.removal == 0).
-				Bind(a.settingsPage.control(key + "-delete")).HandleInput(a.handleApplicationOverlayKey)
-			ink, hover := errorInk(pal.dark), button.Hovered()
-			if summary.removal == 0 {
-				ink = ink.Alpha(.45)
-			}
-			button.OnClick(func() { a.confirmScriptTranslationRemoval(summary.code) }).Children(func() {
-				text := ui.Text(c, label).FontSize(12).TextColor(ink)
-				if hover {
-					text.Underline()
-				}
+	content.add(key, 84, func() {
+		ui.Column(c).Size(width, 84).PaddingY(6).Gap(6).
+			BorderWidth(1, 0, 0, 0).BorderColor(pal.text.Alpha(.08)).Children(func() {
+			ui.Row(c).Width(width).Height(24).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, scriptLanguageName(summary.code)).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
+				ui.Text(c, progress).FontSize(12).TextColor(pal.speaker).SingleLine().Shrink(0)
 			})
-		}
-		line := func() {
-			ui.Text(c, scriptLanguageName(summary.code)).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
 			fraction := float32(0)
 			if summary.total > 0 {
 				fraction = float32(summary.translated) / float32(summary.total)
 			}
-			ui.Box(c).Size(120, 4).Radius(2).Shrink(0).Role(ui.RoleNone).Background(pal.text.Alpha(.12)).Draw(func(out *ui.Painter, box ui.Rect) {
+			ui.Box(c).Size(width, 4).Radius(2).Role(ui.RoleNone).Background(pal.text.Alpha(.12)).Draw(func(out *ui.Painter, box ui.Rect) {
 				if fraction > 0 {
 					box.W *= fraction
 					out.Fill(box, pal.text, 2)
 				}
 			})
-			ui.Text(c, progress).FontSize(12).TextColor(pal.speaker).SingleLine().Shrink(0)
-			if !stack {
-				actions()
-			}
-		}
-		ui.Column(c).Size(width, height).BorderWidth(1, 0, 0, 0).BorderColor(pal.text.Alpha(.08)).Children(func() {
-			ui.Row(c).Size(width, 36).Gap(12).AlignItems(ui.Center).Children(line)
-			if stack {
-				ui.Row(c).Width(width).Height(28).Gap(12).AlignItems(ui.Center).Justify(ui.End).Children(actions)
-			}
+			ui.Row(c).Width(width).Height(28).Gap(8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+				a.settingButton(c, pal, key+"-goto", settingAction{
+					name: tr("scriptLanguageTranslate"), run: func() { a.goToScriptTranslation(summary.code) },
+				})
+				disabled := summary.removal == 0
+				label := tr("scriptLanguageDeleteTranslations")
+				button := ui.ButtonBase(c).Key(key + "-delete").Label(label).Height(24).Disabled(disabled).
+					Bind(a.settingsPage.focusControl(key+"-delete", disabled)).HandleInput(a.handleApplicationOverlayKey)
+				ink, hover := errorInk(pal.dark), button.Hovered()
+				if disabled {
+					ink = ink.Alpha(.45)
+				}
+				button.OnClick(func() { a.confirmScriptTranslationRemoval(summary.code) }).Children(func() {
+					text := ui.Text(c, label).FontSize(12).TextColor(ink)
+					if hover {
+						text.Underline()
+					}
+				})
+			})
 		})
 	})
 }

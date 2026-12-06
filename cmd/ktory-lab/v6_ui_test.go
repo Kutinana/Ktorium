@@ -77,7 +77,7 @@ func TestV6WritingNameFieldPresentationAndCancellation(t *testing.T) {
 	place(t, a, tt, 2, ktory.BodyField, -1)
 	tt.Key(0, ui.KeyEnter)
 	tt.Type("===")
-	if a.files.toast.Text != "不能插在中间，请到末尾新建节" || e.Cursor.Field != ktory.SpeakerField {
+	if a.files.toast.Text != "不能插在中间，到末尾新建节" || e.Cursor.Field != ktory.SpeakerField {
 		t.Fatal("a middle insertion did not show the bottom notice and restore the draft")
 	}
 	lastBeat := manuscriptPosition(e, 3)

@@ -144,15 +144,29 @@ func TestScriptLanguageSectionDropdownAndJump(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.openSettingsPage("languages", "")
 	tt.Frame()
-	label := "Credits · " + tr("scriptLanguageOriginal") + " · "
+	if !tt.HasText(tr("scriptLanguageInherit")) {
+		t.Fatal("section summary did not show inheritance")
+	}
+	clickLanguageSetting(t, tt, "Credits")
+	label := tr("scriptLanguageOriginal") + " · "
 	inherited := scriptLanguageMessage("scriptLanguageInherited", map[string]any{"language": "zh"})
 	clickLanguageSetting(t, tt, label+inherited)
 	clickLanguageSetting(t, tt, scriptLanguageLabel("en"))
 	requireSource(t, a, "@defaultLang: zh\n: root\n=== Credits ===\n\t@defaultLang: en\n\t: credits")
-	clickLanguageSetting(t, tt, label+scriptLanguageLabel("en"))
-	clickLanguageSetting(t, tt, tr("scriptLanguageInherit"))
-	requireSource(t, a, source)
+	tt.Key(ui.Alt, ui.KeyLeft)
+	if !tt.HasText(scriptLanguageMessage("settingsSectionOverrides", map[string]any{"count": 1})) || !tt.Focused("Credits") {
+		t.Fatal("section summary did not count its override")
+	}
 	clickLanguageSetting(t, tt, "Credits")
+	clickLanguageSetting(t, tt, label+scriptLanguageLabel("en"))
+	clickLanguageSetting(t, tt, inherited)
+	requireSource(t, a, source)
+	tt.Key(ui.Alt, ui.KeyLeft)
+	if !tt.Focused("Credits") || !tt.HasText(tr("scriptLanguageInherit")) {
+		t.Fatal("back did not restore the section row")
+	}
+	clickLanguageSetting(t, tt, "Credits")
+	clickLanguageSetting(t, tt, tr("settingsGoToSection"))
 	if a.settingsPage.open || a.doc.Editor.Cursor.Block != a.doc.Editor.SourceLineID(2) {
 		t.Fatalf("section name did not jump to its heading: %+v", a.doc.Editor.Cursor)
 	}

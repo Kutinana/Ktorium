@@ -38,7 +38,7 @@ func (i menuItem) available() bool {
 }
 
 type popupMenu struct {
-	open                               bool
+	open, settings                     bool
 	chrome                             int
 	id                                 string
 	anchor, fileAnchor                 ui.Rect
@@ -124,6 +124,7 @@ func (m *popupMenu) start(chrome int, id string, anchor ui.Rect, entries []menuI
 	}
 	m.open, m.chrome, m.id, m.anchor, m.entries = true, chrome, id, anchor, entries
 	m.selected, m.hovered, m.revealSelection = -1, -1, false
+	m.settings = false
 	m.glow.Snap(0)
 	m.viewport.Snap(0)
 	m.wheel.Reset()
@@ -225,6 +226,16 @@ func (m *popupMenu) place(c *ui.Context, width, height float32) {
 		w, h = min(320, max(0, width-2*menuMargin)), min(folderPanelHeight, max(0, height-2*menuMargin))
 	}
 	x, y := m.anchor.X, m.anchor.Y+m.anchor.H+6
+	if m.settings && y+h > height-menuMargin {
+		above := m.anchor.Y - 6 - menuMargin
+		below := height - menuMargin - y
+		if above > 0 {
+			h = max(0, min(h, above))
+			y = m.anchor.Y - 6 - h
+		} else {
+			h = max(0, min(h, below))
+		}
+	}
 	if m.id == "preview-secondary" {
 		x = m.anchor.X + m.anchor.W - w
 	}
@@ -393,18 +404,21 @@ func (a *lab) menuBackdrop(c *ui.Context) {
 	bar := c.TitleBar()
 	ww, _ := c.Size()
 	anchors[chromeCount+2] = ui.Rect{X: ww - bar.Right, W: bar.Right, H: bar.Height}
-	ui.Box(c).Key("menu-backdrop").Absolute().Left(0).Top(0).Right(0).Bottom(0).KeepFocus().Role(ui.RoleNone).
-		HitTest(func(x, y float32, _ ui.Rect) bool {
-			if x < bar.Left && y < bar.Bottom {
+	backdrop := ui.Box(c).Key("menu-backdrop").Absolute().Left(0).Top(0).Right(0).Bottom(0).KeepFocus().Role(ui.RoleNone)
+	if m.settings {
+		backdrop.ScrollThrough()
+	}
+	backdrop.HitTest(func(x, y float32, _ ui.Rect) bool {
+		if x < bar.Left && y < bar.Bottom {
+			return false
+		}
+		for _, anchor := range anchors {
+			if anchor.Contains(x, y) {
 				return false
 			}
-			for _, anchor := range anchors {
-				if anchor.Contains(x, y) {
-					return false
-				}
-			}
-			return true
-		}).HandleInput(func(ev ui.InputEvent) bool {
+		}
+		return true
+	}).HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Kind == ui.InputPointerDown {
 			m.open = false
 			return true
@@ -439,6 +453,12 @@ func (a *lab) menuPanel(c *ui.Context, pal palette, dt time.Duration) {
 		panel.Role(ui.RoleMenu).Focusable().AutoFocus().FocusRing(false).KeepFocus().HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputScroll {
 				return m.inputScroll(ev)
+			}
+			if m.settings && ev.Kind == ui.InputKeyDown {
+				if ev.Key == ui.KeyEscape && ev.Mods == 0 || a.settingsPageRecording() {
+					return a.settingsPageKey(ev)
+				}
+				return a.menuKey(ev) || a.handleApplicationOverlayKey(ev)
 			}
 			return a.applicationShortcut(ev) || a.menuKey(ev)
 		})

@@ -14,29 +14,29 @@ type shortcutRecording struct {
 }
 
 func (a *lab) startSettingsRecording(id string, slot int) {
-	s := &a.settingsPage
+	s := a.settingsPage
 	s.recording = shortcutRecording{id: id, slot: slot}
-	s.recordInput.Focus()
+	s.pendingFocus = &s.recordInput
 	a.ui.Invalidate()
 }
 
 func (a *lab) endSettingsRecording() {
-	s := &a.settingsPage
+	s := a.settingsPage
 	record := s.recording
 	s.recording = shortcutRecording{}
 	bindings := a.shortcutBindings(record.id)
 	command, _ := shortcutByID(record.id)
 	if shortcutMatches(s.shortcutQuery, command.Name(), command.Group(), menuCommandKeywords(command.ID), shortcutBindingParts(bindings)) {
 		slot := min(record.slot, max(0, len(bindings)-1))
-		s.control(settingsBindingKey(record.id, slot)).Focus()
+		s.pendingFocus = s.control(settingsBindingKey(record.id, slot))
 	} else {
-		s.shortcutInput.Focus()
+		s.pendingFocus = &s.shortcutInput
 	}
 	a.ui.Invalidate()
 }
 
 func (a *lab) recordSettingsShortcut(ev ui.InputEvent) bool {
-	s := &a.settingsPage
+	s := a.settingsPage
 	record := &s.recording
 	if ev.Key == ui.KeyEscape && ev.Mods == 0 {
 		a.endSettingsRecording()
@@ -69,7 +69,7 @@ func settingsBindingKey(id string, slot int) string {
 }
 
 func (a *lab) shortcutSettings(c *ui.Context, pal palette, width float32, content *settingsContent) {
-	s := &a.settingsPage
+	s := a.settingsPage
 	query := searchQuery(s.shortcutQuery, s.shortcutPreedit)
 	name := ""
 	for _, command := range shortcutCommands {
@@ -83,8 +83,11 @@ func (a *lab) shortcutSettings(c *ui.Context, pal palette, width float32, conten
 		}
 		recording := s.recording.id == command.ID
 		height := float32(32)
-		if recording && (s.recording.message != "" || s.recording.conflict != "") {
-			height += 28
+		if recording {
+			height += 34
+			if s.recording.message != "" || s.recording.conflict != "" {
+				height += 52
+			}
 		}
 		content.add("binding-"+command.ID, height, func() {
 			a.shortcutSettingRow(c, pal, width, command, bindings, recording, height)
@@ -105,7 +108,7 @@ func (a *lab) shortcutSettings(c *ui.Context, pal palette, width float32, conten
 		}
 		content.add(fmt.Sprintf("fixed-%d", i), 32, func() {
 			ui.Row(c).Width(width).Height(32).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, item.Name()).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
+				ui.Text(c, item.Name()).Tooltip(item.Name()).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
 				shortcutKeycaps(c, pal, bindings)
 			})
 		})
@@ -144,19 +147,13 @@ func shortcutPartsMatch(query string, bindings [][]string) bool {
 
 func (a *lab) shortcutSettingRow(c *ui.Context, pal palette, width float32, command shortcutCommand,
 	bindings []shortcutChord, recording bool, height float32) {
-	s := &a.settingsPage
+	s := a.settingsPage
 	row := ui.Column(c).Width(width).Height(height)
 	over := row.Hovered()
 	row.Children(func() {
 		ui.Row(c).Width(width).Height(32).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, command.Name()).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
+			ui.Text(c, command.Name()).Tooltip(command.Name()).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
 			if recording {
-				label := messages().SettingsRecordingShortcut()
-				ui.Row(c).Key("recorder").Label(label).Height(28).PaddingX(8).Radius(6).
-					Border(1, pal.text.Alpha(.30)).Focusable().FocusRing(false).AlignItems(ui.Center).
-					Bind(&s.recordInput).HandleInput(a.handleApplicationOverlayKey).Children(func() {
-					ui.Text(c, label).FontSize(13).TextColor(pal.speaker)
-				})
 				return
 			}
 			if len(bindings) == 0 {
@@ -174,7 +171,7 @@ func (a *lab) shortcutSettingRow(c *ui.Context, pal palette, width float32, comm
 			if len(bindings) == 1 && (over || first.Focused(c) || s.control(add).Focused(c)) {
 				label := messages().SettingsAddShortcut()
 				button := ui.ButtonBase(c).Key("add").Label(label).Tooltip(label).Size(24, 24).Radius(6).
-					Bind(s.control(add)).HandleInput(a.handleApplicationOverlayKey)
+					Bind(s.focusControl(add)).HandleInput(a.handleApplicationOverlayKey)
 				if button.Hovered() {
 					button.Background(pal.text.Alpha(.08))
 				}
@@ -194,6 +191,12 @@ func (a *lab) shortcutSettingRow(c *ui.Context, pal palette, width float32, comm
 			}
 		})
 		if recording {
+			label := messages().SettingsRecordingShortcut()
+			ui.Row(c).Key("recorder").Label(label).Size(width, 28).PaddingX(8).Radius(6).
+				Border(1, pal.text.Alpha(.30)).Focusable().FocusRing(false).AlignItems(ui.Center).
+				Bind(s.registerFocus(&s.recordInput)).HandleInput(a.handleApplicationOverlayKey).Children(func() {
+				ui.Text(c, label).FontSize(13).TextColor(pal.speaker)
+			})
 			a.settingsRecordingDetails(c, pal, width)
 		}
 	})
@@ -204,18 +207,20 @@ func (a *lab) settingsRecordingDetails(c *ui.Context, pal palette, width float32
 	if record.message == "" && record.conflict == "" {
 		return
 	}
-	ui.Row(c).Width(width).Height(28).Justify(ui.End).AlignItems(ui.Center).Gap(8).Children(func() {
+	ui.Column(c).Width(width).PaddingTop(4).Children(func() {
 		if record.message != "" {
 			ui.Text(c, tr(record.message)).FontSize(12).TextColor(pal.speaker)
 			return
 		}
 		ui.Text(c, messages().SettingsShortcutConflict(record.conflict)).
-			FontSize(12).TextColor(pal.speaker)
-		a.settingTextButton(c, pal, "recording-replace", messages().SettingsShortcutReplace(), func() {
-			a.setShortcut(record.id, record.slot, record.chord)
-			a.endSettingsRecording()
+			FontSize(12).FixedLineHeight(18).TextColor(pal.speaker)
+		ui.Row(c).Width(width).Height(24).Justify(ui.End).Gap(8).Children(func() {
+			a.settingTextButton(c, pal, "recording-replace", messages().SettingsShortcutReplace(), func() {
+				a.setShortcut(record.id, record.slot, record.chord)
+				a.endSettingsRecording()
+			})
+			a.settingTextButton(c, pal, "recording-cancel", messages().SettingsCancel(), a.endSettingsRecording)
 		})
-		a.settingTextButton(c, pal, "recording-cancel", messages().SettingsCancel(), a.endSettingsRecording)
 	})
 }
 
@@ -226,7 +231,7 @@ func (a *lab) shortcutBindingButton(c *ui.Context, pal palette, id string, slot 
 		label += " " + strings.Join(bindings[0], " ")
 	}
 	b := ui.ButtonBase(c).Key(key).Label(label).Height(28).Radius(6).PaddingX(4).
-		Bind(a.settingsPage.control(key)).HandleInput(a.handleApplicationOverlayKey)
+		Bind(a.settingsPage.focusControl(key)).HandleInput(a.handleApplicationOverlayKey)
 	if b.Hovered() {
 		b.Background(pal.text.Alpha(.08))
 	}
