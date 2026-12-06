@@ -27,32 +27,53 @@ const (
 	portraitSilhouetteAspect = .4
 	stageShakeDistance       = .04
 
-	dialogueMargin     = .06
-	dialogueBottom     = .045
-	dialogueHeight     = .24
-	dialogueRadius     = .016
-	dialogueInsetX     = .06
-	dialogueInsetTop   = .05
-	dialogueFontSize   = .036
-	dialogueMinFont    = 12
-	dialogueLeading    = 1.75
-	translationGap     = .012
-	translationScale   = .82
-	translationLeading = 1.6
+	dialogueFontSize    = .034
+	dialogueMinFont     = 12
+	dialogueLeading     = 1.72
+	translationGap      = .014
+	translationFontSize = .026
+	translationLeading  = 1.6
+	nameFontSize        = .028
+	nameTrackingEm      = .06
 
-	plateRadius     = .012
-	platePadding    = .028
-	plateHeight     = .058
-	plateFontSize   = .03
-	plateTrackingEm = .06
-
-	optionWidthW   = .5
-	optionHeight   = .075
-	optionGap      = .022
-	optionRadius   = .014
-	optionFontSize = .032
+	optionWidthW   = .44
+	optionGap      = .02
+	optionFontSize = .03
 	endFontSize    = .057
 )
+
+// stageFrame fits the picture and its fixed-height status strip in pane coordinates.
+func stageFrame(width, height, toolbarBottom, errorHeight, aspect float32, buttons ui.Rect) ui.Rect {
+	top := toolbarBottom + 8
+	maxHeight := height - errorHeight - 12 - top - stageStatusHeight
+	maxWidth := width - 2*previewSide
+	if maxWidth <= 0 || maxHeight <= 0 || aspect <= 0 {
+		return ui.Rect{}
+	}
+	centered := func(w float32) ui.Rect {
+		h := min(maxHeight, w/aspect)
+		return ui.Rect{X: (width - w) / 2, Y: top + (maxHeight-h)/2, W: w, H: h}
+	}
+	frame := centered(min(maxWidth, maxHeight*aspect))
+	const gap = 8
+	left, above := buttons.X-gap, buttons.Y-gap
+	if buttons.W <= 0 || buttons.H <= 0 || frame.X+frame.W <= left || frame.Y+frame.H+stageStatusHeight <= above ||
+		frame.X >= buttons.X+buttons.W+gap || frame.Y >= buttons.Y+buttons.H+gap {
+		return frame
+	}
+
+	// Horizontal centering requires the same clearance on both sides.
+	sideWidth := min(frame.W, 2*left-width)
+	aboveHeight := min(frame.H, above-top-stageStatusHeight)
+	aboveWidth := min(frame.W, aboveHeight*aspect)
+	if aboveWidth > sideWidth && aboveWidth > 0 {
+		return ui.Rect{X: (width - aboveWidth) / 2, Y: top, W: aboveWidth, H: aboveHeight}
+	}
+	if sideWidth > 0 {
+		return centered(sideWidth)
+	}
+	return ui.Rect{}
+}
 
 // Layout uses DIPs, while the stage specification rounds at display resolution.
 func (s *stageView) pixel(v float32) float32 {
@@ -67,37 +88,29 @@ func (s *stageView) pixelScale() float32 {
 	return 1
 }
 
-func (s *stageView) dialogueRect() ui.Rect {
-	w, h := s.frame.W, s.frame.H
-	x, height := s.pixel(h*dialogueMargin), s.pixel(h*dialogueHeight)
-	return ui.Rect{X: x, Y: h - s.pixel(h*dialogueBottom) - height, W: w - 2*x, H: height}
-}
-
-// Both scale controls multiply the default height. Offsets add in frame
-// coordinates so moving the whole cast preserves each actor's own placement.
-func portraitRect(frame ui.Rect, side int, id string, aspect float32, cfg *stageConfig) ui.Rect {
-	centers := [...]float32{portraitLeftW, portraitCenterW, portraitRightW}
-	scale, y, x := cfg.all.scale/100, cfg.all.vertical/100, 0.
-	if local, ok := cfg.portraits[id]; ok {
-		scale *= local.scale / 100
-		y += local.vertical / 100
-		x = local.horizontal / 100
+func (s *stageView) dialogueRect(compare bool) ui.Rect {
+	height := float32(.42)
+	if compare {
+		height = .52
 	}
-	h := frame.H * portraitHeight * float32(scale)
-	w := h * aspect
-	return ui.Rect{X: frame.X + frame.W*(centers[side]+float32(x)) - w/2, Y: frame.Y + frame.H*(portraitTop+float32(y)), W: w, H: h}
+	h := s.pixel(s.frame.H * height)
+	return ui.Rect{Y: s.frame.H - h, W: s.frame.W, H: h}
 }
 
-const (
-	panDown = iota
-	panUp
-	panLeft
-	panRight
-)
+func portraitRect(frame ui.Rect, side int, aspect float32, pos stagePlacement) ui.Rect {
+	centers := [...]float32{portraitLeftW, portraitCenterW, portraitRightW}
+	h := frame.H * portraitHeight * float32(pos.scale/100)
+	w := h * aspect
+	return ui.Rect{X: frame.X + frame.W*(centers[side]+float32(pos.x/100)) - w/2,
+		Y: frame.Y + frame.H*(portraitTop+float32(pos.y/100)), W: w, H: h}
+}
 
 // Crop in source pixels: ImageRegion keeps its source rectangle fractional
 // even when the destination rectangle is snapped to the screen.
 func backgroundCrop(frame ui.Rect, w, h float32, pan stagePan, elapsed time.Duration, reduced bool) (ui.Rect, bool) {
+	if frame.W <= 0 || frame.H <= 0 {
+		return ui.Rect{}, false
+	}
 	crop := ui.Rect{W: w, H: h}
 	if w*frame.H > h*frame.W {
 		crop.W = h * frame.W / frame.H
@@ -106,20 +119,23 @@ func backgroundCrop(frame ui.Rect, w, h float32, pan stagePan, elapsed time.Dura
 	}
 	dx, dy := w-crop.W, h-crop.H
 	crop.X, crop.Y = dx/2, dy/2
-	if !pan.enabled {
+	if pan.direction == "" || pan.direction == "none" {
 		return crop, false
 	}
-	t := min(1., max(0., elapsed.Seconds()/pan.seconds))
+	t := 1.0
+	if pan.seconds > 0 {
+		t = min(1., max(0., elapsed.Seconds()/pan.seconds))
+	}
 	if reduced {
 		t = 0
 	}
 	progress := float32(t)
-	if pan.direction == panDown || pan.direction == panRight {
+	if pan.direction == "down" || pan.direction == "right" {
 		progress = 1 - progress
 	}
 	travel := dy
 	switch pan.direction {
-	case panLeft, panRight:
+	case "left", "right":
 		travel = dx
 		crop.X = travel * progress
 	default:

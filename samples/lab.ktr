@@ -62,5 +62,5 @@ keeper: 两位，下面的楼梯有点滑，要我把灯提上来吗？
   shiro: 嗯。是它。 .portrait(byakuya_tears, right).wait(seconds=2)
     @ja: うん。あの船だよ。
 
-  #.stopBgm(fade=3).wait(seconds=3).next
+  #.stopBgm(seconds=3).wait(seconds=3).next
 

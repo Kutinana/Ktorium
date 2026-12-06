@@ -94,13 +94,13 @@ func (p *previewPane) activeSecondaryLocale() string {
 
 func (p *previewPane) layoutToolbar() {
 	font := interfaceFont(12, 16, 400)
-	right := min(p.left+p.columnWidth, p.width-p.titleRightInset)
+	right := p.width - max(previewSide, p.titleRightInset)
 	title := "试读"
 	if section := previewSection(p.request.EntryBlock); section != "" {
 		title += " · " + section
 	}
 	// The text/stage switch sits at the right end of the title row.
-	p.modeX = max(p.left, right-83)
+	p.modeX = max(0, right-(40*2+3*2+1))
 	p.title = previewSingleLine(title, font, max(0, p.modeX-12-p.left), p.left, (previewBarHeight-16)/2)
 	p.historyY = previewBarHeight
 

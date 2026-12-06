@@ -1,9 +1,6 @@
 package main
 
-import (
-	"path/filepath"
-	"time"
-)
+import "path/filepath"
 
 func (a *lab) setStageMode(stage bool) {
 	if a.stageMode == stage {
@@ -35,6 +32,9 @@ func (a *lab) syncStageVisibility() {
 
 func (a *lab) closeStage() {
 	if s := a.preview.stage; s != nil {
+		if a.menu.stagePopup() {
+			a.menu.open = false
+		}
 		s.audio.close()
 		if s.assets.cancel != nil {
 			s.assets.cancel()
@@ -59,10 +59,6 @@ func (a *lab) handleStageControl(control string) bool {
 		a.persistFileState()
 	case "issues":
 		s.expanded = !s.expanded
-	case "settings":
-		s.panelOpen = !s.panelOpen
-		s.revealPanel = s.panelOpen
-		s.check = time.Time{}
 	}
 	return true
 }

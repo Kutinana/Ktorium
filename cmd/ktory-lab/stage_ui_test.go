@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"image/color"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,6 +43,7 @@ func TestStageSwitchMemoryAndPlaceholders(t *testing.T) {
 	a, tt, client := stageLab(t)
 	a.files.location = filepath.Join(t.TempDir(), "state.json")
 	r := stageJSON(t, string(stageFixture(t, "lighthouse.json")))
+	r.SecondaryLocale = new("ja")
 	deliverStage(t, tt, client, r)
 	p := &a.preview
 	history := slices.Clone(p.rows)
@@ -65,14 +65,17 @@ func TestStageSwitchMemoryAndPlaceholders(t *testing.T) {
 	if s.caption.item != s.line || *s.line.SpeakerName != "白夜" || s.line.Text != "灯不能灭。今晚有船要回来。" || s.caption.name.layout == nil || s.caption.secondary.layout == nil || s.typing {
 		t.Fatal(s.caption)
 	}
-	if s.frame.X != 28 || s.frame.W != p.width-56 || s.frame.Y != p.historyY || s.summary != "3 个资源找不到" {
+	if s.frame.X != 28 || s.frame.W != p.width-56 ||
+		!nearStage(s.frame.Y-(p.historyY+8), p.historyBottom-12-(s.frame.Y+s.frame.H+28)) || s.summary != "3 个资源找不到" {
 		t.Fatal(s.frame, s.summary)
 	}
 	stageClick(tt, a, s.issuesBox)
 	if !s.expanded || !strings.Contains(s.detail, filepath.Join("backgrounds", "lighthouse_night.webp")) || !strings.Contains(s.detail, "night_sea.mp3") {
 		t.Fatal(s.detail)
 	}
-	stageClick(tt, a, s.muteBox)
+	if err := tt.Click("声音：开"); err != nil {
+		t.Fatal(err)
+	}
 	state, err := loadFileState(a.files.location)
 	if err != nil || !state.StageMuted || !state.StageMode {
 		t.Fatal(state, err)
@@ -118,6 +121,8 @@ func TestStageSwitchMemoryAndPlaceholders(t *testing.T) {
 }
 func TestStageChoiceClickTypingAndKeys(t *testing.T) {
 	a, tt, client := stageLab(t)
+	a.previewFraction = .55
+	tt.SetSize(1800, 480)
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyBackslash)
 	r := stageJSON(t, `{"ok":true,"currentIndex":1,"items":[
 	{"kind":"line","speakerName":"白夜","text":"海。"},
@@ -126,6 +131,9 @@ func TestStageChoiceClickTypingAndKeys(t *testing.T) {
 	s := a.preview.stage
 	if len(s.options) != 2 || s.line.Text != "海。" {
 		t.Fatal(s.options, s.line)
+	}
+	if s.frame.X <= previewSide || a.preview.clickAction(previewSide, s.frame.Y+10) != (previewAction{}) {
+		t.Fatal("click in the side margin hit the stage", s.frame)
 	}
 	stageClick(tt, a, offsetRect(s.options[1].box, s.frame.X, s.frame.Y))
 	if req := client.latest(); !slices.Equal(req.ChoicePath, []int{5}) || req.ExtraSteps != 1 {
@@ -264,7 +272,8 @@ func TestStageSampleStreamsAndPortraits(t *testing.T) {
 	r := stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","speakerId":"phos","speakerName":"磷光","text":"你好。"}],"stage":{"events":[
 	{"beat":0,"kind":"directive","name":"playBgm","positionalArgs":["phosphorescence.mp3",0.6,true],"afterItem":-1,"reached":true},
 	{"beat":1,"kind":"line","name":"portrait","positionalArgs":["phos","right"],"itemIndex":0,"afterItem":-1,"reached":true}]}}`)
-	r.Stage.Events = append(r.Stage.Events, stageEvent{Beat: 2, Kind: "directive", AfterItem: 0, Name: "bg", Positional: []any{"cliff"}, Reached: true})
+	r.Stage.Events = append(r.Stage.Events, stageEvent{Beat: 2, Kind: "directive", AfterItem: 0, Name: "bg", Positional: []any{"cliff"}, Reached: true},
+		stageEvent{Beat: 2, Kind: "directive", AfterItem: 0, Name: "bgPan", Positional: []any{"down"}, Reached: true})
 	deliverStage(t, tt, c, r)
 	s := a.preview.stage
 	waitStageFrame(t, tt, func() bool {
@@ -283,7 +292,7 @@ func TestStageSampleStreamsAndPortraits(t *testing.T) {
 	}
 	startPixels := imageSample()
 	tt.SetPreferences(ui.Preferences{})
-	start := s.layers[0].sprites[0].entered
+	start := s.layers[0].sprites[0].pan.started
 	tt.Advance(500 * time.Millisecond)
 	if slices.Equal(startPixels, imageSample()) {
 		t.Fatal("cliff crop did not move on screen")
@@ -292,21 +301,6 @@ func TestStageSampleStreamsAndPortraits(t *testing.T) {
 	if !slices.Equal(startPixels, imageSample()) {
 		t.Fatal("reduced motion did not restore the starting crop")
 	}
-	stageClick(tt, a, s.settingsBox)
-	stagePanelControl(t, tt, "phos 缩放")
-	waitStageFrame(t, tt, func() bool {
-		for key, entry := range s.assets.cache {
-			if key.kind == "thumbnail" && key.file == s.thumbFiles["phos"] {
-				select {
-				case <-entry.done:
-					return entry.image != nil
-				default:
-				}
-			}
-		}
-		return false
-	})
-	stageClick(tt, a, s.settingsBox)
 	player := s.audio.voice.player
 	if !player.Playing() || !player.Loop() || player.Volume() != 0 || s.summary != "" {
 		t.Fatal("stream or stage assets unavailable", s.summary)
@@ -316,7 +310,7 @@ func TestStageSampleStreamsAndPortraits(t *testing.T) {
 	a.preview.apply(r)
 	tt.Frame()
 	waitStageFrame(t, tt, func() bool { return s.layers[1].target.bitmap != nil })
-	if s.layers[0].sprites[0].entered != start || s.audio.voice.player != player || player.Loop() || s.audio.goal.Volume != .4 || s.layers[3].target.id != "" {
+	if s.layers[0].sprites[0].pan.started != start || s.audio.voice.player != player || player.Loop() || s.audio.goal.Volume != .4 || s.layers[3].target.id != "" {
 		t.Fatal("same track restarted or failed to update")
 	}
 	r.Stage.Events = append(r.Stage.Events, stageEvent{Beat: 2, Kind: "directive", Name: "pauseBgm", AfterItem: 0, Reached: true})
@@ -325,7 +319,7 @@ func TestStageSampleStreamsAndPortraits(t *testing.T) {
 	if player.Playing() {
 		t.Fatal("pause did not stop the playback clock")
 	}
-	r.Stage.Events = r.Stage.Events[:3]
+	r.Stage.Events = r.Stage.Events[:4]
 	a.preview.apply(r)
 	tt.Frame()
 	if !player.Playing() || s.audio.voice.player != player {
@@ -471,16 +465,16 @@ func TestStageSoundWarmupAndTransitions(t *testing.T) {
 
 	var layer stageLayer
 	now := tt.Now()
-	layer.change(now, stagePicture{id: "left"}, false, 0, false)
+	layer.change(now, stagePicture{id: "left"}, false, 0, stagePlacement{scale: 100}, false)
 	if len(layer.sprites) != 1 || layer.sprites[0].rise != portraitRise || layer.sprites[0].alpha(now) != 0 || layer.sprites[0].alpha(now.Add(300*time.Millisecond)) != 1 {
 		t.Fatal(layer)
 	}
 	now = now.Add(time.Second)
-	layer.change(now, stagePicture{id: "center"}, false, 0, false)
+	layer.change(now, stagePicture{id: "center"}, false, 0, stagePlacement{scale: 100}, false)
 	if len(layer.sprites) != 2 || layer.sprites[0].alpha(now.Add(250*time.Millisecond)) != 0 || layer.sprites[1].alpha(now.Add(100*time.Millisecond)) != 0 || layer.sprites[1].alpha(now.Add(200*time.Millisecond)) <= 0 {
 		t.Fatal("portrait overlap", layer)
 	}
-	layer.change(now.Add(time.Second), stagePicture{id: "center"}, false, 0, false)
+	layer.change(now.Add(time.Second), stagePicture{id: "center"}, false, 0, stagePlacement{scale: 100}, false)
 	if len(layer.sprites) != 1 {
 		t.Fatal("exited sprite was retained")
 	}
@@ -488,267 +482,282 @@ func TestStageSoundWarmupAndTransitions(t *testing.T) {
 
 func TestStageCaptionAndChoiceMeasurements(t *testing.T) {
 	a, tt, c := stageLab(t)
-	a.previewFraction = 1016. / 2048 // 960 px frame plus 28 px either side
+	a.previewFraction = 1016. / 2048
 	tt.SetSize(2048, 850)
 	a.setStageMode(true)
 	r := stageJSON(t, `{"ok":true,"locale":"zh","currentIndex":1,"items":[
-	{"kind":"line","text":"","speakerName":"白夜"},
+	{"kind":"line","speakerName":"白夜","text":""},
 	{"kind":"choice","pending":true,"options":[{"text":"海边","canSelect":true},{"text":"灯塔","secondaryText":"Tower","canSelect":true}]}]}`)
 	r.Items[0].Text = strings.Repeat("海", 100)
-	deliverStage(t, tt, c, r)
-	s := a.preview.stage
-	cap := s.caption
-	lines := cap.body.layout.Lines()
-	if s.frame.W != 960 || s.frame.H != 540 || len(lines) != 3 {
-		t.Fatal(s.frame, lines)
-	}
-	// Measure the shaped CJK advances and baseline distances, then check
-	// that pixels from all three rows actually make it through the clip.
-	advance := lines[0].Rect.W / float32(lines[0].End-lines[0].Start)
-	wantAdvance, _ := ui.ShapeText("海", stageFont("zh", "", 19.44), 0).Size()
-	if !nearStage(advance, wantAdvance) || !nearStage(cap.size, 19.44) || !nearStage(lines[1].Baseline-lines[0].Baseline, 34.02) {
-		t.Fatal(advance, wantAdvance, cap.size, lines)
-	}
-	if cap.box != (ui.Rect{X: 32, Y: 386, W: 896, H: 130}) || cap.body.box.X != 64 || cap.body.box.Y != 413 ||
-		cap.plate.X != cap.body.box.X || cap.plate.Y+cap.plate.H/2 != cap.box.Y || cap.body.box.Y+cap.body.box.H > cap.box.Y+cap.box.H || s.dialogueScroll != 0 {
-		t.Fatal(cap, s.dialogueScroll)
-	}
-	img := tt.Image()
-	ox, oy := int(a.editorWidth+dividerWidth+s.frame.X), int(s.frame.Y)
-	for _, line := range lines {
-		ink := false
-		for y := int(cap.body.box.Y + line.Rect.Y); y < int(cap.body.box.Y+line.Rect.Y+line.Rect.H); y++ {
-			for x := 64; x < 90; x++ {
-				if img.RGBAAt(ox+x, oy+y).R > 150 {
-					ink = true
+	r.Items[0].SecondaryText = new(strings.Repeat("Tower ", 90))
+	for _, compare := range []bool{false, true} {
+		if compare {
+			r.SecondaryLocale = new("en")
+		}
+		deliverStage(t, tt, c, r)
+		s := a.preview.stage
+		cap := s.caption
+		lines := cap.body.layout.Lines()
+		bgH, nameY, buttonH := float32(227), float32(373), float32(38)
+		if compare {
+			bgH, nameY, buttonH = 281, 321, 51
+		}
+		if s.frame.W != 960 || s.frame.H != 540 || cap.box != (ui.Rect{Y: 540 - bgH, W: 960, H: bgH}) ||
+			cap.name.box.X != 115 || cap.name.box.Y != nameY || cap.body.box.X != 115 || cap.body.box.Y != nameY+27 || cap.bodyClip.W != 730 ||
+			!nearStage(cap.size, 18.36) || len(lines) != 3 || !nearStage(lines[1].Baseline-lines[0].Baseline, 18.36*1.72) || cap.bodyScroll != 0 {
+			t.Fatal(compare, s.frame, cap, lines)
+		}
+		if compare && (len(cap.secondary.layout.Lines()) != 2 || cap.secondary.box.X != 115 || !nearStage(cap.secondary.box.Y, cap.body.box.Y+cap.bodyClip.H+8)) {
+			t.Fatal(cap.secondary)
+		}
+		if !compare && cap.secondary.layout != nil {
+			t.Fatal(cap.secondary)
+		}
+		b, sub := s.options[0], s.options[1]
+		if b.box.W != 422 || b.box.H != buttonH || sub.box.H != buttonH || sub.box.Y-(b.box.Y+b.box.H) != 11 ||
+			!nearStage(b.main.box.X*2+b.main.box.W, b.box.W) || !nearStage(b.main.box.Y*2+b.main.box.H, b.box.H) ||
+			!nearStage(b.box.Y, cap.box.Y-sub.box.Y-sub.box.H) {
+			t.Fatal(s.options)
+		}
+		img := tt.Image()
+		ox, oy := int(a.editorWidth+dividerWidth+s.frame.X+cap.body.box.X), int(s.frame.Y+cap.body.box.Y)
+		for _, line := range lines {
+			ink := false
+			for y := int(line.Rect.Y); y < int(line.Rect.Y+line.Rect.H); y++ {
+				for x := 0; x < 22; x++ {
+					if img.RGBAAt(ox+x, oy+y).R > 150 {
+						ink = true
+					}
 				}
 			}
-		}
-		if !ink {
-			t.Fatal("clipped dialogue line", line)
+			if !ink {
+				t.Fatal("clipped body line", compare, line)
+			}
 		}
 	}
-	t.Logf("H=%.0f font=%.2f first advance=%.2f baseline distance=%.2f body/plate x=%.0f/%.0f body bottom=%.2f box bottom=%.0f", s.frame.H, cap.size, advance, lines[1].Baseline-lines[0].Baseline, cap.body.box.X, cap.plate.X, cap.body.box.Y+cap.body.box.H, cap.box.Y+cap.box.H)
-	b, sub := s.options[0], s.options[1]
-	if b.box.W != 480 || b.box.H != 41 || sub.box.Y-(b.box.Y+b.box.H) != 12 || sub.box.H <= b.box.H ||
-		!nearStage(b.main.box.X*2+b.main.box.W, b.box.W) || !nearStage(b.main.box.Y*2+b.main.box.H, b.box.H) ||
-		!nearStage(sub.secondary.box.X*2+sub.secondary.box.W, sub.box.W) || !nearStage(b.box.Y, cap.box.Y-sub.box.Y-sub.box.H) {
-		t.Fatal(s.options)
-	}
-	// The same physical frame on a 2x display must round at device resolution.
+	s := a.preview.stage
+	old := s.caption
 	a.previewFraction = 536. / 1152
 	tt.SetSize(1152, 600)
 	tt.SetScale(2)
 	tt.Frame()
 	hi := s.caption
-	if hi.height*2 != 540 || !nearStage(hi.size*2, cap.size) || hi.body.box.X*2 != cap.body.box.X || hi.plate.X*2 != cap.plate.X || hi.box.H*2 != cap.box.H || len(hi.body.layout.Lines()) != 3 {
-		t.Fatal("2x stage", hi)
+	if hi.height*2 != 540 || !nearStage(hi.size*2, old.size) || hi.body.box.X*2 != old.body.box.X || hi.name.box.Y*2 != old.name.box.Y || hi.box.H*2 != old.box.H || len(hi.body.layout.Lines()) != 3 {
+		t.Fatal(hi)
 	}
 	r.Items = slices.Clone(r.Items)
-	r.Items[0].Text += strings.Repeat("灯", 100)
+	r.Items[0].Text += strings.Repeat("灯", 160)
 	r.Items[0].SpeakerName = nil
 	a.preview.apply(r)
 	tt.Frame()
-	if s.dialogueScroll <= 0 || s.dialogueScroll != s.dialogueLimit || s.caption.name.layout != nil || s.caption.body.box.X != hi.body.box.X || s.caption.body.box.Y != hi.body.box.Y {
-		t.Fatal(s.caption, s.dialogueScroll)
+	cap := s.caption
+	lines := cap.body.layout.Lines()
+	if cap.bodyScroll <= 0 || cap.bodyScroll != lines[len(lines)-3].Rect.Y || cap.name.layout != nil || cap.bodyClip.X != hi.bodyClip.X || cap.bodyClip.Y != hi.bodyClip.Y || !nearStage(cap.bodyClip.H, hi.bodyClip.H) {
+		t.Fatal(cap, hi)
+	}
+	a.previewFraction = .38
+	tt.SetSize(1000, 600)
+	tt.SetScale(1)
+	tt.Frame()
+	cap = s.caption
+	lines = cap.body.layout.Lines()
+	if cap.size != 12 || cap.bodyScroll != lines[len(lines)-2].Rect.Y || cap.secondary.box.Y+cap.secondary.box.H > cap.height {
+		t.Fatal("minimum-width stage clipped its latest line", cap)
 	}
 }
 
-func stagePanelRect(t *testing.T, tt *ui.Tester, label string) ui.Rect {
-	t.Helper()
-	r, ok := tt.Find(label)
-	if !ok {
-		t.Fatalf("missing panel element %q", label)
+func TestPreviewCirclesAndPopups(t *testing.T) {
+	a, tt, c := stageLab(t)
+	a.previewFraction = .55
+	tt.SetSize(1800, 680)
+	tt.SetTitleBar(ui.TitleBar{Right: 132, Height: 32})
+	r := stageJSON(t, `{"ok":true,"locale":"zh","languages":["zh","ja","en"],"currentIndex":0,"items":[{"kind":"line","text":"海"}]}`)
+	deliverStage(t, tt, c, r)
+	rect := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %s", label)
+		}
+		return r
 	}
-	return r
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	mode, textMode := rect("舞台"), rect("文字")
+	if mode.X+mode.W != 1800-132 {
+		t.Fatal(mode)
+	}
+	checkAbsent := func() {
+		t.Helper()
+		for _, l := range []string{"素材文件夹", "画面比例", "声音：开", "已静音"} {
+			if _, ok := tt.Find(l); ok {
+				t.Fatal(l)
+			}
+		}
+	}
+	checkAbsent()
+	secondary := func() {
+		t.Helper()
+		stageClick(tt, a, a.preview.toolbar.secondary.hit)
+		tt.Frame()
+		m := a.menu
+		if !m.open || m.id != "preview-secondary" || !nearStage(m.box.X+m.box.W, m.anchor.X+m.anchor.W) || m.box.X < 0 || m.box.X+m.box.W > 1800 || m.box.Y+m.box.H > 680 {
+			t.Fatal(m.box, m.anchor, m.id)
+		}
+		tt.Key(0, ui.KeyEscape)
+	}
+	secondary()
+	click("舞台")
+	if rect("舞台") != mode || rect("文字") != textMode {
+		t.Fatal(mode, rect("舞台"))
+	}
+	secondary()
+	for i, label := range []string{"素材文件夹", "画面比例", "声音：开"} {
+		want := ui.Rect{X: 1800 - 14 - 32, Y: 680 - 12 - 32 - float32(2-i)*40, W: 32, H: 32}
+		if got := rect(label); got != want {
+			t.Fatal(label, got, want)
+		}
+	}
+	click("画面比例")
+	m := &a.menu
+	if !m.open || m.id != aspectMenu || m.box.X+m.box.W != m.anchor.X-8 || m.box.Y+m.box.H != m.anchor.Y+m.anchor.H || !m.entries[0].checked {
+		t.Fatal(m)
+	}
+	click("4:3")
+	if a.stageConfig.aspect != 2 || !nearStage(a.preview.stage.frame.W/a.preview.stage.frame.H, 4./3) {
+		t.Fatal(a.preview.stage.frame)
+	}
+	click("素材文件夹")
+	folder := rect("素材文件夹面板")
+	if folder.W != 320 || folder.X+folder.W != m.anchor.X-8 || folder.Y+folder.H != m.anchor.Y+m.anchor.H {
+		t.Fatal(folder, m.anchor)
+	}
+	field := rect("背景文件夹")
+	if field.H != 28 || field.X+field.W != folder.X+folder.W-13 {
+		t.Fatal(field, folder)
+	}
+	tt.ClickAt(field.X+12, field.Y+14)
+	tt.Key(0, ui.KeyEnd)
+	tt.Type(", art")
+	if !slices.Equal(a.stageConfig.Folders["background"], []string{"backgrounds", "art"}) {
+		t.Fatal(a.stageConfig.Folders)
+	}
+	tt.Key(0, ui.KeyEscape)
+	if m.open {
+		t.Fatal("focused field ignored Escape")
+	}
+	click("素材文件夹")
+	click("恢复默认")
+	if !slices.Equal(a.stageConfig.Folders["background"], []string{"backgrounds"}) || a.stageConfig.aspect != 2 {
+		t.Fatal(a.stageConfig)
+	}
+	tt.ClickAt(folder.X-6, folder.Y+8)
+	if m.open {
+		t.Fatal("outside click ignored")
+	}
+	click("声音：开")
+	rect("已静音")
+	a.preview.apply(stageJSON(t, `{"ok":false,"error":{"line":2,"message":"缺少右括号"}}`))
+	tt.Frame()
+	mute := rect("已静音")
+	if mute.Y+mute.H != a.preview.historyBottom-12 || a.preview.historyBottom >= 680 {
+		t.Fatal(mute, a.preview.historyBottom)
+	}
+	f, status := a.preview.stage.frame, a.preview.stage.issuesBox
+	first := rect("素材文件夹")
+	if status.X != f.X || status.W != f.W || status.Y != f.Y+f.H || status.H != 28 ||
+		status.Y+status.H > a.preview.historyBottom-12 ||
+		(a.editorWidth+dividerWidth+f.X+f.W > first.X-8 && status.Y+status.H > first.Y-8) {
+		t.Fatal("stage status or button clearance above error bar", f, status, first)
+	}
+	click("文字")
+	checkAbsent()
+	if rect("舞台") != mode || rect("文字") != textMode {
+		t.Fatal("mode switch moved")
+	}
 }
 
-func stagePanelControl(t *testing.T, tt *ui.Tester, label string) ui.Rect {
-	t.Helper()
-	view := stagePanelRect(t, tt, "舞台设置内容")
-	r := stagePanelRect(t, tt, label)
-	x, y := view.X+view.W/2, view.Y+view.H/2
-	// Find clips an element above the viewport to the top edge. Return to
-	// the start to get its actual distance before scrolling it into view.
-	if r.H == 0 && r.Y <= view.Y {
-		tt.Scroll(x, y, 0, -math.MaxFloat32)
-		r = stagePanelRect(t, tt, label)
-	}
-	if r.H == 0 {
-		tt.Scroll(x, y, 0, r.Y-y)
-		r = stagePanelRect(t, tt, label)
-	}
-	if r.W == 0 || r.H == 0 {
-		t.Fatalf("%s inaccessible: %v viewport %v", label, r, view)
-	}
-	return r
-}
-
-func TestStagePanelMeasurements(t *testing.T) {
-	a, tt, client := stageLab(t)
-	a.previewFraction = 1056. / 2048 // 1000 px of stage, plus the preview margins
-	tt.SetSize(2048, 1600)
+func TestStageIssuesAndFallbackName(t *testing.T) {
+	a, tt, c := stageLab(t)
+	doc := ktory.NewDocument()
+	doc.Editor = ktory.NewEditor("@speaker phos: zh=\"磷光\" | en=\"Phosphorescence\"\nphos: 磷光")
+	a.replaceDocument(doc, 0, false)
 	a.setStageMode(true)
-	reply := stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","text":"海"}],"stage":{"events":[
-	{"beat":0,"kind":"line","name":"portrait","positionalArgs":["phos","right"],"reached":true,"itemIndex":0}]}}`)
-	deliverStage(t, tt, client, reply)
+	tt.Advance(previewEditDelay + time.Millisecond)
+	r := stageJSON(t, `{"ok":true,"locale":"en","currentIndex":0,"items":[{"kind":"line","speakerId":"phos","speakerName":"Phosphorescence","requestedLocale":"en","actualLocale":"zh","text":"磷光"}],"stage":{"events":[
+	{"beat":0,"kind":"directive","name":"bgPan","positionalArgs":["north"],"reached":true,"lineNumber":5},
+	{"beat":1,"kind":"directive","name":"portrait","positionalArgs":["phos","front"],"reached":true,"lineNumber":7},
+	{"beat":2,"kind":"directive","name":"flash","namedArgs":{"seconds":"1"},"reached":true,"lineNumber":9}]}}`)
+	deliverStage(t, tt, c, r)
 	s := a.preview.stage
-	stageClick(tt, a, s.settingsBox)
-	rect := func(label string) ui.Rect { return stagePanelRect(t, tt, label) }
-	panel, aspect := rect("舞台设置面板"), rect("画面比例")
-	if panel.W != 1000 || panel.W != s.frame.W || aspect.W >= 260 || aspect.H != 26 {
-		t.Fatalf("stage %v, panel %v, aspect %v", s.frame, panel, aspect)
+	if a.preview.stageSpeakerName(s.line) != "磷光" || s.caption.badge.label.layout == nil {
+		t.Fatal(a.preview.speakers, s.line)
 	}
-	segmentEnd := aspect.X + 1
-	for _, option := range []string{"16:9", "16:10", "4:3"} {
-		part := rect(option)
-		if !nearStage(part.X, segmentEnd) || part.W <= 24 {
-			t.Fatalf("segment %q at %v, expected start %v", option, part, segmentEnd)
-		}
-		segmentEnd += part.W
+	if s.summary != "3 个标签参数有误" || len(s.target.Shots) != 0 {
+		t.Fatal(s.summary)
 	}
-	if !nearStage(segmentEnd, aspect.X+aspect.W-1) {
-		t.Fatalf("segments end at %v, track %v", segmentEnd, aspect)
+	stageClick(tt, a, s.issuesBox)
+	if !s.expanded {
+		t.Fatal("details closed")
 	}
-	duration, ok := tt.AccessByRole(ui.RoleSlider, "全程时长")
-	if !ok || duration.Bounds.W != 220 {
-		t.Fatalf("duration slider %v", duration.Bounds)
-	}
-	slider, value, field := duration.Bounds, rect("40 秒"), rect("背景文件夹")
-	if field.W != 280 || field.H != 26 || field.X != aspect.X || slider.X != aspect.X ||
-		value.W != 52 || value.X != slider.X+slider.W+8 {
-		t.Fatalf("control columns: aspect %v, slider %v, value %v, field %v", aspect, slider, value, field)
-	}
-	centerY := func(r ui.Rect) float32 { return r.Y + r.H/2 }
-	for _, pair := range [][2]string{{"背景文件夹", "按剧本所在文件夹，逗号分隔"}, {"换背景标签", stageEffects[0].hint}} {
-		input, hint := rect(pair[0]), rect(pair[1])
-		if hint.X != input.X+input.W+8 || !nearStage(centerY(input), centerY(hint)) {
-			t.Fatalf("inline hint: input %v, hint %v", input, hint)
+	for _, msg := range []string{"bgPan · 第 5 行：direction", "portrait · 第 7 行：side", "flash · 第 9 行：seconds"} {
+		if !strings.Contains(s.detail, msg) {
+			t.Fatal(s.detail)
 		}
 	}
-	previous := rect("phos 缩放")
-	for _, name := range []string{"phos 上下", "phos 左右"} {
-		next := rect(name)
-		if next.X != slider.X || next.W != 220 || next.Y-previous.Y != 34 {
-			t.Fatalf("portrait rows: %v, %v", previous, next)
-		}
-		previous = next
-	}
-
-	t.Logf("1000 px panel: aspect %.2f px, slider %.0f px, field %.0f px", aspect.W, slider.W, field.W)
 }
 
-func TestStagePanelPanToggle(t *testing.T) {
+func TestPreviewCirclesTypingAndHover(t *testing.T) {
 	a, tt, _ := stageLab(t)
 	a.setStageMode(true)
 	tt.Frame()
-	s := a.preview.stage
-	stageClick(tt, a, s.settingsBox)
-	sw, ok := tt.AccessByRole(ui.RoleSwitch, "背景缓慢移动")
-	if !ok {
-		t.Fatal("missing pan switch")
+	tt.Move(330, 300)
+	tt.Type("字")
+	if a.chrome.previewOpacity.Value != 0 {
+		t.Fatal(a.chrome.previewOpacity)
 	}
-	togglePan := func() { tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2) }
-	togglePan()
-	for _, control := range []struct {
-		role ui.Role
-		name string
-	}{{ui.RoleRadio, "向上"}, {ui.RoleSlider, "全程时长"}} {
-		info, ok := tt.AccessByRole(control.role, control.name)
-		if !ok || !info.Disabled {
-			t.Fatalf("%s should be disabled: found %t, disabled %t", control.name, ok, info.Disabled)
+	tt.Advance(2 * time.Second)
+	if a.chrome.previewOpacity.Value != .35 {
+		t.Fatal(a.chrome.previewOpacity)
+	}
+	r := a.previewButtonRect(0, 3)
+	tt.Move(r.X+16, r.Y+16)
+	if a.chrome.previewOpacity.Value != 1 || a.chrome.opacity.Value != .35 {
+		t.Fatal("wrong edge revealed controls")
+	}
+	tt.Advance(599 * time.Millisecond)
+	labels := func() int {
+		n := 0
+		for _, label := range tt.Texts() {
+			if label == "素材文件夹" {
+				n++
+			}
 		}
-		r := info.Bounds
-		tt.ClickAt(r.X+r.W*.75, r.Y+r.H/2)
+		return n
 	}
-	if s.cfg.pan.enabled || s.cfg.pan.direction != 0 || s.cfg.pan.seconds != 40 {
-		t.Fatalf("disabled pan changed: %+v", s.cfg.pan)
+	if labels() != 1 {
+		t.Fatal("early tooltip")
 	}
-	togglePan()
-	if err := tt.Click("向上"); err != nil {
+	tt.Advance(time.Millisecond)
+	if labels() != 2 {
+		t.Fatal("missing tooltip")
+	}
+	if err := tt.Click("画面比例"); err != nil {
 		t.Fatal(err)
 	}
-	duration, ok := tt.AccessByRole(ui.RoleSlider, "全程时长")
-	if !ok || duration.Disabled {
-		t.Fatal("duration slider did not re-enable")
+	tt.Move(800, 300)
+	if a.chrome.previewOpacity.Value != 1 {
+		t.Fatal("open popup faded")
 	}
-	r := duration.Bounds
-	tt.ClickAt(r.X+r.W*.75, r.Y+r.H/2)
-	if !s.cfg.pan.enabled || s.cfg.pan.direction != 1 || s.cfg.pan.seconds <= 40 {
-		t.Fatalf("re-enabled pan: %+v", s.cfg.pan)
-	}
-}
-
-func TestStagePanelControlsAndSessionLifetime(t *testing.T) {
-	a, tt, c := stageLab(t)
-	a.setStageMode(true)
-	r := stageJSON(t, `{"ok":true,"currentIndex":0,"items":[{"kind":"line","text":"海"}],"stage":{"events":[
-	{"beat":0,"kind":"directive","name":"switchBgImage","positionalArgs":["cliff"],"reached":true},
-	{"beat":1,"kind":"line","name":"portrait","positionalArgs":["phos","right"],"reached":true,"itemIndex":0}]}}`)
-	deliverStage(t, tt, c, r)
-	s := a.preview.stage
-	stageClick(tt, a, s.settingsBox)
-	if !s.panelOpen || !tt.HasText("恢复默认") {
-		t.Fatal("settings closed")
-	}
-	if err := tt.Click("4:3"); err != nil {
-		t.Fatal(err)
-	}
-	if s.cfg.aspect != 2 || !nearStage(s.frame.W/s.frame.H, 4./3) {
-		t.Fatal(s.frame, s.cfg.aspect)
-	}
-	ctrl := stagePanelControl(t, tt, "换背景标签")
-	tt.ClickAt(ctrl.X+ctrl.W/2, ctrl.Y+ctrl.H/2)
-	tt.Key(0, ui.KeyEnd)
-	tt.Type(", switchBgImage")
-	if s.target.Background != "cliff" {
-		t.Fatal(s.cfg.aliases, s.target)
-	}
-	ctrl = stagePanelControl(t, tt, "phos 缩放")
-	rect := func() ui.Rect { return portraitRect(s.frame, 2, "phos", portraitSilhouetteAspect, s.cfg) }
-	before := rect()
-	// A pixel just outside the original silhouette will be covered while
-	// dragging, before the pointer is released.
-	pixelX, pixelY := int(a.editorWidth+dividerWidth+before.X-8), int(before.Y+before.H*.12)
-	beforeColor := tt.Image().RGBAAt(pixelX, pixelY)
-	entered := s.layers[3].sprites[0].entered
-	tt.Press(ctrl.X+ctrl.W*.25, ctrl.Y+ctrl.H/2)
-	tt.Move(ctrl.X+ctrl.W*.75, ctrl.Y+ctrl.H/2)
-	after := rect()
-	if tt.Image().RGBAAt(pixelX, pixelY) == beforeColor {
-		t.Fatalf("drag at %v did not repaint pixel (%d, %d), portrait %v -> %v", ctrl, pixelX, pixelY, before, after)
-	}
-	tt.Release(ctrl.X+ctrl.W*.75, ctrl.Y+ctrl.H/2)
-	if after.H <= before.H || after.W <= before.W || after.Y != before.Y || len(s.layers[3].sprites) != 1 || entered != s.layers[3].sprites[0].entered {
-		t.Fatal(before, after, s.cfg.portraits["phos"])
-	}
-	stagePanelControl(t, tt, "重置 phos")
-	if err := tt.Click("重置 phos"); err != nil {
-		t.Fatal(err)
-	}
-	if rect() != before {
-		t.Fatal("individual reset", rect(), before)
-	}
-	ctrl = stagePanelControl(t, tt, "phos 缩放")
-	tt.ClickAt(ctrl.X+ctrl.W*.75, ctrl.Y+ctrl.H/2)
-	if fresh := newLab(a.doc).stageConfig; fresh.aspect != 0 || len(fresh.portraits) != 0 || fresh.Tags["switchbgimage"] != nil {
-		t.Fatal("new editor inherited settings")
-	}
-	stageClick(tt, a, s.settingsBox)
-	if s.panelOpen || tt.HasText("恢复默认") {
-		t.Fatal("panel not collapsed")
-	}
-	a.replaceDocument(ktory.NewDocument(), 0, false)
+	tt.Key(0, ui.KeyEscape)
+	a.hideChrome = false
 	tt.Frame()
-	s = a.preview.stage
-	if s.cfg.aspect != 2 || s.cfg.portraits["phos"].scale <= 100 || s.base != "" {
-		t.Fatal(s.cfg)
-	}
-	stageClick(tt, a, s.settingsBox)
-	if err := tt.Click("恢复默认"); err != nil {
-		t.Fatal(err)
-	}
-	if s.cfg.aspect != 0 || len(s.cfg.portraits) != 0 || s.cfg.Tags["switchbgimage"] != nil || s.cfg.pan.seconds != 40 || !s.cfg.pan.enabled {
-		t.Fatal(s.cfg)
+	if a.chrome.previewOpacity.Value != 1 {
+		t.Fatal("hiding disabled")
 	}
 }

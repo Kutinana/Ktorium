@@ -1,16 +1,37 @@
 {
   "tags": {
+    "bg": {
+      "params": [
+        {"name": "id", "type": "string", "required": true, "positional": true},
+        {"name": "seconds", "type": "number", "positional": true}
+      ]
+    },
+    "bgPan": {
+      "params": [
+        {"name": "direction", "type": "string", "required": true, "positional": true},
+        {"name": "seconds", "type": "number", "positional": true}
+      ]
+    },
+    "portrait": {
+      "params": [
+        {"name": "id", "type": "string", "required": true, "positional": true},
+        {"name": "side", "type": "string", "positional": true},
+        {"name": "x", "type": "number", "positional": true},
+        {"name": "y", "type": "number", "positional": true},
+        {"name": "scale", "type": "number", "positional": true}
+      ]
+    },
     "playBgm": {
       "params": [
         {"name": "track", "type": "string", "required": true, "positional": true},
-        {"name": "volume", "type": "number"},
-        {"name": "loop", "type": "boolean"}
+        {"name": "volume", "type": "number", "positional": true},
+        {"name": "loop", "type": "boolean", "positional": true}
       ]
     },
     "setBgmVolume": {
       "params": [
         {"name": "volume", "type": "number", "required": true, "positional": true},
-        {"name": "seconds", "type": "number"}
+        {"name": "seconds", "type": "number", "positional": true}
       ]
     },
     "pauseBgm": {},
@@ -19,10 +40,21 @@
         {"name": "seconds", "type": "number", "positional": true}
       ]
     },
-    "portrait": {
+    "playSe": {
       "params": [
         {"name": "id", "type": "string", "required": true, "positional": true},
-        {"name": "side", "type": "string", "positional": true}
+        {"name": "volume", "type": "number", "positional": true}
+      ]
+    },
+    "shake": {
+      "params": [
+        {"name": "strength", "type": "number", "positional": true},
+        {"name": "seconds", "type": "number", "positional": true}
+      ]
+    },
+    "flash": {
+      "params": [
+        {"name": "seconds", "type": "number", "positional": true}
       ]
     }
   }

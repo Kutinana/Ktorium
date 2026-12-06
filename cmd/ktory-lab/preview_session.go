@@ -134,6 +134,7 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 		if reply, ok := s.client.poll(); ok {
 			a.preview.apply(reply)
 			if reply.OK {
+				a.preview.speakers = e.Script.Speakers
 				s.lineID = 0
 				if item, ok := a.preview.currentItem(); ok {
 					s.lineID = e.SourceLineID(previewItemLine(item) - 1)

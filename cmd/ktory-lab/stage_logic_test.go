@@ -25,37 +25,80 @@ func stageFixture(t *testing.T, name string) []byte {
 	}
 	return data
 }
-func TestStageSettingsAliasesAndFolders(t *testing.T) {
+func TestStageFixedTagsAndFolders(t *testing.T) {
 	cfg := defaultStageConfig()
-	cfg.aliases[0] = "bg, SwitchBGImage、scene"
-	cfg.aliases[7] = ""
 	cfg.folderText[0] = " 场景, art/bg 、 backgrounds ， , "
-	cfg.updateNames()
+	cfg.updateFolders()
 	if !slices.Equal(cfg.Folders["background"], []string{"场景", "art/bg", "backgrounds"}) {
 		t.Fatal(cfg.Folders)
 	}
-	for _, name := range []string{"BG", "switchBgImage", "Scene"} {
-		r := coreReply{Stage: &coreStage{Events: []stageEvent{
-			{Name: name, Reached: true, Named: map[string]any{"ID": "Cliff", "sEcOnDs": 1.5}},
-			{Name: "sHaKe", Reached: true, AtCurrent: true},
-		}}}
-		target := reduceStage(cfg, &r, -1)
-		if target.Background != "Cliff" || target.BackgroundSeconds != 1.5 || len(target.Shots) != 0 || len(target.Issues) != 1 || target.Issues[0].Category != "unknown" {
-			t.Fatal(target)
+	r := stageJSON(t, `{"stage":{"events":[
+        {"name":"BG","reached":true,"namedArgs":{"ID":"Cliff","sEcOnDs":1.5}},
+        {"name":"background","reached":true,"positionalArgs":["away"]},
+        {"name":"se","reached":true,"atCurrent":true,"positionalArgs":["sea"]}]}}`)
+	got := reduceStage(&r, -1)
+	if got.Background != "Cliff" || got.BackgroundSeconds != 1.5 || len(got.Shots) != 0 || len(got.Issues) != 2 || got.Issues[0].Category != "unknown" || got.Issues[1].Category != "unknown" {
+		t.Fatal(got)
+	}
+}
+
+func TestStageBackgroundAndPanReduction(t *testing.T) {
+	r := stageJSON(t, `{"stage":{"events":[
+        {"name":"bgPan","positionalArgs":["left"],"reached":true},
+        {"name":"bg","positionalArgs":["sea"],"reached":true},
+        {"name":"BgPan","positionalArgs":["down"],"reached":true},
+        {"name":"bgPan","namedArgs":{"DIRECTION":"right","Seconds":12},"reached":true},
+        {"name":"bgPan","positionalArgs":["NONE"],"reached":true},
+        {"name":"bg","positionalArgs":["hill"],"reached":true},
+        {"name":"bgPan","positionalArgs":["up"],"reached":true},
+        {"name":"bg","positionalArgs":["none"],"reached":true},
+        {"name":"bg","positionalArgs":["future"],"reached":false}]}}`)
+	all := r.Stage.Events
+	for i, tc := range []struct {
+		id  string
+		pan stagePan
+	}{
+		{"", stagePan{}}, {"sea", stagePan{}}, {"sea", stagePan{"down", 40}}, {"sea", stagePan{"right", 12}}, {"sea", stagePan{"right", 12}},
+		{"hill", stagePan{}}, {"hill", stagePan{"up", 40}}, {"", stagePan{}}, {"", stagePan{}},
+	} {
+		r.Stage.Events = all[:i+1]
+		got := reduceStage(&r, -1)
+		if got.Background != tc.id || got.Pan != tc.pan || got.PanStopped != (i == 4) || len(got.Issues) != 0 {
+			t.Fatal(i, got)
 		}
 	}
 }
+
+// Core includes the @speaker declaration's effective tags on each line.
+// An explicit portrait on a later line supersedes the declaration for that line.
+func TestStageEffectivePortraitPlacement(t *testing.T) {
+	r := stageJSON(t, `{"items":[{"kind":"line","speakerId":"phos"},{"kind":"line","speakerId":"phos"}],"stage":{"events":[
+        {"beat":0,"kind":"line","name":"portrait","positionalArgs":["phos","right"],"namedArgs":{"X":-3,"y":8,"scale":110},"itemIndex":0,"afterItem":-1,"reached":true},
+        {"beat":1,"kind":"line","name":"portrait","positionalArgs":["phos","center"],"itemIndex":1,"afterItem":0,"reached":true}]}}`)
+	all := r.Stage.Events
+	r.Stage.Events = all[:1]
+	first := reduceStage(&r, 0)
+	if first.Portraits[2] != (stagePortrait{"phos", stagePlacement{-3, 8, 110}}) || first.SpeakerSide != "right" {
+		t.Fatal(first)
+	}
+	r.Stage.Events = all
+	next := reduceStage(&r, 1)
+	if next.Portraits[2].id != "" || next.Portraits[1] != (stagePortrait{"phos", stagePlacement{scale: 100}}) || next.SpeakerSide != "center" {
+		t.Fatal(next)
+	}
+}
+
 func TestStageEventValidationAndDefaults(t *testing.T) {
-	cfg := defaultStageConfig()
 	for _, test := range []struct{ name, args, reason string }{
 		{"bg", "[]", "缺少参数 id"}, {"playBgm", "[]", "缺少参数 track"}, {"setBgmVolume", "[]", "缺少参数 volume"},
 		{"portrait", `["p","north"]`, "side"}, {"playSe", `[false]`, "id"}, {"shake", `[1.1]`, "strength"},
 		{"playBgm", `["bgm",1,"true"]`, "loop"}, {"flash", `[-1]`, "seconds"}, {"shake", `["0.5"]`, "strength"},
-		{"pauseBgm", `[1]`, "位置参数"},
+		{"pauseBgm", `[1]`, "位置参数"}, {"bgPan", "[]", "direction"}, {"bgPan", `["north"]`, "direction"}, {"bgPan", `["left",false]`, "seconds"},
+		{"portrait", `["a","left","1"]`, "x"}, {"portrait", `["a","left",0,false]`, "y"}, {"portrait", `["a","left",0,0,-1]`, "scale"},
 	} {
 		t.Run(test.name+test.args, func(t *testing.T) {
 			r := stageJSON(t, `{"stage":{"events":[{"kind":"directive","lineNumber":17,"reached":true,"atCurrent":true,"name":"`+test.name+`","positionalArgs":`+test.args+`}]}}`)
-			target := reduceStage(cfg, &r, -1)
+			target := reduceStage(&r, -1)
 			if len(target.Issues) != 1 || len(target.Shots) != 0 || target.Background != "" || target.Music.Track != "" {
 				t.Fatal(target)
 			}
@@ -69,8 +112,8 @@ func TestStageEventValidationAndDefaults(t *testing.T) {
 	r := stageJSON(t, `{"stage":{"events":[
 	{"name":"newTag","lineNumber":8,"reached":true},{"name":"NEWTAG","lineNumber":9,"reached":true},
 	{"name":"flash","reached":true,"atCurrent":true},{"name":"shake","reached":true,"atCurrent":true},
-	{"name":"se","reached":true,"atCurrent":true,"namedArgs":{"ID":"Sea.OGG"}}]}}`)
-	got := reduceStage(cfg, &r, -1)
+	{"name":"pLaYsE","reached":true,"atCurrent":true,"namedArgs":{"ID":"Sea.OGG"}}]}}`)
+	got := reduceStage(&r, -1)
 	if len(got.Issues) != 1 || got.Issues[0].Detail != "newTag · 第 8 行" || len(got.Shots) != 3 || got.Shots[0].Seconds != .3 || got.Shots[1].Strength != .5 || got.Shots[1].Seconds != .4 || got.Shots[2].Volume != 1 {
 		t.Fatal(got)
 	}
@@ -98,8 +141,8 @@ func TestStagePortraitsAtBeatBoundaries(t *testing.T) {
 		{5, 3, [3]string{}, ""}, {8, 3, [3]string{"after", "", ""}, ""},
 	} {
 		r.Stage.Events = all[:test.end]
-		got := reduceStage(defaultStageConfig(), &r, test.current)
-		if got.Portraits != test.want || got.SpeakerSide != test.speaking {
+		got := reduceStage(&r, test.current)
+		if [3]string{got.Portraits[0].id, got.Portraits[1].id, got.Portraits[2].id} != test.want || got.SpeakerSide != test.speaking {
 			t.Fatalf("end %d, item %d: %+v", test.end, test.current, got)
 		}
 	}
@@ -112,7 +155,7 @@ func TestStageMusicReduction(t *testing.T) {
 	{"beat":3,"name":"setBgmVolume","positionalArgs":[0.6,2],"reached":true},
 	{"beat":4,"name":"playBgm","positionalArgs":["sea",0.2],"reached":true},
 	{"beat":5,"name":"playBgm","positionalArgs":["shore"],"reached":true},
-	{"beat":6,"name":"stopBgm","namedArgs":{"FADE":1.6},"reached":true},
+	{"beat":6,"name":"stopBgm","namedArgs":{"SECONDS":1.6},"reached":true},
 	{"beat":7,"name":"stopBgm","positionalArgs":[0.5],"reached":true},
 	{"beat":8,"name":"playBgm","positionalArgs":["future"],"reached":false}
 	]}}`)
@@ -123,7 +166,7 @@ func TestStageMusicReduction(t *testing.T) {
 		{Track: "sea", Volume: .2}, {Track: "shore", Volume: .8}, {Seconds: 1.6}, {Seconds: .5}, {Seconds: .5},
 	} {
 		r.Stage.Events = all[:i]
-		got := reduceStage(defaultStageConfig(), &r, -1)
+		got := reduceStage(&r, -1)
 		if got.Music != want || len(got.Issues) != 0 {
 			t.Fatalf("event %d => %+v", i, got)
 		}
@@ -133,10 +176,9 @@ func TestStageEffectMultisetAndStaleResults(t *testing.T) {
 	r := stageJSON(t, `{"items":[{"kind":"line","speakerId":"A","text":"海"}],"stage":{"events":[
 	{"name":"Shake","positionalArgs":[0.3],"atCurrent":true,"reached":true},
 	{"name":"sHAke","namedArgs":{"strength":0.3,"seconds":0.4},"atCurrent":true,"reached":true},
-	{"name":"flash","atCurrent":false,"reached":true},{"name":"se","positionalArgs":["sea"],"atCurrent":true,"reached":false}
+	{"name":"flash","atCurrent":false,"reached":true},{"name":"playSe","positionalArgs":["sea"],"atCurrent":true,"reached":false}
 	]}}`)
-	cfg := defaultStageConfig()
-	shots := reduceStage(cfg, &r, 0).Shots
+	shots := reduceStage(&r, 0).Shots
 	if len(shots) != 2 || shots[0] != shots[1] {
 		t.Fatal(shots)
 	}
@@ -151,7 +193,7 @@ func TestStageEffectMultisetAndStaleResults(t *testing.T) {
 	check(beat, shots[:1], true)
 	check(beat, shots, true, shots[1])
 	r.Stage.Events[0].Positional[0] = .6
-	changed := reduceStage(cfg, &r, 0).Shots
+	changed := reduceStage(&r, 0).Shots
 	check(beat, changed, false)
 	check(beat, changed, true, changed[0])
 	r.Items[0].LineNumber = 99

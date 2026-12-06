@@ -106,9 +106,17 @@ func (a *lab) refreshDropdown(id string, entries []menuItem, anchors ...ui.Rect)
 	}
 }
 
+func (m *popupMenu) stagePopup() bool {
+	return m.id == folderMenu || m.id == aspectMenu
+}
+
 func (m *popupMenu) start(chrome int, id string, anchor ui.Rect, entries []menuItem) {
 	if !m.open && m.fade.Value == 0 {
-		m.slide.Snap(-4)
+		if id == folderMenu || id == aspectMenu {
+			m.slide.Snap(4)
+		} else {
+			m.slide.Snap(-4)
+		}
 	}
 	m.open, m.chrome, m.id, m.anchor, m.entries = true, chrome, id, anchor, entries
 	m.selected, m.hovered, m.revealSelection = -1, -1, false
@@ -220,7 +228,16 @@ func (m *popupMenu) place(c *ui.Context, width, height float32) {
 	}
 	w := max(0, min(wantedWidth, 300, width-2*menuMargin))
 	h := max(0, min(top+2*menuPadding, height-2*menuMargin))
+	if m.id == folderMenu {
+		w, h = min(320, max(0, width-2*menuMargin)), min(folderPanelHeight, max(0, height-2*menuMargin))
+	}
 	x, y := m.anchor.X, m.anchor.Y+m.anchor.H+6
+	if m.id == "preview-secondary" {
+		x = m.anchor.X + m.anchor.W - w
+	}
+	if m.stagePopup() {
+		x, y = m.anchor.X-w-8, m.anchor.Y+m.anchor.H-h
+	}
 	if m.chrome >= 0 {
 		x, y = m.anchor.X+m.anchor.W+8, m.anchor.Y
 	}
@@ -334,6 +351,17 @@ func (a *lab) renderMenu(c *ui.Context, width, height float32, pal palette) {
 	if a.files.confirm != nil || !c.WindowActive() || c.WindowHidden() {
 		m.open = false
 	}
+	if m.open && (m.id == "preview-main" || m.id == "preview-secondary") {
+		anchor := a.preview.toolbar.main.hit
+		if m.id == "preview-secondary" {
+			anchor = a.preview.toolbar.secondary.hit
+		}
+		if !a.splitShown || anchor.W == 0 {
+			m.open = false
+		} else {
+			m.anchor = offsetRect(anchor, a.editorWidth+dividerWidth, 0)
+		}
+	}
 	if m.open && m.chrome >= 0 {
 		m.entries = a.chromeMenu(m.chrome)
 		m.anchor = a.chromeButtonRect(m.chrome)
@@ -356,9 +384,15 @@ func (a *lab) renderMenu(c *ui.Context, width, height float32, pal palette) {
 
 func (a *lab) menuBackdrop(c *ui.Context) {
 	m := &a.menu
-	var anchors [7]ui.Rect
+	var anchors [10]ui.Rect
 	for i := range 4 {
 		anchors[i] = a.chromeButtonRect(i)
+	}
+	if a.splitShown {
+		buttons := previewButtonLists[a.stageMode]
+		for i := range buttons {
+			anchors[7+i] = a.previewButtonRect(i, len(buttons))
+		}
 	}
 	anchors[4], anchors[5] = m.fileAnchor, m.anchor
 	bar := c.TitleBar()
@@ -393,6 +427,15 @@ func (a *lab) menuPanel(c *ui.Context, pal palette, dt time.Duration) {
 	panel := ui.Box(c).Key(key).Absolute().Left(m.box.X).Top(m.box.Y).Size(m.box.W, m.box.H).
 		Translate(float32(m.slide.Value), 0).Opacity(max(.001, float32(m.fade.Value))).Background(popupFill(pal)).Radius(11).
 		Border(1, pal.text.Alpha(.10)).Shadow(0, 2, 10, 0, ui.Hex("#000000").Alpha(.14))
+	if m.id == folderMenu {
+		if m.open {
+			panel.Focusable().AutoFocus().FocusRing(false).OnShortcut(0, ui.KeyEscape, func() { m.open = false })
+		} else {
+			panel.IgnoreInput(true).AccessHidden(true)
+		}
+		a.folderPanel(c, panel, pal)
+		return
+	}
 	if m.open {
 		panel.Role(ui.RoleMenu).Focusable().AutoFocus().FocusRing(false).KeepFocus().HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputScroll {

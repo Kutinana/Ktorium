@@ -27,47 +27,65 @@ type coreStage struct {
 }
 
 type stageEffect struct {
-	Tag, Kind, ID, Side       string
+	Kind, ID, Side, Direction string
 	Seconds, Volume, Strength float64
+	Placement                 stagePlacement
 	Loop                      bool
 }
 
-func reservedStageTag(name string) bool {
-	switch name {
-	case "wait", "next", "skippable", "at", "duration", "clock", "track", "stoptrack", "awaittrack", "await", "choice", "loop", "defaultclock", "resetclock":
-		return true
-	}
-	return false
+type stagePlacement struct{ x, y, scale float64 }
+
+type stagePortrait struct {
+	id        string
+	placement stagePlacement
 }
 
-func normalizeStageEvent(b *stageBinding, e stageEvent) (stageEffect, error) {
-	f := stageEffect{Tag: strings.ToLower(e.Name), Kind: b.Effect, Side: "left"}
+type stagePan struct {
+	direction string
+	seconds   float64
+}
+
+var stageParams = map[string][]string{
+	"bg":           {"id", "seconds"},
+	"bgpan":        {"direction", "seconds"},
+	"portrait":     {"id", "side", "x", "y", "scale"},
+	"playbgm":      {"track", "volume", "loop"},
+	"setbgmvolume": {"volume", "seconds"},
+	"pausebgm":     {},
+	"stopbgm":      {"seconds"},
+	"playse":       {"id", "volume"},
+	"shake":        {"strength", "seconds"},
+	"flash":        {"seconds"},
+}
+
+func normalizeStageEvent(params []string, e stageEvent) (stageEffect, error) {
+	f := stageEffect{Kind: strings.ToLower(e.Name)}
 	switch f.Kind {
-	case "background":
+	case "bg":
 		f.Seconds = .5
-	case "playMusic":
+	case "bgpan":
+		f.Seconds = 40
+	case "portrait":
+		f.Side, f.Placement.scale = "left", 100
+	case "playbgm":
 		f.Volume = .8
-	case "playSound":
+	case "playse":
 		f.Volume = 1
 	case "shake":
 		f.Strength, f.Seconds = .5, .4
 	case "flash":
 		f.Seconds = .3
 	}
-	if len(e.Positional) > len(b.Params) {
+	if len(e.Positional) > len(params) {
 		return f, fmt.Errorf("位置参数过多")
 	}
 	args := make(map[string]any, len(e.Positional)+len(e.Named))
 	for i, v := range e.Positional {
-		args[b.Params[i]] = v
+		args[params[i]] = v
 	}
-	params := b.Params
 	for _, k := range slices.Sorted(maps.Keys(e.Named)) {
 		v := e.Named[k]
 		name := strings.ToLower(k)
-		if name == "fade" && b.Effect == "stopMusic" {
-			name = "seconds"
-		}
 		if !slices.Contains(params, name) {
 			return f, fmt.Errorf("未知参数 %s", k)
 		}
@@ -79,23 +97,31 @@ func normalizeStageEvent(b *stageBinding, e stageEvent) (stageEffect, error) {
 	for _, name := range params {
 		v, ok := args[name]
 		if !ok {
-			if name == "id" || name == "track" || name == "volume" && f.Kind == "musicVolume" {
+			if name == "id" || name == "track" || name == "direction" || name == "volume" && f.Kind == "setbgmvolume" {
 				return f, fmt.Errorf("缺少参数 %s", name)
 			}
 			continue
 		}
 		switch name {
-		case "id", "track", "side":
+		case "id", "track", "side", "direction":
 			s, ok := v.(string)
 			if !ok || strings.TrimSpace(s) == "" {
 				return f, fmt.Errorf("%s 需要非空字符串", name)
 			}
-			if name == "side" {
+			switch name {
+			case "side":
 				f.Side = strings.ToLower(s)
 				if !slices.Contains(stageSides[:], f.Side) {
 					return f, fmt.Errorf("side 需要 left、center 或 right")
 				}
-			} else {
+			case "direction":
+				f.Direction = strings.ToLower(s)
+				switch f.Direction {
+				case "down", "up", "left", "right", "none":
+				default:
+					return f, fmt.Errorf("direction 需要 down、up、left、right 或 none")
+				}
+			default:
 				f.ID = s
 			}
 		case "loop":
@@ -104,10 +130,19 @@ func normalizeStageEvent(b *stageBinding, e stageEvent) (stageEffect, error) {
 			}
 		default:
 			n, ok := v.(float64)
-			if !ok || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
+			if !ok || math.IsNaN(n) || math.IsInf(n, 0) {
+				return f, fmt.Errorf("%s 需要数值", name)
+			}
+			if n < 0 && name != "x" && name != "y" {
 				return f, fmt.Errorf("%s 需要非负数", name)
 			}
 			switch name {
+			case "x":
+				f.Placement.x = n
+			case "y":
+				f.Placement.y = n
+			case "scale":
+				f.Placement.scale = n
 			case "seconds":
 				f.Seconds = n
 			case "volume":
@@ -150,22 +185,20 @@ func compareStageMusic(before, after stageMusic, fileChanged bool) stageMusicCha
 type stageIssue struct{ Category, Detail string }
 type stageTarget struct {
 	PrefetchSounds    []string
-	PortraitIDs       []string
+	Pan               stagePan
+	PanStopped        bool
 	Background        string
 	BackgroundSeconds float64
-	Portraits         [3]string
+	Portraits         [3]stagePortrait
 	SpeakerSide       string
 	Music             stageMusic
 	Shots             []stageEffect
 	Issues            []stageIssue
 }
 
-func (cfg *stageConfig) resolve(e stageEvent, seen map[string]bool, issues *[]stageIssue) (stageEffect, bool) {
+func resolveStageEvent(e stageEvent, seen map[string]bool, issues *[]stageIssue) (stageEffect, bool) {
 	name := strings.ToLower(e.Name)
-	if reservedStageTag(name) {
-		return stageEffect{}, false
-	}
-	b, found := cfg.Tags[name]
+	params, found := stageParams[name]
 	if !found {
 		if !seen[name] {
 			*issues = append(*issues, stageIssue{"unknown", fmt.Sprintf("%s · 第 %d 行", e.Name, e.LineNumber)})
@@ -173,7 +206,7 @@ func (cfg *stageConfig) resolve(e stageEvent, seen map[string]bool, issues *[]st
 		}
 		return stageEffect{}, false
 	}
-	f, err := normalizeStageEvent(b, e)
+	f, err := normalizeStageEvent(params, e)
 	if err != nil {
 		*issues = append(*issues, stageIssue{"invalid", fmt.Sprintf("%s · 第 %d 行：%v", e.Name, e.LineNumber, err)})
 		return stageEffect{}, false
@@ -183,7 +216,7 @@ func (cfg *stageConfig) resolve(e stageEvent, seen map[string]bool, issues *[]st
 
 // Merge event beats with item boundaries. A line with zero tags has no event
 // of its own. afterItem places it before the next directive, even on lookahead.
-func reduceStage(cfg *stageConfig, reply *coreReply, current int) stageTarget {
+func reduceStage(reply *coreReply, current int) stageTarget {
 	t := stageTarget{Music: stageMusic{Seconds: .3}}
 	if reply == nil {
 		return t
@@ -192,7 +225,7 @@ func reduceStage(cfg *stageConfig, reply *coreReply, current int) stageTarget {
 	clearThrough := func(last int) {
 		for ; nextItem <= min(last, len(reply.Items)-1); nextItem++ {
 			if reply.Items[nextItem].Kind == "line" {
-				t.Portraits = [3]string{}
+				t.Portraits = [3]stagePortrait{}
 				t.SpeakerSide = ""
 			}
 		}
@@ -214,10 +247,10 @@ func reduceStage(cfg *stageConfig, reply *coreReply, current int) stageTarget {
 				if first == nil {
 					first = &group[j]
 				}
-			} else if b := cfg.Tags[strings.ToLower(e.Name)]; b != nil && b.Effect == "playSound" {
+			} else if strings.EqualFold(e.Name, "playSe") {
 				// Core already looked past the cursor. Warm the clip without applying
 				// a future event or reporting it as a problem at the current position.
-				if f, err := normalizeStageEvent(b, e); err == nil && !slices.Contains(t.PrefetchSounds, f.ID) {
+				if f, err := normalizeStageEvent(stageParams["playse"], e); err == nil && !slices.Contains(t.PrefetchSounds, f.ID) {
 					t.PrefetchSounds = append(t.PrefetchSounds, f.ID)
 				}
 			}
@@ -230,38 +263,47 @@ func reduceStage(cfg *stageConfig, reply *coreReply, current int) stageTarget {
 			nextItem = max(nextItem, *first.ItemIndex+1)
 		}
 		reset := first.Kind == "line"
-		var portraits [3]string
+		var portraits [3]stagePortrait
 		for _, e := range group {
 			if !e.Reached {
 				continue
 			}
-			f, ok := cfg.resolve(e, seen, &t.Issues)
+			f, ok := resolveStageEvent(e, seen, &t.Issues)
 			if !ok {
 				continue
 			}
 			switch f.Kind {
-			case "background":
+			case "bg":
 				t.Background, t.BackgroundSeconds = f.ID, f.Seconds
+				t.Pan, t.PanStopped = stagePan{}, false
+				if strings.EqualFold(f.ID, "none") {
+					t.Background = ""
+				}
+			case "bgpan":
+				if t.Background != "" {
+					t.PanStopped = f.Direction == "none"
+					if !t.PanStopped {
+						t.Pan = stagePan{f.Direction, f.Seconds}
+					}
+				}
 			case "portrait":
 				if first.Kind == "line" || first.Kind == "directive" {
 					reset = true
 					side := slices.Index(stageSides[:], f.Side)
-					portraits[side] = f.ID
+					portraits[side] = stagePortrait{f.ID, f.Placement}
 					if strings.EqualFold(f.ID, "none") {
-						portraits[side] = ""
-					} else if !slices.Contains(t.PortraitIDs, f.ID) {
-						t.PortraitIDs = append(t.PortraitIDs, f.ID)
+						portraits[side] = stagePortrait{}
 					}
 				}
-			case "playMusic":
+			case "playbgm":
 				t.Music = stageMusic{Track: f.ID, Volume: f.Volume, Loop: f.Loop}
-			case "musicVolume":
+			case "setbgmvolume":
 				if t.Music.Track != "" {
 					t.Music.Volume, t.Music.Seconds = f.Volume, f.Seconds
 				}
-			case "pauseMusic":
+			case "pausebgm":
 				t.Music.Paused = t.Music.Track != ""
-			case "stopMusic":
+			case "stopbgm":
 				t.Music = stageMusic{Seconds: f.Seconds}
 			default:
 				if e.AtCurrent {
@@ -272,12 +314,12 @@ func reduceStage(cfg *stageConfig, reply *coreReply, current int) stageTarget {
 		if reset {
 			t.Portraits = portraits
 			side := slices.Index(stageSides[:], t.SpeakerSide)
-			if first.Kind == "line" || side < 0 || portraits[side] == "" {
+			if first.Kind == "line" || side < 0 || portraits[side].id == "" {
 				t.SpeakerSide = ""
 			}
 			if first.Kind == "line" && first.ItemIndex != nil && *first.ItemIndex >= 0 && *first.ItemIndex < len(reply.Items) && reply.Items[*first.ItemIndex].SpeakerID != nil {
-				for i, id := range portraits {
-					if id != "" {
+				for i, portrait := range portraits {
+					if portrait.id != "" {
 						if t.SpeakerSide != "" {
 							t.SpeakerSide = ""
 							break

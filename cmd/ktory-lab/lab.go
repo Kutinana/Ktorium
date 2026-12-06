@@ -62,6 +62,7 @@ func newLab(doc *ktory.Document) *lab {
 	a.client.lab = a
 	a.paper.search = &a.search
 	a.chrome.opacity.Snap(1)
+	a.chrome.previewOpacity.Snap(1)
 	a.switcher[0].Snap(1)
 	return a
 }
@@ -128,6 +129,9 @@ func (a *lab) view(c *ui.Context) {
 	root := ui.Row(c).Fill().Background(pal.paper).Clip().ObserveInput(a.observeDeletionConfirmation)
 	x, _, over := root.PointerPosition()
 	a.updateChrome(c, over && x <= 96)
+	if a.preview.stage != nil {
+		a.chromeOpacity(c, &a.chrome.previewOpacity, over && x >= width-96)
+	}
 	root.Children(func() {
 		ui.Column(c).Size(a.editorWidth, height).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
 			a.editorView(c, a.editorWidth, height, pal)
@@ -137,9 +141,6 @@ func (a *lab) view(c *ui.Context) {
 			paneWidth -= dividerWidth
 			surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label("试读").
 				Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
-			if s := a.preview.stage; s != nil && s.panelOpen {
-				surface.OnShortcut(0, ui.KeyEscape, func() { a.paperRef.Focus() })
-			}
 			a.preview.zoom = float32(a.zoomPercent) / 100
 			a.preview.titleRightInset = c.TitleBar().Right
 			a.preview.focused = a.previewFocused
@@ -152,6 +153,7 @@ func (a *lab) view(c *ui.Context) {
 				Role(ui.RoleNone).KeepFocus().Cursor(ui.CursorResizeEW).HandleInput(a.dividerInput)
 		}
 		a.renderChrome(c, width, height, pal)
+		a.renderPreviewButtons(c, width, pal)
 		a.renderMenu(c, width, height, pal)
 		a.renderFileConfirmation(c, width, height, pal)
 	})

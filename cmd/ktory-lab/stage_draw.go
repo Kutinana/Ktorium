@@ -3,13 +3,17 @@ package main
 import (
 	"path/filepath"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"ktory-lab/motion"
 )
 
 var (
 	stageBlack = ui.Hex("#0E0D0C")
-	stageInk   = ui.Hex("#F3EEE6")
+	stageInk   = ui.Hex("#F4EFE7")
+	stageShade = ui.Hex("#0B0A09")
 	stageGold  = ui.Hex("#E9C98B")
 )
 
@@ -17,11 +21,14 @@ type stageCaption struct {
 	item                       *coreItem
 	width, height, size, scale float32
 	visible                    int
-	box, plate                 ui.Rect
+	box, bodyClip              ui.Rect
+	bodyScroll                 float32
+	compare                    bool
 	body, name, secondary      previewText
 	badge                      previewBadge
 }
 type stageButton struct {
+	hover           motion.Spring
 	box             ui.Rect
 	main, secondary previewText
 	badge           previewBadge
@@ -31,37 +38,82 @@ func stageFont(actual, fallback string, size float32) ui.Font {
 	if actual == "" {
 		actual = fallback
 	}
-	return styled(scriptFont(actual), size, size*stageLabelLeading, 400)
+	font := scriptFont(actual)
+	if base, _, _ := strings.Cut(actual, "-"); strings.EqualFold(base, "en") {
+		font.Family = "Georgia, Times New Roman, serif"
+	}
+	return styled(font, size, size*stageLabelLeading, 400)
 }
+
+func (p *previewPane) stageSpeakerName(item *coreItem) string {
+	if item.SpeakerName == nil {
+		return ""
+	}
+	// Core can localize the speaker name even when the line itself falls back.
+	if item.SpeakerID != nil && untranslatedLocale(item.ActualLocale, item.RequestedLocale) {
+		for _, speaker := range p.speakers {
+			if strings.EqualFold(speaker.ID, *item.SpeakerID) {
+				if name := speaker.Names[strings.ToLower(item.ActualLocale)]; name != "" {
+					return name
+				}
+				break
+			}
+		}
+	}
+	return *item.SpeakerName
+}
+
+func (s *stageView) captionText(value string, font ui.Font, width, x, y float32) previewText {
+	h := s.frame.H
+	span := ui.Span{Text: value, Shadow: ui.NewTextShadow(0, .002*h, .006*h, ui.RGB(0, 0, 0).Alpha(.55))}
+	if font.Weight == 600 {
+		span.LetterSpacing = font.Size * nameTrackingEm
+	}
+	return positionPreviewText(ui.ShapeRichText([]ui.Span{span}, font, width), x, y)
+}
+
+func (s *stageView) secondaryText(value string, font ui.Font, width float32) previewText {
+	text := s.captionText(value, font, width, 0, 0)
+	lines := text.layout.Lines()
+	if len(lines) <= 2 {
+		return text
+	}
+	value = strings.TrimRight(value[:ui.UTF16ByteOffset(value, lines[1].End)], " \t\n\r")
+	for {
+		text = s.captionText(value+"…", font, width, 0, 0)
+		if len(text.layout.Lines()) <= 2 || value == "" {
+			return text
+		}
+		_, n := utf8.DecodeLastRuneInString(value)
+		value = value[:len(value)-n]
+	}
+}
+
 func (s *stageView) layoutCaption(p *previewPane) {
 	w, h := s.frame.W, s.frame.H
-	c := &s.caption
-	item := s.line
+	c, item := &s.caption, s.line
 	if item == nil {
 		*c = stageCaption{}
 		return
 	}
-	inset := s.pixel(h * dialogueInsetX)
-	if c.item != item || c.width != w || c.height != h || c.scale != s.scale {
-		*c = stageCaption{item: item, width: w, height: h, scale: s.scale, visible: -1, size: max(dialogueMinFont/s.pixelScale(), h*dialogueFontSize), box: s.dialogueRect()}
-		width := max(1, c.box.W-2*inset)
-		if item.SecondaryText != nil {
-			font := stageFont(item.SecondaryLocale, p.activeSecondaryLocale(), c.size*translationScale)
+	compare := p.secondaryLocale != nil
+	x := s.pixel(w * .12)
+	width := max(1, w-2*x)
+	nameY := s.pixel(h * .69)
+	if compare {
+		nameY = s.pixel(h * .595)
+	}
+	if c.item != item || c.width != w || c.height != h || c.scale != s.scale || c.compare != compare {
+		*c = stageCaption{item: item, width: w, height: h, scale: s.scale, compare: compare, visible: -1, size: max(dialogueMinFont/s.pixelScale(), h*dialogueFontSize), box: s.dialogueRect(compare)}
+		if compare && item.SecondaryText != nil {
+			font := stageFont(item.SecondaryLocale, p.activeSecondaryLocale(), h*translationFontSize)
 			font.LineHeight = translationLeading
-			c.secondary = newPreviewText(*item.SecondaryText, font, width, 0, 0)
+			c.secondary = s.secondaryText(*item.SecondaryText, font, width)
 		}
-		if item.SpeakerName != nil && *item.SpeakerName != "" {
-			font := stageFont(item.ActualLocale, p.locale, h*plateFontSize)
-			font.Weight = 500
-			pad, height := s.pixel(h*platePadding), s.pixel(h*plateHeight)
-			// Reserve the tracked width when truncating long names.
-			shape := func(value string, _ ui.Font, _, x, y float32) previewText {
-				span := ui.Span{Text: value, LetterSpacing: font.Size * plateTrackingEm}
-				return positionPreviewText(ui.ShapeRichText([]ui.Span{span}, font, 0), x, y)
-			}
-			c.name = fitPreviewLine(shape, *item.SpeakerName, font, max(1, width-2*pad), 0, 0)
-			c.plate = ui.Rect{X: c.box.X + inset, Y: c.box.Y - height/2, W: c.name.box.W + 2*pad, H: height}
-			c.name.box.X, c.name.box.Y = c.plate.X+pad, c.plate.Y+(height-c.name.box.H)/2
+		if name := p.stageSpeakerName(item); name != "" {
+			font := stageFont(item.ActualLocale, p.locale, h*nameFontSize)
+			font.Weight = 600
+			c.name = fitPreviewLine(s.captionText, name, font, width, x, nameY)
 		}
 	}
 	if c.visible == s.visible {
@@ -70,21 +122,33 @@ func (s *stageView) layoutCaption(p *previewPane) {
 	c.visible = s.visible
 	font := stageFont(item.ActualLocale, p.locale, c.size)
 	font.LineHeight = dialogueLeading
-	c.body, c.badge = layoutTextWithBadge(newPreviewText, string(s.runes[:s.visible]), font, max(1, c.box.W-2*inset),
-		c.box.X+inset, c.box.Y+s.pixel(h*dialogueInsetTop), c.size/17, !s.typing && untranslatedLocale(item.ActualLocale, item.RequestedLocale))
-	bottom := c.body.box.Y + c.body.box.H
-	if !s.typing && c.secondary.layout != nil {
-		c.secondary.box.X, c.secondary.box.Y = c.body.box.X, bottom+s.pixel(h*translationGap)
-		bottom = c.secondary.box.Y + c.secondary.box.H
+	y := nameY + s.pixel(h*.05)
+	c.body, c.badge = layoutTextWithBadge(s.captionText, string(s.runes[:s.visible]), font, width, x, y, c.size/17, !s.typing && untranslatedLocale(item.ActualLocale, item.RequestedLocale))
+	gap := s.pixel(h * translationGap)
+	available := h - y
+	if c.secondary.layout != nil {
+		available -= gap + c.secondary.box.H
 	}
-	s.dialogueLimit = max(0, bottom-(c.box.Y+c.box.H))
-	s.dialogueScroll = s.dialogueLimit
+	lines := c.body.layout.Lines()
+	c.bodyScroll = 0
+	if len(lines) > 0 {
+		first := max(0, len(lines)-3)
+		// At the minimum 12 px font, a narrow frame may fit fewer full rows.
+		// Keep the most recent row and the comparison inside the frame.
+		for first < len(lines)-1 && c.body.box.H-lines[first].Rect.Y > available {
+			first++
+		}
+		c.bodyScroll = lines[first].Rect.Y
+	}
+	c.bodyClip = ui.Rect{X: x, Y: y, W: width, H: c.body.box.H - c.bodyScroll}
+	c.secondary.box.X, c.secondary.box.Y = x, y+c.bodyClip.H+gap
 }
 
 func (s *stageView) layoutOptions(p *previewPane) {
 	w, h := s.frame.W, s.frame.H
 	width := s.pixel(w * optionWidthW)
-	area := ui.Rect{X: (w - width) / 2, W: width, H: s.dialogueRect().Y}
+	compare := p.secondaryLocale != nil
+	area := ui.Rect{X: s.pixel((w - width) / 2), W: width, H: s.dialogueRect(compare).Y}
 	if area == s.optionView && s.optionItem == s.choice && s.optionScale == s.scale {
 		return
 	}
@@ -94,14 +158,18 @@ func (s *stageView) layoutOptions(p *previewPane) {
 		return
 	}
 	y, gap, size := float32(0), s.pixel(h*optionGap), h*optionFontSize
-	textWidth := max(1, width-2*s.pixel(h*platePadding))
+	textWidth := max(1, width-2*size)
+	height := s.pixel(h * .07)
+	if compare {
+		height = s.pixel(h * .095)
+	}
 	for _, o := range s.choice.Options {
 		var b stageButton
 		b.main, b.badge = layoutTextWithBadge(previewSingleLine, o.Text, stageFont(o.ActualLocale, p.locale, size), textWidth, 0, 0, size/17, untranslatedLocale(o.ActualLocale, o.RequestedLocale))
-		if o.SecondaryText != nil {
-			b.secondary = previewSingleLine(*o.SecondaryText, stageFont(o.SecondaryLocale, p.activeSecondaryLocale(), size*translationScale), textWidth, 0, 0)
+		if compare && o.SecondaryText != nil {
+			b.secondary = previewSingleLine(*o.SecondaryText, stageFont(o.SecondaryLocale, p.activeSecondaryLocale(), h*.022), textWidth, 0, 0)
 		}
-		b.box = ui.Rect{X: area.X, Y: y, W: width, H: s.pixel(h*optionHeight) + b.secondary.box.H}
+		b.box = ui.Rect{X: area.X, Y: y, W: width, H: height}
 		labelWidth := max(b.main.box.W, b.badge.bounds.X+b.badge.bounds.W)
 		b.main.box.X, b.main.box.Y = (width-labelWidth)/2, (b.box.H-b.main.box.H-b.secondary.box.H)/2
 		b.badge.bounds = offsetRect(b.badge.bounds, b.main.box.X, b.main.box.Y)
@@ -133,32 +201,20 @@ func (s *stageView) layout(p *previewPane) {
 	frame := s.frame
 	font := interfaceFont(12, 16, 400)
 	y := frame.Y + frame.H
-	s.muteBox = ui.Rect{X: frame.X, Y: y, W: 44, H: stageStatusHeight}
-	s.settingsBox = ui.Rect{X: frame.X + frame.W - 60, Y: y, W: 60, H: stageStatusHeight}
 	music := s.musicLabel()
 	musicW := float32(0)
 	if music != "" {
 		musicW = min(frame.W*.26, newPreviewText(music, font, 0, 0, 0).box.W+8)
 	}
-	start := s.muteBox.X + s.muteBox.W + musicW
-	s.issuesBox = ui.Rect{X: start, Y: y, W: max(0, s.settingsBox.X-start), H: stageStatusHeight}
+	s.musicBox = ui.Rect{X: frame.X, Y: y, W: musicW, H: stageStatusHeight}
+	start := frame.X + musicW
+	s.issuesBox = ui.Rect{X: start, Y: y, W: max(0, frame.W-musicW), H: stageStatusHeight}
 	bottom := y + stageStatusHeight
 	if s.expanded && s.detail != "" {
 		bottom += newPreviewText(s.detail, font, frame.W, 0, 0).box.H + 8
 	}
-	s.panelBox = ui.Rect{}
-	if s.panelOpen {
-		// In a short window the outer stage can still scroll far enough to
-		// reach the panel. Normally only the panel contents scroll.
-		s.panelBox = ui.Rect{X: frame.X, Y: bottom, W: frame.W, H: max(150, p.historyBottom-bottom)}
-		bottom += s.panelBox.H
-	}
 	s.scrollLimit = max(0, bottom-p.historyBottom)
 	s.scroll = min(s.scroll, s.scrollLimit)
-	if s.revealPanel {
-		s.scroll = s.scrollLimit
-		s.revealPanel = false
-	}
 }
 
 func stageCentered(out *ui.Painter, label string, box ui.Rect, font ui.Font, color ui.Color) {
@@ -187,7 +243,7 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 			}
 		}
 		s.drawDialogue(out, frame)
-		s.drawOptions(out, p, frame)
+		s.drawOptions(out, frame)
 		if p.ended {
 			end := "— 完 —"
 			switch strings.ToLower(strings.Split(p.locale, "-")[0]) {
@@ -204,17 +260,8 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 	})
 	font := interfaceFont(12, 16, 400)
 	color := p.palette.speaker
-	mute := "静音"
-	if s.muted {
-		mute = "已静音"
-	}
-	stageCentered(out, mute, offsetRect(s.muteBox, x, y), font, color)
-	music := s.musicLabel()
-	musicBox := ui.Rect{X: s.muteBox.X + s.muteBox.W, Y: s.muteBox.Y, H: stageStatusHeight}
-	musicBox.W = s.issuesBox.X - musicBox.X
-	stageCentered(out, music, offsetRect(musicBox, x, y), font, color)
+	stageCentered(out, s.musicLabel(), offsetRect(s.musicBox, x, y), font, color)
 	stageCentered(out, s.summary, offsetRect(s.issuesBox, x, y), font, color)
-	stageCentered(out, "舞台设置", offsetRect(s.settingsBox, x, y), font, color)
 	if s.expanded {
 		detail := newPreviewText(s.detail, font, frame.W, 0, 0)
 		paintPreviewText(out, detail, frame.X, frame.Y+frame.H+stageStatusHeight, color)
@@ -236,7 +283,7 @@ func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i
 			w, h := pic.bitmap.Size()
 			aspect = float32(w) / float32(h)
 		}
-		rect = portraitRect(rect, i-1, pic.id, aspect, s.cfg)
+		rect = portraitRect(rect, i-1, aspect, sprite.position(now))
 		rect.Y += frame.H * sprite.rise * (1 - sprite.progress(now))
 		if s.target.SpeakerSide != "" && s.target.SpeakerSide != stageSides[i-1] {
 			brightness = .8
@@ -246,7 +293,7 @@ func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i
 		var crop ui.Rect
 		if i == 0 {
 			w, h := pic.bitmap.Size()
-			crop, _ = backgroundCrop(frame, float32(w), float32(h), s.cfg.pan, now.Sub(sprite.entered), p.reduced)
+			crop, _ = sprite.pan.crop(frame, float32(w), float32(h), now, p.reduced)
 		}
 		b := uint8(255 * brightness)
 		out.ImageRegion(pic.bitmap, crop, rect, ui.ImageOptions{Tint: ui.RGB(b, b, b).Alpha(alpha)})
@@ -270,47 +317,54 @@ func (s *stageView) drawDialogue(out *ui.Painter, frame ui.Rect) {
 		return
 	}
 	box := offsetRect(c.box, frame.X, frame.Y)
-	outline := ui.RGB(255, 255, 255).Alpha(.07)
-	out.Fill(box, stageBlack.Alpha(.74), s.pixel(frame.H*dialogueRadius))
-	out.Stroke(box, outline, s.pixel(frame.H*dialogueRadius), 1/s.pixelScale())
-	if c.name.layout != nil {
-		plate := offsetRect(c.plate, frame.X, frame.Y)
-		out.Fill(plate, stageBlack.Alpha(.86), s.pixel(frame.H*plateRadius))
-		out.Stroke(plate, outline, s.pixel(frame.H*plateRadius), 1/s.pixelScale())
-		paintPreviewText(out, c.name, frame.X, frame.Y, stageGold)
-	}
-	bodyBox := ui.Rect{X: box.X, Y: frame.Y + c.body.box.Y, W: box.W, H: box.Y + box.H - (frame.Y + c.body.box.Y)}
-	out.Clip(bodyBox, 0, func() {
-		y := frame.Y - s.dialogueScroll
+	out.FillGradient(box, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+		{Color: stageShade.Alpha(0), At: 0}, {Color: stageShade.Alpha(.78), At: .38}, {Color: stageShade.Alpha(.86), At: 1},
+	}}, 0)
+	paintPreviewText(out, c.name, frame.X, frame.Y, stageGold)
+	out.Clip(offsetRect(c.bodyClip, frame.X, frame.Y), 0, func() {
+		y := frame.Y - c.bodyScroll
 		paintPreviewText(out, c.body, frame.X, y, stageInk)
 		c.badge.draw(out, frame.X, y, 1, true)
-		if !s.typing {
-			paintPreviewText(out, c.secondary, frame.X, y, stageInk.Alpha(.6))
-		}
 	})
+	if !s.typing {
+		paintPreviewText(out, c.secondary, frame.X, frame.Y, stageInk.Alpha(.58))
+	}
 }
 
-func (s *stageView) drawOptions(out *ui.Painter, p *previewPane, frame ui.Rect) {
+func (s *stageView) animateOptions(p *previewPane, dt time.Duration) bool {
+	x, y := s.hoverX-s.frame.X, s.hoverY-s.frame.Y+s.scroll
+	moving := false
+	for i := range s.options {
+		b := &s.options[i]
+		target := 0.
+		if s.over && s.choice.Pending && s.choice.Options[i].CanSelect && !p.waiting && !p.errorBar.active &&
+			s.optionView.Contains(x, y) && b.box.Contains(x, y+s.optionScroll) {
+			target = 1
+		}
+		moving = step(&b.hover, target, dt, motion.Press, true, p.reduced) || moving
+	}
+	return moving
+}
+
+func (s *stageView) drawOptions(out *ui.Painter, frame ui.Rect) {
 	out.Clip(offsetRect(s.optionView, frame.X, frame.Y), 0, func() {
 		for i, b := range s.options {
 			o := s.choice.Options[i]
 			rect := offsetRect(b.box, frame.X, frame.Y-s.optionScroll)
-			opacity, fill := float32(1), stageBlack
-			if !o.Chosen && !s.choice.Pending {
-				opacity = .55
+			opacity, hover := float32(1), float32(b.hover.Value)
+			ink, border := stageInk, ui.RGB(255, 255, 255).Alpha(.12+.10*hover)
+			if !s.choice.Pending {
+				if o.Chosen {
+					ink, border = stageGold, stageGold
+				} else {
+					opacity = .5
+				}
 			}
-			if s.over && o.CanSelect && s.choice.Pending && !p.waiting && !p.errorBar.active &&
-				b.box.Contains(s.hoverX-s.frame.X, s.hoverY-s.frame.Y+s.scroll+s.optionScroll) {
-				opacity = 1
-				fill = stageBlack.Mix(stageInk, .12)
-			}
-			out.Fill(rect, fill.Alpha(.72*opacity), s.pixel(frame.H*optionRadius))
-			if o.Chosen {
-				out.Stroke(rect, stageGold, s.pixel(frame.H*optionRadius), 1/s.pixelScale())
-			}
-			paintPreviewText(out, b.main, rect.X, rect.Y, stageInk.Alpha(opacity))
+			out.Fill(rect, stageShade.Alpha((.58+.14*hover)*opacity), rect.H/2)
+			out.Stroke(rect, border.Alpha(opacity), rect.H/2, 1/s.pixelScale())
+			paintPreviewText(out, b.main, rect.X, rect.Y, ink.Alpha(opacity))
 			b.badge.draw(out, rect.X, rect.Y, opacity, true)
-			paintPreviewText(out, b.secondary, rect.X, rect.Y, stageInk.Alpha(.6*opacity))
+			paintPreviewText(out, b.secondary, rect.X, rect.Y, ink.Alpha(.58*opacity))
 		}
 	})
 }

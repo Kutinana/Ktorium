@@ -16,10 +16,17 @@ const modeSwitcherWidth = 271
 
 var chromeLabels = [4]string{"文件", "导航", "显示", "设置"}
 
+type circleMotion struct {
+	hover, active motion.Spring
+	hoverSince    time.Time
+}
+
 type editorChrome struct {
 	opacity, dirty                  motion.Spring
-	hover, active                   [4]motion.Spring
-	hoverSince                      [5]time.Time
+	buttons                         [4]circleMotion
+	previewButtons                  [3]circleMotion
+	previewOpacity                  motion.Spring
+	nameHoverSince                  time.Time
 	nameVisible                     bool
 	nameHint                        bool
 	flowNotice                      string
@@ -35,7 +42,7 @@ func (a *lab) frameDelta() time.Duration {
 	return min(50*time.Millisecond, max(time.Duration(0), a.now.Sub(a.previousFrame)))
 }
 
-func (a *lab) updateChrome(c *ui.Context, near bool) {
+func (a *lab) chromeOpacity(c *ui.Context, opacity *motion.Spring, near bool) {
 	target, period := 1., motion.Press
 	if a.hideChrome && !near && !a.menu.open && !a.paper.lastTyping.IsZero() {
 		target, period = 0, motion.Control
@@ -47,9 +54,14 @@ func (a *lab) updateChrome(c *ui.Context, near bool) {
 		}
 	}
 	reduced := c.Preferences().ReduceMotion
-	if step(&a.chrome.opacity, target, a.frameDelta(), period, true, reduced) {
+	if step(opacity, target, a.frameDelta(), period, true, reduced || near || a.menu.open || !a.hideChrome) {
 		c.AnimationFrame()
 	}
+}
+
+func (a *lab) updateChrome(c *ui.Context, near bool) {
+	a.chromeOpacity(c, &a.chrome.opacity, near)
+	reduced := c.Preferences().ReduceMotion
 	dirty := 0.
 	if a.doc.Dirty() {
 		dirty = 1
@@ -71,8 +83,7 @@ func (a *lab) chromeButtonRect(index int) ui.Rect {
 	return ui.Rect{X: 14, Y: top, W: 32, H: 32}
 }
 
-func (a *lab) chromeHover(c *ui.Context, index int, hovered bool) bool {
-	since := &a.chrome.hoverSince[index]
+func (a *lab) chromeHover(c *ui.Context, since *time.Time, hovered bool) bool {
 	if !hovered || a.menu.open || a.files.confirm != nil {
 		*since = time.Time{}
 		return false
@@ -88,35 +99,43 @@ func (a *lab) chromeHover(c *ui.Context, index int, hovered bool) bool {
 	return true
 }
 
+func (a *lab) circleButton(c *ui.Context, r ui.Rect, label string, icon int, selected bool, opacity float64, state *circleMotion, pal palette) ui.Element {
+	key := icon
+	if icon == mutedIcon {
+		key = soundIcon
+	}
+	b := ui.ButtonBase(c).Key(key).Label(label).KeepFocus().Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(r.H / 2)
+	hover, active := 0., 0.
+	period := motion.Control
+	if b.Hovered() {
+		hover, period = 1, motion.Press
+	}
+	if selected {
+		active = 1
+	}
+	dt, reduced := a.frameDelta(), c.Preferences().ReduceMotion
+	if step(&state.hover, hover, dt, period, true, reduced) {
+		c.AnimationFrame()
+	}
+	if step(&state.active, active, dt, motion.Press, true, reduced) {
+		c.AnimationFrame()
+	}
+	mix := float32(state.active.Value)
+	ink := pal.speaker.Mix(pal.paper, mix)
+	return b.Background(pal.text.Alpha(.08*float32(state.hover.Value)).Over(pal.paper).Mix(pal.text, mix)).
+		Border(1, pal.text.Alpha(.12*(1-mix))).Opacity(float32(opacity)).
+		Draw(func(p *ui.Painter, box ui.Rect) { drawChromeIcon(p, box, icon, ink) })
+}
+
 func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 	for index, label := range chromeLabels {
 		r := a.chromeButtonRect(index)
-		b := ui.ButtonBase(c).Key(label).Label(label).KeepFocus().Absolute().
-			Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(16)
+		state := &a.chrome.buttons[index]
+		b := a.circleButton(c, r, label, index, a.menu.open && a.menu.chrome == index, a.chrome.opacity.Value, state, pal)
 		if b.Clicked() {
 			a.toggleChromeMenu(index)
 		}
-		hover, active := 0., 0.
-		period := motion.Layout
-		if b.Hovered() {
-			hover, period = 1, motion.Press
-		}
-		if a.menu.open && a.menu.chrome == index {
-			active = 1
-		}
-		dt, reduced := a.frameDelta(), c.Preferences().ReduceMotion
-		if step(&a.chrome.hover[index], hover, dt, period, true, reduced) {
-			c.AnimationFrame()
-		}
-		if step(&a.chrome.active[index], active, dt, motion.Press, true, reduced) {
-			c.AnimationFrame()
-		}
-		mix := float32(a.chrome.active[index].Value)
-		ink := pal.speaker.Mix(pal.paper, mix)
-		b.Background(pal.text.Alpha(.08*float32(a.chrome.hover[index].Value)).Over(pal.paper).Mix(pal.text, mix)).
-			Border(1, pal.text.Alpha(.12*(1-mix))).Opacity(float32(a.chrome.opacity.Value)).
-			Draw(func(p *ui.Painter, box ui.Rect) { drawChromeIcon(p, box, index, ink) })
-		if a.chromeHover(c, index, b.Hovered()) {
+		if a.chromeHover(c, &state.hoverSince, b.Hovered()) {
 			chromeTooltip(c, r.X+r.W+6, r.Y+2, width, label+"  "+menuChord(index), pal)
 		}
 	}
@@ -135,7 +154,17 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 }
 
 func chromeTooltip(c *ui.Context, x, y, windowWidth float32, label string, pal palette) {
-	ui.Row(c).Absolute().Left(x).Top(y).Height(28).MaxWidth(max(0, windowWidth-x-8)).Padding(0, 9).
+	chromeTooltipAt(c, x, y, windowWidth, label, pal, false)
+}
+
+func chromeTooltipAt(c *ui.Context, x, y, windowWidth float32, label string, pal palette, leftward bool) {
+	row := ui.Row(c).Absolute().Top(y).Height(28)
+	if leftward {
+		row.Right(windowWidth - x).MaxWidth(max(0, x-8))
+	} else {
+		row.Left(x).MaxWidth(max(0, windowWidth-x-8))
+	}
+	row.Padding(0, 9).
 		AlignItems(ui.Center).Radius(8).Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).
 		Shadow(0, 2, 10, 0, ui.RGBA(0, 0, 0, .14)).Role(ui.RoleNone).Children(func() {
 		ui.Text(c, label).FontSize(12).TextColor(pal.text).SingleLine().MinWidth(0)
@@ -153,7 +182,7 @@ func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
 	a.chrome.nameHint = false
 	a.menu.fileAnchor = ui.Rect{}
 	if !a.chrome.nameVisible {
-		a.chromeHover(c, 4, false)
+		a.chromeHover(c, &a.chrome.nameHoverSince, false)
 		return
 	}
 	r := ui.Rect{X: x, Y: 13, W: room, H: 26}
@@ -163,7 +192,7 @@ func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
 	if b.Clicked() {
 		a.toggleChromeMenu(0)
 	}
-	a.chrome.nameHint = a.chromeHover(c, 4, b.Hovered()) && a.doc.Path != ""
+	a.chrome.nameHint = a.chromeHover(c, &a.chrome.nameHoverSince, b.Hovered()) && a.doc.Path != ""
 	b.Children(func() {
 		if a.chrome.dirty.Value > 0 {
 			ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(pal.text.Alpha(.7 * float32(a.chrome.dirty.Value)))
@@ -199,6 +228,23 @@ func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
 			line(knob+2, at, 15, at)
 			p.Stroke(ui.Rect{X: x + knob - 2, Y: y + at - 2, W: 4, H: 4}, ink, 2, 1.5)
 		}
+	case folderIcon:
+		var path ui.Path
+		path.MoveTo(x+1, y+4).LineTo(x+6, y+4).LineTo(x+8, y+6).LineTo(x+15, y+6).LineTo(x+15, y+13).LineTo(x+1, y+13).Close()
+		p.StrokePath(&path, 1.5, ink)
+	case aspectIcon:
+		p.Stroke(ui.Rect{X: x + 1, Y: y + 3, W: 14, H: 10}, ink, 2, 1.5)
+	case soundIcon, mutedIcon:
+		var path ui.Path
+		path.MoveTo(x+1, y+6).LineTo(x+4, y+6).LineTo(x+8, y+2).LineTo(x+8, y+14).LineTo(x+4, y+10).LineTo(x+1, y+10).Close()
+		p.StrokePath(&path, 1.5, ink)
+		path = ui.Path{}
+		path.MoveTo(x+11, y+4).QuadTo(x+15, y+8, x+11, y+12)
+		p.StrokePath(&path, 1.5, ink)
+		if index == mutedIcon {
+			line(2, 1, 15, 15)
+		}
+
 	}
 }
 

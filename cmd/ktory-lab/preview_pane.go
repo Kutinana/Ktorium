@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	ktory "ktory-lab"
 	"ktory-lab/motion"
 )
 
@@ -53,6 +54,7 @@ type previewRow struct {
 }
 
 type previewPane struct {
+	speakers                   []ktory.Speaker // declarations paired with the last successful reply
 	modeX                      float32
 	readingStart               int
 	readingStartKnown          bool
@@ -436,6 +438,7 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 	over = over && interactive
 	if p.stage != nil {
 		moving = p.stage.update(c, p, x, y, over) || moving
+		moving = p.stage.animateOptions(p, dt) || moving
 		if over && (p.stage.action(p, x, y) != (previewAction{}) || p.toolbarAction(x, y) != (previewAction{})) {
 			surface.Cursor(ui.CursorPointer)
 		}
@@ -471,9 +474,6 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 				dragHandle("preview-drag-right", titleEnd, dragLimit-titleEnd)
 			}
 			p.modeControls(c, dt)
-			if s := p.stage; s != nil && s.panelOpen {
-				s.settingsPanel(c, p)
-			}
 		})
 	}
 	if p.stage != nil {
@@ -707,13 +707,6 @@ func (p *previewPane) clickAction(x, y float32) previewAction {
 }
 
 func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
-	if s := p.stage; s != nil && s.panelOpen && ev.Y >= p.historyY && ev.Y < p.historyBottom && s.panelBox.Contains(ev.X, ev.Y+s.scroll) {
-		switch ev.Kind {
-		case ui.InputScroll, ui.InputPointerDown, ui.InputPointerUp:
-			p.pointerDown = previewAction{}
-			return previewAction{}, false // native panel controls own these gestures
-		}
-	}
 	switch ev.Kind {
 	case ui.InputScroll:
 		if ev.Y >= p.historyBottom {
