@@ -156,7 +156,7 @@ func (c *coreClient) run(ctx context.Context, open coreTransportFactory, notify 
 		if req := c.latest(); inFlight == 0 && req != nil && req.ID != finished {
 			if transport == nil && terminalError == nil {
 				transport, terminalError = open(ctx)
-				continue // the desired request can change while the process starts
+				continue // the desired request can change while the core initializes
 			}
 			if terminalError != nil {
 				c.publish(coreReply{ID: &req.ID, CurrentIndex: -1, disconnected: true,

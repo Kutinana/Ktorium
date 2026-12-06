@@ -87,23 +87,23 @@ func TestPreviewActivityFollowsManuscriptAndKeepsPausedBeat(t *testing.T) {
 func TestPreviewPanePreservesHistoryOnEditsAndErrors(t *testing.T) {
 	var pane previewPane
 	tt := previewTester(&pane)
-	client, _ := testCoreClient(t, "history")
+	client := realCoreClient(t)
 	apply := func(text string) {
 		t.Helper()
-		req := coreRequest{Text: text, TargetLine: 9}
+		req := coreRequest{Text: strings.Repeat("\n", 7) + ": 远处有一点微光。\n" + text, TargetLine: 9}
 		if !client.submit(req) {
-			t.Fatal("fake core request was not queued")
+			t.Fatal("preview request was not queued")
 		}
 		pane.follow(req)
 		pane.apply(waitCoreReply(t, client))
 	}
-	apply("那是船吗？")
+	apply(": 那是船吗？")
 	tt.Frame()
 	tt.Advance(time.Second)
 	stable, previous := pane.rows[0], pane.rows[1]
 	stableShape, stableOpacity := stable.line.layout, stable.opacity
 
-	apply("那是船吧？")
+	apply(": 那是船吧？")
 	if next := pane.rows[1]; next.rise.Value != 8 || next.opacity.Value != 0 {
 		t.Fatal("new row did not begin eight pixels below its destination at zero opacity")
 	}
@@ -120,17 +120,17 @@ func TestPreviewPanePreservesHistoryOnEditsAndErrors(t *testing.T) {
 	}
 	current := pane.rows[1]
 
-	apply("invalid")
+	apply("#.wait(seconds=bad)")
 	tt.Frame()
 	tt.Advance(time.Second)
-	if pane.errorBar.fullMessage() != "第 9 行，第 1 列：标签括号未关闭" || pane.errorBar.summary.layout == nil || pane.historyDim.Value != .4 {
+	if !strings.HasPrefix(pane.errorBar.fullMessage(), "第 9 行，第 1 列：.wait requires") || pane.errorBar.summary.layout == nil || pane.historyDim.Value != .4 {
 		t.Fatalf("error state = %q, dim = %g", pane.errorBar.fullMessage(), pane.historyDim.Value)
 	}
 	if pane.rows[0] != stable || pane.rows[1] != current || pane.hint.layout != nil {
 		t.Fatal("error discarded the accepted history or offered to continue reading")
 	}
 
-	apply("那是船吧？")
+	apply(": 那是船吧？")
 	tt.Frame()
 	tt.Advance(time.Second)
 	if pane.errorBar.active || pane.historyDim.Value != 1 || pane.rows[1] != current {
@@ -464,7 +464,7 @@ func TestPreviewMisplacedParagraphLanguageShowsCoreLineInBottomErrorBar(t *testi
 	var pane previewPane
 	tt := previewTester(&pane)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	client, _ := testCoreClient(t, "paragraph-error")
+	client := realCoreClient(t)
 	for _, source := range []string{
 		"@defaultLang: zh\n=== Lyrics ===\n  : 歌词",
 		misplacedParagraphLanguage,
@@ -481,7 +481,7 @@ func TestPreviewMisplacedParagraphLanguageShowsCoreLineInBottomErrorBar(t *testi
 	}
 	errorBar := &pane.errorBar
 	bar := errorBar.rect(pane.width, pane.height)
-	if !errorBar.active || errorBar.issue.Line != 4 || errorBar.fullMessage() != "第 4 行，第 3 列：语言声明只能放在段落开头" ||
+	if !errorBar.active || errorBar.issue.Line != 4 || !strings.HasPrefix(errorBar.fullMessage(), "第 4 行，第 3 列：@primaryLang may only appear") ||
 		errorBar.summary.layout == nil || bar.Y+bar.H != pane.height || pane.historyBottom != bar.Y || len(pane.rows) != 1 {
 		t.Fatalf("preview did not preserve history and show the Core diagnostic at the bottom: %+v", errorBar)
 	}

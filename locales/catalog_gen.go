@@ -2613,43 +2613,33 @@ func (msgs Messages) PreviewContinueHint() string {
 	return Catalog.Format(msgs.locale, "previewContinueHint", nil)
 }
 
-// PreviewCoreConnectionError says "连不上试读程序：{error}"
+// PreviewCoreConnectionError says "试读核心加载或运行失败：{error}"
 // in the language the app shows.
 func PreviewCoreConnectionError(error string) string {
 	return In(i18n.Locale()).PreviewCoreConnectionError(error)
 }
 
-// PreviewCoreConnectionError says "连不上试读程序：{error}"
+// PreviewCoreConnectionError says "试读核心加载或运行失败：{error}"
 // in the language of msgs.
 func (msgs Messages) PreviewCoreConnectionError(error string) string {
 	return Catalog.Format(msgs.locale, "previewCoreConnectionError", map[string]any{"error": error})
 }
 
-// PreviewCoreExited says "试读程序已退出"
+// PreviewCoreExited says "试读核心已停止"
 // in the language the app shows.
 func PreviewCoreExited() string { return In(i18n.Locale()).PreviewCoreExited() }
 
-// PreviewCoreExited says "试读程序已退出"
+// PreviewCoreExited says "试读核心已停止"
 // in the language of msgs.
 func (msgs Messages) PreviewCoreExited() string {
 	return Catalog.Format(msgs.locale, "previewCoreExited", nil)
 }
 
-// PreviewCoreMissing says "找不到试读程序（ktory-core-host），重新安装 Ktory 试试"
-// in the language the app shows.
-func PreviewCoreMissing() string { return In(i18n.Locale()).PreviewCoreMissing() }
-
-// PreviewCoreMissing says "找不到试读程序（ktory-core-host），重新安装 Ktory 试试"
-// in the language of msgs.
-func (msgs Messages) PreviewCoreMissing() string {
-	return Catalog.Format(msgs.locale, "previewCoreMissing", nil)
-}
-
-// PreviewCoreReplyErrorPrefix says "无法读取试读程序的回复："
+// PreviewCoreReplyErrorPrefix says "无法读取试读核心的回复："
 // in the language the app shows.
 func PreviewCoreReplyErrorPrefix() string { return In(i18n.Locale()).PreviewCoreReplyErrorPrefix() }
 
-// PreviewCoreReplyErrorPrefix says "无法读取试读程序的回复："
+// PreviewCoreReplyErrorPrefix says "无法读取试读核心的回复："
 // in the language of msgs.
 func (msgs Messages) PreviewCoreReplyErrorPrefix() string {
 	return Catalog.Format(msgs.locale, "previewCoreReplyErrorPrefix", nil)
@@ -4941,11 +4931,11 @@ func (msgs Messages) SettingsLastScript() string {
 	return Catalog.Format(msgs.locale, "settingsLastScript", nil)
 }
 
-// SettingsLicenseApache says "purego、go-mp3 — Apache License 2.0"
+// SettingsLicenseApache says "purego、go-mp3、wazero — Apache License 2.0"
 // in the language the app shows.
 func SettingsLicenseApache() string { return In(i18n.Locale()).SettingsLicenseApache() }
 
-// SettingsLicenseApache says "purego、go-mp3 — Apache License 2.0"
+// SettingsLicenseApache says "purego、go-mp3、wazero — Apache License 2.0"
 // in the language of msgs.
 func (msgs Messages) SettingsLicenseApache() string {
 	return Catalog.Format(msgs.locale, "settingsLicenseApache", nil)
@@ -4961,11 +4951,11 @@ func (msgs Messages) SettingsLicenseCLDR() string {
 	return Catalog.Format(msgs.locale, "settingsLicenseCLDR", nil)
 }
 
-// SettingsLicenseGo says "Go、golang.org/x/image、golang.org/x/text、golang.org/x/net — BSD-3-Clause"
+// SettingsLicenseGo says "Go、golang.org/x/image、golang.org/x/text、golang.org/x/net、golang.org/x/sys — BSD-3-Clause"
 // in the language the app shows.
 func SettingsLicenseGo() string { return In(i18n.Locale()).SettingsLicenseGo() }
 
-// SettingsLicenseGo says "Go、golang.org/x/image、golang.org/x/text、golang.org/x/net — BSD-3-Clause"
+// SettingsLicenseGo says "Go、golang.org/x/image、golang.org/x/text、golang.org/x/net、golang.org/x/sys — BSD-3-Clause"
 // in the language of msgs.
 func (msgs Messages) SettingsLicenseGo() string {
 	return Catalog.Format(msgs.locale, "settingsLicenseGo", nil)

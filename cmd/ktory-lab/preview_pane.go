@@ -242,10 +242,6 @@ func (p *previewPane) updateEnding(now time.Time) bool {
 	return now.Sub(p.endingAt) < stageEndingDuration
 }
 
-func (p *previewPane) unavailable(message string) {
-	p.showError(coreError{Message: message})
-}
-
 func (p *previewPane) showError(issue coreError) {
 	if p.stage != nil {
 		p.stage.stopTyping()

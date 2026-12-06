@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"slices"
 	"time"
 
@@ -81,11 +80,7 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	}
 	if !s.started {
 		s.started = true
-		if executable, err := os.Executable(); err == nil {
-			if host := findCoreHost(executable); host != "" {
-				s.client = startCoreClient(coreProcess(host), c.Services().Invalidate)
-			}
-		}
+		s.client = startCoreClient(coreWASM, c.Services().Invalidate)
 	}
 
 	anchor := previewAnchorAt(e)
@@ -333,9 +328,9 @@ func (a *lab) submitPreview() {
 		req.ChoicePath = append(slices.Clone(req.ChoicePath), s.choicePath...)
 	}
 	if s.client == nil {
-		a.preview.follow(req)
-		a.preview.unavailable(messages().PreviewCoreMissing())
-	} else if s.client.submit(req) {
+		return
+	}
+	if s.client.submit(req) {
 		a.preview.follow(req)
 	} else if s.editing || !sameCoreRequest(a.preview.request, req) {
 		// Returning to the request already on screen can cancel an intermediate

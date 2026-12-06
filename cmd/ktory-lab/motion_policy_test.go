@@ -18,7 +18,6 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 	allowed := map[occurrence]string{
 		{"chrome.go", "animationDelta", "50*time.Millisecond"}:             "帧时钟的步长上限",
 		{"chrome.go", "tooltipDelay", "600*time.Millisecond"}:              "提示出现前的悬停等待",
-		{"core_process.go", "coreProcess", "250*time.Millisecond"}:         "等待退出后的管道关闭",
 		{"file_ops.go", "showFileToast", "2500*time.Millisecond"}:          "文件提示的停留时长",
 		{"file_preferences.go", "idleAutoSaveDelay", "2*time.Second"}:      "停止输入后自动保存的等待",
 		{"menu.go", "inputScroll", "60*time.Millisecond"}:                  "精确滚动事件之间暂缓回弹",

@@ -353,16 +353,7 @@ func TestCoreReportsMisplacedParagraphLanguage(t *testing.T) {
 
 func realCoreClient(t *testing.T) *coreClient {
 	t.Helper()
-	path := os.Getenv("KTORY_CORE_HOST")
-	if path == "" {
-		path = findCoreHost(filepath.Join("..", "..", "dist", "ktory-lab"))
-	}
-	if path == "" {
-		t.Skip("set KTORY_CORE_HOST to the Core preview executable")
-	}
-	client := startCoreClient(coreProcess(path), nil)
-	t.Cleanup(client.close)
-	return client
+	return testCoreClient(t, coreWASM)
 }
 
 func sampleCoreEditor(t *testing.T) *ktory.Editor {
