@@ -14,6 +14,10 @@ import (
 
 const (
 	settingsTop             float32 = 64
+	settingsPanelLeft       float32 = 60
+	settingsPanelRadius     float32 = 12
+	settingsOpenDuration            = 280 * time.Millisecond
+	settingsCloseDuration           = 200 * time.Millisecond
 	settingSliderTrackWidth         = 160
 	settingSliderGap                = 8
 	settingSliderThumbSize          = 14
@@ -27,9 +31,8 @@ type settingsPage struct {
 	queryInput, shortcutInput, recordInput ui.Handle
 	controls                               map[string]*ui.Handle
 	transitionTime                         time.Time
-	fade, fadeFrom                         float32
-	slide, selection                       motion.Spring
-	back                                   circleMotion
+	progress, transitionFrom               float32
+	selection                              motion.Spring
 	scroll                                 settingsScroll
 	toggles                                map[string]*motion.Spring
 	reveal, highlighted                    string
@@ -55,22 +58,14 @@ type settingsPageLayout struct {
 	left, leftWidth, gap, rightWidth float32
 }
 
-func layoutSettingsPage(width float32) settingsPageLayout {
-	total := max(0, min(width-112, 980))
+func layoutSettingsPage(panelWidth float32) settingsPageLayout {
+	total := max(0, min(panelWidth-2*48, 980))
 	left, gap := float32(220), float32(48)
-	if width < 900 {
+	if panelWidth+settingsPanelLeft < 900 {
 		left, gap = 180, 32
 	}
 	left = min(left, total)
-	return settingsPageLayout{(width - total) / 2, left, gap, max(0, min(680, total-left-gap))}
-}
-
-func layoutScriptSettingsPage(width float32) settingsPageLayout {
-	layout := layoutSettingsPage(width)
-	total := max(0, min(width-112, layout.leftWidth+layout.gap+1000))
-	layout.left = (width - total) / 2
-	layout.rightWidth = max(0, total-layout.leftWidth-layout.gap)
-	return layout
+	return settingsPageLayout{(panelWidth - total) / 2, left, gap, max(0, min(680, total-left-gap))}
 }
 
 func isScriptSettingsCategory(category string) bool {
@@ -120,9 +115,11 @@ func (a *lab) toggleSettingsPage() {
 func (a *lab) openSettingsPage(category, item string) {
 	s := &a.settingsPage
 	if !s.open {
+		a.paperRef.CancelFocus()
+		a.previewRef.CancelFocus()
+		a.search.input.CancelFocus()
 		s.open, s.focusSearch = true, true
-		s.fadeFrom, s.transitionTime = s.fade, a.fileNow()
-		s.slide.Snap(6)
+		s.transitionFrom, s.transitionTime = s.progress, a.fileNow()
 		s.query, s.shortcutQuery = "", ""
 		s.queryPreedit, s.shortcutPreedit = "", ""
 		s.association = nil
@@ -167,7 +164,7 @@ func (a *lab) closeSettingsPage() {
 	s.open, s.focusSearch = false, false
 	s.queryPreedit, s.shortcutPreedit = "", ""
 	s.recording = shortcutRecording{}
-	s.fadeFrom, s.transitionTime = s.fade, a.fileNow()
+	s.transitionFrom, s.transitionTime = s.progress, a.fileNow()
 	a.paperRef.Focus()
 	a.ui.Invalidate()
 }
@@ -229,53 +226,90 @@ func (s *settingsPage) focusedControl(c *ui.Context) *ui.Handle {
 	return &s.queryInput
 }
 
+func (s *settingsPage) advanceTransition(now time.Time, reduced bool) bool {
+	duration, target := settingsCloseDuration, float32(0)
+	if s.open {
+		duration, target = settingsOpenDuration, 1
+	}
+	elapsed := now.Sub(s.transitionTime)
+	if reduced || elapsed >= duration || s.transitionFrom == target {
+		s.progress, s.transitionFrom = target, target
+		return false
+	}
+	t := float64(max(0, elapsed)) / float64(duration)
+	eased := t * t * t
+	if s.open {
+		// Normalize the critically damped step response to finish at 280 ms.
+		const frequency = 2 * math.Pi
+		phase := frequency * t
+		eased = (1 - (1+phase)*math.Exp(-phase)) / (1 - (1+frequency)*math.Exp(-frequency))
+	}
+	s.progress = s.transitionFrom + (target-s.transitionFrom)*float32(eased)
+	return true
+}
+
 func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palette) {
 	s := &a.settingsPage
-	if !s.open && s.fade == 0 {
-		return
-	}
-	reduced := a.reduceMotion(c)
-	duration, target := 120*time.Millisecond, float32(0)
-	if s.open {
-		duration, target = 160*time.Millisecond, 1
-	}
-	if reduced {
-		s.fade = target
-	} else {
-		elapsed := min(1., max(0., float64(a.now.Sub(s.transitionTime))/float64(duration)))
-		s.fade = s.fadeFrom + (target-s.fadeFrom)*float32(elapsed)
-		if elapsed < 1 {
-			c.AnimationFrame()
-		}
-	}
-	if step(&s.slide, 0, a.frameDelta(), motion.Control, false, reduced) {
+	if s.advanceTransition(a.now, a.reduceMotion(c)) {
 		c.AnimationFrame()
 	}
-	layout := layoutSettingsPage(width)
-	if s.category == "speakers" && searchQuery(s.query, s.queryPreedit) == "" {
-		layout = layoutScriptSettingsPage(width)
+	if !s.open && s.progress == 0 {
+		return
 	}
+	maskAlpha, shadowAlpha := float32(.06), float32(.16)
+	if pal.dark {
+		maskAlpha, shadowAlpha = .24, .40
+	}
+	black := ui.Hex("#000000")
+	mask := ui.Box(c).Key("settings-mask").Absolute().Left(0).Top(0).Size(settingsPanelLeft, height).
+		Background(black.Alpha(maskAlpha * s.progress)).Role(ui.RoleNone).KeepFocus()
+	if s.open {
+		mask.HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind == ui.InputPointerDown && ev.Button == 0 && !ev.Canceled {
+				a.closeSettingsPage()
+			}
+			return true
+		})
+	} else {
+		mask.PassThrough()
+	}
+	panelWidth := max(0, width-settingsPanelLeft)
+	layout := layoutSettingsPage(panelWidth)
 	catalog := a.settingsCatalog()
-	ui.Box(c).Key("settings-page").Absolute().Left(0).Top(0).Size(width, height).
-		Background(pal.paper).Opacity(s.fade).Disabled(!s.open).Clip().Children(func() {
+	ui.Box(c).Key("settings-page").Absolute().Left(settingsPanelLeft).Top(0).Size(panelWidth, height).
+		Translate(panelWidth*(1-s.progress), 0).Background(pal.paper).Radius(settingsPanelRadius, 0, 0, settingsPanelRadius).
+		Shadow(-6, 0, 32, 0, black.Alpha(shadowAlpha)).Clip().Role(ui.RoleNone).
+		TabStop(false).FocusRing(false).HandleInput(a.handleApplicationOverlayKey).
+		IgnoreInput(!s.open).AccessHidden(!s.open).Draw(func(p *ui.Painter, box ui.Rect) {
+		drawSettingsPanelEdge(p, box, pal.text.Alpha(.10))
+	}).Children(func() {
 		bar := c.TitleBar()
-		if ui.Box(c).Absolute().Top(0).Left(bar.Left).Size(max(0, width-bar.Left-bar.Right), 44).
+		left := max(0, bar.Left-settingsPanelLeft)
+		if ui.Box(c).Absolute().Top(0).Left(left).Size(max(0, panelWidth-left-bar.Right), 44).
 			DragWindow().WindowDoubleClicked() {
 			a.toggleWindowMaximize()
 		}
-		ui.Box(c).Absolute().Left(0).Top(0).Size(width, height).Translate(0, float32(s.slide.Value)).
-			Role(ui.RoleNone).Children(func() {
-			a.settingsSidebar(c, pal, layout, max(0, height-settingsTop-12), catalog)
-			a.settingsRight(c, pal, layout, max(0, height-settingsTop), catalog)
-		})
-		r := a.chromeButtonRect(0)
-		label := messages().SettingsBack()
-		back := a.circleButton(c, r, label, backIcon, false, 1, &s.back, pal)
-		back.Bind(s.control("back")).HandleInput(a.handleApplicationOverlayKey).OnClick(a.closeSettingsPage)
-		if a.chromeHover(c, &s.back.hoverSince, back.Hovered()) {
-			chromeTooltip(c, r.X+r.W+6, r.Y+2, width, label+"  Esc", pal)
+		a.settingsSidebar(c, pal, layout, max(0, height-settingsTop-12), catalog)
+		a.settingsRight(c, pal, layout, max(0, height-settingsTop), catalog)
+		if a.files.notice != nil {
+			noticeWidth := max(0, panelWidth-left-bar.Right)
+			ui.Box(c).Absolute().Left(left+16).Top(12).Size(max(0, noticeWidth-32), 32).Children(func() {
+				a.renderFileNotice(c, noticeWidth, 32, pal)
+			})
 		}
+		a.renderToastAt(c, panelWidth, height, pal)
 	})
+}
+
+func drawSettingsPanelEdge(p *ui.Painter, box ui.Rect, ink ui.Color) {
+	const inset = .5
+	const radius = settingsPanelRadius - inset
+	const tangent = radius * .55228475 // Bézier approximation of a quarter circle.
+	x, top, bottom := box.X+inset, box.Y+inset, box.Y+box.H-inset
+	var edge ui.Path
+	edge.MoveTo(x+radius, top).CubeTo(x+radius-tangent, top, x, top+radius-tangent, x, top+radius).
+		LineTo(x, bottom-radius).CubeTo(x, bottom-radius+tangent, x+radius-tangent, bottom, x+radius, bottom)
+	p.StrokePath(&edge, 1, ink)
 }
 
 func (a *lab) settingsSidebar(c *ui.Context, pal palette, layout settingsPageLayout, height float32, catalog []settingsCategory) {
@@ -786,9 +820,14 @@ func settingButtonWidth(c *ui.Context, action settingAction) float32 {
 	return settingLabelWidth(c, action.name, 13) + 26
 }
 
-func (a *lab) settingButton(c *ui.Context, pal palette, key string, action settingAction) {
-	b := ui.ButtonBase(c).Key(key).Label(action.name).Size(settingButtonWidth(c, action), 28).PaddingX(12).Radius(8).
-		Border(1, pal.text.Alpha(.15)).AlignSelf(ui.Start).Bind(a.settingsPage.control(key)).HandleInput(a.handleApplicationOverlayKey)
+func (a *lab) settingButton(c *ui.Context, pal palette, key string, action settingAction) ui.Element {
+	return a.settingActionButton(c, pal, key, action, 28, 12, 13).AlignSelf(ui.Start)
+}
+
+func (a *lab) settingActionButton(c *ui.Context, pal palette, key string, action settingAction, height, padding, fontSize float32) ui.Element {
+	width := settingLabelWidth(c, action.name, fontSize) + 2*(padding+1)
+	b := ui.ButtonBase(c).Key(key).Label(action.name).Size(width, height).PaddingX(padding).Radius(8).
+		Border(1, pal.text.Alpha(.15)).Bind(a.settingsPage.control(key)).HandleInput(a.handleApplicationOverlayKey)
 	if b.Hovered() {
 		b.Background(pal.text.Alpha(.08))
 	}
@@ -799,16 +838,25 @@ func (a *lab) settingButton(c *ui.Context, pal palette, key string, action setti
 			color = ui.Hex("#E07A6B")
 		}
 	}
-	b.Children(func() { ui.Text(c, action.name).FontSize(13).TextColor(color) }).OnClick(action.run)
+	return b.Children(func() { ui.Text(c, action.name).FontSize(fontSize).TextColor(color) }).OnClick(action.run)
 }
 
-func (a *lab) settingTextButton(c *ui.Context, pal palette, key, label string, run func()) {
+func (a *lab) settingTextButton(c *ui.Context, pal palette, key, label string, run func()) ui.Element {
 	b := ui.ButtonBase(c).Key(key).Label(label).Height(24).AlignSelf(ui.Start).Bind(a.settingsPage.control(key)).HandleInput(a.handleApplicationOverlayKey)
 	hover := b.Hovered()
-	b.Children(func() {
+	return b.Children(func() {
 		text := ui.Text(c, label).FontSize(12).TextColor(pal.speaker)
 		if hover {
 			text.Underline()
 		}
 	}).OnClick(run)
+}
+
+func settingDropdownChevron(button ui.Element, ink ui.Color) {
+	button.PaddingRight(26).Draw(func(p *ui.Painter, box ui.Rect) {
+		const width, stroke = 10, 1.5
+		const halfSpan = (width - stroke) / 2 // Include the round caps in the icon width.
+		x, y := box.X+box.W-10-width/2, box.Y+box.H/2
+		p.StrokePolyline([][2]float32{{x - halfSpan, y - 2.5}, {x, y + 2.5}, {x + halfSpan, y - 2.5}}, stroke, ink)
+	})
 }

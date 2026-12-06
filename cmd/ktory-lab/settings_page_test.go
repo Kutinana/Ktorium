@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image/color"
 	"math"
 	"runtime"
 	"runtime/debug"
@@ -13,6 +14,21 @@ import (
 	ktory "ktory-lab"
 )
 
+func clickSettingsCircle(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	box := settingsButtonBounds(t, tt, tr("chromeSettings"))
+	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+}
+
+func settingsButtonBounds(t *testing.T, tt *ui.Tester, label string) ui.Rect {
+	t.Helper()
+	button, ok := tt.AccessByRole(ui.RoleButton, label)
+	if !ok {
+		t.Fatalf("missing button %q", label)
+	}
+	return button.Bounds
+}
+
 func TestSettingsPageKeepsCursorAndSearchFocus(t *testing.T) {
 	a, tt := openTestLab(t, ": first beat\n: second beat", 1120)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -23,8 +39,8 @@ func TestSettingsPageKeepsCursorAndSearchFocus(t *testing.T) {
 	if !a.settingsPage.open || !tt.Focused(tr("settingsSearch")) {
 		t.Fatal("opening settings should focus its search field")
 	}
-	if !tt.HasText(tr("settingsBack")) || tt.HasText("second beat") {
-		t.Fatal("settings should hide the manuscript and display the back button")
+	if tt.HasText(tr("settingsBack")) || !tt.HasText("试读") || !a.splitShown {
+		t.Fatal("settings should keep the workspace drawn and omit the former back button")
 	}
 	tt.Type("AUTOSAVE")
 	if a.settingsPage.query != "AUTOSAVE" || !tt.HasText(tr("settingsAutoSave")) {
@@ -34,9 +50,213 @@ func TestSettingsPageKeepsCursorAndSearchFocus(t *testing.T) {
 	if !a.settingsPage.open || a.settingsPage.query != "" {
 		t.Fatal("first Escape should clear the search and leave settings open")
 	}
+	tt.ClickAt(1050, 575)
 	tt.Key(0, ui.KeyEscape)
 	if a.settingsPage.open || a.doc.Editor.Cursor != oldCursor || !tt.Focused("剧本") {
 		t.Fatalf("return to manuscript changed its cursor or focus: cursor=%+v visible settings=%v", a.doc.Editor.Cursor, a.settingsPage.open)
+	}
+}
+
+func TestSettingsPanelBoundsAndToolbar(t *testing.T) {
+	const width, height = 1120, 640
+	a, tt := openTestLab(t, ": text", width)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.SetTitleBar(ui.TitleBar{Right: 138, Height: 32})
+	a.hideChrome = true
+	a.paper.lastTyping = tt.Now()
+	tt.Move(400, 400)
+	tt.Frame()
+	if a.chrome.opacity.Value != 0 {
+		t.Fatal("test must start with the toolbar faded out")
+	}
+	baseline := tt.Image()
+	tt.Key(ui.Cmd, ui.KeyComma)
+	if !a.settingsPage.open || a.settingsPage.progress != 1 {
+		t.Fatal("opening with reduced motion should settle immediately")
+	}
+	pal := colors(false)
+	pixel := func(c ui.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
+	frame := tt.Image()
+	if frame.RGBAAt(59, 360) == pixel(pal.paper) || frame.RGBAAt(60, 360) != pixel(pal.text.Alpha(.10).Over(pal.paper)) ||
+		frame.RGBAAt(61, 360) != pixel(pal.paper) || frame.RGBAAt(width-1, 0) != pixel(pal.paper) ||
+		frame.RGBAAt(width-1, height-1) != pixel(pal.paper) {
+		t.Fatal("panel did not begin at x=60 and reach the right, top and bottom edges")
+	}
+	if frame.RGBAAt(4, 360) == baseline.RGBAAt(4, 360) || frame.RGBAAt(60, 0) == pixel(pal.paper) {
+		t.Fatal("mask or rounded left corner was not painted")
+	}
+	for i, key := range chromeLabels {
+		box := a.chromeButtonRect(i)
+		if !slices.ContainsFunc(tt.AccessAll(), func(button ui.AccessInfo) bool {
+			return button.Role == ui.RoleButton && button.Name == tr(key) && button.Bounds == box
+		}) {
+			t.Errorf("toolbar button %s is missing at %v", key, box)
+		}
+		fill := pal.paper
+		if i == chromeSettings {
+			fill = pal.text
+		}
+		if got := frame.RGBAAt(int(box.X+box.W/2), int(box.Y+26)); got != pixel(fill) {
+			t.Errorf("button %s fill = %v, want %v", key, got, pixel(fill))
+		}
+	}
+	for i := 0; i < chromeMenuCount; i++ {
+		box := a.chromeButtonRect(i)
+		tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+		if a.settingsPage.open || a.settingsPage.progress != 0 || !a.menu.open || a.menu.chrome != i {
+			t.Fatalf("clicking %s should close settings and open its menu", chromeLabels[i])
+		}
+		clickSettingsCircle(t, tt)
+		if !a.settingsPage.open || a.menu.open {
+			t.Fatalf("settings button should close the menu and reopen settings from %s", chromeLabels[i])
+		}
+	}
+	tt.ClickAt(59, 20)
+	if a.settingsPage.open || a.settingsPage.progress != 0 || a.menu.open {
+		t.Fatal("clicking the exposed mask should close settings immediately")
+	}
+}
+
+func TestSettingsPanelSlidesAsOneSurface(t *testing.T) {
+	const width = 1120
+	const travel = width - settingsPanelLeft
+	a, tt := openTestLab(t, ": text", width)
+	tt.Key(ui.Cmd, ui.KeyComma)
+	if !a.settingsPage.open || a.settingsPage.progress != 0 {
+		t.Fatal("panel should start outside the right edge")
+	}
+	var searchY, searchWidth float32
+	checkTranslation := func(offset float32) {
+		t.Helper()
+		search, ok := tt.Find(tr("settingsSearch"))
+		layout := layoutSettingsPage(travel)
+		// The input begins after the search box border, padding, icon and gap.
+		wantX := settingsPanelLeft + layout.left + 1 + 10 + 14 + 8 + offset
+		if searchWidth == 0 {
+			searchY, searchWidth = search.Y, search.W
+		}
+		if !ok || math.Abs(float64(search.X-wantX)) > 1 || search.Y != searchY || search.W != searchWidth {
+			t.Fatalf("search translated to %v, want x=%.1f, y=%.1f, width=%.1f", search, wantX, searchY, searchWidth)
+		}
+	}
+	last := float32(travel)
+	for range 3 {
+		tt.Advance(70 * time.Millisecond)
+		tt.Frame()
+		offset := travel * (1 - a.settingsPage.progress)
+		if offset <= 0 || offset >= last {
+			t.Fatalf("opening offset = %v, previous = %v", offset, last)
+		}
+		checkTranslation(offset)
+		last = offset
+	}
+	tt.Advance(70 * time.Millisecond)
+	tt.Frame()
+	if a.settingsPage.progress != 1 {
+		t.Fatal("opening did not complete at 280 ms")
+	}
+	checkTranslation(0)
+	tt.Key(0, ui.KeyEscape)
+	if a.settingsPage.open || a.settingsPage.progress != 1 {
+		t.Fatal("Escape should start closing from the current position")
+	}
+	last, lastDelta := float32(0), float32(0)
+	for range 3 {
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+		offset := travel * (1 - a.settingsPage.progress)
+		if offset >= travel || offset-last <= lastDelta {
+			t.Fatalf("closing must accelerate toward the right edge, offset = %v, previous = %v", offset, last)
+		}
+		checkTranslation(offset)
+		lastDelta, last = offset-last, offset
+	}
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	if a.settingsPage.progress != 0 || !tt.Focused("剧本") {
+		t.Fatal("closing did not complete at 200 ms with manuscript focus restored")
+	}
+}
+
+func TestSettingsCategoriesShareSidebar(t *testing.T) {
+	a, tt := openTestLab(t, "@speaker guide: zh=Pilot\n\nguide: hello", 1440)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	for _, width := range []int{1440, 1040, 760} {
+		tt.SetSize(width, 640)
+		a.openSettingsPage("general", "")
+		tt.Frame()
+		want, ok := tt.Find(tr("settingsSearch"))
+		if !ok || want.W == 0 {
+			t.Fatal("settings sidebar is missing")
+		}
+		for _, key := range []string{"settingsScriptSpeakers", "settingsScriptLanguages", "settingsAppearance"} {
+			if err := tt.Click(tr(key)); err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := tt.Find(tr("settingsSearch")); !ok || got != want {
+				t.Errorf("width %d, category %s: search moved from %v to %v", width, key, want, got)
+			}
+			if key == "settingsScriptSpeakers" {
+				listWidth := layoutSettingsPage(float32(width) - settingsPanelLeft).rightWidth
+				if listWidth >= 560 {
+					listWidth = 220
+				}
+				if got := settingsButtonBounds(t, tt, "Pilot").W; got != listWidth {
+					t.Errorf("width %d: speaker list width = %v, want %v", width, got, listWidth)
+				}
+			}
+		}
+	}
+}
+
+func TestSettingsScriptControlsPaintAndAlign(t *testing.T) {
+	const source = "@defaultLang: zh\n@speaker guide: zh=Pilot\n\nTraveler: hello\n  @en: translation"
+	a, tt := openTestLab(t, source, 1440)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openSettingsPage("speakers", "")
+	tt.Frame()
+	find := func(label string) ui.Rect {
+		t.Helper()
+		box, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing text %q", label)
+		}
+		return box
+	}
+	checkChevron := func(label string) {
+		t.Helper()
+		if labels := tt.Texts(); slices.Contains(labels, "v") || slices.Contains(labels, "⌄") {
+			t.Fatalf("%q paints a text glyph instead of a line chevron", label)
+		}
+		box := settingsButtonBounds(t, tt, label)
+		img := tt.Image()
+		x, y := int(box.X+box.W-15), int(box.Y+box.H/2)
+		bg := img.RGBAAt(x, y-5)
+		for _, point := range [][2]int{{x - 4, y - 2}, {x, y + 2}, {x + 4, y - 2}} {
+			if img.RGBAAt(point[0], point[1]) == bg {
+				t.Errorf("%q chevron is missing ink at %v", label, point)
+			}
+		}
+	}
+	checkChevron(tr("scriptSpeakerUnsetPortrait"))
+	declare := settingsButtonBounds(t, tt, tr("scriptSpeakerDeclare"))
+	name := find("Traveler")
+	// The centered label block has lines of 17 and 15 px.
+	if declare.H != 24 || math.Abs(float64(declare.Y+declare.H/2-name.Y-16)) > 1 {
+		t.Errorf("declaration button %v is misaligned with speaker row text %v", declare, name)
+	}
+	fill := settingsButtonBounds(t, tt, tr("scriptSpeakerFillDeclarations"))
+	notice := find(speakerNotice(a.doc.Editor.UndeclaredSpeakers()))
+	if math.Abs(float64(fill.Y+fill.H/2-notice.Y-notice.H/2)) > 1 {
+		t.Errorf("fill button %v is misaligned with notice text %v", fill, notice)
+	}
+	a.openSettingsPage("languages", "")
+	tt.Frame()
+	checkChevron(tr("scriptLanguageOriginal") + " · " + scriptLanguageLabel("zh"))
+	translate := settingsButtonBounds(t, tt, tr("scriptLanguageTranslate"))
+	progress := find(scriptLanguageName("en"))
+	if translate.H != 28 || math.Abs(float64(translate.Y+translate.H/2-progress.Y-progress.H/2)) > 1 {
+		t.Errorf("translate button %v is misaligned with progress text %v", translate, progress)
 	}
 }
 
@@ -253,8 +473,8 @@ func TestSettingsControlRightEdgeIsPainted(t *testing.T) {
 	a, tt := openTestLab(t, ": text", width)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.files.state.Recent = []recentFile{{Path: a.doc.Path}}
-	layout := layoutSettingsPage(width)
-	right := layout.left + layout.leftWidth + layout.gap + layout.rightWidth
+	layout := layoutSettingsPage(width - settingsPanelLeft)
+	right := settingsPanelLeft + layout.left + layout.leftWidth + layout.gap + layout.rightWidth
 	type edgeCase struct {
 		category, item, label, query string
 		segment, leftAligned         bool

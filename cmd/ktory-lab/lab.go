@@ -148,53 +148,45 @@ func (a *lab) view(c *ui.Context) {
 		a.chromeOpacity(c, &a.chrome.previewOpacity, over && x >= width-96)
 	}
 	root.Children(func() {
-		if !a.settingsPage.open {
-			a.renderWorkspace(c, width, height, pal)
-		}
+		a.renderWorkspace(c, width, height, pal)
 		a.renderSettingsPage(c, width, height, pal)
+		a.renderChrome(c, width, height, pal)
 		a.renderSpeakerSettingsDialog(c, pal)
 		a.renderScriptLanguageDialog(c, width, height, pal)
 		a.renderMenu(c, width, height, pal)
-		if a.settingsPage.open {
-			if a.files.notice != nil {
-				ui.Box(c).Absolute().Left(16).Top(28).Size(width-32, 32).Children(func() {
-					a.renderFileNotice(c, width, 32, pal)
-				})
-			}
-			a.renderToastAt(c, width, height, pal)
-		}
 		a.renderShortcutReference(c, width, height, pal)
 		a.renderCommandPalette(c, width, height, pal)
 		a.renderFileConfirmation(c, width, height, pal)
 	})
-	if !a.settingsPage.open {
-		a.tickPreviewTiming(c)
-	}
+	a.tickPreviewTiming(c)
 	a.tickAutoSave(c)
 }
 
 func (a *lab) renderWorkspace(c *ui.Context, width, height float32, pal palette) {
-	ui.Column(c).Size(a.editorWidth, height).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
-		a.editorView(c, a.editorWidth, height, pal)
+	blocked := a.settingsPage.open
+	ui.Row(c).Size(width, height).IgnoreInput(blocked).AccessHidden(blocked).Children(func() {
+		ui.Column(c).Size(a.editorWidth, height).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
+			a.editorView(c, a.editorWidth, height, pal)
+		})
+		if paneWidth := width - a.editorWidth; paneWidth > dividerWidth {
+			ui.Box(c).Size(dividerWidth, height).Shrink(0).Background(pal.text.Alpha(.10))
+			paneWidth -= dividerWidth
+			surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label("试读").
+				Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
+			a.preview.zoom = float32(a.zoomPercent) / 100
+			a.preview.titleRightInset = c.TitleBar().Right
+			a.preview.focused = a.previewFocused
+			a.preview.onTitleDoubleClick = a.toggleWindowMaximize
+			a.preview.selectMode = a.setStageMode
+			a.preview.render(c, surface, paneWidth, height, a.splitShown)
+		}
+		if a.splitShown && a.editorWidth <= width-dividerGrip {
+			ui.Box(c).Absolute().Left(a.editorWidth-dividerInset).Top(0).Size(dividerGrip, height).
+				Role(ui.RoleNone).KeepFocus().Cursor(ui.CursorResizeEW).HandleInput(a.dividerInput)
+		}
+		a.renderWorkspaceHints(c, width, height, pal)
+		a.renderPreviewButtons(c, width, pal)
 	})
-	if paneWidth := width - a.editorWidth; paneWidth > dividerWidth {
-		ui.Box(c).Size(dividerWidth, height).Shrink(0).Background(pal.text.Alpha(.10))
-		paneWidth -= dividerWidth
-		surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label("试读").
-			Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
-		a.preview.zoom = float32(a.zoomPercent) / 100
-		a.preview.titleRightInset = c.TitleBar().Right
-		a.preview.focused = a.previewFocused
-		a.preview.onTitleDoubleClick = a.toggleWindowMaximize
-		a.preview.selectMode = a.setStageMode
-		a.preview.render(c, surface, paneWidth, height, a.splitShown)
-	}
-	if a.splitShown && a.editorWidth <= width-dividerGrip {
-		ui.Box(c).Absolute().Left(a.editorWidth-dividerInset).Top(0).Size(dividerGrip, height).
-			Role(ui.RoleNone).KeepFocus().Cursor(ui.CursorResizeEW).HandleInput(a.dividerInput)
-	}
-	a.renderChrome(c, width, height, pal)
-	a.renderPreviewButtons(c, width, pal)
 }
 
 func (a *lab) layoutSplit(c *ui.Context, width float32) {

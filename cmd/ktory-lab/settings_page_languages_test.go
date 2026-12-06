@@ -87,7 +87,7 @@ func TestScriptLanguagePageWritesChineseAndShowsErrors(t *testing.T) {
 	if data, err := os.ReadFile(a.doc.Path); err != nil || string(data) != source {
 		t.Fatalf("the edit unexpectedly saved on disk: %q, %v", data, err)
 	}
-	clickLanguageSetting(t, tt, tr("settingsBack"))
+	clickSettingsCircle(t, tt)
 	tt.Key(ui.Ctrl, ui.KeyZ)
 	if a.doc.Editor.Text != source {
 		t.Fatalf("undo left %q (paper focus=%v, CanUndo=%v, CanRedo=%v, active overlay=%v)", a.doc.Editor.Text,
@@ -205,7 +205,7 @@ func TestScriptLanguageDeletePromptAndUndo(t *testing.T) {
 	clickLanguageSetting(t, tt, tr("scriptLanguageDeleteTranslations"))
 	clickLanguageSetting(t, tt, tr("scriptLanguageDelete"))
 	requireSource(t, a, "@defaultLang: zh\n: words\n: next")
-	clickLanguageSetting(t, tt, tr("settingsBack"))
+	clickSettingsCircle(t, tt)
 	tt.Key(ui.Ctrl, ui.KeyZ)
 	requireSource(t, a, source)
 }

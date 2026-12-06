@@ -118,9 +118,9 @@ func speakerDropdown(c *ui.Context, pal palette, key, label string, width float3
 	if button.Hovered() {
 		button.Background(pal.text.Alpha(.08))
 	}
+	settingDropdownChevron(button, pal.speaker)
 	return button.Children(func() {
 		ui.Text(c, label).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
-		ui.Text(c, "⌄").FontSize(13).TextColor(pal.speaker).Shrink(0)
 	})
 }
 

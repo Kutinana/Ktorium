@@ -76,6 +76,9 @@ func (a *lab) showChromeMenu(index int) {
 		a.menu.open && a.menu.chrome == index {
 		return
 	}
+	if a.settingsPage.open {
+		a.closeSettingsPage()
+	}
 	if (index != chromeEdit && index != chromeHelp) || !a.pendingOption() {
 		a.doc.Editor.FinishWritingInput()
 	}

@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	speakerListWidth = 220
-	speakerListGap   = 24
-	speakerMinDetail = 560
-	speakerRowHeight = 48
+	speakerListWidth  = 220
+	speakerListGap    = 24
+	speakerMinColumns = 560
+	speakerRowHeight  = 48
 )
 
 type speakerDraft struct {
@@ -244,7 +244,7 @@ func (a *lab) speakerSettings(c *ui.Context, pal palette, width, viewportHeight 
 				label := speakerNotice(uses)
 				ui.Text(c, label).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1).
 					Tooltip(label + "\n" + tr("scriptSpeakerUndeclaredHelp"))
-				a.settingTextButton(c, pal, "script-speaker-fill", tr("scriptSpeakerFillDeclarations"), a.openDeclareSpeakers)
+				a.settingTextButton(c, pal, "script-speaker-fill", tr("scriptSpeakerFillDeclarations"), a.openDeclareSpeakers).AlignSelf(ui.Center)
 			})
 		})
 	}
@@ -273,7 +273,7 @@ func (a *lab) speakerSettings(c *ui.Context, pal palette, width, viewportHeight 
 	}
 
 	listWidth, listHeight := width, max(96, min(float32(6*speakerRowHeight), speakerListHeight(len(shown), len(shownUses))))
-	stacked := width-speakerListWidth-speakerListGap < speakerMinDetail
+	stacked := width < speakerMinColumns
 	detailWidth := width
 	if !stacked {
 		listWidth, detailWidth = speakerListWidth, width-speakerListWidth-speakerListGap
@@ -388,9 +388,9 @@ func (a *lab) speakerList(c *ui.Context, pal palette, width, height float32, s *
 				row.Children(func() {
 					a.speakerAvatar(c, pal, use.Name, "", 32, false)
 					speakerListLabel(c, pal, use.Name, speakerCount(use.Count), false)
-					a.settingTextButton(c, pal, "script-speaker-declare-"+use.Name, tr("scriptSpeakerDeclare"), func() {
-						a.openDeclareSpeakerUses(use.Name)
-					})
+					a.settingActionButton(c, pal, "script-speaker-declare-"+use.Name, settingAction{
+						name: tr("scriptSpeakerDeclare"), run: func() { a.openDeclareSpeakerUses(use.Name) },
+					}, 24, 10, 12)
 				})
 			}
 		})

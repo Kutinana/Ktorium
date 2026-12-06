@@ -255,6 +255,9 @@ func (a *lab) scriptLanguageButton(c *ui.Context, pal palette, key, name, label 
 	if button.Hovered() {
 		button.Background(pal.text.Alpha(.08))
 	}
+	if arrow {
+		settingDropdownChevron(button, pal.speaker)
+	}
 	ink := pal.text
 	if italic || disabled {
 		ink = pal.speaker
@@ -266,7 +269,6 @@ func (a *lab) scriptLanguageButton(c *ui.Context, pal palette, key, name, label 
 		}
 		if arrow {
 			text.Grow(1)
-			ui.Text(c, "⌄").FontSize(14).TextColor(pal.speaker).Shrink(0)
 		}
 	})
 	return button
@@ -305,11 +307,13 @@ func (a *lab) scriptTranslationRow(c *ui.Context, pal palette, width float32, co
 	stack := width < 440
 	height := float32(44)
 	if stack {
-		height = 62
+		height = 66
 	}
 	content.add(key, height, func() {
 		actions := func() {
-			a.settingTextButton(c, pal, key+"-goto", tr("scriptLanguageTranslate"), func() { a.goToScriptTranslation(summary.code) })
+			a.settingButton(c, pal, key+"-goto", settingAction{
+				name: tr("scriptLanguageTranslate"), run: func() { a.goToScriptTranslation(summary.code) },
+			}).AlignSelf(ui.Center)
 			label := tr("scriptLanguageDeleteTranslations")
 			button := ui.ButtonBase(c).Key(key + "-delete").Label(label).Height(24).Disabled(summary.removal == 0).
 				Bind(a.settingsPage.control(key + "-delete")).HandleInput(a.handleApplicationOverlayKey)
@@ -344,7 +348,7 @@ func (a *lab) scriptTranslationRow(c *ui.Context, pal palette, width float32, co
 		ui.Column(c).Size(width, height).BorderWidth(1, 0, 0, 0).BorderColor(pal.text.Alpha(.08)).Children(func() {
 			ui.Row(c).Size(width, 36).Gap(12).AlignItems(ui.Center).Children(line)
 			if stack {
-				ui.Row(c).Width(width).Height(24).Gap(12).Justify(ui.End).Children(actions)
+				ui.Row(c).Width(width).Height(28).Gap(12).AlignItems(ui.Center).Justify(ui.End).Children(actions)
 			}
 		})
 	})

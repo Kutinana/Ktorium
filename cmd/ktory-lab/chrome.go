@@ -29,7 +29,6 @@ const chromeMenuCount = chromeHelp + 1
 const (
 	helpIcon = autoPlayIcon + 1 + iota
 	settingsIcon
-	backIcon
 	displayIcon
 )
 
@@ -160,12 +159,17 @@ func (a *lab) circleButton(c *ui.Context, r ui.Rect, label string, icon int, sel
 
 func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 	a.chrome.windowHeight = height
+	opacity := a.chrome.opacity.Value
+	if a.settingsPage.open || a.settingsPage.progress > 0 {
+		opacity = 1
+	}
 	for index, labelKey := range chromeLabels {
 		label := tr(labelKey)
 		r := a.chromeButtonRect(index)
 		state := &a.chrome.buttons[index]
-		b := a.circleButton(c, r, label, chromeIcons[index], a.menu.open && a.menu.chrome == index, a.chrome.opacity.Value, state, pal)
-		if b.Clicked() {
+		selected := a.menu.open && a.menu.chrome == index || index == chromeSettings && a.settingsPage.open
+		b := a.circleButton(c, r, label, chromeIcons[index], selected, opacity, state, pal)
+		b.OnClick(func() {
 			if index == chromeSettings {
 				if a.client.marked == nil && !a.search.marked && a.files.confirm == nil {
 					a.menu.open = false
@@ -174,7 +178,7 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 			} else {
 				a.toggleChromeMenu(index)
 			}
-		}
+		})
 		if a.chromeHover(c, &state.hoverSince, b.Hovered()) {
 			if chord := a.shortcutText(chromeCommandIDs[index]); chord != "" {
 				label += "  " + chord
@@ -182,6 +186,9 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 			chromeTooltip(c, r.X+r.W+6, r.Y+2, width, label, pal)
 		}
 	}
+}
+
+func (a *lab) renderWorkspaceHints(c *ui.Context, width, height float32, pal palette) {
 	if a.chrome.nameHint {
 		r := a.menu.fileAnchor
 		chromeTooltip(c, r.X, r.Y+r.H+5, width, a.doc.Path, pal)
@@ -193,7 +200,9 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 			a.showFileToast(notice)
 		}
 	}
-	a.renderToast(c, height, pal)
+	if !a.settingsPage.open {
+		a.renderToast(c, height, pal)
+	}
 }
 
 func chromeTooltip(c *ui.Context, x, y, windowWidth float32, label string, pal palette) {
@@ -221,7 +230,8 @@ func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
 		x = bar.Left + 12
 	}
 	room := min(200, (width-modeSwitcherWidth)/2-x-20)
-	a.chrome.nameVisible = room >= 56
+	// The settings panel starts 2 px right of the name, which would peek out.
+	a.chrome.nameVisible = room >= 56 && !a.settingsPage.open && a.settingsPage.progress == 0
 	a.chrome.nameHint = false
 	a.menu.fileAnchor = ui.Rect{}
 	if !a.chrome.nameVisible {
@@ -291,11 +301,6 @@ func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
 			CubeTo(x+10.3, y+7.5, x+8, y+7.4, x+8, y+9.4)
 		p.StrokePath(&path, 1.5, ink)
 		p.Fill(ui.Rect{X: x + 7.2, Y: y + 10.9, W: 1.6, H: 1.6}, ink, .8)
-	case backIcon:
-		line(2, 8, 14, 8)
-		var path ui.Path
-		path.MoveTo(x+7, y+3).LineTo(x+2, y+8).LineTo(x+7, y+13)
-		p.StrokePath(&path, 1.5, ink)
 	case folderIcon:
 		var path ui.Path
 		path.MoveTo(x+1, y+4).LineTo(x+6, y+4).LineTo(x+8, y+6).LineTo(x+15, y+6).LineTo(x+15, y+13).LineTo(x+1, y+13).Close()
