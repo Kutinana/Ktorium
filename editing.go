@@ -62,6 +62,8 @@ type Editor struct {
 	typing         typingRun
 	past           []editorState
 	future         []editorState
+	restoreSerial  uint64
+	restoreAt      uint64
 	performanceRaw int // Line ID of an unfinished raw draft.
 
 	pairConfirmation         deletionConfirmation
@@ -97,6 +99,7 @@ type editorState struct {
 	choice              *choiceUndo
 	blockDeletion       *blockDeletionUndo
 	scriptSettings      bool
+	restoreAt           uint64
 }
 
 type typingRun struct {
@@ -450,7 +453,7 @@ func (e *Editor) state() editorState {
 	if block, ok := e.block(e.performanceRaw); ok {
 		rawStart = block.Line.Start
 	}
-	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart, nil, nil, false}
+	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart, nil, nil, false, e.restoreAt}
 }
 
 func (s editorState) canRestoreIn(mode Mode) bool {
@@ -472,6 +475,7 @@ func (e *Editor) record(key Key, at time.Time, group bool) {
 
 func (e *Editor) restore(state editorState) {
 	e.Text, e.ids, e.separators = state.text, state.ids, maps.Clone(state.separators)
+	e.restoreAt = state.restoreAt
 	e.Cursor, e.Anchor, e.emptyBeat = state.cursor, state.anchor, state.emptyBeat
 	e.translationEmpty, e.translationSpaces = state.translationEmpty, ""
 	e.draft, e.typing, e.SpeakerTyping = nil, typingRun{}, false

@@ -15,10 +15,11 @@ var ErrNotText = errors.New("script is not UTF-8 text")
 // Document owns an editor and the last known on-disk version.
 // The window thread owns edits and saves.
 type Document struct {
-	Path    string
-	Editor  *Editor
-	disk    diskVersion
-	Missing bool
+	Path               string
+	Editor             *Editor
+	disk               diskVersion
+	savedRestoreSerial uint64
+	Missing            bool
 }
 
 type diskVersion struct {
@@ -76,7 +77,37 @@ func (d diskVersion) isText() bool {
 }
 
 func (d *Document) Dirty() bool {
-	return d.Missing || d.Editor.Text != d.disk.text
+	return d.Missing || d.Editor.Text != d.disk.text || d.Editor.restoreAt > d.savedRestoreSerial
+}
+
+// RestoreSnapshot replaces the manuscript as one undoable edit and leaves it
+// pending a save, even if those bytes are already in the on-disk version.
+func (d *Document) RestoreSnapshot(snapshot string) bool {
+	e := d.Editor
+	source := e.Text
+	if source == snapshot {
+		return false
+	}
+	start, sourceEnd, snapshotEnd := 0, len(source), len(snapshot)
+	for start < min(sourceEnd, snapshotEnd) && source[start] == snapshot[start] {
+		start++
+	}
+	// A shared prefix or suffix can stop in the middle of a UTF-8 rune.
+	for start < len(source) && !utf8.RuneStart(source[start]) {
+		start--
+	}
+	for sourceEnd > start && snapshotEnd > start && source[sourceEnd-1] == snapshot[snapshotEnd-1] {
+		sourceEnd, snapshotEnd = sourceEnd-1, snapshotEnd-1
+	}
+	for sourceEnd < len(source) && !utf8.RuneStart(source[sourceEnd]) {
+		sourceEnd, snapshotEnd = sourceEnd+1, snapshotEnd+1
+	}
+	if !e.ApplyScriptSettingsEdits(ScriptSettingsEdit{Start: start, End: sourceEnd, Text: snapshot[start:snapshotEnd]}) {
+		return false
+	}
+	e.restoreSerial++
+	e.restoreAt = e.restoreSerial
+	return true
 }
 
 // ReadExternal compares the bytes even when metadata matches. If they
@@ -129,6 +160,7 @@ func (d *Document) SaveAs(path string) error {
 		return err
 	}
 	d.Path, d.disk, d.Missing = path, disk, false
+	d.savedRestoreSerial = d.Editor.restoreSerial
 	return nil
 }
 

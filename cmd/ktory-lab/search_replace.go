@@ -9,7 +9,7 @@ import (
 )
 
 func (a *lab) openReplace() {
-	if a.search.marked || a.search.replaceMarked || a.client.marked != nil {
+	if a.structure.active || a.search.marked || a.search.replaceMarked || a.client.marked != nil {
 		return
 	}
 	a.openSearch()
@@ -18,7 +18,7 @@ func (a *lab) openReplace() {
 
 func (a *lab) toggleReplace() {
 	s := &a.search
-	if s.replaceMarked {
+	if a.structure.active || s.replaceMarked {
 		return
 	}
 	s.replaceOpen = !s.replaceOpen
@@ -35,7 +35,7 @@ func (s *searchState) canReplace(hit searchMatch) bool {
 
 func (a *lab) replaceSearch(all bool) {
 	s, e := &a.search, a.doc.Editor
-	if !s.open || !s.replaceOpen || e.Mode == ktory.ScriptMode || a.client.marked != nil || s.marked || s.replaceMarked {
+	if a.structure.active || !s.open || !s.replaceOpen || e.Mode == ktory.ScriptMode || a.client.marked != nil || s.marked || s.replaceMarked {
 		return
 	}
 	e.FinishWritingInput()

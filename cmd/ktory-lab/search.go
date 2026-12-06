@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -14,6 +15,7 @@ const searchHeight float32 = 34
 
 type searchMatch struct {
 	position   ktory.Position
+	node       int
 	field      ktory.Field
 	start, end int
 	source     bool
@@ -41,6 +43,42 @@ type searchState struct {
 	matches                                                   []searchMatch
 	lines                                                     map[int]ktory.Block
 	current, revision                                         int
+}
+
+func (s *searchState) updateStructure(e *ktory.Editor, graph structureGraph, source string) {
+	if !s.open {
+		return
+	}
+	key := searchKey{editor: e, text: source, query: s.query, mode: structureMode}
+	if key == s.key {
+		return
+	}
+	if s.key.mode == ktory.Performance {
+		s.revision++
+	}
+	s.key, s.current, s.reveal = key, 0, false
+	s.matches = s.matches[:0]
+	clear(s.lines)
+	query := strings.ToLower(s.query)
+	if query == "" {
+		return
+	}
+	for index, node := range graph.Nodes {
+		if node.Missing {
+			continue
+		}
+		found := strings.Contains(strings.ToLower(structureNodeTitle(node)), query)
+		for _, option := range node.Options {
+			if found {
+				break
+			}
+			found = strings.Contains(strings.ToLower(option.Text), query)
+		}
+		if found {
+			s.matches = append(s.matches, searchMatch{node: index})
+		}
+	}
+	s.reveal = len(s.matches) > 0
 }
 
 func (s *searchState) update(e *ktory.Editor) {
@@ -248,6 +286,10 @@ func (a *lab) openSearch() {
 }
 
 func (a *lab) syncSearch() {
+	if a.structure.active {
+		a.search.updateStructure(a.doc.Editor, a.structure.graph, a.structure.source)
+		return
+	}
 	a.search.update(a.doc.Editor)
 }
 
@@ -256,7 +298,7 @@ func (a *lab) closeSearch() {
 		return
 	}
 	a.syncSearch()
-	if match, ok := a.search.match(); ok {
+	if match, ok := a.search.match(); ok && !a.structure.active {
 		a.doc.Editor.SetCursor(match.position, false)
 		a.paper.manual = time.Time{}
 		a.paper.verticalSet = false
@@ -302,10 +344,12 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 			if s.replaceOpen {
 				toggle = messages().SearchCollapseReplace()
 			}
-			ui.ButtonBase(c).Key("search-toggle-replace").Size(16, 16).Shrink(0).KeepFocus().Label(toggle).Tooltip(toggle).
-				Draw(func(p *ui.Painter, box ui.Rect) {
-					drawSettingsChevron(p, box.X+box.W/2, box.Y+box.H/2, direction, pal.speaker)
-				}).OnClick(a.toggleReplace)
+			if !a.structure.active {
+				ui.ButtonBase(c).Key("search-toggle-replace").Size(16, 16).Shrink(0).KeepFocus().Label(toggle).Tooltip(toggle).
+					Draw(func(p *ui.Painter, box ui.Rect) {
+						drawSettingsChevron(p, box.X+box.W/2, box.Y+box.H/2, direction, pal.speaker)
+					}).OnClick(a.toggleReplace)
+			}
 			input := ui.TextInputBase(c, &s.query).Label(messages().CommandEditFind()).Placeholder(messages().CommandEditFind()).PlaceholderColor(pal.speaker).
 				FontSize(13).TextColor(pal.text).Height(28).Grow(1).MinWidth(0).PaddingX(4).FocusRing(false).Bind(&s.input).
 				HandleInput(a.searchApplicationShortcut).
@@ -358,7 +402,7 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 			searchButton(c, "↓", messages().SearchNext(), pal, len(s.matches) == 0, func() { s.move(1) })
 			searchButton(c, "×", messages().SearchClose(), pal, false, a.closeSearch)
 		})
-		if s.replaceOpen || s.replaceHeight.Value > 0 {
+		if !a.structure.active && (s.replaceOpen || s.replaceHeight.Value > 0) {
 			a.renderReplaceRow(c, barWidth, pal)
 		}
 	})

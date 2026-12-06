@@ -35,6 +35,7 @@ type lab struct {
 	menu                 popupMenu
 	search               searchState
 	problems             problemState
+	structure            structureViewState
 	statistics           scriptStatisticsState
 	assetBrowser         assetBrowser
 	tagCatalog           tagCatalogState
@@ -67,7 +68,7 @@ type lab struct {
 	focus, typewriter  bool
 	dragging           bool
 	lastTitle          string
-	switcher           [4]motion.Spring
+	switcher           [5]motion.Spring
 }
 
 func newLab(doc *ktory.Document) *lab {
@@ -96,7 +97,17 @@ func (a *lab) title() string {
 }
 
 func (a *lab) setMode(mode ktory.Mode) {
-	if a.client.marked != nil || mode == a.doc.Editor.Mode {
+	if a.client.marked != nil || mode == a.viewMode() {
+		return
+	}
+	if mode == structureMode {
+		a.openStructureView()
+		return
+	}
+	if a.structure.active {
+		a.leaveStructureView(true)
+	}
+	if mode == a.doc.Editor.Mode {
 		return
 	}
 	a.doc.Editor.SetMode(mode)
@@ -127,6 +138,7 @@ func (a *lab) view(c *ui.Context) {
 	if runtime.GOOS == "darwin" && a.window == nil {
 		a.windowShortcuts(c, ui.Ctrl)
 	}
+	a.syncStructure(c)
 	a.syncSearch()
 	a.syncStageVisibility()
 	a.preview.settings = &a.files.state.Settings
@@ -176,6 +188,7 @@ func (a *lab) view(c *ui.Context) {
 		a.renderChrome(c, width, height, pal)
 		a.renderSpeakerSettingsDialog(c, pal)
 		a.renderScriptLanguageDialog(c, width, height, pal)
+		a.renderHistoryNameDialog(c, pal)
 		a.renderMenu(c, width, height, pal)
 		a.renderCommandPalette(c, width, height, pal)
 		a.renderFileConfirmation(c, width, height, pal)
@@ -254,11 +267,22 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 			a.modeButton(c, messages().CommandViewTranslation(), ktory.TranslationMode, 2, pal.text)
 			ui.Box(c).Size(1, 13).Background(pal.rule)
 			a.modeButton(c, messages().ViewScript(), ktory.ScriptMode, 3, pal.text)
+			ui.Box(c).Size(1, 14).Background(pal.text.Alpha(.12))
+			a.modeButton(c, messages().ViewStructure(), structureMode, 4, pal.text)
 		})
 	})
 
 	bars := a.renderEditorBars(c, width, pal)
 	viewportHeight := max(0, height-toolbarHeight-bars-statusHeight)
+	if a.structure.active {
+		a.renderStructureView(c, width, viewportHeight, pal)
+	} else {
+		a.renderManuscript(c, width, viewportHeight, toolbarHeight+bars, pal)
+	}
+	a.renderManuscriptStatus(c, contentWidth, pal)
+}
+
+func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32, pal palette) {
 	surface := ui.Box(c).Key("manuscript-surface").Size(width, viewportHeight).Shrink(0).Clip().
 		Role(ui.RoleTextField).Label(messages().EditorManuscript()).
 		HandleTextInput(&a.client).HandleInput(a.input).ObserveInput(a.observeInput).AutoFocus().FocusRing(false).Bind(&a.paperRef)
@@ -275,7 +299,7 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	if a.doc.Editor.Mode == ktory.ScriptMode && a.preview.errorBar.active {
 		a.paper.errorLine = a.preview.errorBar.issue.Line - 1
 	}
-	a.paper.viewportTop = toolbarHeight + bars
+	a.paper.viewportTop = top
 	a.paper.topMoving = a.chrome.translationHeight.Value != a.chrome.translationHeight.Target
 	a.paper.settings = a.files.state.Settings
 	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewTarget())
@@ -307,7 +331,9 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	if a.paper.updateTransferHover(transfer, a.frameDelta()) {
 		c.AnimationFrame()
 	}
+}
 
+func (a *lab) renderManuscriptStatus(c *ui.Context, contentWidth float32, pal palette) {
 	ui.Row(c).Key("manuscript-status").Width(contentWidth).Height(statusHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 		BorderWidth(1, 0, 0, 0).BorderColor(pal.rule).Children(func() {
 		editor := a.doc.Editor
@@ -359,7 +385,7 @@ func (a *lab) modeButton(c *ui.Context, label string, mode ktory.Mode, index int
 		a.setMode(mode)
 	}
 	target, period := 0.0, motion.Control
-	if a.doc.Editor.Mode == mode {
+	if a.viewMode() == mode {
 		target = 1
 	} else if b.Pressed() {
 		target, period = .85, motion.Press

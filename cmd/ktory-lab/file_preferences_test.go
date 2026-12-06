@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestStartupBlankStillPrefersRequestedScript(t *testing.T) {
@@ -56,6 +58,41 @@ func TestAutoSaveAfterLastEditUsesWindowClock(t *testing.T) {
 	if a.doc.Dirty() {
 		t.Fatal("idle autosave did not clear the dirty state")
 	}
+}
+
+func TestAutoSaveBackupIntervalDoesNotThrottleManualSave(t *testing.T) {
+	a, tt := openTestLab(t, ": original", 1000)
+	root := t.TempDir()
+	a.files.location = filepath.Join(root, "settings.json")
+	a.files.state.Settings.AutoSave = "idle"
+
+	tt.Type("a")
+	tt.Frame()
+	tt.Advance(idleAutoSaveDelay + time.Second)
+	requireScriptHistory(t, root, a.doc.Path, 1)
+	tt.Type("b")
+	tt.Frame()
+	tt.Advance(idleAutoSaveDelay + time.Second)
+	requireScriptHistory(t, root, a.doc.Path, 1)
+	second := a.doc.Editor.Text
+	assertScriptOnDisk(t, a.doc.Path, second)
+
+	tt.Type("c")
+	tt.Key(ui.Ctrl, ui.KeyS)
+	history := requireScriptHistory(t, root, a.doc.Path, 2)
+	latest, err := readScriptSnapshot(root, a.doc.Path, history[0].File)
+	if err != nil || latest != second {
+		t.Fatalf("manual backup at less than five minutes = %q, %v, want %q", latest, err, second)
+	}
+
+	tt.Advance(autoBackupInterval)
+	tt.Type("d")
+	tt.Frame()
+	tt.Advance(idleAutoSaveDelay + time.Second)
+	if a.doc.Dirty() {
+		t.Fatalf("the idle write did not complete, notice = %+v", a.files.notice)
+	}
+	requireScriptHistory(t, root, a.doc.Path, 3)
 }
 
 func TestAutoSaveOnBlurOnlySavesFilesWithPaths(t *testing.T) {

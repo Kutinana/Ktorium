@@ -1227,6 +1227,26 @@ func (msgs Messages) CommandFileExportTranslationsKeywords() string {
 	return Catalog.Format(msgs.locale, "commandFileExportTranslationsKeywords", nil)
 }
 
+// CommandFileHistory says "历史快照"
+// in the language the app shows.
+func CommandFileHistory() string { return In(i18n.Locale()).CommandFileHistory() }
+
+// CommandFileHistory says "历史快照"
+// in the language of msgs.
+func (msgs Messages) CommandFileHistory() string {
+	return Catalog.Format(msgs.locale, "commandFileHistory", nil)
+}
+
+// CommandFileHistoryKeywords says "备份 历史 旧稿 版本"
+// in the language the app shows.
+func CommandFileHistoryKeywords() string { return In(i18n.Locale()).CommandFileHistoryKeywords() }
+
+// CommandFileHistoryKeywords says "备份 历史 旧稿 版本"
+// in the language of msgs.
+func (msgs Messages) CommandFileHistoryKeywords() string {
+	return Catalog.Format(msgs.locale, "commandFileHistoryKeywords", nil)
+}
+
 // CommandFileImportTranslations says "导入译文表…"
 // in the language the app shows.
 func CommandFileImportTranslations() string { return In(i18n.Locale()).CommandFileImportTranslations() }
@@ -1347,6 +1367,26 @@ func CommandFileSaveKeywords() string { return In(i18n.Locale()).CommandFileSave
 // in the language of msgs.
 func (msgs Messages) CommandFileSaveKeywords() string {
 	return Catalog.Format(msgs.locale, "commandFileSaveKeywords", nil)
+}
+
+// CommandFileSnapshot says "留存快照"
+// in the language the app shows.
+func CommandFileSnapshot() string { return In(i18n.Locale()).CommandFileSnapshot() }
+
+// CommandFileSnapshot says "留存快照"
+// in the language of msgs.
+func (msgs Messages) CommandFileSnapshot() string {
+	return Catalog.Format(msgs.locale, "commandFileSnapshot", nil)
+}
+
+// CommandFileSnapshotKeywords says "手动备份 保留版本 存档"
+// in the language the app shows.
+func CommandFileSnapshotKeywords() string { return In(i18n.Locale()).CommandFileSnapshotKeywords() }
+
+// CommandFileSnapshotKeywords says "手动备份 保留版本 存档"
+// in the language of msgs.
+func (msgs Messages) CommandFileSnapshotKeywords() string {
+	return Catalog.Format(msgs.locale, "commandFileSnapshotKeywords", nil)
 }
 
 // CommandNavPreview says "跳转至试读位置"
@@ -1725,6 +1765,16 @@ func CommandViewScriptKeywords() string { return In(i18n.Locale()).CommandViewSc
 // in the language of msgs.
 func (msgs Messages) CommandViewScriptKeywords() string {
 	return Catalog.Format(msgs.locale, "commandViewScriptKeywords", nil)
+}
+
+// CommandViewStructure says "结构视图"
+// in the language the app shows.
+func CommandViewStructure() string { return In(i18n.Locale()).CommandViewStructure() }
+
+// CommandViewStructure says "结构视图"
+// in the language of msgs.
+func (msgs Messages) CommandViewStructure() string {
+	return Catalog.Format(msgs.locale, "commandViewStructure", nil)
 }
 
 // CommandViewTranslation says "翻译"
@@ -2279,6 +2329,562 @@ func (msgs Messages) FlowSpecialName() string {
 	return Catalog.Format(msgs.locale, "flowSpecialName", nil)
 }
 
+// HistoryBackupOff says "自动备份已关闭，仅保留手动快照"
+// in the language the app shows.
+func HistoryBackupOff() string { return In(i18n.Locale()).HistoryBackupOff() }
+
+// HistoryBackupOff says "自动备份已关闭，仅保留手动快照"
+// in the language of msgs.
+func (msgs Messages) HistoryBackupOff() string {
+	return Catalog.Format(msgs.locale, "historyBackupOff", nil)
+}
+
+// HistoryBeforeRestore says "恢复前备份"
+// in the language the app shows.
+func HistoryBeforeRestore() string { return In(i18n.Locale()).HistoryBeforeRestore() }
+
+// HistoryBeforeRestore says "恢复前备份"
+// in the language of msgs.
+func (msgs Messages) HistoryBeforeRestore() string {
+	return Catalog.Format(msgs.locale, "historyBeforeRestore", nil)
+}
+
+// HistoryBeforeRestoreError says "未能留存恢复前备份。"
+// in the language the app shows.
+func HistoryBeforeRestoreError() string { return In(i18n.Locale()).HistoryBeforeRestoreError() }
+
+// HistoryBeforeRestoreError says "未能留存恢复前备份。"
+// in the language of msgs.
+func (msgs Messages) HistoryBeforeRestoreError() string {
+	return Catalog.Format(msgs.locale, "historyBeforeRestoreError", nil)
+}
+
+// HistoryChanges says "只看改动"
+// in the language the app shows.
+func HistoryChanges() string { return In(i18n.Locale()).HistoryChanges() }
+
+// HistoryChanges says "只看改动"
+// in the language of msgs.
+func (msgs Messages) HistoryChanges() string {
+	return Catalog.Format(msgs.locale, "historyChanges", nil)
+}
+
+// HistoryComparing says "正在比较…"
+// in the language the app shows.
+func HistoryComparing() string { return In(i18n.Locale()).HistoryComparing() }
+
+// HistoryComparing says "正在比较…"
+// in the language of msgs.
+func (msgs Messages) HistoryComparing() string {
+	return Catalog.Format(msgs.locale, "historyComparing", nil)
+}
+
+// HistoryCount says "{count} 份"
+// in the language the app shows.
+func HistoryCount(count string) string { return In(i18n.Locale()).HistoryCount(count) }
+
+// HistoryCount says "{count} 份"
+// in the language of msgs.
+func (msgs Messages) HistoryCount(count string) string {
+	return Catalog.Format(msgs.locale, "historyCount", map[string]any{"count": count})
+}
+
+// HistoryCurrent says "当前稿纸"
+// in the language the app shows.
+func HistoryCurrent() string { return In(i18n.Locale()).HistoryCurrent() }
+
+// HistoryCurrent says "当前稿纸"
+// in the language of msgs.
+func (msgs Messages) HistoryCurrent() string {
+	return Catalog.Format(msgs.locale, "historyCurrent", nil)
+}
+
+// HistoryDelete says "删除"
+// in the language the app shows.
+func HistoryDelete() string { return In(i18n.Locale()).HistoryDelete() }
+
+// HistoryDelete says "删除"
+// in the language of msgs.
+func (msgs Messages) HistoryDelete() string {
+	return Catalog.Format(msgs.locale, "historyDelete", nil)
+}
+
+// HistoryDeleteError says "未能删除这份快照。"
+// in the language the app shows.
+func HistoryDeleteError() string { return In(i18n.Locale()).HistoryDeleteError() }
+
+// HistoryDeleteError says "未能删除这份快照。"
+// in the language of msgs.
+func (msgs Messages) HistoryDeleteError() string {
+	return Catalog.Format(msgs.locale, "historyDeleteError", nil)
+}
+
+// HistoryDeleteQuestion says "是否删除这份快照？"
+// in the language the app shows.
+func HistoryDeleteQuestion() string { return In(i18n.Locale()).HistoryDeleteQuestion() }
+
+// HistoryDeleteQuestion says "是否删除这份快照？"
+// in the language of msgs.
+func (msgs Messages) HistoryDeleteQuestion() string {
+	return Catalog.Format(msgs.locale, "historyDeleteQuestion", nil)
+}
+
+// HistoryEarlier says "更早"
+// in the language the app shows.
+func HistoryEarlier() string { return In(i18n.Locale()).HistoryEarlier() }
+
+// HistoryEarlier says "更早"
+// in the language of msgs.
+func (msgs Messages) HistoryEarlier() string {
+	return Catalog.Format(msgs.locale, "historyEarlier", nil)
+}
+
+// HistoryFull says "全文"
+// in the language the app shows.
+func HistoryFull() string { return In(i18n.Locale()).HistoryFull() }
+
+// HistoryFull says "全文"
+// in the language of msgs.
+func (msgs Messages) HistoryFull() string {
+	return Catalog.Format(msgs.locale, "historyFull", nil)
+}
+
+// HistoryHoursAgo says "{count} 小时前"
+// in the language the app shows.
+func HistoryHoursAgo(count string) string { return In(i18n.Locale()).HistoryHoursAgo(count) }
+
+// HistoryHoursAgo says "{count} 小时前"
+// in the language of msgs.
+func (msgs Messages) HistoryHoursAgo(count string) string {
+	return Catalog.Format(msgs.locale, "historyHoursAgo", map[string]any{"count": count})
+}
+
+// HistoryIdentical says "与当前稿纸内容一致"
+// in the language the app shows.
+func HistoryIdentical() string { return In(i18n.Locale()).HistoryIdentical() }
+
+// HistoryIdentical says "与当前稿纸内容一致"
+// in the language of msgs.
+func (msgs Messages) HistoryIdentical() string {
+	return Catalog.Format(msgs.locale, "historyIdentical", nil)
+}
+
+// HistoryJustNow says "刚刚"
+// in the language the app shows.
+func HistoryJustNow() string { return In(i18n.Locale()).HistoryJustNow() }
+
+// HistoryJustNow says "刚刚"
+// in the language of msgs.
+func (msgs Messages) HistoryJustNow() string {
+	return Catalog.Format(msgs.locale, "historyJustNow", nil)
+}
+
+// HistoryLocation says "第 {current} / {total} 处"
+// in the language the app shows.
+func HistoryLocation(current string, total string) string {
+	return In(i18n.Locale()).HistoryLocation(current, total)
+}
+
+// HistoryLocation says "第 {current} / {total} 处"
+// in the language of msgs.
+func (msgs Messages) HistoryLocation(current string, total string) string {
+	return Catalog.Format(msgs.locale, "historyLocation", map[string]any{"current": current, "total": total})
+}
+
+// HistoryManual says "手动快照"
+// in the language the app shows.
+func HistoryManual() string { return In(i18n.Locale()).HistoryManual() }
+
+// HistoryManual says "手动快照"
+// in the language of msgs.
+func (msgs Messages) HistoryManual() string {
+	return Catalog.Format(msgs.locale, "historyManual", nil)
+}
+
+// HistoryMinutesAgo says "{count} 分钟前"
+// in the language the app shows.
+func HistoryMinutesAgo(count string) string { return In(i18n.Locale()).HistoryMinutesAgo(count) }
+
+// HistoryMinutesAgo says "{count} 分钟前"
+// in the language of msgs.
+func (msgs Messages) HistoryMinutesAgo(count string) string {
+	return Catalog.Format(msgs.locale, "historyMinutesAgo", map[string]any{"count": count})
+}
+
+// HistoryName says "快照名称（可不填）"
+// in the language the app shows.
+func HistoryName() string { return In(i18n.Locale()).HistoryName() }
+
+// HistoryName says "快照名称（可不填）"
+// in the language of msgs.
+func (msgs Messages) HistoryName() string {
+	return Catalog.Format(msgs.locale, "historyName", nil)
+}
+
+// HistoryNext says "下一处"
+// in the language the app shows.
+func HistoryNext() string { return In(i18n.Locale()).HistoryNext() }
+
+// HistoryNext says "下一处"
+// in the language of msgs.
+func (msgs Messages) HistoryNext() string {
+	return Catalog.Format(msgs.locale, "historyNext", nil)
+}
+
+// HistoryNone says "暂无"
+// in the language the app shows.
+func HistoryNone() string { return In(i18n.Locale()).HistoryNone() }
+
+// HistoryNone says "暂无"
+// in the language of msgs.
+func (msgs Messages) HistoryNone() string {
+	return Catalog.Format(msgs.locale, "historyNone", nil)
+}
+
+// HistoryOmitted says "略去 {count} 行未改动"
+// in the language the app shows.
+func HistoryOmitted(count string) string { return In(i18n.Locale()).HistoryOmitted(count) }
+
+// HistoryOmitted says "略去 {count} 行未改动"
+// in the language of msgs.
+func (msgs Messages) HistoryOmitted(count string) string {
+	return Catalog.Format(msgs.locale, "historyOmitted", map[string]any{"count": count})
+}
+
+// HistoryOpening says "开篇"
+// in the language the app shows.
+func HistoryOpening() string { return In(i18n.Locale()).HistoryOpening() }
+
+// HistoryOpening says "开篇"
+// in the language of msgs.
+func (msgs Messages) HistoryOpening() string {
+	return Catalog.Format(msgs.locale, "historyOpening", nil)
+}
+
+// HistoryOptions says "快照选项"
+// in the language the app shows.
+func HistoryOptions() string { return In(i18n.Locale()).HistoryOptions() }
+
+// HistoryOptions says "快照选项"
+// in the language of msgs.
+func (msgs Messages) HistoryOptions() string {
+	return Catalog.Format(msgs.locale, "historyOptions", nil)
+}
+
+// HistoryOtherPath says "如曾重命名或移动此文件，旧快照可能仍在备份文件夹中"
+// in the language the app shows.
+func HistoryOtherPath() string { return In(i18n.Locale()).HistoryOtherPath() }
+
+// HistoryOtherPath says "如曾重命名或移动此文件，旧快照可能仍在备份文件夹中"
+// in the language of msgs.
+func (msgs Messages) HistoryOtherPath() string {
+	return Catalog.Format(msgs.locale, "historyOtherPath", nil)
+}
+
+// HistoryPartRestored says "已还原此段"
+// in the language the app shows.
+func HistoryPartRestored() string { return In(i18n.Locale()).HistoryPartRestored() }
+
+// HistoryPartRestored says "已还原此段"
+// in the language of msgs.
+func (msgs Messages) HistoryPartRestored() string {
+	return Catalog.Format(msgs.locale, "historyPartRestored", nil)
+}
+
+// HistoryPin says "固定"
+// in the language the app shows.
+func HistoryPin() string { return In(i18n.Locale()).HistoryPin() }
+
+// HistoryPin says "固定"
+// in the language of msgs.
+func (msgs Messages) HistoryPin() string {
+	return Catalog.Format(msgs.locale, "historyPin", nil)
+}
+
+// HistoryPinned says "已固定"
+// in the language the app shows.
+func HistoryPinned() string { return In(i18n.Locale()).HistoryPinned() }
+
+// HistoryPinned says "已固定"
+// in the language of msgs.
+func (msgs Messages) HistoryPinned() string {
+	return Catalog.Format(msgs.locale, "historyPinned", nil)
+}
+
+// HistoryPrevious says "上一处"
+// in the language the app shows.
+func HistoryPrevious() string { return In(i18n.Locale()).HistoryPrevious() }
+
+// HistoryPrevious says "上一处"
+// in the language of msgs.
+func (msgs Messages) HistoryPrevious() string {
+	return Catalog.Format(msgs.locale, "historyPrevious", nil)
+}
+
+// HistoryReadError says "未能读取历史快照。"
+// in the language the app shows.
+func HistoryReadError() string { return In(i18n.Locale()).HistoryReadError() }
+
+// HistoryReadError says "未能读取历史快照。"
+// in the language of msgs.
+func (msgs Messages) HistoryReadError() string {
+	return Catalog.Format(msgs.locale, "historyReadError", nil)
+}
+
+// HistoryReading says "正在读取…"
+// in the language the app shows.
+func HistoryReading() string { return In(i18n.Locale()).HistoryReading() }
+
+// HistoryReading says "正在读取…"
+// in the language of msgs.
+func (msgs Messages) HistoryReading() string {
+	return Catalog.Format(msgs.locale, "historyReading", nil)
+}
+
+// HistoryRename says "重命名"
+// in the language the app shows.
+func HistoryRename() string { return In(i18n.Locale()).HistoryRename() }
+
+// HistoryRename says "重命名"
+// in the language of msgs.
+func (msgs Messages) HistoryRename() string {
+	return Catalog.Format(msgs.locale, "historyRename", nil)
+}
+
+// HistoryRestore says "恢复"
+// in the language the app shows.
+func HistoryRestore() string { return In(i18n.Locale()).HistoryRestore() }
+
+// HistoryRestore says "恢复"
+// in the language of msgs.
+func (msgs Messages) HistoryRestore() string {
+	return Catalog.Format(msgs.locale, "historyRestore", nil)
+}
+
+// HistoryRestoreAll says "恢复整份"
+// in the language the app shows.
+func HistoryRestoreAll() string { return In(i18n.Locale()).HistoryRestoreAll() }
+
+// HistoryRestoreAll says "恢复整份"
+// in the language of msgs.
+func (msgs Messages) HistoryRestoreAll() string {
+	return Catalog.Format(msgs.locale, "historyRestoreAll", nil)
+}
+
+// HistoryRestoreDetail says "替换前会自动留存当前内容，可随时撤销。"
+// in the language the app shows.
+func HistoryRestoreDetail() string { return In(i18n.Locale()).HistoryRestoreDetail() }
+
+// HistoryRestoreDetail says "替换前会自动留存当前内容，可随时撤销。"
+// in the language of msgs.
+func (msgs Messages) HistoryRestoreDetail() string {
+	return Catalog.Format(msgs.locale, "historyRestoreDetail", nil)
+}
+
+// HistoryRestorePart says "还原此段"
+// in the language the app shows.
+func HistoryRestorePart() string { return In(i18n.Locale()).HistoryRestorePart() }
+
+// HistoryRestorePart says "还原此段"
+// in the language of msgs.
+func (msgs Messages) HistoryRestorePart() string {
+	return Catalog.Format(msgs.locale, "historyRestorePart", nil)
+}
+
+// HistoryRestoreQuestion says "是否用这份快照替换当前稿纸？"
+// in the language the app shows.
+func HistoryRestoreQuestion() string { return In(i18n.Locale()).HistoryRestoreQuestion() }
+
+// HistoryRestoreQuestion says "是否用这份快照替换当前稿纸？"
+// in the language of msgs.
+func (msgs Messages) HistoryRestoreQuestion() string {
+	return Catalog.Format(msgs.locale, "historyRestoreQuestion", nil)
+}
+
+// HistoryRestored says "已恢复至 {time} 的快照"
+// in the language the app shows.
+func HistoryRestored(time_ string) string { return In(i18n.Locale()).HistoryRestored(time_) }
+
+// HistoryRestored says "已恢复至 {time} 的快照"
+// in the language of msgs.
+func (msgs Messages) HistoryRestored(time_ string) string {
+	return Catalog.Format(msgs.locale, "historyRestored", map[string]any{"time": time_})
+}
+
+// HistorySaveAs says "保存…"
+// in the language the app shows.
+func HistorySaveAs() string { return In(i18n.Locale()).HistorySaveAs() }
+
+// HistorySaveAs says "保存…"
+// in the language of msgs.
+func (msgs Messages) HistorySaveAs() string {
+	return Catalog.Format(msgs.locale, "historySaveAs", nil)
+}
+
+// HistorySaveBackup says "保存备份"
+// in the language the app shows.
+func HistorySaveBackup() string { return In(i18n.Locale()).HistorySaveBackup() }
+
+// HistorySaveBackup says "保存备份"
+// in the language of msgs.
+func (msgs Messages) HistorySaveBackup() string {
+	return Catalog.Format(msgs.locale, "historySaveBackup", nil)
+}
+
+// HistorySaved says "已保存"
+// in the language the app shows.
+func HistorySaved() string { return In(i18n.Locale()).HistorySaved() }
+
+// HistorySaved says "已保存"
+// in the language of msgs.
+func (msgs Messages) HistorySaved() string {
+	return Catalog.Format(msgs.locale, "historySaved", nil)
+}
+
+// HistorySection says "涉及 {section}"
+// in the language the app shows.
+func HistorySection(section string) string { return In(i18n.Locale()).HistorySection(section) }
+
+// HistorySection says "涉及 {section}"
+// in the language of msgs.
+func (msgs Messages) HistorySection(section string) string {
+	return Catalog.Format(msgs.locale, "historySection", map[string]any{"section": section})
+}
+
+// HistorySections says "涉及 {section} 等 {count} 节"
+// in the language the app shows.
+func HistorySections(section string, count string) string {
+	return In(i18n.Locale()).HistorySections(section, count)
+}
+
+// HistorySections says "涉及 {section} 等 {count} 节"
+// in the language of msgs.
+func (msgs Messages) HistorySections(section string, count string) string {
+	return Catalog.Format(msgs.locale, "historySections", map[string]any{"section": section, "count": count})
+}
+
+// HistoryToday says "今天"
+// in the language the app shows.
+func HistoryToday() string { return In(i18n.Locale()).HistoryToday() }
+
+// HistoryToday says "今天"
+// in the language of msgs.
+func (msgs Messages) HistoryToday() string {
+	return Catalog.Format(msgs.locale, "historyToday", nil)
+}
+
+// HistoryUnchanged says "内容未变化"
+// in the language the app shows.
+func HistoryUnchanged() string { return In(i18n.Locale()).HistoryUnchanged() }
+
+// HistoryUnchanged says "内容未变化"
+// in the language of msgs.
+func (msgs Messages) HistoryUnchanged() string {
+	return Catalog.Format(msgs.locale, "historyUnchanged", nil)
+}
+
+// HistoryUnpin says "取消固定"
+// in the language the app shows.
+func HistoryUnpin() string { return In(i18n.Locale()).HistoryUnpin() }
+
+// HistoryUnpin says "取消固定"
+// in the language of msgs.
+func (msgs Messages) HistoryUnpin() string {
+	return Catalog.Format(msgs.locale, "historyUnpin", nil)
+}
+
+// HistoryUnsaved says "未保存"
+// in the language the app shows.
+func HistoryUnsaved() string { return In(i18n.Locale()).HistoryUnsaved() }
+
+// HistoryUnsaved says "未保存"
+// in the language of msgs.
+func (msgs Messages) HistoryUnsaved() string {
+	return Catalog.Format(msgs.locale, "historyUnsaved", nil)
+}
+
+// HistoryUntitled says "保存剧本后才能留存历史快照"
+// in the language the app shows.
+func HistoryUntitled() string { return In(i18n.Locale()).HistoryUntitled() }
+
+// HistoryUntitled says "保存剧本后才能留存历史快照"
+// in the language of msgs.
+func (msgs Messages) HistoryUntitled() string {
+	return Catalog.Format(msgs.locale, "historyUntitled", nil)
+}
+
+// HistoryUpdateError says "未能更新这份快照。"
+// in the language the app shows.
+func HistoryUpdateError() string { return In(i18n.Locale()).HistoryUpdateError() }
+
+// HistoryUpdateError says "未能更新这份快照。"
+// in the language of msgs.
+func (msgs Messages) HistoryUpdateError() string {
+	return Catalog.Format(msgs.locale, "historyUpdateError", nil)
+}
+
+// HistoryNoWordChanges says "无文字改动"
+// in the language the app shows.
+func HistoryNoWordChanges() string { return In(i18n.Locale()).HistoryNoWordChanges() }
+
+// HistoryNoWordChanges says "无文字改动"
+// in the language of msgs.
+func (msgs Messages) HistoryNoWordChanges() string {
+	return Catalog.Format(msgs.locale, "historyNoWordChanges", nil)
+}
+
+// HistoryWordTotal says "共 {count} 字"
+// in the language the app shows.
+func HistoryWordTotal(count string) string { return In(i18n.Locale()).HistoryWordTotal(count) }
+
+// HistoryWordTotal says "共 {count} 字"
+// in the language of msgs.
+func (msgs Messages) HistoryWordTotal(count string) string {
+	return Catalog.Format(msgs.locale, "historyWordTotal", map[string]any{"count": count})
+}
+
+// HistoryWordChange says "+{added} 字 · −{removed} 字"
+// in the language the app shows.
+func HistoryWordChange(added string, removed string) string {
+	return In(i18n.Locale()).HistoryWordChange(added, removed)
+}
+
+// HistoryWordChange says "+{added} 字 · −{removed} 字"
+// in the language of msgs.
+func (msgs Messages) HistoryWordChange(added string, removed string) string {
+	return Catalog.Format(msgs.locale, "historyWordChange", map[string]any{"added": added, "removed": removed})
+}
+
+// HistoryWriteError says "未能留存快照。"
+// in the language the app shows.
+func HistoryWriteError() string { return In(i18n.Locale()).HistoryWriteError() }
+
+// HistoryWriteError says "未能留存快照。"
+// in the language of msgs.
+func (msgs Messages) HistoryWriteError() string {
+	return Catalog.Format(msgs.locale, "historyWriteError", nil)
+}
+
+// HistoryYesterday says "昨天"
+// in the language the app shows.
+func HistoryYesterday() string { return In(i18n.Locale()).HistoryYesterday() }
+
+// HistoryYesterday says "昨天"
+// in the language of msgs.
+func (msgs Messages) HistoryYesterday() string {
+	return Catalog.Format(msgs.locale, "historyYesterday", nil)
+}
+
+// HistoryYesterdayAt says "昨天 {time}"
+// in the language the app shows.
+func HistoryYesterdayAt(time_ string) string { return In(i18n.Locale()).HistoryYesterdayAt(time_) }
+
+// HistoryYesterdayAt says "昨天 {time}"
+// in the language of msgs.
+func (msgs Messages) HistoryYesterdayAt(time_ string) string {
+	return Catalog.Format(msgs.locale, "historyYesterdayAt", map[string]any{"time": time_})
+}
+
 // MenuChoices says "选项组"
 // in the language the app shows.
 func MenuChoices() string { return In(i18n.Locale()).MenuChoices() }
@@ -2287,6 +2893,16 @@ func MenuChoices() string { return In(i18n.Locale()).MenuChoices() }
 // in the language of msgs.
 func (msgs Messages) MenuChoices() string {
 	return Catalog.Format(msgs.locale, "menuChoices", nil)
+}
+
+// MenuFileHistory says "历史快照…"
+// in the language the app shows.
+func MenuFileHistory() string { return In(i18n.Locale()).MenuFileHistory() }
+
+// MenuFileHistory says "历史快照…"
+// in the language of msgs.
+func (msgs Messages) MenuFileHistory() string {
+	return Catalog.Format(msgs.locale, "menuFileHistory", nil)
 }
 
 // MenuInsert says "插入"
@@ -6765,6 +7381,182 @@ func (msgs Messages) StatusWordCount(count string) string {
 	return Catalog.Format(msgs.locale, "statusWordCount", map[string]any{"count": count})
 }
 
+// StructureBeatCount says "{count} 拍"
+// in the language the app shows.
+func StructureBeatCount(count string) string { return In(i18n.Locale()).StructureBeatCount(count) }
+
+// StructureBeatCount says "{count} 拍"
+// in the language of msgs.
+func (msgs Messages) StructureBeatCount(count string) string {
+	return Catalog.Format(msgs.locale, "structureBeatCount", map[string]any{"count": count})
+}
+
+// StructureBreak says "跳出循环"
+// in the language the app shows.
+func StructureBreak() string { return In(i18n.Locale()).StructureBreak() }
+
+// StructureBreak says "跳出循环"
+// in the language of msgs.
+func (msgs Messages) StructureBreak() string {
+	return Catalog.Format(msgs.locale, "structureBreak", nil)
+}
+
+// StructureCall says "调用"
+// in the language the app shows.
+func StructureCall() string { return In(i18n.Locale()).StructureCall() }
+
+// StructureCall says "调用"
+// in the language of msgs.
+func (msgs Messages) StructureCall() string {
+	return Catalog.Format(msgs.locale, "structureCall", nil)
+}
+
+// StructureContinuation says "正文续段（第 {line} 行）"
+// in the language the app shows.
+func StructureContinuation(line string) string { return In(i18n.Locale()).StructureContinuation(line) }
+
+// StructureContinuation says "正文续段（第 {line} 行）"
+// in the language of msgs.
+func (msgs Messages) StructureContinuation(line string) string {
+	return Catalog.Format(msgs.locale, "structureContinuation", map[string]any{"line": line})
+}
+
+// StructureDuplicateProblem says "存在重名节“{name}”"
+// in the language the app shows.
+func StructureDuplicateProblem(name string) string {
+	return In(i18n.Locale()).StructureDuplicateProblem(name)
+}
+
+// StructureDuplicateProblem says "存在重名节“{name}”"
+// in the language of msgs.
+func (msgs Messages) StructureDuplicateProblem(name string) string {
+	return Catalog.Format(msgs.locale, "structureDuplicateProblem", map[string]any{"name": name})
+}
+
+// StructureEdgeTooltip says "第 {line} 行：{transfer}"
+// in the language the app shows.
+func StructureEdgeTooltip(line string, transfer string) string {
+	return In(i18n.Locale()).StructureEdgeTooltip(line, transfer)
+}
+
+// StructureEdgeTooltip says "第 {line} 行：{transfer}"
+// in the language of msgs.
+func (msgs Messages) StructureEdgeTooltip(line string, transfer string) string {
+	return Catalog.Format(msgs.locale, "structureEdgeTooltip", map[string]any{"line": line, "transfer": transfer})
+}
+
+// StructureFallthrough says "顺延至 {name}"
+// in the language the app shows.
+func StructureFallthrough(name string) string { return In(i18n.Locale()).StructureFallthrough(name) }
+
+// StructureFallthrough says "顺延至 {name}"
+// in the language of msgs.
+func (msgs Messages) StructureFallthrough(name string) string {
+	return Catalog.Format(msgs.locale, "structureFallthrough", map[string]any{"name": name})
+}
+
+// StructureFit says "适应全图"
+// in the language the app shows.
+func StructureFit() string { return In(i18n.Locale()).StructureFit() }
+
+// StructureFit says "适应全图"
+// in the language of msgs.
+func (msgs Messages) StructureFit() string {
+	return Catalog.Format(msgs.locale, "structureFit", nil)
+}
+
+// StructureLocate says "定位当前节"
+// in the language the app shows.
+func StructureLocate() string { return In(i18n.Locale()).StructureLocate() }
+
+// StructureLocate says "定位当前节"
+// in the language of msgs.
+func (msgs Messages) StructureLocate() string {
+	return Catalog.Format(msgs.locale, "structureLocate", nil)
+}
+
+// StructureLoop says "循环"
+// in the language the app shows.
+func StructureLoop() string { return In(i18n.Locale()).StructureLoop() }
+
+// StructureLoop says "循环"
+// in the language of msgs.
+func (msgs Messages) StructureLoop() string {
+	return Catalog.Format(msgs.locale, "structureLoop", nil)
+}
+
+// StructureMissing says "缺失：{name}"
+// in the language the app shows.
+func StructureMissing(name string) string { return In(i18n.Locale()).StructureMissing(name) }
+
+// StructureMissing says "缺失：{name}"
+// in the language of msgs.
+func (msgs Messages) StructureMissing(name string) string {
+	return Catalog.Format(msgs.locale, "structureMissing", map[string]any{"name": name})
+}
+
+// StructureMoreOptions says "另有 {count} 个选项"
+// in the language the app shows.
+func StructureMoreOptions(count string) string { return In(i18n.Locale()).StructureMoreOptions(count) }
+
+// StructureMoreOptions says "另有 {count} 个选项"
+// in the language of msgs.
+func (msgs Messages) StructureMoreOptions(count string) string {
+	return Catalog.Format(msgs.locale, "structureMoreOptions", map[string]any{"count": count})
+}
+
+// StructureNestedOptions says "含嵌套选项"
+// in the language the app shows.
+func StructureNestedOptions() string { return In(i18n.Locale()).StructureNestedOptions() }
+
+// StructureNestedOptions says "含嵌套选项"
+// in the language of msgs.
+func (msgs Messages) StructureNestedOptions() string {
+	return Catalog.Format(msgs.locale, "structureNestedOptions", nil)
+}
+
+// StructureOpening says "开篇"
+// in the language the app shows.
+func StructureOpening() string { return In(i18n.Locale()).StructureOpening() }
+
+// StructureOpening says "开篇"
+// in the language of msgs.
+func (msgs Messages) StructureOpening() string {
+	return Catalog.Format(msgs.locale, "structureOpening", nil)
+}
+
+// StructureStart says "起点"
+// in the language the app shows.
+func StructureStart() string { return In(i18n.Locale()).StructureStart() }
+
+// StructureStart says "起点"
+// in the language of msgs.
+func (msgs Messages) StructureStart() string {
+	return Catalog.Format(msgs.locale, "structureStart", nil)
+}
+
+// StructureUnreachable says "无法从开篇到达（{count}）"
+// in the language the app shows.
+func StructureUnreachable(count string) string { return In(i18n.Locale()).StructureUnreachable(count) }
+
+// StructureUnreachable says "无法从开篇到达（{count}）"
+// in the language of msgs.
+func (msgs Messages) StructureUnreachable(count string) string {
+	return Catalog.Format(msgs.locale, "structureUnreachable", map[string]any{"count": count})
+}
+
+// StructureUnreachableProblem says "节“{name}”无法从开篇到达"
+// in the language the app shows.
+func StructureUnreachableProblem(name string) string {
+	return In(i18n.Locale()).StructureUnreachableProblem(name)
+}
+
+// StructureUnreachableProblem says "节“{name}”无法从开篇到达"
+// in the language of msgs.
+func (msgs Messages) StructureUnreachableProblem(name string) string {
+	return Catalog.Format(msgs.locale, "structureUnreachableProblem", map[string]any{"name": name})
+}
+
 // TagsAddParameter says "+ 添加参数"
 // in the language the app shows.
 func TagsAddParameter() string { return In(i18n.Locale()).TagsAddParameter() }
@@ -7581,6 +8373,16 @@ func ViewScript() string { return In(i18n.Locale()).ViewScript() }
 // in the language of msgs.
 func (msgs Messages) ViewScript() string {
 	return Catalog.Format(msgs.locale, "viewScript", nil)
+}
+
+// ViewStructure says "结构"
+// in the language the app shows.
+func ViewStructure() string { return In(i18n.Locale()).ViewStructure() }
+
+// ViewStructure says "结构"
+// in the language of msgs.
+func (msgs Messages) ViewStructure() string {
+	return Catalog.Format(msgs.locale, "viewStructure", nil)
 }
 
 // ViewWriting says "写作"

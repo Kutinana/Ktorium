@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // ScriptStatistics describes the original text, independently of the active view.
@@ -83,16 +84,53 @@ func (e *Editor) Statistics() ScriptStatistics {
 	return stats
 }
 
-func (e *Editor) originalOptionWords(index int) int {
-	if option, ok := e.structure.options[index]; ok {
-		if option.textLine < 0 {
-			return 0
+// OriginalStoryLines gives the non-space original story text of each logical
+// beat or option, in source order, using the same content as WordCount.
+func (e *Editor) OriginalStoryLines() []string {
+	var story []string
+	for i, line := range e.Script.Lines {
+		var text strings.Builder
+		part := func(value string) {
+			for _, r := range value {
+				if !unicode.IsSpace(r) {
+					text.WriteRune(r)
+				}
+			}
 		}
-		text := e.localizedText(&localizedSpan{line: option.textLine, start: option.textStart, end: option.textEnd})
-		return countTextWithoutFences(text, 0)
+		switch {
+		case line.IsBeat():
+			visitBeatText(e.Text, e.Script.Lines, i, part)
+		case line.Kind == Option:
+			option, found := e.structure.options[i]
+			if !found || option.textLine == i && option.textStart == line.BodyStart && option.textEnd == line.BodyEnd && !line.Multiline {
+				part(e.Text[line.BodyStart:line.BodyEnd])
+			} else {
+				e.visitOptionText(i, part)
+			}
+		}
+		if text.Len() != 0 {
+			story = append(story, text.String())
+		}
+	}
+	return story
+}
+
+func (e *Editor) originalOptionWords(index int) int {
+	count := 0
+	e.visitOptionText(index, func(value string) { count += storyRunes(value) })
+	return count
+}
+
+func (e *Editor) visitOptionText(index int, visit func(string)) {
+	if option, ok := e.structure.options[index]; ok {
+		if option.textLine >= 0 {
+			text := e.localizedText(&localizedSpan{line: option.textLine, start: option.textStart, end: option.textEnd})
+			visitTextWithoutFences(text, 0, visit)
+		}
+		return
 	}
 	line := e.Script.Lines[index]
-	return storyRunes(e.Text[line.BodyStart:line.BodyEnd])
+	visit(e.Text[line.BodyStart:line.BodyEnd])
 }
 
 // InsertStageAsset inserts a command after the current beat, including any
@@ -221,11 +259,18 @@ func (e *Editor) DialoguePreviewText(index int) string {
 
 // beatWordCount uses the logical beat, including any raw continuation lines.
 func beatWordCount(text string, lines []Line, index int) int {
+	count := 0
+	visitBeatText(text, lines, index, func(value string) { count += storyRunes(value) })
+	return count
+}
+
+func visitBeatText(text string, lines []Line, index int, visit func(string)) {
 	first := lines[index]
 	if !first.Multiline && !strings.Contains(text[first.BodyStart:first.End], "//") {
-		return storyRunes(text[first.BodyStart:first.BodyEnd])
+		visit(text[first.BodyStart:first.BodyEnd])
+		return
 	}
-	count, fence := 0, 0
+	fence := 0
 	for i := index; i < len(lines); i++ {
 		line := lines[i]
 		if i != index && (line.Kind != RawContinuation || line.Owner != index) {
@@ -237,18 +282,18 @@ func beatWordCount(text string, lines []Line, index int) int {
 			end, _ = trailingTags(text, start, end)
 			end = min(end, line.BodyEnd)
 		}
-		count += countTextWithoutFences(text[start:end], fence)
+		visitTextWithoutFences(text[start:end], fence, visit)
 		fence = pending
 	}
-	return count
 }
 
 // Quote runs that open or close a raw text span are syntax, not story text.
-func countTextWithoutFences(text string, fence int) int {
+func visitTextWithoutFences(text string, fence int, visit func(string)) {
 	if !strings.ContainsRune(text, '\'') {
-		return storyRunes(text)
+		visit(text)
+		return
 	}
-	count, from := 0, 0
+	from := 0
 	for at := 0; at < len(text); {
 		if text[at] != '\'' {
 			at++
@@ -258,13 +303,13 @@ func countTextWithoutFences(text string, fence int) int {
 		width := to - at
 		switch {
 		case fence == 0 && width >= 3:
-			count += storyRunes(text[from:at])
+			visit(text[from:at])
 			from, fence = to, width
 		case fence != 0 && width == fence:
-			count += storyRunes(text[from:at])
+			visit(text[from:at])
 			from, fence = to, 0
 		}
 		at = to
 	}
-	return count + storyRunes(text[from:])
+	visit(text[from:])
 }

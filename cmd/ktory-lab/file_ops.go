@@ -31,6 +31,8 @@ type fileController struct {
 	toast             fileToast
 	idleSave          idleAutoSave
 	saveAfterBlur     bool
+	autoSavePaused    bool
+	autoSavePausedAt  time.Time
 }
 
 type fileConfirmation struct {
@@ -282,7 +284,6 @@ func (a *lab) revealFile() {
 
 func (a *lab) saveFile() {
 	if a.files.confirm == nil && !a.files.selecting {
-		a.doc.Editor.FinishWritingInput()
 		a.saveCurrent(func(bool) {})
 	}
 }
@@ -295,6 +296,11 @@ func (a *lab) saveAs() {
 }
 
 func (a *lab) saveCurrent(done func(bool)) {
+	a.saveCurrentWithOrigin(done, false)
+}
+
+func (a *lab) saveCurrentWithOrigin(done func(bool), automatic bool) {
+	a.doc.Editor.FinishWritingInput()
 	if a.doc.Path == "" {
 		a.chooseSavePath(done)
 		return
@@ -312,7 +318,7 @@ func (a *lab) saveCurrent(done func(bool)) {
 		done(true)
 		return
 	}
-	done(a.writeFile("", a.saveFile))
+	done(a.writeFile("", a.saveFile, automatic))
 }
 
 func (a *lab) chooseSavePath(done func(bool)) {
@@ -348,10 +354,10 @@ func (a *lab) writeSaveAs(path string, retry func()) bool {
 			return true
 		}
 	}
-	return a.writeFile(path, retry)
+	return a.writeFile(path, retry, false)
 }
 
-func (a *lab) writeFile(path string, retry func()) bool {
+func (a *lab) writeFile(path string, retry func(), automatic bool) bool {
 	if a.files.state.Settings.Backup && (a.window != nil || a.files.location != "") {
 		target := path
 		if target == "" {
@@ -359,7 +365,11 @@ func (a *lab) writeFile(path string, retry func()) bool {
 		}
 		root, err := a.settingsDirectory()
 		if err == nil {
-			err = writeScriptBackup(root, target, a.fileNow())
+			err = writeScriptBackup(root, target, a.fileNow(), automatic)
+			// The history may have changed even when the script write fails.
+			if sameFilePath(target, a.doc.Path) {
+				a.settingsPage.history.refreshList()
+			}
 		}
 		if err != nil {
 			a.showSaveError(scriptBackupError{err}, retry)
@@ -379,6 +389,7 @@ func (a *lab) writeFile(path string, retry func()) bool {
 	a.files.notice = nil
 	a.files.allowedUnreadable = nil
 	a.files.state.recordFile(a.doc.Path, fileCursorLine(a.doc.Editor))
+	a.settingsPage.history.refreshList()
 	a.persistFileState()
 	a.ui.Invalidate()
 	return true

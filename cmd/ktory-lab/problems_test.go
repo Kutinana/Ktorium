@@ -202,7 +202,8 @@ func TestCoreAndLocalMissingTargetAreOneProblem(t *testing.T) {
 	a.preview.errorSource = source
 	a.preview.errorBar.set(coreError{Line: 1, Message: "Target section '=== missing ===' not found in file (referenced by jump at line 1)."})
 	tt.Frame()
-	if len(a.problems.visible) != 1 || !a.problems.visible[0].core || a.problems.visible[0].reason != messages().ProblemMissingJump("missing") {
+	if len(a.problems.visible) != 2 || !a.problems.visible[0].core || a.problems.visible[0].reason != messages().ProblemMissingJump("missing") ||
+		a.problems.visible[1].reason != messages().StructureUnreachableProblem("There") {
 		t.Fatalf("duplicate missing jump or unrecognized section: %+v", a.problems.visible)
 	}
 }

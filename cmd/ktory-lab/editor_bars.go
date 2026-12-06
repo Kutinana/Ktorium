@@ -14,7 +14,7 @@ import (
 func (a *lab) renderEditorBars(c *ui.Context, width float32, pal palette) float32 {
 	var bars float32
 	reduced := a.reduceMotion(c)
-	translation := a.doc.Editor.Mode == ktory.TranslationMode
+	translation := a.viewMode() == ktory.TranslationMode
 	translationTarget := 0.
 	if translation {
 		translationTarget = 42

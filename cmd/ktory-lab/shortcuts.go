@@ -348,6 +348,9 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 		a.files.confirm != nil || a.files.selecting {
 		return false
 	}
+	if a.structure.active && structureReadOnlyShortcut(id) {
+		return true
+	}
 	if a.applicationOverlayOpen() {
 		switch id {
 		case "app.settings", "app.commandPalette":
@@ -417,6 +420,10 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 		}
 	}
 	return true
+}
+
+func structureReadOnlyShortcut(id string) bool {
+	return id != "edit.find" && strings.HasPrefix(id, "edit.")
 }
 
 // Let a search text field process its normal text editing gestures. New

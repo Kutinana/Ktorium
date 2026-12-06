@@ -20,7 +20,7 @@ const (
 
 func isScriptSettingsCategory(category string) bool {
 	return category == "speakers" || category == "languages" || category == "problems" ||
-		category == "assets" || category == "statistics" || category == "tags"
+		category == "assets" || category == "statistics" || category == "tags" || category == "history"
 }
 
 func (a *lab) jumpToScriptLine(line int) {
@@ -91,8 +91,10 @@ func pageSearch(c *ui.Context, key string, width float32, pal palette, value *st
 }
 
 type settingsContent struct {
-	height float32
-	items  []settingsContentItem
+	height      float32
+	items       []settingsContentItem
+	visibleRows func(offset, height, pointerY float32) []settingsContentItem
+	revealRow   func(string) (settingsContentItem, bool)
 }
 
 type settingsContentItem struct {

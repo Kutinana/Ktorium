@@ -310,21 +310,32 @@ func (a *lab) jumpToProblem(p scriptProblem) {
 	if a.search.open {
 		a.closeSearch()
 	}
-	before := e.Mode
-	a.revealScriptLine(line)
-	a.paper.problemLine = p.lineID
-	a.paper.problemAlpha.Snap(1)
-	a.paper.problemUntil = a.now.Add(problemRevealDuration)
+	before := a.viewMode()
+	if a.structure.active && p.structure {
+		a.focusStructureLine(line, true)
+	} else {
+		if a.structure.active {
+			a.leaveStructureView(false)
+		}
+		a.revealScriptLine(line)
+		a.markPaperLine(p.lineID)
+	}
 	label := messages().ProblemProgress(strconv.Itoa(max(0, index)+1), strconv.Itoa(len(hits)))
 	actions := []fileNoticeAction{{messages().ProblemNext(), func() { a.cycleProblem(1) }}}
-	if before != e.Mode {
-		label = messages().ProblemSwitched(problemModeName(e.Mode)) + " · " + label
+	if before != a.viewMode() {
+		label = messages().ProblemSwitched(problemModeName(a.viewMode())) + " · " + label
 		actions = append(actions, fileNoticeAction{messages().ProblemSwitchBack(problemModeName(before)), func() {
 			a.setMode(before)
 		}})
 	}
 	a.showFileToastFor(label, actionToastHold)
 	a.files.toast.Actions = actions
+}
+
+func (a *lab) markPaperLine(id int) {
+	a.paper.problemLine = id
+	a.paper.problemAlpha.Snap(1)
+	a.paper.problemUntil = a.now.Add(problemRevealDuration)
 }
 
 func problemModeName(mode ktory.Mode) string {
@@ -335,6 +346,8 @@ func problemModeName(mode ktory.Mode) string {
 		return messages().ViewScript()
 	case ktory.TranslationMode:
 		return messages().CommandViewTranslation()
+	case structureMode:
+		return messages().CommandViewStructure()
 	default:
 		return messages().ViewWriting()
 	}

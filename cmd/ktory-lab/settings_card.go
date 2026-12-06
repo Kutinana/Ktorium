@@ -69,6 +69,7 @@ type settingsPage struct {
 	speakers                          speakerSettingsState
 	languages                         scriptLanguagePage
 	tags                              tagSettingsPage
+	history                           historySettingsPage
 	assetQuery, assetPreedit          string
 	assetFilter                       int
 	assetsMissing                     bool
@@ -77,8 +78,10 @@ type settingsPage struct {
 
 func settingsPageWidth(category string) float32 {
 	switch category {
-	case "shortcuts", "problems", "assets", "tag-detail":
+	case "shortcuts", "problems", "assets", "tag-detail", "history":
 		return 520
+	case "history-detail":
+		return 880
 	default:
 		return 380
 	}
@@ -94,7 +97,7 @@ func (a *lab) settingsPageComposing() bool {
 	s := a.settingsPage
 	return s.open && (s.queryPreedit != "" || s.shortcutPreedit != "" || s.category == "speakers" &&
 		(s.speakers.fieldPreedit != "" || s.speakers.queryPreedit != "") ||
-		s.category == "assets" && s.assetPreedit != "" ||
+		s.category == "assets" && s.assetPreedit != "" || s.history.dialog.open && s.history.dialog.preedit != "" ||
 		s.category == "tags" && (s.tags.preedit != "" || s.tags.fieldPreedit != ""))
 }
 
@@ -114,6 +117,7 @@ func (a *lab) toggleSettingsPage() {
 func (a *lab) openSettingsPage(category, item string) {
 	s := a.settingsPage
 	if !s.open {
+		s.history.refreshList()
 		s.returnFocus = a.overlayFocus
 		if s.returnFocus == nil {
 			s.returnFocus = &a.paperRef
@@ -232,6 +236,9 @@ func (a *lab) navigateSettings(target settingsTarget, direction float32, returnK
 		a.problems.selected = 0
 	}
 	s.category, s.child = target.category, target.child
+	if s.category != "history" || s.child != 0 {
+		s.history.dialog.open = false
+	}
 	if s.category != "speakers" {
 		s.problemReturn = false
 	}
@@ -299,6 +306,7 @@ func (a *lab) closeSettingsPage() {
 		a.leaveAssetPage()
 	}
 	s.open, s.focusSearch, s.focusFirst = false, false, false
+	s.history.dialog.open = false
 	s.queryPreedit, s.shortcutPreedit = "", ""
 	s.menuFocus = nil
 	s.recording = shortcutRecording{}
@@ -330,6 +338,8 @@ func (a *lab) settingsPageKey(ev ui.InputEvent) bool {
 		switch {
 		case a.menu.open && a.menu.settings:
 			a.menu.open = false
+		case s.history.dialog.open:
+			s.history.dialog.open = false
 		case s.speakers.portraitOpen:
 			s.speakers.portraitOpen = false
 			s.control("script-speaker-portrait-picker").Focus()
@@ -519,6 +529,9 @@ func (s *settingsPage) advanceTransition(dt time.Duration, reduced bool) bool {
 
 func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palette) {
 	s := a.settingsPage
+	if s.open {
+		a.syncSettingsHistory(c)
+	}
 	dt, reduced := a.frameDelta(), a.reduceMotion(c)
 	if s.advanceTransition(dt, reduced) {
 		c.AnimationFrame()
@@ -532,6 +545,10 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 	category := s.category
 	if category == "tags" && s.child != 0 {
 		category = "tag-detail"
+	}
+	if category == "history" && s.child != 0 {
+		category = "history-detail"
+		limit = max(1, width-76)
 	}
 	target := float64(min(settingsPageWidth(category), limit))
 	if s.width.Value == 0 || !s.rendered && s.open && s.transition.Value == 0 {
@@ -551,7 +568,7 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 		a.settingsBackdrop(c, width, height)
 	}
 	if s.menuFocus != nil && !a.menu.open && !a.commandPalette.open {
-		if a.files.confirm == nil && !s.languages.dialog.open && !s.speakers.dialog.open {
+		if a.files.confirm == nil && !s.languages.dialog.open && !s.speakers.dialog.open && !s.history.dialog.open {
 			s.pendingFocus = s.menuFocus
 		}
 		s.menuFocus = nil
@@ -663,6 +680,8 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 			a.statisticsSettings(c, pal, contentWidth, &content)
 		case "tags":
 			a.tagSettings(c, pal, contentWidth, &content)
+		case "history":
+			top += a.historySettings(c, pal, left, top, contentWidth, height, &content)
 		case "problems":
 			top += a.problemFilters(c, pal, left, top, contentWidth)
 			a.problemSettings(c, pal, contentWidth, &content)
@@ -688,7 +707,7 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 		a.settingsViewport(c, pal, left, top, contentWidth, viewportHeight, content)
 		if s.collectFocus {
 			recoverFocus := !a.menu.open && !a.commandPalette.open && a.files.confirm == nil &&
-				!s.speakers.dialog.open && !s.speakers.portraitOpen && !s.languages.dialog.open
+				!s.speakers.dialog.open && !s.speakers.portraitOpen && !s.languages.dialog.open && !s.history.dialog.open
 			s.applyFocus(c, firstControl, recoverFocus)
 		}
 		s.collectFocus = false
@@ -701,6 +720,8 @@ func (a *lab) settingsChildTitle(title string) string {
 		return title
 	}
 	switch s.category {
+	case "history":
+		return historySnapshotName(s.history.detail.snapshot)
 	case "tags":
 		return s.tags.name
 	case "speakers":
@@ -732,8 +753,19 @@ func (a *lab) settingsHeader(c *ui.Context, pal palette, width float32, title st
 		if s.category != "" {
 			a.settingsArrow(c, pal, "settings-back", tr("settingsBack"), ui.KeyLeft, false, a.backSettingsPage)
 		}
-		ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(pal.text).Role(ui.RoleHeading).Level(2).
-			MinWidth(0).SingleLine().Grow(1)
+		titleText := func() ui.Element {
+			return ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(pal.text).Role(ui.RoleHeading).Level(2).
+				MinWidth(0).SingleLine()
+		}
+		if s.category == "history" && s.child != 0 {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				titleText()
+				ui.Text(c, historyFullTime(s.history.detail.snapshot.At)).FontSize(11).TextColor(pal.speaker)
+			})
+			a.historyRestoreButton(c, pal)
+		} else {
+			titleText().Grow(1)
+		}
 		if s.category == "speakers" && s.child != 0 {
 			entries, _ := a.speakerSettingsState().model()
 			index := slices.IndexFunc(entries, func(entry ktory.ScriptSpeaker) bool { return entry.Key == s.child })
@@ -775,10 +807,15 @@ func (a *lab) settingsViewport(c *ui.Context, pal palette, left, top, width, hei
 	s.scroll.height = height
 	s.scroll.limit = float64(max(0, content.height+12-height))
 	if s.reveal != "" {
-		for _, item := range content.items {
-			if item.id != s.reveal {
-				continue
-			}
+		index := slices.IndexFunc(content.items, func(item settingsContentItem) bool { return item.id == s.reveal })
+		var item settingsContentItem
+		found := index >= 0
+		if found {
+			item = content.items[index]
+		} else if content.revealRow != nil {
+			item, found = content.revealRow(s.reveal)
+		}
+		if found {
 			s.scroll.wheel.Reset()
 			s.scroll.edge.Snap(0)
 			target := min(s.scroll.limit, max(0, float64(item.y-(height-item.height)/2)))
@@ -788,7 +825,6 @@ func (a *lab) settingsViewport(c *ui.Context, pal palette, left, top, width, hei
 				s.scroll.viewport.Retarget(target)
 			}
 			s.highlighted, s.highlightUntil = item.id, a.now.Add(settingsRevealDuration)
-			break
 		}
 		s.reveal = ""
 	}
@@ -810,9 +846,19 @@ func (a *lab) settingsViewport(c *ui.Context, pal palette, left, top, width, hei
 		s.revealSelection = false
 	}
 	s.scroll.update(c, a.now, a.frameDelta(), a.reduceMotion(c))
-	ui.Box(c).Key("settings-viewport").Absolute().Left(left).Top(top).Size(width, height).Clip().
-		HandleInput(s.scroll.input).Children(func() {
+	viewport := ui.Box(c).Key("settings-viewport").Absolute().Left(left).Top(top).Size(width, height).Clip().
+		HandleInput(s.scroll.input)
+	viewport.Children(func() {
 		offset := float32(s.scroll.viewport.Value + s.scroll.edge.Value)
+		if content.visibleRows != nil {
+			_, pointerY, over := viewport.PointerPosition()
+			if !over {
+				pointerY = -1
+			} else {
+				pointerY += offset
+			}
+			content.items = content.visibleRows(offset, height, pointerY)
+		}
 
 		a.settingsSelection(c, pal, width, offset, content)
 		if s.category == "" && len(s.targets) == 0 {

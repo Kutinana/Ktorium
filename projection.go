@@ -284,6 +284,45 @@ func (e *Editor) OriginalOption(block Block) (text string, start, end int) {
 	return e.Text[option.textStart:option.textEnd], option.textStart, option.textEnd
 }
 
+// SourceChoice describes an option independently of the current editor view.
+// Parent is the source line of the enclosing option, or -1 at the top level.
+// Loop is the group's opening line plus one, or zero for ordinary options.
+type SourceChoice struct {
+	Line, Parent, Depth, Loop int
+	Text                      string
+	Repeat                    bool
+}
+
+// SourceChoices returns choices in source order and the innermost option
+// owning each source line (-1 outside a choice branch).
+func (e *Editor) SourceChoices() ([]SourceChoice, []int) {
+	var choices []SourceChoice
+	owners := make([]int, len(e.Script.Lines))
+	for i, line := range e.Script.Lines {
+		owners[i] = e.structure.optionAt[i]
+		if line.Kind != Option {
+			continue
+		}
+		owners[i] = i
+		option := e.structure.options[i]
+		choice := SourceChoice{Line: i, Parent: -1, Depth: 1, Repeat: e.Text[line.ContentStart] == '+'}
+		if option.group >= 0 {
+			group := e.structure.groups[option.group]
+			choice.Depth, choice.Parent = group.depth, e.structure.optionAt[group.start]
+			if group.loop {
+				choice.Loop = group.start + 1
+			}
+		}
+		if option.textLine >= 0 {
+			choice.Text = e.Text[option.textStart:option.textEnd]
+		} else {
+			choice.Text = e.Text[line.BodyStart:line.BodyEnd]
+		}
+		choices = append(choices, choice)
+	}
+	return choices, owners
+}
+
 func (e *Editor) project() {
 	e.Blocks = e.Blocks[:0]
 	e.slots = e.slots[:0]

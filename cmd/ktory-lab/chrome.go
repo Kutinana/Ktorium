@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	modeSwitcherWidth = 271
+	modeSwitcherWidth = 343
 	tooltipDelay      = 600 * time.Millisecond
 )
 
@@ -465,6 +465,11 @@ func (a *lab) fileMenuItems(includeUnavailable bool) []menuItem {
 		{separator: true},
 		a.menuCommand("file.exportTranslations", a.exportTranslationTable),
 		a.menuCommand("file.importTranslations", a.importTranslationTable),
+		{separator: true},
+		a.historyMenuItem(includeUnavailable),
+	}
+	if includeUnavailable {
+		items = append(items, a.menuCommand("file.snapshot", a.openManualSnapshot))
 	}
 	if len(a.files.state.Recent) > 0 {
 		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: messages().MenuRecent()})
@@ -506,7 +511,18 @@ func (a *lab) editMenu(includeUnavailable bool) []menuItem {
 		a.menuCommand("edit.find", a.openSearch),
 		a.menuCommand("edit.replace", a.openReplace),
 	}
+	if a.structure.active {
+		for i := range items {
+			if !items[i].separator && items[i].id != "edit.find" {
+				items[i].disabled = true
+			}
+		}
+		if !includeUnavailable {
+			return items
+		}
+	}
 	available, loop, repeat := e.ChoiceToggles()
+	available = available && !a.structure.active
 	if available || includeUnavailable {
 		loopItem := a.menuCommand("edit.choiceLoop", func() { a.toggleChoice(true) })
 		loopItem.checked, loopItem.keepOpen, loopItem.disabled = loop, true, !available
@@ -556,6 +572,7 @@ func (a *lab) insertionMenu(includeUnavailable bool) []menuItem {
 			a.paper.userAction(a.now, true)
 		})
 		item.detail, item.disabled = hints[entry.kind], !available[entry.kind]
+		item.disabled = item.disabled || a.structure.active
 		items = append(items, item)
 	}
 	return items
@@ -567,6 +584,7 @@ func (a *lab) navigationMenu() []menuItem {
 	jump.disabled = a.previewPosition().Block == 0
 	items := []menuItem{
 		jump,
+		a.menuCommand("view.structure", func() { a.setMode(structureMode) }),
 		{separator: true},
 		{heading: true, label: messages().MenuOutline()},
 		a.menuCommand("nav.start", func() { a.goToSourceLine(outlineDestination(e.Script.Lines, -1)) }),
@@ -651,7 +669,7 @@ func (a *lab) displayMenu() []menuItem {
 		mode ktory.Mode
 	}{{"view.writing", ktory.Writing}, {"view.performance", ktory.Performance},
 		{"view.translation", ktory.TranslationMode}, {"view.script", ktory.ScriptMode}} {
-		items = append(items, radio(option.id, a.doc.Editor.Mode == option.mode, func() { a.setMode(option.mode) }))
+		items = append(items, radio(option.id, a.viewMode() == option.mode, func() { a.setMode(option.mode) }))
 	}
 	zoom := func(id string, percent int) menuItem {
 		item := a.menuCommand(id, func() { a.setZoom(percent) })

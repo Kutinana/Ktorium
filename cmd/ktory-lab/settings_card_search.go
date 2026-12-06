@@ -182,6 +182,8 @@ func (a *lab) settingsCategorySummary(category string) string {
 		return counted("statusWordCount", a.statistics.value.Words)
 	case "tags":
 		return a.tagsSummary()
+	case "history":
+		return a.historySummary()
 	case "problems":
 		errors, warnings, _ := a.problems.counts()
 		if n := errors + warnings; n != 0 {
@@ -228,6 +230,8 @@ func (a *lab) settingsSearchResults(category settingsCategory, query string) []s
 		}
 	}
 	switch category.id {
+	case "history":
+		add(name, "", 0, tr(category.keywords))
 	case "speakers":
 		add(name, "", 0, tr(category.keywords))
 		entries, uses := a.speakerSettingsState().model()
@@ -300,7 +304,7 @@ func (a *lab) settingsSearchResults(category settingsCategory, query string) []s
 			results = append(results, result)
 		}
 	}
-	if category.id != "speakers" && category.id != "languages" && category.id != "shortcuts" && category.id != "about" {
+	if category.id != "speakers" && category.id != "languages" && category.id != "shortcuts" && category.id != "about" && category.id != "history" {
 		add(messages().SettingsRestoreCategory(), "restore-category", 0)
 	}
 	return results

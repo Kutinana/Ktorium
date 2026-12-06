@@ -32,7 +32,7 @@ type scriptProblem struct {
 	level                                       problemLevel
 	line, lineID                                int
 	reason, speaker, stageCategory, stageDetail string
-	core                                        bool
+	core, structure                             bool
 }
 
 type problemState struct {
@@ -102,7 +102,11 @@ func (a *lab) syncProblems(c *ui.Context) {
 		}
 		base := scriptBase(s.path)
 		a.assetBrowser.checkReferences(e, base, a.stageConfig, now, false)
-		s.scan = scanScriptProblemsWithAssets(e, base, a.assetBrowser.references.assets)
+		graph := a.structure.graph
+		if a.structure.editor != e || a.structure.source != e.Text {
+			graph = buildStructureGraphForEditor(e)
+		}
+		s.scan = appendStructureProblems(e, graph, scanScriptProblemsWithAssets(e, base, a.assetBrowser.references.assets))
 		s.scanPending, s.forceScan, scanned = false, false, true
 	}
 	issue := coreError{}
@@ -130,8 +134,17 @@ func (a *lab) syncProblems(c *ui.Context) {
 		if action != "" && reason == fmt.Sprintf("Target section '=== %s ===' not found in file (referenced by %s at line %d).", transfer.Target, action, issue.Line) {
 			reason = missingTransferReason(transfer)
 		}
+		structure := false
+		if strings.HasPrefix(reason, "Duplicate section '") {
+			for _, p := range s.scan {
+				if p.structure && p.level == problemError && p.line == index {
+					reason, structure = p.reason, true
+					break
+				}
+			}
+		}
 		s.visible = append(s.visible, scriptProblem{level: problemError, line: index,
-			lineID: e.SourceLineID(index), reason: reason, core: true})
+			lineID: e.SourceLineID(index), reason: reason, core: true, structure: structure})
 	}
 	for _, p := range s.scan {
 		if p.level != problemError || p.line != s.hiddenLine {
@@ -153,6 +166,7 @@ func (a *lab) syncProblems(c *ui.Context) {
 	for _, p := range s.visible {
 		key := identity{p.line, p.reason}
 		if index, exists := seen[key]; exists {
+			out[index].structure = out[index].structure || p.structure
 			if p.stageCategory != "" {
 				out[index].stageCategory, out[index].stageDetail = p.stageCategory, p.stageDetail
 			}
@@ -166,7 +180,25 @@ func (a *lab) syncProblems(c *ui.Context) {
 
 func scanScriptProblems(e *ktory.Editor, path string, config *stageConfig) []scriptProblem {
 	base := scriptBase(path)
-	return scanScriptProblemsWithAssets(e, base, collectScriptReferences(e, base, config).assets)
+	return appendStructureProblems(e, buildStructureGraphForEditor(e),
+		scanScriptProblemsWithAssets(e, base, collectScriptReferences(e, base, config).assets))
+}
+
+func appendStructureProblems(e *ktory.Editor, graph structureGraph, problems []scriptProblem) []scriptProblem {
+	for _, node := range graph.Nodes {
+		if node.Missing || node.Opening || node.Continuation {
+			continue
+		}
+		if node.Unreachable {
+			problems = append(problems, scriptProblem{level: problemWarning, line: node.Line, lineID: e.SourceLineID(node.Line),
+				reason: messages().StructureUnreachableProblem(node.Name), structure: true})
+		}
+		if node.Duplicate {
+			problems = append(problems, scriptProblem{level: problemError, line: node.Line, lineID: e.SourceLineID(node.Line),
+				reason: messages().StructureDuplicateProblem(node.Name), structure: true})
+		}
+	}
+	return problems
 }
 
 func scanScriptProblemsWithAssets(e *ktory.Editor, base string, assets []scriptAssetReference) []scriptProblem {
@@ -185,7 +217,7 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, base string, assets []scriptA
 		transfer := ktory.TransferTarget(e.Text, line)
 		name := transfer.Target
 		switch strings.ToLower(name) {
-		case "", "return", "end", "break":
+		case "", "return", "end", "break", "root":
 		default:
 			if !sections[strings.ToLower(name)] {
 				if reason := missingTransferReason(transfer); reason != "" {

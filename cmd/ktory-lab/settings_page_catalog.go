@@ -52,7 +52,7 @@ type settingAction struct {
 
 type settingOption struct{ value, name string }
 
-const scriptSettingsCategoryCount = 6
+const scriptSettingsCategoryCount = 7
 
 func (a *lab) settingsCatalog() []settingsCategory {
 	s := &a.files.state.Settings
@@ -108,6 +108,7 @@ func (a *lab) settingsCatalog() []settingsCategory {
 		{id: "assets", label: "commandScriptAssets", keywords: "commandScriptAssetsKeywords"},
 		{id: "statistics", label: "commandScriptStatistics", keywords: "commandScriptStatisticsKeywords"},
 		{id: "tags", label: "commandScriptTags", keywords: "commandScriptTagsKeywords"},
+		{id: "history", label: "commandFileHistory", keywords: "commandFileHistoryKeywords"},
 		{id: "general", label: "settingsGeneral", keywords: "settingsGeneralKeywords", sections: []settingsSection{
 			{heading: "settingsStartupSection", rows: startup},
 		}},
