@@ -148,7 +148,7 @@ mkdir -p dist
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui" -o dist/ktorium.exe ./cmd/ktorium
 ```
 
-开源许可文本位于 [data/licenses/](data/licenses/)，随发布包和发布页提供。
+Ktorium 以 [AGPL-3.0-only](LICENSE) 开源；用它写的剧本不受 AGPL 约束，修改版分发须开源并改名。所用第三方组件的许可文本位于 [data/licenses/](data/licenses/)，与 `LICENSE` 一起随发布包和发布页提供。
 
 ## 开发
 
