@@ -72,6 +72,16 @@ type Viewport struct {
 	active          bool
 }
 
+// ViewportState exposes the analytic segment for recording/auditing motion.
+type ViewportState struct {
+	Value, Velocity, Target, Lead, Carry, Seconds float64
+	Active                                        bool
+}
+
+func (v *Viewport) State() ViewportState {
+	return ViewportState{v.Value, v.Velocity, v.target, v.difference, v.coefficient, v.elapsed.Seconds(), v.active}
+}
+
 func (v *Viewport) Snap(value float64) {
 	*v = Viewport{Value: value, target: value}
 }
@@ -86,8 +96,13 @@ func (v *Viewport) Retarget(target float64) {
 	}
 	v.target = target
 	v.difference = v.Value - target
-	// The derivative at t=0 is coefficient - decay*displacement.
-	v.coefficient = v.Velocity + viewportDecay*v.difference
+	// The derivative at t=0 is coefficient - decay*displacement. From rest
+	// the slide rises at once and lands softly (pure exponential, as in
+	// Incipit's Glide); a slide in flight hands over its current speed.
+	v.coefficient = 0
+	if v.active {
+		v.coefficient = v.Velocity + viewportDecay*v.difference
+	}
 	v.elapsed = 0
 	v.active = true
 }
