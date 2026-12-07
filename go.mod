@@ -1,4 +1,4 @@
-module ktory-lab
+module ktorium
 
 go 1.27.3
 

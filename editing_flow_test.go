@@ -1,7 +1,7 @@
 package ktory
 
 import (
-	"ktory-lab/locales"
+	"ktorium/locales"
 	"os"
 	"path/filepath"
 	"slices"

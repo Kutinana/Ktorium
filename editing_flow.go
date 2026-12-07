@@ -5,7 +5,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"ktory-lab/locales"
+	"ktorium/locales"
 )
 
 type FlowKind uint8

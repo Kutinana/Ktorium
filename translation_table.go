@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"ktory-lab/locales"
+	"ktorium/locales"
 )
 
 var ErrTranslationTableHeader = errors.New(locales.TranslationCSVHeaderMissing())

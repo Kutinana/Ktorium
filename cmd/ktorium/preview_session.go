@@ -1,0 +1,447 @@
+package main
+
+import (
+	"slices"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	ktory "ktorium"
+	"ktorium/motion"
+)
+
+const previewEditDelay = 250 * time.Millisecond
+
+type previewSession struct {
+	client    *coreClient
+	started   bool
+	observed  bool
+	connected bool
+	base      coreRequest
+	replay    *coreRequest
+	lineID    int
+	anchor    previewAnchor
+	cursor    ktory.Position
+	due       time.Time
+	editing   bool
+
+	locale, secondaryLocale  string
+	savedLocales             [2]string
+	translationPair          [2]string
+	translating, recalculate bool
+	choicePath               []int
+	targetLineID             int
+	targetChoiceIDs          []int
+	extraSteps               int
+	timingReply              *coreReply
+	holdSince                time.Time
+}
+
+type previewAnchor struct {
+	cursor               ktory.Position
+	line, depth, section int
+}
+
+func previewAnchorAt(e *ktory.Editor) previewAnchor {
+	block, _ := e.CursorBlock()
+	return previewAnchor{e.Cursor, block.LineIndex, block.Depth, block.Line.SectionStart}
+}
+
+func (s *previewSession) rememberTarget(e *ktory.Editor) {
+	s.targetLineID = e.SourceLineID(s.base.TargetLine - 1)
+	s.targetChoiceIDs = s.targetChoiceIDs[:0]
+	for _, line := range s.base.ChoicePath {
+		s.targetChoiceIDs = append(s.targetChoiceIDs, e.SourceLineID(line-1))
+	}
+}
+
+func (s *previewSession) targetAtSpeaker(e *ktory.Editor) coreRequest {
+	req := s.base
+	req.Text = e.Text
+	if line := e.SourceLineIndex(s.targetLineID); line >= 0 {
+		req.TargetLine = line + 1
+	}
+	req.ChoicePath = make([]int, 0, len(s.targetChoiceIDs))
+	for _, id := range s.targetChoiceIDs {
+		if line := e.SourceLineIndex(id); line >= 0 {
+			req.ChoicePath = append(req.ChoicePath, line+1)
+		}
+	}
+	return req
+}
+
+func (a *lab) syncPreview(c *ui.Context, visible bool) {
+	s := &a.previewSession
+	e := a.doc.Editor
+	if !visible {
+		if s.observed && (s.cursor != e.Cursor || s.base.Text != e.Text) {
+			a.setPreviewActive(false, c.Now())
+		}
+		return
+	}
+	if !s.started {
+		s.started = true
+		s.client = startCoreClient(coreWASM, c.Services().Invalidate)
+	}
+
+	anchor := previewAnchorAt(e)
+	cursorMoved := e.Cursor != s.cursor
+	s.cursor = e.Cursor
+	block, _ := e.CursorBlock()
+	atSpeaker := s.observed && s.translating && block.Kind == ktory.SpeakerDeclaration
+	if atSpeaker {
+		anchor = s.anchor
+	}
+	if !s.observed || e.Text != s.base.Text || anchor != s.anchor || cursorMoved {
+		a.setPreviewActive(false, c.Now())
+		next := coreRequestAt(e)
+		if atSpeaker {
+			next = s.targetAtSpeaker(e)
+		}
+		edited := s.observed && s.base.Text != next.Text
+		targetChanged := !samePreviewTarget(s.base, next)
+		moved := !atSpeaker && targetChanged && (!edited || e.Cursor.Block != s.anchor.cursor.Block)
+		continued := s.replay != nil || s.extraSteps != 0 || len(s.choicePath) != 0
+		s.base, s.anchor = next, anchor
+		if !atSpeaker {
+			s.rememberTarget(e)
+		}
+		s.replay = nil
+		s.choicePath, s.extraSteps = nil, 0
+		switch {
+		case !s.observed || moved:
+			s.due = c.Now()
+		case edited:
+			s.due = c.Now().Add(previewEditDelay)
+			if s.client != nil {
+				s.client.invalidate()
+				a.preview.waiting = true
+				s.editing = true
+			}
+		case continued:
+			s.due = c.Now()
+		}
+		s.observed = true
+	}
+	if s.recalculate {
+		s.recalculate = false
+		s.due = c.Now()
+	}
+	if !s.due.IsZero() {
+		if wait := s.due.Sub(c.Now()); wait > 0 && s.client != nil {
+			c.After(wait)
+		} else {
+			a.submitPreview()
+		}
+	}
+	if s.client != nil {
+		if reply, ok := s.client.poll(); ok {
+			s.connected = !reply.disconnected
+			a.preview.apply(reply)
+			if reply.OK {
+				a.preview.speakers = e.Script.Speakers
+				s.lineID = 0
+				if line, _, ok := a.preview.currentSourceLine(); ok {
+					s.lineID = e.SourceLineID(line - 1)
+				}
+			}
+		}
+	}
+}
+
+func (a *lab) setPreviewActive(active bool, now time.Time) {
+	p := &a.preview
+	if p.active == active {
+		return
+	}
+	if !active {
+		p.backgroundAt, p.playBackground = time.Time{}, false
+	}
+	if s := p.stage; s != nil {
+		s.advanceClock(now, p.active)
+		s.audio.setFrozen(!active)
+		// Freeze on the completed scenery and keep the pan clock in place.
+		if !active {
+			s.stopTyping()
+			s.playCurrent = false
+			s.pending, s.pulses = nil, nil
+			s.shakeX, s.shakeY, s.flash = 0, 0, 0
+		}
+	}
+	a.previewSession.resetTiming()
+	p.active = active
+	a.ui.Invalidate()
+}
+
+func (a *lab) playPreviewBeat(now time.Time) {
+	if !a.preview.active {
+		a.setPreviewActive(true, now)
+		a.preview.playBackground = true
+		if s := a.preview.stage; s != nil {
+			s.playCurrent = true
+		}
+	}
+}
+
+func (a *lab) restartPreview(now time.Time) {
+	p, s := &a.preview, &a.previewSession
+	if !s.observed {
+		return
+	}
+	e := a.doc.Editor
+	req := coreRequest{Text: e.Text, TargetLine: 1, ChoicePath: []int{}}
+	for i, line := range e.Script.Lines {
+		if line.SectionStart < 0 && line.Depth == 0 && (line.IsBeat() || line.Kind == ktory.Command || line.IsTransfer()) {
+			req.TargetLine = i + 1
+			break
+		}
+	}
+	s.replay = &req
+	s.choicePath, s.extraSteps, s.lineID = nil, 0, 0
+	s.recalculate = false
+	if s.client != nil {
+		s.client.resetDocument()
+	}
+	p.lastReply, p.stageReply, p.stageTarget = nil, nil, stageTarget{}
+	p.rows, p.leaving, p.pending = nil, nil, nil
+	p.current, p.ended, p.limitHit, p.readingStartKnown = -1, false, false, false
+	p.manual = false
+	p.scroll = motion.Viewport{}
+	p.wheel.Reset()
+	p.edge.Snap(0)
+	p.errorBar.dismiss()
+	p.backgroundAt, p.playBackground = time.Time{}, false
+	p.endingAt = time.Time{}
+	if stage := p.stage; stage != nil {
+		stage.resetPlayback()
+	}
+	a.setPreviewActive(true, now)
+	a.submitPreview()
+	a.ui.Invalidate()
+}
+
+func (a *lab) freezePreviewAtCursor(now time.Time) {
+	a.setPreviewActive(false, now)
+	s := &a.previewSession
+	if s.replay != nil || s.extraSteps != 0 || len(s.choicePath) != 0 {
+		s.replay, s.choicePath, s.extraSteps = nil, nil, 0
+		s.recalculate = true
+	}
+}
+
+func samePreviewTarget(a, b coreRequest) bool {
+	return sameOptionalString(a.EntryBlock, b.EntryBlock) &&
+		a.TargetLine == b.TargetLine && slices.Equal(a.ChoicePath, b.ChoicePath)
+}
+
+func (s *previewSession) resetTiming() {
+	s.timingReply = nil
+	s.holdSince = time.Time{}
+}
+
+func (a *lab) togglePreviewAutoPlay(now time.Time) {
+	a.previewAutoPlay = !a.previewAutoPlay
+	if a.previewAutoPlay {
+		a.playPreviewBeat(now)
+	}
+	a.ui.Invalidate()
+}
+
+// Called after the stage has accepted the latest reply and updated its typing
+// state. One request at a time: even a zero hold yields to the host reply.
+func (a *lab) tickPreviewTiming(c *ui.Context) {
+	p, s := &a.preview, &a.previewSession
+	r := p.lastReply
+	if !a.splitShown || !p.active || !p.canAdvance() || r == nil || r.Timing == nil || s.client == nil {
+		s.resetTiming()
+		return
+	}
+	if s.timingReply != r {
+		s.resetTiming()
+		s.timingReply = r
+	}
+	// A play-button click is handled after the stage rendered this frame.
+	// Give the current beat its effects before issuing a zero-delay advance.
+	if p.playBackground || p.stage != nil && (p.stage.playCurrent || p.stage.reply != r) {
+		c.Invalidate()
+		return
+	}
+	t := r.Timing
+	if t.Kind == "line" && p.stage != nil && p.stage.typing {
+		s.holdSince = time.Time{}
+		return
+	}
+	now := c.Now()
+	if s.holdSince.IsZero() {
+		s.holdSince = now
+	}
+	backgroundUntil := time.Time{}
+	if t.Kind == "directive" && !p.backgroundAt.IsZero() {
+		backgroundUntil = p.backgroundAt.Add(time.Duration(p.stageState().BackgroundSeconds * float64(time.Second)))
+	}
+	var seconds float64
+	switch {
+	case t.AutoAdvance != nil:
+		seconds = *t.AutoAdvance
+	case t.Kind == "line" && a.previewAutoPlay:
+		seconds = autoPlayLineHold(t, a.files.state.Settings.AutoPlayHold)
+	case backgroundUntil.IsZero():
+		return
+	}
+	wait := max(s.holdSince.Add(time.Duration(seconds*float64(time.Second))).Sub(now), backgroundUntil.Sub(now))
+	if wait > 0 {
+		c.After(wait)
+	} else {
+		a.applyPreviewAction(previewAction{advance: true}, now)
+		c.Invalidate()
+	}
+}
+
+func autoPlayLineHold(t *coreTiming, preference string) float64 {
+	multiplier := 1.
+	switch preference {
+	case "short":
+		multiplier = .75
+	case "long":
+		multiplier = 1.5
+	}
+	return max(t.Reading*multiplier, t.MinimumHold)
+}
+
+func (a *lab) submitPreview() {
+	s := &a.previewSession
+	s.due = time.Time{}
+	s.resetTiming()
+	req := s.base
+	if s.replay != nil {
+		req = *s.replay
+	}
+	req.Locale = nil
+	if s.locale != "" {
+		req.Locale = new(s.locale)
+	}
+	req.SecondaryLocale = nil
+	if s.secondaryLocale != "" {
+		req.SecondaryLocale = new(s.secondaryLocale)
+	}
+	req.ExtraSteps = s.extraSteps
+	if len(s.choicePath) != 0 {
+		req.ChoicePath = append(slices.Clone(req.ChoicePath), s.choicePath...)
+	}
+	if s.client == nil {
+		return
+	}
+	if s.client.submit(req) {
+		a.preview.follow(req)
+	} else if s.editing || !sameCoreRequest(a.preview.request, req) {
+		// Returning to the request already on screen can cancel an intermediate
+		// request. Restore the pane's title and controls without sending again.
+		a.preview.follow(req)
+		a.preview.waiting = false
+	}
+	s.editing = false
+}
+
+func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
+	if a.handleStageControl(action.stageControl) {
+		return
+	}
+	if action.advance || action.choiceLine > 0 {
+		a.setPreviewActive(true, now)
+	} else if action.activate {
+		a.playPreviewBeat(now)
+	}
+	s := &a.previewSession
+	if !s.observed {
+		return
+	}
+	main := s.locale
+	if main == "" && len(a.preview.languages) != 0 {
+		main = a.preview.languages[0]
+	}
+	switch {
+	case action.menu != noPreviewMenu:
+		a.previewLocaleMenu(action.menu)
+		return
+	case action.locale != "":
+		if action.locale == main {
+			return
+		}
+		if action.locale == s.secondaryLocale {
+			s.secondaryLocale = main
+		}
+		s.locale = action.locale
+		a.submitPreview()
+		return
+	case action.changeSecondary:
+		if action.secondaryLocale == s.secondaryLocale || action.secondaryLocale != "" && action.secondaryLocale == main {
+			return
+		}
+		s.secondaryLocale = action.secondaryLocale
+		a.submitPreview()
+		return
+	case action.choiceLine > 0:
+		if s.client == nil {
+			return
+		}
+		s.choicePath = append(s.choicePath, action.choiceLine)
+		s.extraSteps++
+	case action.advance:
+		if s.client == nil {
+			return
+		}
+		s.extraSteps++
+	default:
+		return
+	}
+	if a.preview.stage != nil {
+		a.preview.stage.readNext = action.advance
+	}
+	a.preview.backgroundAt = time.Time{}
+	a.preview.playBackground = false
+	if s.due.IsZero() || !now.Before(s.due) {
+		a.submitPreview()
+	}
+}
+
+func (a *lab) setTranslationPreview(active bool, from, to string, _ time.Time) {
+	s := &a.previewSession
+	pair := [2]string{from, to}
+	if s.translating == active && (!active || s.translationPair == pair) {
+		return
+	}
+	switch {
+	case !active:
+		s.locale, s.secondaryLocale = s.savedLocales[0], s.savedLocales[1]
+	default:
+		if !s.translating {
+			s.savedLocales = [2]string{s.locale, s.secondaryLocale}
+		}
+		s.locale, s.secondaryLocale = to, from
+		if to == "" || to == from {
+			s.locale, s.secondaryLocale = from, ""
+		}
+	}
+	s.translating, s.translationPair, s.recalculate = active, pair, true
+}
+
+func (a *lab) resetPreview() {
+	a.closeStage()
+	s := &a.previewSession
+	if s.client != nil {
+		s.client.resetDocument()
+	}
+	s.resetTiming()
+	s.observed, s.editing, s.recalculate = false, false, false
+	s.base, s.replay, s.anchor, s.due = coreRequest{}, nil, previewAnchor{}, time.Time{}
+	s.lineID, s.targetLineID, s.extraSteps = 0, 0, 0
+	s.targetChoiceIDs, s.choicePath = nil, nil
+	a.preview = previewPane{}
+}
+
+func (a *lab) closePreview() {
+	a.closeStage()
+	if client := a.previewSession.client; client != nil {
+		client.close()
+		a.previewSession.client = nil
+	}
+}

@@ -7,4 +7,4 @@ target_dir="$core_dir/target"
 
 cd "$core_dir"
 cargo build --release --target wasm32-unknown-unknown --lib --target-dir "$target_dir"
-install -m 644 "$target_dir/wasm32-unknown-unknown/release/ktory_core_host.wasm" "$project_dir/cmd/ktory-lab/ktory_core.wasm"
+install -m 644 "$target_dir/wasm32-unknown-unknown/release/ktory_core_host.wasm" "$project_dir/cmd/ktorium/ktory_core.wasm"

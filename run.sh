@@ -17,5 +17,5 @@ fi
 cd "$project_dir"
 mkdir -p dist
 host_arch=$(go env GOHOSTARCH)
-CGO_ENABLED=0 GOOS=darwin GOARCH="$host_arch" go build -o dist/ktory-lab ./cmd/ktory-lab
-exec ./dist/ktory-lab "$@"
+CGO_ENABLED=0 GOOS=darwin GOARCH="$host_arch" go build -o dist/ktorium ./cmd/ktorium
+exec ./dist/ktorium "$@"

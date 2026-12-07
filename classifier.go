@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// 样机用，正式版由 Ktory Core 的编辑器分析入口替代。
+// 当前实现，后续由 Ktory Core 的编辑器分析入口替代。
 
 type Kind uint8
 

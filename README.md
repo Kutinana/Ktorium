@@ -1,4 +1,4 @@
-# Ktory 剧本编辑器样机 · MyGo 第十一版
+# Ktorium 剧本编辑器 · MyGo 第十一版
 
 左侧是标准最大宽度 680 px 的自绘稿纸，右侧是跟随光标的原生试读区。窗口保留系统的关闭、最小化和最大化按钮。文件、编辑、导航、剧本、显示在左上角，帮助、设置在左下角。可拖动编辑区顶部空白或试读区第一行移动窗口，双击最大化或还原。
 
@@ -17,10 +17,10 @@ MyGo 固定为 `github.com/egoist/mygo v0.11.1`，通过 `go.mod` 的 `replace` 
 ```powershell
 .\run.ps1
 .\run.ps1 -Path .\samples\scarborough.ktr
-.\dist\ktory-lab.exe .\samples\lab.ktr
+.\dist\ktorium.exe .\samples\lab.ktr
 ```
 
-Windows 图标来自 `cmd/ktory-lab` 中的资源文件，换图标时修改源图后在 `cmd/ktory-lab` 运行 `go generate`。设置卡片中「关于」显示构建时注入的发布版本，开发版显示 Go 的构建信息。
+Windows 图标来自 `cmd/ktorium` 中的资源文件，换图标时修改源图后在 `cmd/ktorium` 运行 `go generate`。设置卡片中「关于」显示构建时注入的发布版本，开发版显示 Go 的构建信息。
 
 在 macOS 上从项目目录运行。
 
@@ -33,11 +33,11 @@ sh ./run.sh samples/scarborough.ktr
 
 「设置 → 文件与保存」可以选择停手 2 秒后自动保存，或切到别的窗口时自动保存。自动保存只处理已经存过且有改动的剧本。覆盖文件前默认把磁盘上的上一版留在用户数据文件夹的 `backups` 中，内容相同时跳过。自动保存每隔至少 5 分钟才创建一份保存备份。未固定的保存备份和恢复前备份合计保留最新 20 份，手动快照和固定快照一直保留至手动删除。可在该页打开备份文件夹或清空最近打开的列表。
 
-Windows 上双击打开 `.ktr` 由安装包负责登记。程序接收剧本路径作为启动参数，例如 `ktory-lab.exe "C:\剧本\我的 剧本.ktr"`。已运行时再双击另一份剧本会打开第二个窗口。
+Windows 上双击打开 `.ktr` 由安装包负责登记。程序接收剧本路径作为启动参数，例如 `ktorium.exe "C:\剧本\我的 剧本.ktr"`。已运行时再双击另一份剧本会打开第二个窗口。
 
 左下角设置按钮或 `Ctrl+,` 打开设置卡片。可以按分类进入，也可以搜索设置；调节主题、字体和行距时可直接看稿纸变化。
 
-最近文件及光标行、窗口位置和大小、分隔比例、程序设置和翻译语言对保存在 `state-mygo.json`。Windows 路径为 `%APPDATA%\KtoryLab\`，macOS 路径为 `~/Library/Application Support/KtoryLab/`。复核可直接运行可执行文件并传入 `--theme=light` 或 `--theme=dark`，配合 `--snapshot` 启动时跳过状态读写。启动选项可以放在剧本路径前面或后面，例如 `ktory-lab.exe .\samples\lab.ktr --theme=light --snapshot`。窗口小于 980 px 时自动收起试读区。
+最近文件及光标行、窗口位置和大小、分隔比例、程序设置和翻译语言对保存在 `state-mygo.json`。Windows 路径为 `%APPDATA%\Ktorium\`，macOS 路径为 `~/Library/Application Support/Ktorium/`。复核可直接运行可执行文件并传入 `--theme=light` 或 `--theme=dark`，配合 `--snapshot` 启动时跳过状态读写。启动选项可以放在剧本路径前面或后面，例如 `ktorium.exe .\samples\lab.ktr --theme=light --snapshot`。窗口小于 980 px 时自动收起试读区。
 
 ### 设置、命令与帮助
 
@@ -50,7 +50,7 @@ Windows 上双击打开 `.ktr` 由安装包负责登记。程序接收剧本路�
 - **标签清单**新建或编辑剧本旁的 `ktory.tags.json`，维护标签和参数。清单里的 `Ctrl+Z` 和 `Ctrl+Y` 只撤销和重做清单改动。
 - **历史快照**保留当前稿纸的手动快照，查看保存备份，逐行比较并还原一段或整份。恢复前自动备份，支持一步撤销。可从文件菜单打开。
 
-按 `Ctrl+P` 或 `Ctrl+Shift+P` 打开命令面板，搜索菜单操作、设置项或剧本里的节。在「设置 → 快捷键」录制自己的按键。命令最多可设置两个绑定，写作和试读等位置的固定按键可一并查询。左下角的「帮助」也提供命令面板和「关于 Ktory」。
+按 `Ctrl+P` 或 `Ctrl+Shift+P` 打开命令面板，搜索菜单操作、设置项或剧本里的节。在「设置 → 快捷键」录制自己的按键。命令最多可设置两个绑定，写作和试读等位置的固定按键可一并查询。左下角的「帮助」也提供命令面板和「关于 Ktorium」。
 
 ### 默认按键
 
@@ -128,7 +128,7 @@ macOS 用 `Cmd` 代替 `Ctrl`，用 `Option` 代替 `Alt`。输入法组字时�
 
 ## 试读核心
 
-MyGo 将 Rust 试读核心以 WebAssembly 内嵌在可执行文件里，通过 wazero 在后台运行。普通 `go build` 直接使用仓库里的 `cmd/ktory-lab/ktory_core.wasm`。 [试读协议](PROTOCOL.md)
+MyGo 将 Rust 试读核心以 WebAssembly 内嵌在可执行文件里，通过 wazero 在后台运行。普通 `go build` 直接使用仓库里的 `cmd/ktorium/ktory_core.wasm`。 [试读协议](PROTOCOL.md)
 
 修改核心后，在本目录运行 `./scripts/build-core.sh`（macOS）或 `.\scripts\build-core.ps1`（Windows），再构建编辑器。脚本使用 Rust 的 `wasm32-unknown-unknown` 目标生成并更新内嵌文件。
 
@@ -143,9 +143,9 @@ MyGo 将 Rust 试读核心以 WebAssembly 内嵌在可执行文件里，通过 w
 ```sh
 go vet ./...
 go test ./...
-(cd cmd/ktory-lab && go test ./...)
+(cd cmd/ktorium && go test ./...)
 mkdir -p dist
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui" -o dist/ktory-lab.exe ./cmd/ktory-lab
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui" -o dist/ktorium.exe ./cmd/ktorium
 ```
 
 开源许可文本位于 [data/licenses/](data/licenses/)，随发布包和发布页提供。

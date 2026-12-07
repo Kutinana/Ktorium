@@ -15,11 +15,11 @@ try {
     $env:GOOS = 'windows'
     $env:GOARCH = 'amd64'
     New-Item -ItemType Directory -Force -Path 'dist' | Out-Null
-    & go build -ldflags '-H=windowsgui' -o 'dist/ktory-lab.exe' './cmd/ktory-lab'
+    & go build -ldflags '-H=windowsgui' -o 'dist/ktorium.exe' './cmd/ktorium'
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
-    & '.\dist\ktory-lab.exe' @LaunchArgs
+    & '.\dist\ktorium.exe' @LaunchArgs
 } finally {
     $env:CGO_ENABLED = $PreviousCgo
     $env:GOOS = $PreviousOS

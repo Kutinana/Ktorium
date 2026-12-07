@@ -1,0 +1,220 @@
+package main
+
+import (
+	"slices"
+	"strconv"
+
+	"github.com/egoist/mygo/ui"
+	ktory "ktorium"
+)
+
+func (a *lab) openReplace() {
+	if a.structure.active || a.search.marked || a.search.replaceMarked || a.client.marked != nil {
+		return
+	}
+	a.openSearch()
+	a.search.replaceOpen = true
+}
+
+func (a *lab) toggleReplace() {
+	s := &a.search
+	if a.structure.active || s.replaceMarked {
+		return
+	}
+	s.replaceOpen = !s.replaceOpen
+	if !s.replaceOpen {
+		s.input.Focus()
+	}
+	a.ui.Invalidate()
+}
+
+func (s *searchState) canReplace(hit searchMatch) bool {
+	return hit.span.End > hit.span.Start &&
+		(s.key.mode != ktory.TranslationMode || s.replaceOriginal || hit.field == ktory.TranslationField)
+}
+
+func (a *lab) replaceSearch(all bool) {
+	s, e := &a.search, a.doc.Editor
+	if a.structure.active || !s.open || !s.replaceOpen || e.Mode == ktory.ScriptMode || a.client.marked != nil || s.marked || s.replaceMarked {
+		return
+	}
+	e.FinishWritingInput()
+	a.syncSearch()
+	var spans []ktory.TextRange
+	skipped, selected := 0, -1
+	for i := range s.matches {
+		index := (i + s.current) % len(s.matches)
+		match := s.matches[index]
+		if match.speaker {
+			skipped++
+		}
+		if s.canReplace(match) {
+			spans = append(spans, match.span)
+			if !all {
+				selected = index
+				break
+			}
+		}
+	}
+	if len(spans) == 0 {
+		return
+	}
+	source := e.Text
+	var oldMatches []searchMatch
+	if selected >= 0 {
+		oldMatches = slices.Clone(s.matches)
+	}
+	changed := e.ReplaceSearchText(source, spans, s.replacement)
+	a.syncSearch()
+	if selected >= 0 && len(s.matches) > 0 {
+		// Choose the next match from the old ordering after the edit. The
+		// current hit may disappear or the replacement itself may match.
+		s.nextAfterReplacement(oldMatches, selected, len(e.Text)-len(source))
+	}
+	if all {
+		label := messages().SearchReplaced(strconv.Itoa(len(spans)))
+		if skipped != 0 {
+			label = messages().SearchReplacedSkipped(strconv.Itoa(len(spans)), strconv.Itoa(skipped))
+		}
+		a.showFileToastFor(label, actionToastHold)
+		if changed {
+			text, mode := e.Text, e.Mode
+			a.files.toast.Actions = []fileNoticeAction{{messages().CommandEditUndo(), func() {
+				if a.doc.Editor == e && e.Text == text && e.Mode == mode {
+					a.command("undo", a.now)
+					a.syncSearch()
+				}
+			}}}
+			a.files.toast.Valid = func() bool { return a.doc.Editor == e && e.Text == text && e.Mode == mode }
+		}
+	}
+	a.ui.Invalidate()
+}
+
+func (s *searchState) nextAfterReplacement(old []searchMatch, index, delta int) {
+	type key struct {
+		block int
+		field ktory.Field
+		start int
+	}
+	position := func(hit searchMatch) key {
+		field := hit.field
+		if hit.source {
+			field = ktory.RawField
+		}
+		return key{hit.position.Block, field, hit.start}
+	}
+	current := position(old[index])
+	remaining := make(map[key]int, len(s.matches))
+	for i, hit := range s.matches {
+		remaining[position(hit)] = i
+	}
+	for i := 1; i < len(old); i++ {
+		next := position(old[(index+i)%len(old)])
+		if next.block == current.block && next.field == current.field && next.start > current.start {
+			next.start += delta
+		}
+		if found, ok := remaining[next]; ok {
+			s.current, s.reveal = found, true
+			return
+		}
+	}
+	s.current, s.reveal = 0, true
+}
+
+func (a *lab) renderReplaceRow(c *ui.Context, width float32, pal palette) {
+	s := &a.search
+	ui.Row(c).Key("replace-row").Width(width).Height(35).Shrink(0).PaddingX(8).Gap(5).AlignItems(ui.Center).
+		BorderWidth(1, 0, 0, 0).BorderColor(pal.text.Alpha(.08)).
+		IgnoreInput(!s.replaceOpen).AccessHidden(!s.replaceOpen).Children(func() {
+		if a.doc.Editor.Mode == ktory.ScriptMode {
+			ui.Text(c, messages().SearchReplaceScript()).FontSize(11).TextColor(pal.speaker).Grow(1).MinWidth(0)
+			replaceRowButton(c, pal, messages().SearchSwitchPerformance(), "", false, func() {
+				a.setMode(ktory.Performance)
+				s.replaceFocus = true
+			})
+			return
+		}
+		if a.doc.Editor.Mode == ktory.TranslationMode {
+			ui.Row(c).Height(24).Shrink(0).Padding(2).Radius(6).Background(pal.text.Alpha(.06)).Children(func() {
+				for i, label := range []string{messages().SearchReplaceTranslation(), messages().SearchReplaceBoth()} {
+					active := (i == 1) == s.replaceOriginal
+					button := ui.ButtonBase(c).Label(label).Role(ui.RoleRadio).Checked(active).KeepFocus().
+						Height(20).PaddingX(4).Radius(4).Shrink(0)
+					ink := pal.text
+					if active {
+						button.Background(pal.text)
+						ink = pal.paper
+					}
+					button.Children(func() { ui.Text(c, label).FontSize(12).TextColor(ink) }).
+						OnClick(func() { s.replaceOriginal = i == 1 })
+				}
+			})
+		}
+		label := messages().SearchReplacement()
+		input := ui.TextInputBase(c, &s.replacement).Label(label).Placeholder(label).PlaceholderColor(pal.speaker).
+			FontSize(13).TextColor(pal.text).Height(28).Grow(1).MinWidth(0).PaddingX(4).FocusRing(false).
+			Bind(&s.replaceInput).HandleInput(a.searchApplicationShortcut).
+			ObserveInput(func(ev ui.InputEvent) { trackReplacePreedit(&s.replaceMarked, ev) }).
+			OnTextKey(func(key ui.TextKey) bool {
+				if s.replaceMarked {
+					return false
+				}
+				switch {
+				case key.Key == ui.KeyEscape && key.Mods == 0:
+					a.closeSearch()
+				case key.Key == ui.KeyTab && (key.Mods == 0 || key.Mods == ui.Shift):
+					s.input.Focus()
+				case key.Key == ui.KeyEnter && (key.Mods == 0 || key.Mods == ui.Ctrl|ui.Alt):
+					s.replacement = key.Text()
+					a.replaceSearch(key.Mods != 0)
+				default:
+					return false
+				}
+				return true
+			})
+		if input.FocusLeft() {
+			s.replaceMarked = false
+		}
+		if s.replaceFocus {
+			input.Focus()
+			s.replaceFocus = false
+		}
+		disabled := true
+		for _, hit := range s.matches {
+			if s.canReplace(hit) {
+				disabled = false
+				break
+			}
+		}
+		replaceRowButton(c, pal, messages().CommandEditReplace(), "Enter", disabled, func() { a.replaceSearch(false) })
+		all := messages().SearchReplaceAll()
+		if s.replacement == "" {
+			all = messages().SearchDeleteAll()
+		}
+		replaceRowButton(c, pal, all, "Ctrl+Alt+Enter", disabled, func() { a.replaceSearch(true) })
+	})
+}
+
+func trackReplacePreedit(marked *bool, ev ui.InputEvent) {
+	switch ev.Kind {
+	case ui.InputCompose:
+		*marked = ev.Text != ""
+	case ui.InputText:
+		*marked = false
+	}
+}
+
+func replaceRowButton(c *ui.Context, pal palette, label, keys string, disabled bool, action func()) {
+	button := ui.ButtonBase(c).Label(label).KeepFocus().Height(24).PaddingX(6).Radius(8).Shrink(0).
+		Border(1, pal.text.Alpha(.15)).Disabled(disabled)
+	if keys != "" {
+		button.Tooltip(label + " · " + keys)
+	}
+	if disabled {
+		button.Opacity(.40)
+	} else if button.Hovered() {
+		button.Background(pal.text.Alpha(.08))
+	}
+	button.Children(func() { ui.Text(c, label).FontSize(12).TextColor(pal.text).SingleLine() }).OnClick(action)
+}

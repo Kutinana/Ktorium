@@ -1,0 +1,159 @@
+package main
+
+import (
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	ktory "ktorium"
+)
+
+type scriptAssetReference struct {
+	resource stageResource
+	file     stageFile
+	lines    []int
+	detail   string
+}
+
+type scriptReferences struct {
+	assets []scriptAssetReference
+	tags   map[string][]int
+}
+
+func collectScriptReferences(e *ktory.Editor, base string, config *stageConfig) scriptReferences {
+	refs := scriptReferences{tags: make(map[string][]int)}
+	assets := make(map[stageResource]int)
+	for i := range e.Script.Lines {
+		for _, tag := range ktory.SourceLineTags(e.Text, e.Script.Lines, i) {
+			name := strings.ToLower(tag.Name)
+			refs.tags[name] = append(refs.tags[name], i)
+			if base == "" {
+				continue
+			}
+			args := tag.Arguments(e.Text)
+			resource, ok := problemStageResource(stageEvent{Name: tag.Name, Positional: args.Positional, Named: args.Named})
+			if !ok {
+				continue
+			}
+			index, exists := assets[resource]
+			if !exists {
+				location := locateStageResource(base, config, resource)
+				index = len(refs.assets)
+				assets[resource] = index
+				refs.assets = append(refs.assets, scriptAssetReference{resource: resource, file: location.file, detail: location.issue})
+			}
+			refs.assets[index].lines = append(refs.assets[index].lines, i)
+		}
+	}
+	return refs
+}
+
+type scriptAsset struct {
+	file             stageFile
+	id, stem, folder string
+	kind             string
+	music, sound     bool
+	musicID, soundID string
+	lines            []int
+}
+
+func assetKinds(category string) []string {
+	if category == "audio" {
+		return []string{"music", "sound"}
+	}
+	return []string{category}
+}
+
+func assetFolders(config *stageConfig, category string) []string {
+	var folders []string
+	for _, kind := range assetKinds(category) {
+		for _, dir := range config.Folders[kind] {
+			dir = filepath.Clean(dir)
+			if !slices.Contains(folders, dir) {
+				folders = append(folders, dir)
+			}
+		}
+	}
+	return folders
+}
+
+func scanScriptAssets(base string, config *stageConfig, refs scriptReferences) map[string][]scriptAsset {
+	pages := make(map[string][]scriptAsset)
+	if base == "" {
+		return pages
+	}
+	for _, category := range []string{"background", "portrait", "audio"} {
+		var assets []scriptAsset
+		paths := make(map[string]int)
+		for _, kind := range assetKinds(category) {
+			for _, dir := range config.Folders[kind] {
+				root := filepath.Join(base, dir)
+				_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+					if err != nil || entry.IsDir() {
+						return nil
+					}
+					ext := filepath.Ext(path)
+					if !slices.Contains(stageExtensions(kind), strings.ToLower(ext)) {
+						return nil
+					}
+					file := existingStageFile(path)
+					if file.path == "" {
+						return nil
+					}
+					rel, err := filepath.Rel(root, path)
+					if err != nil {
+						return nil
+					}
+					stem := filepath.ToSlash(strings.TrimSuffix(rel, ext))
+					explicit := filepath.ToSlash(rel)
+					id := stem
+					resolved := false
+					// Keep the extension when the shorter spelling resolves elsewhere.
+					switch {
+					case ext != strings.ToLower(ext), category != "audio" && strings.EqualFold(stem, "none"):
+						id = explicit
+						resolved = category == "audio" && locateStageResource(base, config, stageResource{kind, explicit}).file.path == path
+					case locateStageResource(base, config, stageResource{kind, stem}).file.path == path:
+						resolved = true
+					case locateStageResource(base, config, stageResource{kind, explicit}).file.path == path:
+						id, resolved = explicit, true
+					}
+					index, exists := paths[path]
+					if !exists {
+						index = len(assets)
+						paths[path] = index
+						assets = append(assets, scriptAsset{file: file, id: id, stem: stem, folder: dir, kind: category})
+					}
+					asset := &assets[index]
+					switch kind {
+					case "music":
+						asset.music = true
+						if asset.musicID == "" && resolved {
+							asset.musicID = id
+						}
+					case "sound":
+						asset.sound = true
+						if asset.soundID == "" && resolved {
+							asset.soundID = id
+						}
+					}
+					return nil
+				})
+			}
+		}
+		for _, ref := range refs.assets {
+			if index, ok := paths[ref.file.path]; ok && slices.Contains(assetKinds(category), ref.resource.kind) {
+				assets[index].lines = append(assets[index].lines, ref.lines...)
+			}
+		}
+		for i := range assets {
+			slices.Sort(assets[i].lines)
+		}
+		slices.SortStableFunc(assets, func(a, b scriptAsset) int {
+			return strings.Compare(strings.ToLower(a.id), strings.ToLower(b.id))
+		})
+		pages[category] = assets
+	}
+	return pages
+}

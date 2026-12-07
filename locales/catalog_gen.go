@@ -531,21 +531,21 @@ func (msgs Messages) CliThemeChoices() string {
 	return Catalog.Format(msgs.locale, "cliThemeChoices", nil)
 }
 
-// CliUsage says "用法：ktory-lab [--theme=light|dark] [--snapshot] [剧本.ktr]"
+// CliUsage says "用法：ktorium [--theme=light|dark] [--snapshot] [剧本.ktr]"
 // in the language the app shows.
 func CliUsage() string { return In(i18n.Locale()).CliUsage() }
 
-// CliUsage says "用法：ktory-lab [--theme=light|dark] [--snapshot] [剧本.ktr]"
+// CliUsage says "用法：ktorium [--theme=light|dark] [--snapshot] [剧本.ktr]"
 // in the language of msgs.
 func (msgs Messages) CliUsage() string {
 	return Catalog.Format(msgs.locale, "cliUsage", nil)
 }
 
-// CommandAppAbout says "关于 Ktory"
+// CommandAppAbout says "关于 Ktorium"
 // in the language the app shows.
 func CommandAppAbout() string { return In(i18n.Locale()).CommandAppAbout() }
 
-// CommandAppAbout says "关于 Ktory"
+// CommandAppAbout says "关于 Ktorium"
 // in the language of msgs.
 func (msgs Messages) CommandAppAbout() string {
 	return Catalog.Format(msgs.locale, "commandAppAbout", nil)
@@ -5135,11 +5135,11 @@ func (msgs Messages) SettingsEditingKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsEditingKeywords", nil)
 }
 
-// SettingsEditor says "Ktory 编辑器"
+// SettingsEditor says "Ktorium"
 // in the language the app shows.
 func SettingsEditor() string { return In(i18n.Locale()).SettingsEditor() }
 
-// SettingsEditor says "Ktory 编辑器"
+// SettingsEditor says "Ktorium"
 // in the language of msgs.
 func (msgs Messages) SettingsEditor() string {
 	return Catalog.Format(msgs.locale, "settingsEditor", nil)
@@ -6735,11 +6735,11 @@ func (msgs Messages) ShortcutPreviewReturn() string {
 	return Catalog.Format(msgs.locale, "shortcutPreviewReturn", nil)
 }
 
-// ShortcutQuit says "退出 Ktory"
+// ShortcutQuit says "退出 Ktorium"
 // in the language the app shows.
 func ShortcutQuit() string { return In(i18n.Locale()).ShortcutQuit() }
 
-// ShortcutQuit says "退出 Ktory"
+// ShortcutQuit says "退出 Ktorium"
 // in the language of msgs.
 func (msgs Messages) ShortcutQuit() string {
 	return Catalog.Format(msgs.locale, "shortcutQuit", nil)
@@ -8299,11 +8299,11 @@ func (msgs Messages) TranslationCSVImported(changed string, added string) string
 	return Catalog.Format(msgs.locale, "translationCSVImported", map[string]any{"changed": changed, "added": added})
 }
 
-// TranslationCSVInvalid says "未能导入：无效的 Ktory 译文表（缺少 id 列或语言列），请使用由 Ktory 导出的译文表重试。"
+// TranslationCSVInvalid says "未能导入：无效的 Ktorium 译文表（缺少 id 列或语言列），请使用由 Ktorium …"
 // in the language the app shows.
 func TranslationCSVInvalid() string { return In(i18n.Locale()).TranslationCSVInvalid() }
 
-// TranslationCSVInvalid says "未能导入：无效的 Ktory 译文表（缺少 id 列或语言列），请使用由 Ktory 导出的译文表重试。"
+// TranslationCSVInvalid says "未能导入：无效的 Ktorium 译文表（缺少 id 列或语言列），请使用由 Ktorium …"
 // in the language of msgs.
 func (msgs Messages) TranslationCSVInvalid() string {
 	return Catalog.Format(msgs.locale, "translationCSVInvalid", nil)
@@ -8545,11 +8545,11 @@ func (msgs Messages) ViewWriting() string {
 	return Catalog.Format(msgs.locale, "viewWriting", nil)
 }
 
-// WindowTitle says "{name} — Ktory 样机（MyGo）"
+// WindowTitle says "{name} — Ktorium"
 // in the language the app shows.
 func WindowTitle(name string) string { return In(i18n.Locale()).WindowTitle(name) }
 
-// WindowTitle says "{name} — Ktory 样机（MyGo）"
+// WindowTitle says "{name} — Ktorium"
 // in the language of msgs.
 func (msgs Messages) WindowTitle(name string) string {
 	return Catalog.Format(msgs.locale, "windowTitle", map[string]any{"name": name})

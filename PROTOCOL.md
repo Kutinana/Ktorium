@@ -1,6 +1,6 @@
 # 试读到光标 · 接口约定
 
-两版样机的试读区都用这份约定取得试读结果。C# 实现在 `editor-lab/core-host/`，Rust 实现在 `editor-lab/core-host-rs/`，各自调用对应的 Ktory Core。
+两版编辑器的试读区都用这份约定取得试读结果。C# 实现在 `editor-lab/core-host/`，Rust 实现在 `editor-lab/core-host-rs/`，各自调用对应的 Ktory Core。
 
 - Avalonia 版：在本进程里引用 `core-host/src/KtoryLab.Preview/KtoryLab.Preview.csproj`，调用 `PreviewEngine.Run(PreviewRequest)`。
 - MyGo 版：在本进程后台调用内嵌的 Rust WebAssembly 核心。WASM 接口和供验证使用的原生 `ktory-core-host` 命令都收发 UTF-8 JSON 行（每条以 `\n` 结尾）。

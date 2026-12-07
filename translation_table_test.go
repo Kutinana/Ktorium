@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"ktory-lab/locales"
+	"ktorium/locales"
 )
 
 func TestTranslationTableRoundTripAndProjection(t *testing.T) {

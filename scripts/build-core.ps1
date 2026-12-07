@@ -16,7 +16,7 @@ try {
         exit $LASTEXITCODE
     }
     $Wasm = Join-Path $TargetDir 'wasm32-unknown-unknown/release/ktory_core_host.wasm'
-    Copy-Item -LiteralPath $Wasm -Destination (Join-Path $ProjectDir 'cmd/ktory-lab/ktory_core.wasm')
+    Copy-Item -LiteralPath $Wasm -Destination (Join-Path $ProjectDir 'cmd/ktorium/ktory_core.wasm')
 } finally {
     Pop-Location
 }
