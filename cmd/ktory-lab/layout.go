@@ -56,27 +56,39 @@ const (
 )
 
 type ink struct{ fill, text ui.Color }
+type scriptInk struct {
+	speaker ui.Color
+	tags    [5]ui.Color
+}
+
 type palette struct {
 	dark                                               bool
 	paper, text, speaker, muted, rule, tint, selection ui.Color
 	tags                                               [5]ink
+	script                                             scriptInk
 }
 
 func colors(dark bool) palette {
 	p := palette{dark: dark}
 	var tagColors [5][2]string
+	var scriptTagColors [5]string
 	if dark {
 		p.paper, p.text, p.speaker = ui.Hex("#1C1B19"), ui.Hex("#E6E1D8"), ui.Hex("#A39B8E")
 		p.tint, p.selection = ui.Hex("#322E28"), ui.Hex("#A6BCDA").Alpha(.27)
 		tagColors = [5][2]string{{"#353D36", "#BDCEB6"}, {"#2F3945", "#B6C8E1"}, {"#45382A", "#DBC19E"}, {"#413749", "#D5BDE0"}, {"#3E3936", "#C5BAB1"}}
+		p.script.speaker = ui.Hex("#E79A78")
+		scriptTagColors = [5]string{ktory.Visual: "#8FC287", ktory.Audio: "#86B2E3", ktory.Timing: "#E2B26A", ktory.Flow: "#C59BE3", ktory.Other: "#BFB2A6"}
 	} else {
 		p.paper, p.text, p.speaker = ui.Hex("#F7F4EE"), ui.Hex("#2B2925"), ui.Hex("#6B645A")
 		p.tint, p.selection = ui.Hex("#EBE5D9"), ui.Hex("#718CAC").Alpha(.23)
 		tagColors = [5][2]string{{"#E2E9DC", "#455B43"}, {"#E1E9F1", "#3B5674"}, {"#F0E4D0", "#735431"}, {"#EBE2EF", "#624B73"}, {"#EAE4DF", "#665950"}}
+		p.script.speaker = ui.Hex("#A8492B")
+		scriptTagColors = [5]string{ktory.Visual: "#3E7A3A", ktory.Audio: "#2F6496", ktory.Timing: "#93600F", ktory.Flow: "#7A4C9C", ktory.Other: "#6E6259"}
 	}
 	p.muted, p.rule = p.speaker.Alpha(.78), p.text.Alpha(.12)
 	for i, pair := range tagColors {
 		p.tags[i] = ink{ui.Hex(pair[0]), ui.Hex(pair[1])}
+		p.script.tags[i] = ui.Hex(scriptTagColors[i])
 	}
 	return p
 }

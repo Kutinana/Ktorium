@@ -63,36 +63,36 @@ func (p *paper) scriptRow(e *ktory.Editor, block ktory.Block, row paperRowLayout
 }
 
 func scriptSpans(source string, line ktory.Line, pal palette) []ui.Span {
-	at := line.Start
-	appendUntil := func(end int, color ui.Color, spans []ui.Span) []ui.Span {
-		end = min(end, line.End)
-		if end > at {
-			spans = append(spans, ui.Span{Text: source[at:end], Color: color})
-			at = end
+	tokens := ktory.ScriptTokens(source, line)
+	spans := make([]ui.Span, 0, len(tokens))
+	flow := pal.script.tags[ktory.Flow]
+	for _, token := range tokens {
+		span := ui.Span{Text: source[token.Start:token.End]}
+		switch token.Kind {
+		case ktory.ScriptTokenTranslation:
+			span.Color = pal.text.Alpha(.66)
+		case ktory.ScriptTokenSpeaker:
+			span.Color, span.Weight = pal.script.speaker, 600
+		case ktory.ScriptTokenLanguage:
+			span.Color = pal.speaker.Alpha(.85)
+		case ktory.ScriptTokenKeyword, ktory.ScriptTokenSection:
+			span.Color, span.Weight = flow, 600
+		case ktory.ScriptTokenTagName:
+			span.Color = pal.script.tags[token.Category]
+		case ktory.ScriptTokenArgKey:
+			span.Color = pal.script.tags[token.Category].Alpha(.65)
+		case ktory.ScriptTokenArgValue:
+			span.Color = pal.script.tags[token.Category].Alpha(.85)
+		case ktory.ScriptTokenFlow:
+			span.Color = flow.Alpha(.70)
+		case ktory.ScriptTokenPunctuation:
+			span.Color = pal.text.Alpha(.35)
+		case ktory.ScriptTokenComment:
+			span.Color = pal.text.Alpha(.42)
 		}
-		return spans
+		spans = append(spans, span)
 	}
-	var spans []ui.Span
-	spans = appendUntil(line.ContentStart, ui.Color{}, spans)
-	comment := line.CommentStart(source)
-	switch {
-	case line.IsTransfer():
-		spans = appendUntil(comment, pal.tags[ktory.Flow].text, spans)
-	case line.Kind == ktory.Section:
-		spans = appendUntil(comment, pal.tags[ktory.Visual].text, spans)
-	case line.Kind == ktory.Dialogue:
-		spans = appendUntil(line.ContentStart+len(line.Speaker), pal.speaker, spans)
-	case line.Kind == ktory.Translation || line.Kind == ktory.OptionTranslation:
-		spans = appendUntil(line.BodyStart, pal.tags[ktory.Other].text, spans)
-	case line.Kind == ktory.Header || line.Kind == ktory.LanguageDeclaration || line.Kind == ktory.SpeakerDeclaration:
-		spans = appendUntil(comment, pal.speaker, spans)
-	}
-	for _, tag := range line.Tags {
-		spans = appendUntil(tag.Start, ui.Color{}, spans)
-		spans = appendUntil(tag.End, pal.tags[tag.Category].text, spans)
-	}
-	spans = appendUntil(comment, ui.Color{}, spans)
-	return appendUntil(line.End, pal.speaker.Alpha(.70), spans)
+	return spans
 }
 
 // Each soft break adds a display-only newline and a copy of the source indent.

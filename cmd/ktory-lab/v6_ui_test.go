@@ -176,15 +176,6 @@ func TestV6ScriptPaperWrapSyntaxLineNumbersAndFind(t *testing.T) {
 			t.Fatalf("wrapped caret lost its indentation or source byte offset: %+v, %+v", box, hit)
 		}
 	}
-	var colored int
-	for _, span := range scriptSpans(e.Text, e.Script.Lines[4], p.palette) {
-		if span.Color != (ui.Color{}) {
-			colored++
-		}
-	}
-	if colored != 5 || scriptSpans(e.Text, e.Script.Lines[0], p.palette)[0].Color != p.palette.speaker.Alpha(.70) {
-		t.Fatal("tag categories or comment styling are absent")
-	}
 	a.preview.errorBar.set(coreError{Line: 4, Message: "试读测试"})
 	tt.Frame()
 	translation := p.byID[positionAt(t, a, 3, ktory.RawField, 0).Block]
@@ -205,6 +196,60 @@ func TestV6ScriptPaperWrapSyntaxLineNumbersAndFind(t *testing.T) {
 	tt.Key(ui.Ctrl, ui.KeyBackslash)
 	if p.width != 880 || p.previewMarkerRect().X != p.left-30 {
 		t.Fatalf("script maximum width or marker inset: %.1f, %+v", p.width, p.previewMarkerRect())
+	}
+}
+
+func TestScriptSpanColors(t *testing.T) {
+	const source = "// comment\n=== Watch ===\n  yue: 原文\n    @en: translation\n" +
+		"  #.bg(cliff).bgPan(down, seconds=40).playBgm(b).wait(1).choice.other\n  -> return"
+	lines := ktory.Parse(source).Lines
+	for _, theme := range []struct {
+		name    string
+		dark    bool
+		speaker string
+		tags    [5]string
+	}{
+		{"light", false, "#A8492B", [5]string{"#3E7A3A", "#2F6496", "#93600F", "#7A4C9C", "#6E6259"}},
+		{"dark", true, "#E79A78", [5]string{"#8FC287", "#86B2E3", "#E2B26A", "#C59BE3", "#BFB2A6"}},
+	} {
+		t.Run(theme.name, func(t *testing.T) {
+			pal := colors(theme.dark)
+			spans := make(map[string]ui.Span)
+			for _, line := range lines {
+				for _, span := range scriptSpans(source, line, pal) {
+					spans[span.Text] = span
+				}
+			}
+			check := func(text string, color ui.Color, weight int) {
+				t.Helper()
+				span, ok := spans[text]
+				if span.Color == (ui.Color{}) {
+					span.Color = pal.text
+				}
+				if !ok || span.Color != color || span.Weight != weight {
+					t.Errorf("span %q: got %v weight %d (found %t), want %v weight %d", text, span.Color, span.Weight, ok, color, weight)
+				}
+			}
+			flow, visual := ui.Hex(theme.tags[ktory.Flow]), ui.Hex(theme.tags[ktory.Visual])
+			check("yue", ui.Hex(theme.speaker), 600)
+			check(" 原文", pal.text, 0)
+			check("translation", pal.text.Alpha(.66), 0)
+			check("@en", pal.speaker.Alpha(.85), 0)
+			check("Watch", flow, 600)
+			check("return", flow, 600)
+			check("===", flow.Alpha(.70), 0)
+			check("->", flow.Alpha(.70), 0)
+			check("#", pal.text.Alpha(.35), 0)
+			check("(", pal.text.Alpha(.35), 0)
+			check("=", pal.text.Alpha(.35), 0)
+			check("// comment", pal.text.Alpha(.42), 0)
+			for i, name := range []string{".bg", ".playBgm", ".wait", ".choice", ".other"} {
+				check(name, ui.Hex(theme.tags[i]), 0)
+			}
+			check("cliff", visual.Alpha(.85), 0)
+			check("seconds", visual.Alpha(.65), 0)
+			check("40", visual.Alpha(.85), 0)
+		})
 	}
 }
 
