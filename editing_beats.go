@@ -3,6 +3,7 @@ package ktory
 import (
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -378,10 +379,17 @@ func (e *Editor) stopOnBlock(block Block, direction int, speaker bool) Position 
 
 func (e *Editor) canMerge(left, right Block) bool {
 	if left.Draft || right.Draft || !left.Line.IsBeat() || !right.Line.IsBeat() ||
-		right.LineIndex <= left.LineIndex || right.Line.Speaker != "" ||
+		right.LineIndex <= left.LineIndex || right.Line.Speaker != "" || left.Line.Multiline || right.Line.Multiline ||
 		left.Line.SectionStart != right.Line.SectionStart ||
-		e.structure.protected[right.LineIndex] || e.structure.optionAt[left.LineIndex] != e.structure.optionAt[right.LineIndex] {
+		e.structure.optionAt[left.LineIndex] != e.structure.optionAt[right.LineIndex] {
 		return false
+	}
+	// Translations and trailing tags move with the merged text. Attachment lines
+	// and multiline originals stay a barrier: they have no single place to go.
+	for i := right.LineIndex + 1; i <= e.structure.lastOwned[right.LineIndex]; i++ {
+		if kind := e.Script.Lines[i].Kind; kind != Translation && kind != Blank {
+			return false
+		}
 	}
 	for i := e.structure.lastOwned[left.LineIndex] + 1; i < right.LineIndex; i++ {
 		if e.Script.Lines[i].Kind != Blank {
@@ -395,7 +403,7 @@ func (e *Editor) joinBeats(left, right Block) bool {
 	a, _ := left.Cell(BodyField)
 	b, _ := right.Cell(BodyField)
 	text := e.Text[b.Start:b.End]
-	edit, valid := e.bodyEdit(left, a.End, a.End, text)
+	edit, valid := e.bodyEdit(left, a.End, a.End, joinSpace(e.Text[a.Start:a.End], text)+text)
 	if !valid || e.Mode != Writing && !e.validBodyEdit(left, edit.start, edit.end, edit.text) {
 		return false
 	}
@@ -403,15 +411,76 @@ func (e *Editor) joinBeats(left, right Block) bool {
 	e.keepSeparator(left)
 	removal := e.removeBeat(right)
 	last := e.Script.Lines[e.structure.lastOwned[left.LineIndex]]
-	if right.Line.Next == len(e.Text) && right.Line.Next == right.Line.End && left.LineIndex == e.structure.lastOwned[left.LineIndex] && len(left.Line.Tags) == 0 {
+	rightLast := e.Script.Lines[e.structure.lastOwned[right.LineIndex]]
+	removal.end = rightLast.Next
+	// Like removeBeat, a protected last line (translation or tags) keeps its terminator.
+	if rightLast.Next == len(e.Text) && rightLast.Next == rightLast.End && left.LineIndex == e.structure.lastOwned[left.LineIndex] && len(left.Line.Tags) == 0 {
 		removal.start = last.End
 	} else {
 		removal.start = last.Next
 	}
-	e.apply(removal, edit)
+	// Edits at one position apply in slice order, each inserting before the
+	// previous one: removal, added translation lines, joined translations,
+	// moved tags, then the body edit.
+	var joins []sourceEdit
+	translations := map[string]Line{}
+	for i := left.LineIndex + 1; i <= e.structure.lastOwned[left.LineIndex]; i++ {
+		if line := e.Script.Lines[i]; line.Kind == Translation && line.Owner == left.LineIndex {
+			if _, seen := translations[line.Language]; !seen {
+				translations[line.Language] = line
+			}
+		}
+	}
+	var added []string
+	for i := right.LineIndex + 1; i <= e.structure.lastOwned[right.LineIndex]; i++ {
+		line := e.Script.Lines[i]
+		if line.Kind != Translation {
+			continue
+		}
+		body := e.Text[line.BodyStart:line.BodyEnd]
+		if target, ok := translations[line.Language]; ok {
+			joins = append(joins, sourceEdit{start: target.BodyEnd, end: target.BodyEnd,
+				text: joinSpace(e.Text[target.BodyStart:target.BodyEnd], body) + body})
+		} else {
+			added = append(added, e.Text[line.Start:line.End])
+		}
+	}
+	edits := []sourceEdit{removal}
+	if len(added) > 0 {
+		newline := e.Text[last.End:last.Next]
+		if newline == "" {
+			newline = "\n"
+		}
+		edits = append(edits, sourceEdit{start: last.End, end: last.End, text: newline + strings.Join(added, newline)})
+	}
+	edits = append(edits, joins...)
+	if tags := right.Line.Tags; len(tags) > 0 {
+		at := a.End
+		if own := left.Line.Tags; len(own) > 0 {
+			at = own[len(own)-1].End
+		}
+		edits = append(edits, sourceEdit{start: at, end: at, text: " " + e.Text[tags[0].Start:tags[len(tags)-1].End]})
+	}
+	e.apply(append(edits, edit)...)
 	e.SetCursor(Position{Block: left.ID, Field: BodyField, Offset: a.End - a.Start}, false)
 	e.markEmpty(left.ID)
 	return true
+}
+
+// joinSpace keeps a word space when two scripts that use spaces meet, as in
+// English translations. CJK text and punctuation join directly.
+func joinSpace(left, right string) string {
+	l, _ := utf8.DecodeLastRuneInString(left)
+	r, _ := utf8.DecodeRuneInString(right)
+	if left == "" || right == "" || unicode.IsSpace(l) || unicode.IsSpace(r) || unspaced(l) || unspaced(r) {
+		return ""
+	}
+	return " "
+}
+
+func unspaced(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) ||
+		r >= 0x3000 && r <= 0x303F || r >= 0xFF00 && r <= 0xFFEF || r == 0x30FC
 }
 
 func (e *Editor) draftUndoTarget() Position {

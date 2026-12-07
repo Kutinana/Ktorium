@@ -2,6 +2,7 @@ package ktory
 
 import (
 	"fmt"
+	"maps"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -937,6 +938,17 @@ func replayWriting(original string, protected []protectedFragment, ops []writing
 					}
 				}
 				want, got := protected, protectedFragments(editor.Text)
+				if flowID == 0 && op.action == pressWritingKey {
+					if key := writingKeys[op.a%len(writingKeys)].key; key == Backspace || key == Delete {
+						oldExcluded, newExcluded, failure := mergedBeats(previous, beforeLines, beforeIDs, editor)
+						if failure != "" {
+							return failure, index
+						}
+						if oldExcluded != nil {
+							want, got = protectedFragmentsExcept(previous, oldExcluded...), protectedFragmentsExcept(editor.Text, newExcluded...)
+						}
+					}
+				}
 				if flowID != 0 {
 					want = protectedFragmentsExcept(previous, slices.Index(beforeIDs, flowID))
 					line := editor.SourceLineIndex(flowID)
@@ -1342,4 +1354,97 @@ func TestWritingSelectionCannotSplitQuotedOptionEscape(t *testing.T) {
 	editor.SetCursor(body, true)
 	confirmWritingDeletion(t, editor, Delete, 3, 4)
 	wantText(t, editor, strings.Replace(source, "    : 分支\n", "", 1))
+}
+
+// mergedBeats checks beats that Backspace or Delete merged into an earlier
+// beat. Their translations join the earlier beat's translations language by
+// language, and their tags follow its tags. It returns the lines to leave out
+// of the protected-fragment comparison before and after the edit.
+func mergedBeats(previous string, before []Line, beforeIDs []int, editor *Editor) (oldExcluded, newExcluded []int, failure string) {
+	beatOf := func(lines []Line, i int) int {
+		owner := lines[i].Owner
+		if owner >= 0 && lines[owner].Kind == Translation {
+			owner = lines[owner].Owner
+		}
+		return owner
+	}
+	translations := func(text string, lines []Line, beat int) ([]string, map[string]string, []int) {
+		var order []string
+		bodies := map[string]string{}
+		var indexes []int
+		for i, line := range lines {
+			if line.Kind == Translation && beatOf(lines, i) == beat {
+				indexes = append(indexes, i)
+				if _, seen := bodies[line.Language]; !seen {
+					order = append(order, line.Language)
+					bodies[line.Language] = text[line.BodyStart:line.BodyEnd]
+				}
+			}
+		}
+		return order, bodies, indexes
+	}
+	tags := func(text string, line Line) string {
+		if len(line.Tags) == 0 {
+			return ""
+		}
+		return text[line.Tags[0].Start:line.Tags[len(line.Tags)-1].End]
+	}
+	root := map[int]int{}
+	var roots []int
+	merged := map[int][]int{}
+	for i, line := range before {
+		if !line.IsBeat() || editor.SourceLineIndex(beforeIDs[i]) >= 0 {
+			continue
+		}
+		j := i - 1
+		for j >= 0 && (before[j].Kind == Blank || before[j].Kind == Translation || before[j].Kind == Attachment || before[j].Kind == RawContinuation) {
+			j--
+		}
+		if j < 0 || !before[j].IsBeat() {
+			return nil, nil, ""
+		}
+		if r, removed := root[j]; removed {
+			j = r
+		} else if editor.SourceLineIndex(beforeIDs[j]) < 0 {
+			return nil, nil, ""
+		}
+		root[i] = j
+		if _, seen := merged[j]; !seen {
+			roots = append(roots, j)
+		}
+		merged[j] = append(merged[j], i)
+	}
+	for _, left := range roots {
+		after := editor.SourceLineIndex(beforeIDs[left])
+		order, want, owned := translations(previous, before, left)
+		wantTags := tags(previous, before[left])
+		oldExcluded = append(append(oldExcluded, left), owned...)
+		for _, right := range merged[left] {
+			rightOrder, bodies, rightOwned := translations(previous, before, right)
+			oldExcluded = append(append(oldExcluded, right), rightOwned...)
+			for _, language := range rightOrder {
+				if body, ok := want[language]; ok {
+					want[language] = body + joinSpace(body, bodies[language]) + bodies[language]
+				} else {
+					order = append(order, language)
+					want[language] = bodies[language]
+				}
+			}
+			if t := tags(previous, before[right]); t != "" {
+				if wantTags != "" {
+					wantTags += " "
+				}
+				wantTags += t
+			}
+		}
+		gotOrder, got, newOwned := translations(editor.Text, editor.Script.Lines, after)
+		newExcluded = append(append(newExcluded, after), newOwned...)
+		if !slices.Equal(order, gotOrder) || !maps.Equal(want, got) {
+			return nil, nil, fmt.Sprintf("merge did not join translations: want %q %v, got %q %v", order, want, gotOrder, got)
+		}
+		if gotTags := tags(editor.Text, editor.Script.Lines[after]); gotTags != wantTags {
+			return nil, nil, fmt.Sprintf("merge did not move tags: want %q, got %q", wantTags, gotTags)
+		}
+	}
+	return oldExcluded, newExcluded, ""
 }
