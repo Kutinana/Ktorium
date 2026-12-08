@@ -9,6 +9,69 @@ import (
 	ktory "ktorium"
 )
 
+func TestPreviewAtChoiceOptionWaitsForSelection(t *testing.T) {
+	const source = `@defaultLang: zh
+
+: 你好，我是 Ktory。
+  @en: Hello. I'm Ktory.
+
+: Ktory 简单、有趣、优雅。希望你会喜欢。
+  @en: Ktory is simple, delightful, and elegant.
+
+: 想知道你是…… .wait(0.6).next
+  @en: May I ask—are you…
+
+#choice
+  * [@zh: "我是剧作家"]
+    [@en: "I'm a writer"]
+    -> Writers
+  * [@zh: "我是开发者"]
+    [@en: "I'm a developer"]
+    -> Developers
+
+=== Writers ===
+  #.enter(writer)
+  -> end
+
+=== Developers ===
+  #.enter(developer)
+  -> end`
+	client := realCoreClient(t)
+	// Keep the actual Core reply and the editor's marker mapping in the same test.
+	a, _ := openTestLab(t, source, benchmarkViewport)
+	e := a.doc.Editor
+	for _, tc := range []struct {
+		mode  ktory.Mode
+		field ktory.Field
+		lines []int
+	}{
+		{ktory.ScriptMode, ktory.RawField, []int{13, 14, 16, 17}},
+		{ktory.Writing, ktory.OptionField, []int{13, 16}},
+		{ktory.Performance, ktory.RawField, []int{13, 14, 16, 17}},
+		{ktory.TranslationMode, ktory.TranslationField, []int{13, 16}},
+	} {
+		e.SetMode(tc.mode)
+		for _, line := range tc.lines {
+			moveCoreCursor(t, e, line, tc.field)
+			a.preview.request = coreRequestAt(e)
+			client.resetDocument()
+			client.submit(a.preview.request)
+			reply := waitCoreReply(t, client)
+			a.preview.apply(reply)
+			item, ok := a.preview.currentItem()
+			if !reply.OK || reply.Ended || reply.StopLine != nil || !ok ||
+				item.Kind != "choice" || !item.Pending || a.preview.pending == nil || len(item.Options) != 2 {
+				t.Errorf("mode %v, source line %d: got %s at line %d, pending=%t, ended=%t, error=%+v",
+					tc.mode, line, item.Kind, item.LineNumber, item.Pending, reply.Ended, reply.Error)
+				continue
+			}
+			if target := a.previewTarget(); target.Block != e.SourceLineID(12) || !target.pendingChoice {
+				t.Errorf("mode %v, line %d: marker = %+v, want first option at line 13", tc.mode, line, target)
+			}
+		}
+	}
+}
+
 func TestPreviewPositionMapsVisibleAndCollapsedRows(t *testing.T) {
 	const source = "yue: Alpha\n  @ja: A\n  .wait(1)\n#choice\n  * [@zh: \"First\"]\n    [@ja: \"One\"]\n    : Branch\n  + [@zh: \"Second\"]\n    : Other\n: End"
 	a, tt := openTestLab(t, source, 1080)

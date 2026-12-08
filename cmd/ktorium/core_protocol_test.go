@@ -24,7 +24,7 @@ func TestCoreRequestUsesSampleChoicePathAndSection(t *testing.T) {
 
 	moveCoreCursor(t, editor, 48, ktory.OptionField)
 	req = coreRequestAt(editor)
-	if req.TargetLine != 48 || !slices.Equal(req.ChoicePath, []int{48}) {
+	if req.TargetLine != 40 || len(req.ChoicePath) != 0 {
 		t.Fatalf("option text: %+v", req)
 	}
 	moveCoreCursor(t, editor, 59, ktory.BodyField)
@@ -41,7 +41,7 @@ func TestCoreRequestUsesSampleChoicePathAndSection(t *testing.T) {
 	}
 	moveCoreCursor(t, editor, 50, ktory.RawField)
 	req = coreRequestAt(editor)
-	if req.TargetLine != 48 || !slices.Equal(req.ChoicePath, []int{48}) {
+	if req.TargetLine != 40 || len(req.ChoicePath) != 0 {
 		t.Fatalf("option translation: %+v", req)
 	}
 	moveCoreCursor(t, editor, 4, ktory.RawField)
@@ -89,6 +89,10 @@ func TestCoreRequestUsesNestedChoicesInSourceOrder(t *testing.T) {
 	req = coreRequestAt(editor)
 	if req.TargetLine != 5 || !slices.Equal(req.ChoicePath, []int{2}) {
 		t.Fatalf("outer branch draft: %+v", req)
+	}
+	moveCoreCursor(t, editor, 4, ktory.OptionField)
+	if req := coreRequestAt(editor); req.TargetLine != 3 || !slices.Equal(req.ChoicePath, []int{2}) {
+		t.Fatalf("nested option target: %+v", req)
 	}
 }
 

@@ -25,9 +25,7 @@ func RequestAt(editor *ktory.Editor) Request {
 		section := block.Line.Section
 		req.EntryBlock = &section
 	}
-	for _, option := range editor.ChoicePath(block) {
-		req.ChoicePath = append(req.ChoicePath, option+1)
-	}
+	path := editor.ChoicePath(block)
 	index := block.LineIndex
 	switch {
 	case block.Draft:
@@ -41,6 +39,16 @@ func RequestAt(editor *ktory.Editor) Request {
 				index = editor.Script.Lines[index].Owner
 			}
 		}
+	}
+	if !block.Draft && index >= 0 && editor.Script.Lines[index].Kind == ktory.Option &&
+		len(path) > 0 && path[len(path)-1] == index {
+		// Reach the choice without selecting the caret's option. Outer choices
+		// still have to be selected to reach a nested choice.
+		index, _ = editor.ChoiceGroupRange(index)
+		path = path[:len(path)-1]
+	}
+	for _, option := range path {
+		req.ChoicePath = append(req.ChoicePath, option+1)
 	}
 	if index >= 0 {
 		req.TargetLine = index + 1
