@@ -10,7 +10,11 @@ import (
 )
 
 const (
-	previewControlY float32 = previewBarHeight + (previewBarHeight-dropdownHeight)/2
+	previewControlY    float32 = previewBarHeight + (previewBarHeight-dropdownHeight)/2
+	previewLanguageGap float32 = 8
+	previewModeGap     float32 = 3
+	previewModeDivider float32 = 1
+	previewModePadding float32 = 8
 )
 
 const (
@@ -38,6 +42,7 @@ type previewLanguage struct {
 
 type previewToolbar struct {
 	modes                         [2]motion.Spring
+	modeWidths                    [2]float32
 	main, secondary, close        previewLanguage
 	segments                      []previewLanguage
 	track                         ui.Rect
@@ -94,17 +99,27 @@ func (p *previewPane) activeSecondaryLocale() string {
 
 func (p *previewPane) layoutToolbar() {
 	font := interfaceFont(12, 16, 400)
-	right := p.width - max(previewSide, p.titleRightInset)
+	right := max(0, p.width-max(previewSide, p.titleRightInset))
 	title := messages().PreviewTitle()
 	if section := previewSection(p.request.EntryBlock); section != "" {
 		title = messages().PreviewSectionTitle(section)
 	}
 	// The text/stage switch sits at the right end of the title row.
-	p.modeX = max(0, right-(40*2+3*2+1))
+	t := &p.toolbar
+	var modeWidth float32
+	for i, label := range previewModeLabels() {
+		t.modeWidths[i] = max(40, newPreviewText(label, font, 0, 0, 0).box.W+2*previewModePadding)
+		modeWidth += t.modeWidths[i]
+	}
+	const modeSpacing = 2*previewModeGap + previewModeDivider
+	scale := min(1, max(0, right-modeSpacing)/modeWidth)
+	for i := range t.modeWidths {
+		t.modeWidths[i] *= scale
+	}
+	p.modeX = max(0, right-modeSpacing-modeWidth*scale)
 	p.title = previewSingleLine(title, font, max(0, p.modeX-12-p.left), p.left, (previewBarHeight-16)/2)
 	p.historyY = previewBarHeight
 
-	t := &p.toolbar
 	if len(p.languages) < 2 {
 		return
 	}
@@ -125,18 +140,34 @@ func (p *previewPane) layoutToolbar() {
 		label.box.X, label.box.Y = hit.X+(hit.W-label.box.W)/2, hit.Y+(hit.H-label.box.H)/2
 		t.close = previewLanguage{hit: hit, label: label, hover: old.close.hover}
 	}
-	label := newPreviewLanguage(secondaryLabel, secondary, secondaryArrow, 0, 0, p.columnWidth/2-closeSpace)
+	activeMain := p.activeLocale()
+	main := activeMain
+	if main == "" {
+		main = p.languages[0]
+	}
+	mainLabel := previewLanguageName(main)
+	mainControl := newPreviewLanguage(mainLabel, main, true, p.left, 0, 0, dropdownPadding)
+	label := newPreviewLanguage(secondaryLabel, secondary, secondaryArrow, 0, 0, 0, dropdownPadding)
+	needed := mainControl.hit.W + label.hit.W + closeSpace + previewLanguageGap
+	// Reclaim the two buttons' horizontal padding before truncating either label.
+	padding := dropdownPadding
+	if needed > p.columnWidth {
+		padding = max(6, dropdownPadding-(needed-p.columnWidth+1)/4)
+		mainControl = newPreviewLanguage(mainLabel, main, true, p.left, 0, 0, padding)
+	}
+	mainReserve := min(mainControl.hit.W, (p.columnWidth-previewLanguageGap)/2)
+	secondaryLimit := max(1, p.columnWidth-mainReserve-previewLanguageGap-closeSpace)
+	label = newPreviewLanguage(secondaryLabel, secondary, secondaryArrow, 0, 0, secondaryLimit, padding)
 	label.hit.W += closeSpace
 	label.hit.X = right - label.hit.W
 	label.label.box.X += label.hit.X
 	label.hover = old.secondary.hover
 	t.secondary = label
 
-	main := p.activeLocale()
-	if len(p.languages) <= 3 && p.columnWidth >= 420 && slices.Contains(p.languages, main) {
+	if len(p.languages) <= 3 && p.columnWidth >= 420 && slices.Contains(p.languages, activeMain) {
 		x := p.left + 2
 		for _, locale := range p.languages {
-			segment := newPreviewLanguage(previewLanguageName(locale), locale, false, x, 48, 0)
+			segment := newPreviewLanguage(previewLanguageName(locale), locale, false, x, 48, 0, dropdownPadding)
 			segment.hit.Y, segment.hit.H = previewControlY+2, dropdownHeight-4
 			for _, previous := range old.segments {
 				if previous.locale == locale {
@@ -147,22 +178,22 @@ func (p *previewPane) layoutToolbar() {
 			t.segments = append(t.segments, segment)
 			x += segment.hit.W
 		}
-		if x+2+8 <= label.hit.X {
+		if x+2+previewLanguageGap <= label.hit.X {
 			t.track = ui.Rect{X: p.left, Y: previewControlY, W: x + 2 - p.left, H: dropdownHeight}
 			return
 		}
 		t.segments = nil
 	}
 	t.slideInitialized = false
-	if main == "" {
-		main = p.languages[0]
+	if mainLimit := max(1, label.hit.X-p.left-previewLanguageGap); mainControl.hit.W > mainLimit {
+		mainControl = newPreviewLanguage(mainLabel, main, true, p.left, 0, mainLimit, padding)
 	}
-	t.main = newPreviewLanguage(previewLanguageName(main), main, true, p.left, 0, label.hit.X-p.left-8)
+	t.main = mainControl
 	t.main.hover = old.main.hover
 }
 
-func newPreviewLanguage(value, locale string, arrow bool, x, minimum, limit float32) previewLanguage {
-	label, width := languageButtonLabel(value, arrow, minimum, limit)
+func newPreviewLanguage(value, locale string, arrow bool, x, minimum, limit, padding float32) previewLanguage {
+	label, width := languageButtonLabel(value, arrow, minimum, limit, padding)
 	label.box = offsetRect(label.box, x, previewControlY)
 	return previewLanguage{locale: locale, label: label, arrow: arrow,
 		hit: ui.Rect{X: x, Y: previewControlY, W: width, H: dropdownHeight}}
@@ -379,14 +410,19 @@ func previewLocaleMenuItems(options []previewLocaleEntry, selectLocale func(stri
 	return items
 }
 
+func previewModeLabels() [2]string {
+	return [2]string{messages().PreviewTextMode(), messages().PreviewStageMode()}
+}
+
 func (p *previewPane) modeControls(c *ui.Context, dt time.Duration) {
-	ui.Row(c).Absolute().Top(5).Left(p.modeX).Height(26).AlignItems(ui.Center).Gap(3).Children(func() {
-		for i, label := range []string{messages().PreviewTextMode(), messages().PreviewStageMode()} {
+	ui.Row(c).Absolute().Top(5).Left(p.modeX).Height(26).AlignItems(ui.Center).Gap(previewModeGap).Children(func() {
+		for i, label := range previewModeLabels() {
 			if i > 0 {
-				ui.Box(c).Size(1, 11).Background(p.palette.rule)
+				ui.Box(c).Size(previewModeDivider, 11).Background(p.palette.rule)
 			}
 			stage := i == 1
-			b := ui.ButtonBase(c).Label(label).KeepFocus().Size(40, 26).Radius(6).AlignItems(ui.Center).Justify(ui.Center)
+			b := ui.ButtonBase(c).Label(label).KeepFocus().Size(p.toolbar.modeWidths[i], 26).Padding(0, previewModePadding).
+				Radius(6).AlignItems(ui.Center).Justify(ui.Center)
 			active := stage == (p.stage != nil)
 			target, period := 0., motion.Control
 			switch {
@@ -407,7 +443,9 @@ func (p *previewPane) modeControls(c *ui.Context, dt time.Duration) {
 			if b.Clicked() && p.selectMode != nil {
 				p.selectMode(stage)
 			}
-			b.Children(func() { ui.Text(c, label).FontSize(12).TextColor(color) })
+			b.Children(func() {
+				ui.Text(c, label).Font(interfaceFontFamily()).FontSize(12).TextColor(color).SingleLine().MinWidth(0)
+			})
 		}
 	})
 }

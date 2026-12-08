@@ -248,7 +248,7 @@ func (a *lab) translationDropdown(c *ui.Context, target bool, locale string, pal
 	if target {
 		id = "translate-to"
 	}
-	text, width := languageButtonLabel(label, true, 0, 0)
+	text, width := languageButtonLabel(label, true, 0, 0, dropdownPadding)
 	b := ui.ButtonBase(c).Label(label).KeepFocus().Size(width, dropdownHeight).Shrink(0)
 	hover := float32(0)
 	if b.Hovered() {

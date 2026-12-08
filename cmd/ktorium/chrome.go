@@ -12,11 +12,10 @@ import (
 )
 
 const (
-	modeSwitcherWidth = 343
-	tooltipDelay      = 600 * time.Millisecond
-	hoverOpenDelay    = 260 * time.Millisecond
-	hoverSwitchDelay  = 80 * time.Millisecond
-	hoverCloseDelay   = 280 * time.Millisecond
+	tooltipDelay     = 600 * time.Millisecond
+	hoverOpenDelay   = 260 * time.Millisecond
+	hoverSwitchDelay = 80 * time.Millisecond
+	hoverCloseDelay  = 280 * time.Millisecond
 )
 
 const (
@@ -292,7 +291,7 @@ func (a *lab) renderTooltip(c *ui.Context, tip *tooltipMotion, show bool, x, y, 
 	})
 }
 
-func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
+func (a *lab) renderFileName(c *ui.Context, width, switcherWidth float32, pal palette) {
 	fileButton := a.chromeButtonRect(0)
 	x := fileButton.X + fileButton.W + 12
 	if bar := c.TitleBar(); runtime.GOOS == "darwin" && bar.Left != 0 {
@@ -300,7 +299,7 @@ func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
 	}
 	sidebar := a.projectSidebarWidth()
 	x = max(12, x-sidebar)
-	room := min(200, (width-modeSwitcherWidth)/2-x-20)
+	room := min(200, (width-switcherWidth)/2-x-20)
 	a.chrome.nameVisible = room >= 56
 	a.chrome.nameHint = false
 	a.menu.fileAnchor = ui.Rect{}

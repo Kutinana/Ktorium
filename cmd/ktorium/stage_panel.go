@@ -17,9 +17,13 @@ const (
 )
 
 const (
-	folderMenu        = "stage-folders"
-	aspectMenu        = "stage-aspect"
-	folderPanelHeight = 2 + 12 + 20 + 8 + 4*(28+8) + 16 + 12
+	folderMenu               = "stage-folders"
+	aspectMenu               = "stage-aspect"
+	folderPanelWidth float32 = 320
+	folderPadding    float32 = 12
+	folderGap        float32 = 8
+	folderHeader     float32 = 20
+	folderRow        float32 = 28
 )
 
 type previewCircle struct {
@@ -133,6 +137,13 @@ func (a *lab) aspectMenuItems() []menuItem {
 	return items
 }
 
+func folderPanelHeight(c *ui.Context, width float32) float32 {
+	_, hintHeight := c.MeasureText(max(1, width-2*folderPadding-2), ui.Span{
+		Text: messages().StageFolderListHint(), Font: interfaceFontFamily(), Size: 11,
+	})
+	return 2 + 2*folderPadding + folderHeader + folderGap + float32(len(stageFolders))*(folderRow+folderGap) + max(16, hintHeight)
+}
+
 func (a *lab) folderPanel(c *ui.Context, panel ui.Element, pal palette) {
 	cfg := a.stageConfig
 	changed := func() {
@@ -141,19 +152,31 @@ func (a *lab) folderPanel(c *ui.Context, panel ui.Element, pal palette) {
 		}
 		c.Invalidate()
 	}
-	panel.Column().Clip().Label(messages().StageAssetFoldersPanel()).Padding(12).Gap(8).
+	contentWidth := max(0, a.menu.box.W-2*folderPadding-2)
+	labelWidth := float32(40)
+	for _, folder := range stageFolders {
+		width, _ := c.MeasureText(0, ui.Span{Text: tr(folder.label), Font: interfaceFontFamily(), Size: 13})
+		labelWidth = max(labelWidth, width)
+	}
+	labelWidth = min(labelWidth, contentWidth/2)
+	panel.Column().Clip().Label(messages().StageAssetFoldersPanel()).Padding(folderPadding).Gap(folderGap).
 		Font(interfaceFontFamily()).FontSize(13).TextColor(pal.text).Children(func() {
-		ui.Row(c).Height(20).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, messages().StageAssetFolders()).FontWeight(600).FontSize(12).TextColor(pal.speaker)
-			ui.ButtonBase(c).Label(messages().SettingsRestoreDefault()).KeepFocus().Height(20).OnClick(func() {
+		ui.Row(c).Height(folderHeader).FillWidth().Gap(folderGap).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, messages().StageAssetFolders()).FontWeight(600).FontSize(12).TextColor(pal.speaker).
+				SingleLine().MinWidth(0).Grow(1)
+			ui.ButtonBase(c).Label(messages().SettingsRestoreDefault()).KeepFocus().Height(folderHeader).MaxWidth(contentWidth / 2).
+				MinWidth(0).Shrink(0).OnClick(func() {
 				cfg.resetFolders()
 				changed()
-			}).Children(func() { ui.Text(c, messages().SettingsRestoreDefault()).FontSize(12).TextColor(pal.speaker) })
+			}).Children(func() {
+				ui.Text(c, messages().SettingsRestoreDefault()).FontSize(12).TextColor(pal.speaker).SingleLine().MinWidth(0)
+			})
 		})
 		for i, folder := range stageFolders {
-			ui.Row(c).FillWidth().Height(28).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tr(folder.label)).Width(40).Shrink(0).TextColor(pal.speaker)
-				field := ui.TextInputBase(c, &cfg.folderText[i]).Label(messages().StageFolderField(tr(folder.label))).Grow(1).MinWidth(0).Height(28).
+			ui.Row(c).FillWidth().Height(folderRow).Gap(folderGap).AlignItems(ui.Center).Children(func() {
+				label := tr(folder.label)
+				ui.Text(c, label).Width(labelWidth).MinWidth(0).SingleLine().Shrink(0).TextColor(pal.speaker)
+				field := ui.TextInputBase(c, &cfg.folderText[i]).Label(messages().StageFolderField(label)).Grow(1).MinWidth(0).Height(folderRow).
 					PaddingX(7).Radius(6).Background(pal.text.Alpha(.05)).FocusRing(false).OnChange(func() { cfg.updateFolders(); changed() })
 				border := float32(.10)
 				if field.Focused() {
@@ -162,6 +185,6 @@ func (a *lab) folderPanel(c *ui.Context, panel ui.Element, pal palette) {
 				field.Border(1, pal.text.Alpha(border))
 			})
 		}
-		ui.Text(c, messages().StageFolderListHint()).Height(16).FontSize(11).TextColor(pal.speaker.Alpha(.6)).SingleLine()
+		ui.Text(c, messages().StageFolderListHint()).FillWidth().MinHeight(16).FontSize(11).TextColor(pal.speaker.Alpha(.6))
 	})
 }

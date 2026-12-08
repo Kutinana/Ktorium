@@ -265,6 +265,23 @@ func (a *lab) layoutSplit(c *ui.Context, width float32) {
 	a.windowWidth, a.editorWidth, a.splitShown = width, min(contentWidth, float32(a.split.Value)), shown
 }
 
+func (a *lab) modeSwitcherLayout(c *ui.Context) (total float32, widths [5]float32) {
+	labels := [5]string{
+		messages().ViewWriting(),
+		messages().ViewPerformance(),
+		messages().CommandViewTranslation(),
+		messages().ViewScript(),
+		messages().ViewStructure(),
+	}
+	for i, label := range labels {
+		widths[i] = max(52, settingLabelWidth(c, label, 13)+24)
+		total += widths[i]
+	}
+	// Four 1px dividers and eight 8px gaps between the 9 row children.
+	total += 4 + 8*8
+	return total, widths
+}
+
 func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	contentWidth := manuscriptWidthFor(width, a.doc.Editor.Mode, a.files.state.Settings.PaperWidth)
 	top := ui.Box(c).Width(width).Height(toolbarHeight).Shrink(0)
@@ -278,18 +295,19 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 		if ui.Box(c).Absolute().Top(0).Left(left).Size(max(0, width-left-right), 44).DragWindow().WindowDoubleClicked() {
 			a.toggleWindowMaximize()
 		}
-		a.renderFileName(c, width, pal)
-		ui.Row(c).Absolute().Left((width-modeSwitcherWidth)/2).Top((toolbarHeight-30)/2).
-			Size(modeSwitcherWidth, 30).AlignItems(ui.Center).Justify(ui.Center).Gap(8).Children(func() {
-			a.modeButton(c, messages().ViewWriting(), ktory.Writing, 0, pal.text)
+		switcherWidth, buttonWidths := a.modeSwitcherLayout(c)
+		a.renderFileName(c, width, switcherWidth, pal)
+		ui.Row(c).Absolute().Left((width-switcherWidth)/2).Top((toolbarHeight-30)/2).
+			Size(switcherWidth, 30).AlignItems(ui.Center).Justify(ui.Center).Gap(8).Children(func() {
+			a.modeButton(c, messages().ViewWriting(), ktory.Writing, 0, buttonWidths[0], pal.text)
 			ui.Box(c).Size(1, 13).Background(pal.rule)
-			a.modeButton(c, messages().ViewPerformance(), ktory.Performance, 1, pal.text)
+			a.modeButton(c, messages().ViewPerformance(), ktory.Performance, 1, buttonWidths[1], pal.text)
 			ui.Box(c).Size(1, 13).Background(pal.rule)
-			a.modeButton(c, messages().CommandViewTranslation(), ktory.TranslationMode, 2, pal.text)
+			a.modeButton(c, messages().CommandViewTranslation(), ktory.TranslationMode, 2, buttonWidths[2], pal.text)
 			ui.Box(c).Size(1, 13).Background(pal.rule)
-			a.modeButton(c, messages().ViewScript(), ktory.ScriptMode, 3, pal.text)
+			a.modeButton(c, messages().ViewScript(), ktory.ScriptMode, 3, buttonWidths[3], pal.text)
 			ui.Box(c).Size(1, 14).Background(pal.text.Alpha(.12))
-			a.modeButton(c, messages().ViewStructure(), structureMode, 4, pal.text)
+			a.modeButton(c, messages().ViewStructure(), structureMode, 4, buttonWidths[4], pal.text)
 		})
 	})
 
@@ -400,8 +418,8 @@ func (a *lab) toggleWindowMaximize() {
 	}
 }
 
-func (a *lab) modeButton(c *ui.Context, label string, mode ktory.Mode, index int, color ui.Color) {
-	b := ui.ButtonBase(c).Label(label).KeepFocus().Size(55, 30).Radius(6).
+func (a *lab) modeButton(c *ui.Context, label string, mode ktory.Mode, index int, buttonWidth float32, color ui.Color) {
+	b := ui.ButtonBase(c).Label(label).KeepFocus().Size(buttonWidth, 30).Radius(6).
 		Row().AlignItems(ui.Center).Justify(ui.Center)
 	if b.Clicked() {
 		a.setMode(mode)

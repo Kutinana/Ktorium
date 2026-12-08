@@ -9,9 +9,15 @@ import (
 )
 
 const (
-	menuPadding float32 = 5
-	menuRow     float32 = 32
-	menuMargin  float32 = 12
+	menuPadding    float32 = 5
+	menuRow        float32 = 32
+	menuMargin     float32 = 12
+	menuMinWidth   float32 = 220
+	menuMaxWidth   float32 = 480
+	menuRowPadding float32 = 10
+	menuMarkWidth  float32 = 18
+	menuAuxGap     float32 = 8
+	menuDetailMax  float32 = 144
 )
 
 type menuItem struct {
@@ -231,25 +237,30 @@ func (a *lab) menuKey(ev ui.InputEvent) bool {
 }
 
 func (m *popupMenu) place(c *ui.Context, width, height float32) {
-	top, wantedWidth := float32(0), float32(220)
+	maxWidth := max(0, width-2*menuMargin)
+	limit := min(menuMaxWidth, maxWidth)
+	top, wantedWidth := float32(0), menuMinWidth
 	m.tops = m.tops[:0]
 	for _, item := range m.entries {
 		m.tops = append(m.tops, top)
 		top += item.height()
-		if wantedWidth >= 300 || item.separator {
+		if wantedWidth >= limit || item.separator {
 			continue
 		}
-		size := float32(13)
+		size, inset := float32(13), 2*(menuPadding+menuRowPadding)
 		if item.heading {
 			size = 11
+		} else {
+			inset += menuMarkWidth + menuAuxWidth(c, item.detail, menuDetailMax) + menuAuxWidth(c, item.shortcut, limit)
 		}
 		labelWidth, _ := c.MeasureText(0, ui.Span{Text: item.label, Size: size})
-		wantedWidth = max(wantedWidth, 2*menuPadding+38+labelWidth+menuAuxWidth(c, item.detail)+menuAuxWidth(c, item.shortcut))
+		wantedWidth = max(wantedWidth, inset+labelWidth)
 	}
-	w := max(0, min(wantedWidth, 300, width-2*menuMargin))
-	h := max(0, min(top+2*menuPadding, height-2*menuMargin))
+	maxHeight := max(0, height-2*menuMargin)
+	w, h := min(wantedWidth, limit), min(top+2*menuPadding, maxHeight)
 	if m.id == folderMenu {
-		w, h = min(320, max(0, width-2*menuMargin)), min(folderPanelHeight, max(0, height-2*menuMargin))
+		w = min(folderPanelWidth, maxWidth)
+		h = min(folderPanelHeight(c, w), maxHeight)
 	}
 	x, y := m.anchor.X, m.anchor.Y+m.anchor.H+6
 	if m.settings && y+h > height-menuMargin {
@@ -279,12 +290,12 @@ func (m *popupMenu) place(c *ui.Context, width, height float32) {
 	m.limit = max(0, float64(top-h+2*menuPadding))
 }
 
-func menuAuxWidth(c *ui.Context, text string) float32 {
+func menuAuxWidth(c *ui.Context, text string, limit float32) float32 {
 	if text == "" {
 		return 0
 	}
 	w, _ := c.MeasureText(0, ui.Span{Text: text, Size: 11})
-	return min(80, w) + 8
+	return min(limit, w) + menuAuxGap
 }
 
 func (m *popupMenu) scrollToSelection() {
@@ -562,10 +573,10 @@ func (a *lab) renderMenuItem(c *ui.Context, item menuItem, index int, y, width f
 		ui.Box(c).Key(index).Absolute().Top(y+5).Left(0).Size(width, 1).Background(pal.rule).PassThrough().Role(ui.RoleNone)
 		return
 	}
-	row := ui.Row(c).Key(index).Absolute().Top(y).Left(0).Size(width, item.height()).AlignItems(ui.Center).Padding(0, 10)
+	row := ui.Row(c).Key(index).Absolute().Top(y).Left(0).Size(width, item.height()).AlignItems(ui.Center).Padding(0, menuRowPadding)
 	if item.heading {
 		row.Role(ui.RoleHeading).Label(item.label).Children(func() {
-			ui.Text(c, item.label).FontSize(11).TextColor(pal.speaker).SingleLine()
+			ui.Text(c, item.label).FontSize(11).TextColor(pal.speaker).SingleLine().MinWidth(0)
 		})
 		return
 	}
@@ -582,7 +593,7 @@ func (a *lab) renderMenuItem(c *ui.Context, item menuItem, index int, y, width f
 		row.Cursor(ui.CursorPointer).OnClick(func() { a.menu.invoke(index) })
 	}
 	row.Children(func() {
-		ui.Box(c).Size(18, menuRow).Shrink(0).Draw(func(out *ui.Painter, r ui.Rect) {
+		ui.Box(c).Size(menuMarkWidth, menuRow).Shrink(0).Draw(func(out *ui.Painter, r ui.Rect) {
 			cx, cy := r.X+5, r.Y+r.H/2
 			switch {
 			case item.checked:
@@ -595,10 +606,13 @@ func (a *lab) renderMenuItem(c *ui.Context, item menuItem, index int, y, width f
 		})
 		ui.Text(c, item.label).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
 		if item.detail != "" {
-			ui.Text(c, item.detail).FontSize(11).TextColor(pal.speaker.Alpha(.78)).MaxWidth(80).Margin(0, 0, 0, 8).SingleLine()
+			ui.Text(c, item.detail).FontSize(11).TextColor(pal.speaker.Alpha(.78)).MaxWidth(menuDetailMax).
+				MinWidth(0).Margin(0, 0, 0, menuAuxGap).SingleLine()
 		}
 		if item.shortcut != "" {
-			ui.Text(c, item.shortcut).FontSize(11).TextColor(pal.speaker.Alpha(.78)).Margin(0, 0, 0, 8).SingleLine().Shrink(0)
+			shortcutLimit := max(0, width-2*menuRowPadding-menuMarkWidth-menuAuxGap)
+			ui.Text(c, item.shortcut).FontSize(11).TextColor(pal.speaker.Alpha(.78)).MaxWidth(shortcutLimit).
+				MinWidth(0).Margin(0, 0, 0, menuAuxGap).SingleLine().Shrink(0)
 		}
 	})
 }

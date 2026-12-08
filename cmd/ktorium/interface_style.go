@@ -46,12 +46,12 @@ func languageLabel(value string, limit float32) previewText {
 	return label
 }
 
-func languageButtonLabel(value string, arrow bool, minimum, limit float32) (previewText, float32) {
+func languageButtonLabel(value string, arrow bool, minimum, limit, padding float32) (previewText, float32) {
 	arrowSpace := float32(0)
 	if arrow {
 		arrowSpace = dropdownGap + dropdownArrowW
 	}
-	extra := 2*dropdownPadding + arrowSpace
+	extra := 2*padding + arrowSpace
 	available := limit
 	if limit > 0 {
 		available = max(1, limit-extra)
