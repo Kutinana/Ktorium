@@ -1083,7 +1083,7 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 				pageSearch(c, "settings-search", contentWidth, pal, &s.query, searchLabel, s.registerFocus(&s.queryInput),
 					&s.queryPreedit, &s.focusSearch, a.resetSettingsResults, a.handleApplicationOverlayKey)
 			})
-			top += 32
+			top += settingsSearchHeight + settingsListInset
 			a.settingsRoot(c, pal, contentWidth, &content, catalog)
 		case "speakers":
 			a.speakerSettings(c, pal, contentWidth, &content)

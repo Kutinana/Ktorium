@@ -731,3 +731,30 @@ func TestSettingsParentBlankClickAndBackRestoreHover(t *testing.T) {
 		t.Fatal("leaving the preview did not return to the pinned root")
 	}
 }
+
+func TestSettingsRootSearchGap(t *testing.T) {
+	for _, tc := range []struct {
+		button        int
+		search, first string
+	}{
+		{chromeSettings, "settingsSearch", "settingsGeneral"},
+		{chromeScript, "scriptInspectorSearch", "settingsScriptSpeakers"},
+	} {
+		t.Run(chromeLabels[tc.button], func(t *testing.T) {
+			a, tt := openTestLab(t, ": text", 1120)
+			t.Cleanup(a.closePreview)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			button := a.chromeButtonRect(tc.button)
+			tt.ClickAt(button.X+button.W/2, button.Y+button.H/2)
+			search, found := tt.AccessByRole(ui.RoleTextField, tr(tc.search))
+			if !found {
+				t.Fatalf("missing search field %q", tr(tc.search))
+			}
+			first := settingsButtonBounds(t, tt, tr(tc.first))
+			searchBottom := search.Bounds.Y + search.Bounds.H + (settingsSearchHeight-search.Bounds.H)/2
+			if gap := first.Y - searchBottom; !nearStage(gap, settingsListInset) {
+				t.Fatalf("gap from search box to first row = %g DIP, want %g DIP", gap, float32(settingsListInset))
+			}
+		})
+	}
+}

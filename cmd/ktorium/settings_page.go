@@ -61,9 +61,11 @@ func (a *lab) scriptSettingsDiagnostic(line int) string {
 	return ""
 }
 
+const settingsSearchHeight = 32
+
 func pageSearch(c *ui.Context, key string, width float32, pal palette, value *string, placeholder string, ref *ui.Handle,
 	preedit *string, focus *bool, onChange func(), onInput func(ui.InputEvent) bool) {
-	ui.Row(c).Key(key).Size(width, 32).Radius(8).PaddingX(10).Gap(8).AlignItems(ui.Center).
+	ui.Row(c).Key(key).Size(width, settingsSearchHeight).Radius(8).PaddingX(10).Gap(8).AlignItems(ui.Center).
 		Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).Children(func() {
 		ui.Box(c).Size(14, 14).Shrink(0).Role(ui.RoleNone).Draw(func(out *ui.Painter, box ui.Rect) {
 			out.Stroke(ui.Rect{X: box.X + 1, Y: box.Y + 1, W: 9, H: 9}, pal.speaker, 4.5, 1.4)
