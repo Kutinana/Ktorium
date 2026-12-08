@@ -82,7 +82,7 @@ func (p *paper) drawFlowName(out *ui.Painter, r paperRowLayout, x, y, alpha floa
 	}
 }
 
-func (p *paper) updateFlowShake(e *ktory.Editor, dt time.Duration) bool {
+func (p *paper) updateFlowShake(e *ktory.Editor, dt time.Duration) (moving, changed bool) {
 	if p.flowEditor != e {
 		p.flowEditor, p.flowRejected, p.flowFeedbackRow = e, 0, 0
 		p.flowFeedback.Snap(0)
@@ -102,13 +102,31 @@ func (p *paper) updateFlowShake(e *ktory.Editor, dt time.Duration) bool {
 			dt = 0
 		}
 	}
-	moving := step(&p.flowFeedback, 0, dt, motion.Layout, false, p.reduced || !active || p.flowFeedbackRow != e.Cursor.Block)
-	for _, row := range p.rows {
-		row.shake = 0
-		if row.id == p.flowFeedbackRow {
-			row.shake = float32(p.flowFeedback.Value)
+	if p.flowFeedback.Value != 0 || p.flowFeedback.Velocity != 0 {
+		moving = step(&p.flowFeedback, 0, dt, motion.Layout, false, p.reduced || !active || p.flowFeedbackRow != e.Cursor.Block)
+	}
+	var target *paperRow
+	if p.flowFeedback.Value != 0 {
+		target = p.byID[p.flowFeedbackRow]
+		if target == nil {
+			// A rejected draft may still be visible while it exits.
+			for _, row := range p.rows {
+				if row.id == p.flowFeedbackRow {
+					target = row
+					break
+				}
+			}
 		}
 	}
-	return moving
-
+	if previous := p.flowShakeRow; previous != nil && previous != target {
+		previous.shake = 0
+		changed = true
+	}
+	if target != nil {
+		value := float32(p.flowFeedback.Value)
+		changed = changed || target.shake != value
+		target.shake = value
+	}
+	p.flowShakeRow = target
+	return moving, changed
 }

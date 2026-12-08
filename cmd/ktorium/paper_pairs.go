@@ -15,6 +15,11 @@ const (
 	keycapHeight = 16
 )
 
+type pairTabKey struct {
+	cursor, open, close, after ktory.Position
+	affinity                   ui.TextAffinity
+}
+
 type paperPairCues struct {
 	tab struct {
 		open                      ktory.Position
@@ -22,13 +27,19 @@ type paperPairCues struct {
 		opacity                   motion.Spring
 		lineEnd, blockAbove       bool
 		sliding                   bool
+		targetKey                 pairTabKey
+		targetCaret               ui.Rect
+		targetAnchor              pairKeycapAnchor
+		targetVisible             bool
 	}
 	deletion struct {
-		frames  [2]ui.Rect
-		ink     [2]pairInk
-		key     ktory.Key
-		anchor  pairKeycapAnchor
-		opacity motion.Spring
+		frames        [2]ui.Rect
+		ink           [2]pairInk
+		key           ktory.Key
+		anchor        pairKeycapAnchor
+		opacity       motion.Spring
+		target        ktory.PairDeletionHint
+		targetVisible bool
 	}
 	tabReady         time.Time
 	jumps, deletions uint64
@@ -43,7 +54,7 @@ func (p *paper) revealPairTab() {
 	p.pairCues.tabReady = time.Time{}
 }
 
-func (p *paper) updatePairCues(c *ui.Context, e *ktory.Editor, dt time.Duration) bool {
+func (p *paper) updatePairCues(c *ui.Context, e *ktory.Editor, dt time.Duration, geometryChanged bool) bool {
 	cues := &p.pairCues
 	jumps, deletions := e.PairActions()
 	var hints ktory.PairHints
@@ -67,15 +78,23 @@ func (p *paper) updatePairCues(c *ui.Context, e *ktory.Editor, dt time.Duration)
 		cues.tab.opacity.Snap(0)
 		cues.tab.sliding = false
 	}
-	tabMoving := p.updatePairTab(c, e.Cursor, hints, dt)
-	deleteMoving := p.updatePairDeletion(hints.Deletion, dt)
+	tabMoving := p.updatePairTab(c, e.Cursor, hints, dt, geometryChanged)
+	deleteMoving := p.updatePairDeletion(hints.Deletion, dt, geometryChanged)
 	return tabMoving || deleteMoving
 }
 
-func (p *paper) updatePairTab(c *ui.Context, cursor ktory.Position, hints ktory.PairHints, dt time.Duration) bool {
+func (p *paper) updatePairTab(c *ui.Context, cursor ktory.Position, hints ktory.PairHints, dt time.Duration, geometryChanged bool) bool {
 	tab := &p.pairCues.tab
-	caret, anchor, ok := p.pairTabTarget(cursor, hints)
-	if !ok {
+	if hints.Tab == nil {
+		tab.targetKey = pairTabKey{}
+		return p.stepPairOpacity(&tab.opacity, false, dt)
+	}
+	key := pairTabKey{cursor, hints.TabOpen, hints.TabClose, *hints.Tab, p.affinityFor(cursor)}
+	if geometryChanged || tab.targetKey != key {
+		tab.targetKey = key
+		tab.targetCaret, tab.targetAnchor, tab.targetVisible = p.pairTabTarget(cursor, hints)
+	}
+	if !tab.targetVisible {
 		return p.stepPairOpacity(&tab.opacity, false, dt)
 	}
 	if wait := p.pairCues.tabReady.Sub(c.Now()); wait > 0 {
@@ -88,6 +107,7 @@ func (p *paper) updatePairTab(c *ui.Context, cursor ktory.Position, hints ktory.
 		tab.open = hints.TabOpen
 		dt = min(dt, time.Second/60)
 	}
+	caret, anchor := tab.targetCaret, tab.targetAnchor
 	snap := p.reduced || !tab.sliding
 	moving := step(&tab.x, float64(caret.X), dt, motion.Layout, false, snap)
 	moving = step(&tab.y, float64(caret.Y), dt, motion.Layout, false, snap) || moving
@@ -130,27 +150,34 @@ func (p *paper) pairTabTarget(cursor ktory.Position, hints ktory.PairHints) (ui.
 	return caret, p.pairAnchor(row, item, line, after, caret.X+1, false), true
 }
 
-func (p *paper) updatePairDeletion(hint *ktory.PairDeletionHint, dt time.Duration) bool {
+func (p *paper) updatePairDeletion(hint *ktory.PairDeletionHint, dt time.Duration, geometryChanged bool) bool {
 	state := &p.pairCues.deletion
-	if hint != nil {
+	if hint == nil {
+		state.target = ktory.PairDeletionHint{}
+		state.targetVisible = false
+	} else if geometryChanged || state.target != *hint {
+		state.target = *hint
 		open, openAnchor, openOK := p.pairFrame(hint.Open, true, &state.ink[0])
 		close, closeAnchor, closeOK := p.pairFrame(hint.Close, false, &state.ink[1])
-		if openOK && closeOK {
+		state.targetVisible = openOK && closeOK
+		if state.targetVisible {
 			state.frames = [2]ui.Rect{open, close}
 			state.anchor, state.key = closeAnchor, hint.Key
 			if hint.AtOpen {
 				state.anchor = openAnchor
 			}
-			return p.stepPairOpacity(&state.opacity, true, dt)
 		}
 	}
-	return p.stepPairOpacity(&state.opacity, false, dt)
+	return p.stepPairOpacity(&state.opacity, state.targetVisible, dt)
 }
 
 func (p *paper) stepPairOpacity(alpha *motion.Spring, shown bool, dt time.Duration) bool {
 	target := 0.0
 	if shown {
 		target = 1
+	}
+	if alpha.Target == target && alpha.Value == target && alpha.Velocity == 0 {
+		return false
 	}
 	if alpha.Target != target {
 		dt = min(dt, time.Second/60)

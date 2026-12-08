@@ -23,17 +23,32 @@ type paperBlockDeletion struct {
 	opacity    motion.Spring
 	confirmed  uint64
 	collapsing bool
+	editor     *ktory.Editor
+	layout     uint64
+	ranges     []ktory.LineRange
 }
 
-func (p *paper) updateBlockDeletion(e *ktory.Editor, dt time.Duration) bool {
+func (p *paper) updateBlockDeletion(e *ktory.Editor, dt time.Duration, geometryChanged bool) bool {
 	frame := &p.blockDeletion
 	hint := e.BlockDeletionHint()
 	if hint.Key != 0 && p.focused && p.composed == nil {
-		frame.frames = p.blockDeletionFrames(hint.Ranges, e)
+		// The editor publishes immutable ranges for each confirmation.
+		sameRanges := len(frame.ranges) == len(hint.Ranges) &&
+			(len(hint.Ranges) == 0 || &frame.ranges[0] == &hint.Ranges[0])
+		if frame.editor != e || frame.layout != p.rowLayoutVersion || !sameRanges {
+			frame.frames = p.blockDeletionFrames(hint.Ranges, e)
+			frame.editor, frame.layout, frame.ranges = e, p.rowLayoutVersion, hint.Ranges
+		} else if geometryChanged {
+			for i := range frame.frames {
+				f := &frame.frames[i]
+				f.box = p.blockDeletionBox(*f)
+			}
+		}
 		frame.key, frame.collapsing = hint.Key, false
 		frame.confirmed = e.ConfirmedBlockDeletions()
 		return p.stepPairOpacity(&frame.opacity, len(frame.frames) > 0, dt)
 	}
+	frame.editor, frame.ranges = nil, nil
 	if confirmed := e.ConfirmedBlockDeletions(); frame.confirmed != confirmed {
 		frame.confirmed = confirmed
 		frame.collapsing = true

@@ -51,6 +51,29 @@ func TestPaperBlockDeletionFrameAndCollapse(t *testing.T) {
 	}
 }
 
+func TestSettledPaperBlockDeletionReusesFrame(t *testing.T) {
+	const source = "=== Tall ===\n  : 决定\n  : 正文\n: 外面"
+	a, tt := openTestLab(t, source, 900)
+	place(t, a, tt, 0, ktory.StopField, 0)
+	tt.Key(0, ui.KeyDelete)
+	tt.Advance(time.Second)
+	frame := &a.paper.blockDeletion
+	if frame.opacity.Value != 1 || len(frame.frames) != 1 {
+		t.Fatalf("section deletion frame was not shown: %+v", frame)
+	}
+	first := &frame.frames[0]
+	for range 8 {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+		if len(frame.frames) != 1 || &frame.frames[0] != first {
+			t.Fatal("settled section deletion frame was rebuilt")
+		}
+	}
+	if first.box != a.paper.blockDeletionBox(*first) {
+		t.Fatal("cached deletion frame does not match the row geometry")
+	}
+}
+
 func TestPaperBlockDeletionDelKeycapAndCancellation(t *testing.T) {
 	source := "=== Tall ===\n" + strings.Repeat("  : 这是一行\n", 24) + ": 外面"
 	a, tt := openTestLab(t, source, 900)

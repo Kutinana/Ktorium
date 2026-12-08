@@ -12,9 +12,9 @@ import (
 
 type paperRow struct {
 	paperRowLayout
-	order                                 int
+	order, index                          int
 	y                                     float32
-	exiting                               bool
+	exiting, animating                    bool
 	shake                                 float32
 	flowSlide                             motion.Spring
 	flowSlidePending                      bool
@@ -77,6 +77,7 @@ type paper struct {
 	flowRejected                               uint64
 	flowFeedback                               motion.Spring
 	flowFeedbackRow                            int
+	flowShakeRow                               *paperRow
 	layoutKey                                  paperLayoutKey
 	writingBeat                                ktory.Line
 	writingLayouts                             map[textSpec]cachedText
@@ -91,6 +92,12 @@ type paper struct {
 	viewportTop, previousTop                   float32
 	topMoving                                  bool
 	limit                                      float64
+	rowMotion                                  paperRowMotion
+	rowLayoutVersion                           uint64
+	rowPositionsChanged, rowsSliding           bool
+	selectionGeometry                          paperSelectionGeometry
+	sectionGeometry                            paperSectionGeometry
+	choiceGeometry                             paperChoiceGeometry
 	lastFrame                                  time.Time
 	reduced, focused, focusMode, typewriter    bool
 	focusFollowsPreview                        bool
@@ -279,7 +286,8 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 			p.edge.Snap(0)
 		}
 	}
-	if !p.ready || p.layoutKey != key {
+	layoutChanged := !p.ready || p.layoutKey != key
+	if layoutChanged {
 		p.updateLayout(e, key)
 		dt = min(dt, time.Second/60)
 	}
@@ -295,7 +303,10 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		groupStart, groupEnd = e.ChoiceGroupRange(previewRow.lineIndex)
 	}
 	moving, structural := p.placeRows(current, focusRow, groupStart, groupEnd, focus, typewriter, dt)
-	moving = p.updateFlowShake(e, dt) || moving
+	shakeMoving, shakeChanged := p.updateFlowShake(e, dt)
+	moving = shakeMoving || moving
+	geometryChanged := layoutChanged || p.rowMotion.geometryChanged || shakeChanged
+	p.updateChoiceGeometry()
 	moving = p.updateSectionRules(e, dt) || moving
 	moving = p.updatePreviewMarker(previewRow, preview.Field, dt) || moving
 	p.compose(e.Cursor, preedit)
@@ -357,10 +368,10 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	p.lastCaretY = lineMid
 	moving = p.updateCaret(c, geom, now, dt, haveCaret && focused && geom.W != 0) || moving
 	moving = p.updatePlaceholder(c, e, now, dt) || moving
-	moving = p.updateSelection(e, dt) || moving
+	moving = p.updateSelection(e, dt, geometryChanged) || moving
 	moving = p.updatePopup(e, dt) || moving
-	moving = p.updatePairCues(c, e, dt) || moving
-	moving = p.updateBlockDeletion(e, dt) || moving
+	moving = p.updatePairCues(c, e, dt, geometryChanged) || moving
+	moving = p.updateBlockDeletion(e, dt, geometryChanged) || moving
 	p.lastCursor, p.lastAnchor = e.Cursor, e.Anchor
 	p.previousTop = p.viewportTop
 	p.ready = true
@@ -557,6 +568,8 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 		}
 	}
 	p.rows, p.byID = rows, fresh
+	p.rowLayoutVersion++
+	p.rowMotion.reconciled = true
 	p.speakersFirst, p.speakersLast = nil, nil
 	if e.Mode == ktory.TranslationMode {
 		for _, row := range list {
@@ -614,86 +627,6 @@ func (p *paper) focusRow(cursor, marker *paperRow, pending, editorChanged bool) 
 		return marker
 	}
 	return cursor
-}
-
-func (p *paper) placeRows(current, focusRow *paperRow, groupStart, groupEnd int, focus, typewriter bool, dt time.Duration) (moving, structural bool) {
-	top := float32(0)
-	if typewriter {
-		top = p.viewportHeight / 2
-	}
-	y := top
-	rows := p.rows[:0]
-	previousPointerRows, previousSliding := p.pointerRows, p.slidingPointerRows
-	p.pointerRows, p.slidingPointerRows = p.pointerRows[:0], p.slidingPointerRows[:0]
-	for _, row := range p.rows {
-		height := float64(row.height)
-		if row.exiting {
-			height = 0
-		}
-		structural = step(&row.heightSpring, height, dt, motion.Layout, false, p.reduced) || structural
-		moving = stepVisibility(&row.loopStyle, row.loop, dt, p.reduced || !p.ready) || moving
-		moving = stepVisibility(&row.repeatStyle, row.repeat, dt, p.reduced || !p.ready) || moving
-		moving = step(&row.slide, 0, dt, motion.Layout, false, p.reduced) || moving
-		moving = stepVisibility(&row.opacity, !row.exiting, dt, p.reduced) || moving
-		moving = stepVisibility(&row.untranslated, row.missing, dt, p.reduced || !p.ready) || moving
-		if row.exiting && row.heightSpring.Value == 0 && row.opacity.Value == 0 {
-			continue
-		}
-		if row.flowSlidePending {
-			row.flowSlide.Snap(float64(row.y - y))
-			row.flowSlidePending = false
-		}
-		moving = step(&row.flowSlide, 0, dt, motion.Layout, false, p.reduced) || moving
-		row.y = y + float32(row.flowSlide.Value)
-		y += float32(max(0, row.heightSpring.Value))
-		if !row.exiting && row.heightSpring.Value > 0 &&
-			(row.transfer.valid() || row.flow.description != "" || row.multilineLink.W > 0 || row.repeat) {
-			if row.flowSlide.Value == 0 {
-				p.pointerRows = append(p.pointerRows, row)
-			} else {
-				p.slidingPointerRows = append(p.slidingPointerRows, row)
-			}
-		}
-		dim := float64(1)
-		inGroup := row.lineIndex >= groupStart && row.lineIndex < groupEnd
-		if focus && focusRow != nil && row.owner != focusRow.owner && !inGroup {
-			dim = .35
-		}
-		dimDT := dt
-		if row.dim.Target != dim {
-			dimDT = min(dt, time.Second/60)
-		}
-		moving = step(&row.dim, dim, dimDT, motion.Control, true, p.reduced) || moving
-		highlight, phase := float64(0), motion.Control
-		if row.stop && current == row {
-			highlight, phase = 1, motion.Press
-		}
-		moving = step(&row.highlight, highlight, dt, phase, true, p.reduced) || moving
-		if row.old != nil {
-			moving = step(&row.widthSpring, float64(row.contentWidth()), dt, motion.Layout, false, p.reduced) || moving
-			if step(&row.swap, 1, dt, motion.Control, true, p.reduced) {
-				moving = true
-			} else {
-				row.old = nil
-			}
-		}
-		if row.oldName != nil {
-			if step(&row.nameSwap, 1, dt, motion.Press, true, p.reduced) {
-				moving = true
-			} else {
-				row.oldName = nil
-			}
-		}
-		rows = append(rows, row)
-	}
-	clear(previousPointerRows[min(len(previousPointerRows), len(p.pointerRows)):])
-	clear(previousSliding[min(len(previousSliding), len(p.slidingPointerRows)):])
-	p.rows = rows
-	if typewriter {
-		y += p.viewportHeight / 2
-	}
-	p.limit = float64(max(0, y-p.viewportHeight))
-	return moving || structural, structural
 }
 
 func (p *paper) updateCaret(c *ui.Context, geom ui.Rect, now time.Time, dt time.Duration, visible bool) bool {
@@ -969,10 +902,11 @@ func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, boo
 			break
 		}
 	}
-	start, end := 0, len(p.rows)
+	end := len(p.rows)
 	if direction < 0 {
-		start, end = end-1, -1
+		end = -1
 	}
+	start := row.index + direction
 	for i := start; i != end; i += direction {
 		candidate := p.rows[i]
 		if candidate.rule || candidate.exiting || candidate.id == translationIntroID || direction*(candidate.order-row.order) <= 0 {

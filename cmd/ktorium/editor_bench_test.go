@@ -38,6 +38,32 @@ func benchmarkScripts(b *testing.B, run func(b *testing.B, source string)) {
 	}
 }
 
+func BenchmarkEditorIdleFrame(b *testing.B) {
+	benchmarkScripts(b, func(b *testing.B, source string) {
+		a, tester := openTestLab(b, source, benchmarkViewport)
+		tester.Advance(3 * time.Second)
+		if !a.paper.caretVisible {
+			b.Fatal("idle manuscript has no visible caret")
+		}
+		if tester.Now().Sub(a.paper.lastFrame) > 50*time.Millisecond {
+			b.Fatal("the idle caret stopped requesting frames during warmup")
+		}
+		lastFrame := a.paper.lastFrame
+		frames := 0
+		for b.Loop() {
+			tester.Advance(16 * time.Millisecond)
+			if a.paper.lastFrame != lastFrame {
+				frames++
+				lastFrame = a.paper.lastFrame
+			}
+		}
+		b.ReportMetric(float64(frames)/float64(b.N), "frames/op")
+		if frames > 0 {
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(frames), "ns/frame")
+		}
+	})
+}
+
 func BenchmarkEditorMoveCursor(b *testing.B) {
 	benchmarkScripts(b, func(b *testing.B, source string) {
 		a, tester := openTestLab(b, source, benchmarkViewport)

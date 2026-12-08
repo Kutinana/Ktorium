@@ -84,9 +84,14 @@ func (p *paper) reconcileWritingBeat(e *ktory.Editor, key paperLayoutKey) bool {
 	// Other rows still use the same spacing. placeRows moves them if the
 	// edited beat wraps to a new height.
 	next.height += next.trailing
+	previousHeight := float32(row.heightSpring.Value)
 	if row.heightSpring.Value == row.heightSpring.Target {
 		row.heightSpring.Snap(float64(next.height))
 	}
+	if row.height != next.height {
+		p.sectionGeometry.endpointDirty = true
+	}
 	row.paperRowLayout = next
+	p.invalidateRowLayout(row, previousHeight)
 	return true
 }

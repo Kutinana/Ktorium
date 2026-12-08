@@ -1,6 +1,11 @@
 package main
 
 import (
+	"iter"
+	"math"
+	"math/bits"
+	"slices"
+	"sort"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -10,6 +15,75 @@ import (
 
 type rectangleMotion struct {
 	left, top, right, bottom motion.Spring
+}
+
+type paperPaintSpan struct {
+	top, bottom float32
+}
+
+// Keep paint order for overlapping spans such as nested choice groups.
+// Each node bounds all of its children's spans for viewport culling.
+type paperPaintBounds []paperPaintSpan
+
+func (b *paperPaintBounds) build(count int, at func(int) paperPaintSpan) {
+	*b = (*b)[:0]
+	if count == 0 {
+		return
+	}
+	leaves := 1 << bits.Len(uint(count-1))
+	tree := slices.Grow(*b, 2*leaves)[:2*leaves]
+	empty := paperPaintSpan{float32(math.Inf(1)), float32(math.Inf(-1))}
+	for i := range leaves {
+		span := empty
+		if i < count {
+			if got := at(i); got.top <= got.bottom {
+				span = got
+			}
+		}
+		tree[leaves+i] = span
+	}
+	for i := leaves - 1; i > 0; i-- {
+		l, r := tree[2*i], tree[2*i+1]
+		tree[i] = paperPaintSpan{min(l.top, r.top), max(l.bottom, r.bottom)}
+	}
+	*b = tree
+}
+
+func (b paperPaintBounds) intersecting(top, bottom float32) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		if len(b) > 0 {
+			b.visit(1, len(b)/2, top, bottom, yield)
+		}
+	}
+}
+
+func (b paperPaintBounds) visit(node, leaves int, top, bottom float32, yield func(int) bool) bool {
+	span := b[node]
+	if span.bottom < top || span.top > bottom {
+		return true
+	}
+	if node >= leaves {
+		return yield(node - leaves)
+	}
+	return b.visit(2*node, leaves, top, bottom, yield) && b.visit(2*node+1, leaves, top, bottom, yield)
+}
+
+func (b paperPaintBounds) visible(viewport ui.Rect, coord float32) iter.Seq[int] {
+	// Allow for float32 rounding when translating both ends to screen space.
+	top := viewport.Y - coord
+	bottom := viewport.Y + viewport.H - coord
+	return b.intersecting(math.Nextafter32(top, float32(math.Inf(-1)))-1, math.Nextafter32(bottom, float32(math.Inf(1)))+1)
+}
+
+type paperSelectionGeometry struct {
+	target []ui.Rect
+	moving bool
+	bounds paperPaintBounds
+}
+
+type paperChoiceGeometry struct {
+	version uint64
+	bounds  paperPaintBounds
 }
 
 func (r rectangleMotion) rect() ui.Rect {
@@ -48,7 +122,7 @@ func (p *paper) selectionRects(e *ktory.Editor) []ui.Rect {
 		begin, end, first, last = end, begin, last, first
 	}
 	var rectangles []ui.Rect
-	for _, row := range p.rows {
+	for _, row := range p.rows[first.index : last.index+1] {
 		if row.exiting || row.rule || row.order < first.order || row.order > last.order {
 			continue
 		}
@@ -97,11 +171,19 @@ func (p *paper) selectionRects(e *ktory.Editor) []ui.Rect {
 	return rectangles
 }
 
-func (p *paper) updateSelection(e *ktory.Editor, dt time.Duration) bool {
-	target := p.selectionRects(e)
+func (p *paper) updateSelection(e *ktory.Editor, dt time.Duration, geometryChanged bool) bool {
+	geometry := &p.selectionGeometry
+	if geometryChanged || e.Anchor != p.lastAnchor || e.Cursor != p.lastCursor {
+		geometry.target = p.selectionRects(e)
+	} else if !geometry.moving {
+		return false
+	}
+	target := geometry.target
 	if len(target) == 0 {
 		p.selection = nil
 		p.selectionOpacity.Snap(0)
+		geometry.moving = false
+		geometry.bounds.build(0, nil)
 		return false
 	}
 	moving := false
@@ -127,7 +209,14 @@ func (p *paper) updateSelection(e *ktory.Editor, dt time.Duration) bool {
 	for i, r := range target {
 		moving = springRectangle(&p.selection[i], r, dt, p.reduced || p.dragging) || moving
 	}
-	return step(&p.selectionOpacity, 1, dt, motion.SelectionFade, true, p.reduced || p.dragging) || moving
+	geometry.moving = step(&p.selectionOpacity, 1, dt, motion.SelectionFade, true, p.reduced || p.dragging) || moving
+	if !geometry.moving {
+		geometry.bounds.build(len(p.selection), func(i int) paperPaintSpan {
+			rect := p.selection[i].rect()
+			return paperPaintSpan{rect.Y, rect.Y + rect.H}
+		})
+	}
+	return geometry.moving
 }
 
 type popupItem struct {
@@ -251,6 +340,29 @@ func (c paperChoice) opacity() float32 {
 	return float32(min(c.top.opacity.Value, c.bottom.opacity.Value))
 }
 
+func (p *paper) updateChoiceGeometry() {
+	geometry := &p.choiceGeometry
+	if !p.rowPositionsChanged && geometry.version == p.rowLayoutVersion {
+		return
+	}
+	geometry.version = p.rowLayoutVersion
+	geometry.bounds.build(len(p.choices), func(i int) paperPaintSpan {
+		box := p.choices[i].scaledRect(p.s(choiceInset), p.s(choicePad))
+		return paperPaintSpan{box.Y, box.Y + box.H}
+	})
+}
+
+func (p *paper) rowsInViewport(coord, top, bottom float32) []*paperRow {
+	if p.rowsSliding {
+		return p.rows
+	}
+	start := sort.Search(len(p.rows), func(i int) bool { return coord+p.rows[i].y >= top })
+	end := sort.Search(len(p.rows), func(i int) bool { return coord+p.rows[i].y > bottom })
+	// Include the row crossing the top of the viewport even when its origin
+	// is above the visible range.
+	return p.rows[max(0, start-1):end]
+}
+
 func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 	if viewport.W <= 0 || viewport.H <= 0 {
 		return
@@ -258,14 +370,17 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 	out.Clip(viewport, 0, func() {
 		coord := viewport.Y - p.scrollY()
 		fill := p.palette.choiceFill()
-		for _, choice := range p.choices {
+		choices := p.choiceGeometry.bounds.visible(viewport, coord)
+		for i := range choices {
+			choice := p.choices[i]
 			box := offsetRect(choice.scaledRect(p.s(choiceInset), p.s(choicePad)), viewport.X, coord)
 			if alpha := choice.opacity(); alpha > 0 && box.Y+box.H > viewport.Y && box.Y < viewport.Y+viewport.H {
 				out.Fill(box, fill.Alpha(alpha), p.s(10))
 			}
 		}
 		p.drawBlockDeletion(out, viewport, coord, false)
-		for _, choice := range p.choices {
+		for i := range choices {
+			choice := p.choices[i]
 			box := offsetRect(choice.scaledRect(p.s(choiceInset), p.s(choicePad)), viewport.X, coord)
 			if alpha := choice.opacity(); alpha > 0 && box.Y+box.H > viewport.Y && box.Y < viewport.Y+viewport.H {
 				p.drawChoiceLoop(out, choice, box, alpha)
@@ -280,13 +395,20 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 		}
 		p.drawSearch(out, viewport)
 		// Selection is behind the manuscript's letters and inline tags.
-		opacity := float32(p.selectionOpacity.Value)
-		for _, rect := range p.selection {
-			box := offsetRect(rect.rect(), viewport.X, coord)
-			out.Fill(box, p.palette.selection.Alpha(opacity), 0)
+		if len(p.selection) > 0 {
+			ink := p.palette.selection.Alpha(float32(p.selectionOpacity.Value))
+			if p.selectionGeometry.moving {
+				for _, rect := range p.selection {
+					out.Fill(offsetRect(rect.rect(), viewport.X, coord), ink, 0)
+				}
+			} else {
+				for i := range p.selectionGeometry.bounds.visible(viewport, coord) {
+					out.Fill(offsetRect(p.selection[i].rect(), viewport.X, coord), ink, 0)
+				}
+			}
 		}
 		p.drawPairFrames(out, viewport, coord)
-		for _, row := range p.rows {
+		for _, row := range p.rowsInViewport(coord, viewport.Y, viewport.Y+viewport.H) {
 			if row.rule {
 				continue
 			}
@@ -333,7 +455,9 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 			x := viewport.X + p.composeRow.shiftX()
 			y := coord + p.composeRow.y
 			background := p.palette.paper
-			for _, choice := range p.choices {
+			baseY := p.composeRow.y + t.y
+			for i := range p.choiceGeometry.bounds.intersecting(baseY, baseY) {
+				choice := p.choices[i]
 				if contains(choice.scaledRect(p.s(choiceInset), p.s(choicePad)), t.x+p.composeRow.shiftX(), p.composeRow.y+t.y) {
 					background = fill.Alpha(choice.opacity()).Over(background)
 				}
