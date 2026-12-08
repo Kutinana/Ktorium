@@ -56,6 +56,32 @@ func TestPreviewPositionMapsVisibleAndCollapsedRows(t *testing.T) {
 	}
 }
 
+func TestPreviewTargetTracksLineAcrossProjectionAndSourceChanges(t *testing.T) {
+	const source = ": First\n  @ja: 最初\n: Last"
+	a, _ := openTestLab(t, source, benchmarkViewport)
+	e := a.doc.Editor
+	line := 2
+	a.preview.lastReply = &coreReply{StopLine: &line}
+	a.preview.appliedRequest.Text = source
+	id := e.SourceLineID(1)
+	a.previewSession.lineID = id
+	if got := a.previewPosition(); got.Block != e.SourceLineID(0) || got.Field != ktory.BodyField {
+		t.Fatalf("writing did not target the owner of the hidden translation: %+v", got)
+	}
+	e.SetMode(ktory.ScriptMode)
+	if got := a.previewPosition(); got.Block != id || got.Field != ktory.RawField {
+		t.Fatalf("source view did not target the translation itself: %+v", got)
+	}
+	e.SetCursor(ktory.Position{Block: e.SourceLineID(0), Field: ktory.RawField}, false)
+	e.Paste("// prelude\n")
+	if e.SourceLineID(2) != id {
+		t.Fatal("fixture edit did not move the translation down one line")
+	}
+	if got := a.previewPosition(); got.Block != id || got.Field != ktory.RawField {
+		t.Fatalf("preview lost the translated row's identity after editing: %+v", got)
+	}
+}
+
 func TestShorthandRowsShareSectionRuleAndPreviewPosition(t *testing.T) {
 	const source = "=== LowerLadder ===\n  第一盏灯亮了。\n  第二盏灯亮了。\n根层级。"
 	a, tt := openTestLab(t, source, 1080)

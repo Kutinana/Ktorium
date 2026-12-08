@@ -17,17 +17,35 @@ type paperPreviewTarget struct {
 	pendingChoice bool
 }
 
+type previewSourceKey struct {
+	editor       *ktory.Editor
+	revision     uint64
+	line, lineID int
+}
+
+type previewSourcePosition struct {
+	key      previewSourceKey
+	position ktory.Position
+}
+
 func (a *lab) previewTarget() paperPreviewTarget {
 	p, e := &a.preview, a.doc.Editor
 	line, pending, ok := p.currentSourceLine()
 	if !ok {
 		return paperPreviewTarget{}
 	}
-	index := line - 1
+	key := previewSourceKey{editor: e, revision: e.ProjectionRevision(), line: line}
 	if p.appliedRequest.Text != e.Text {
-		index = e.SourceLineIndex(a.previewSession.lineID)
+		key.line, key.lineID = 0, a.previewSession.lineID
 	}
-	return paperPreviewTarget{manuscriptPosition(e, index), pending}
+	if a.previewSource.key != key {
+		index := key.line - 1
+		if key.lineID != 0 {
+			index = e.SourceLineIndex(key.lineID)
+		}
+		a.previewSource = previewSourcePosition{key, manuscriptPosition(e, index)}
+	}
+	return paperPreviewTarget{a.previewSource.position, pending}
 }
 
 func (p *previewPane) currentSourceLine() (line int, pending, ok bool) {

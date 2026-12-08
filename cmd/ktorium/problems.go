@@ -48,6 +48,8 @@ type problemState struct {
 	scanPending, forceScan bool
 	scan                   []scriptProblem
 	visible                []scriptProblem
+	totals                 [3]int
+	stageIssues            []stageIssue
 	core                   coreError
 	hiddenLine             int
 	filter                 problemFilter
@@ -56,17 +58,7 @@ type problemState struct {
 }
 
 func (s *problemState) counts() (errors, warnings, hints int) {
-	for _, p := range s.visible {
-		switch p.level {
-		case problemError:
-			errors++
-		case problemWarning:
-			warnings++
-		case problemHint:
-			hints++
-		}
-	}
-	return
+	return s.totals[problemError], s.totals[problemWarning], s.totals[problemHint]
 }
 
 func (a *lab) syncProblems(c *ui.Context) {
@@ -81,6 +73,7 @@ func (a *lab) syncProblems(c *ui.Context) {
 		s.scanPending = true
 		// Old entries may point to lines changed or removed by the edit.
 		s.scan, s.visible = nil, nil
+		s.totals, s.stageIssues = [3]int{}, s.stageIssues[:0]
 		s.core = coreError{}
 	}
 	if s.forceScan || line.LineIndex != s.editedLine || !now.Before(s.editedAt.Add(problemLineDelay)) {
@@ -191,6 +184,13 @@ func (a *lab) syncProblems(c *ui.Context) {
 		out = append(out, p)
 	}
 	s.visible = out
+	s.totals, s.stageIssues = [3]int{}, s.stageIssues[:0]
+	for _, p := range s.visible {
+		s.totals[p.level]++
+		if p.stageCategory != "" {
+			s.stageIssues = append(s.stageIssues, stageIssue{Category: p.stageCategory, Detail: p.stageDetail})
+		}
+	}
 }
 
 func missingCoreTransfer(e *ktory.Editor, issue coreError) (ktory.OptionTransfer, bool) {

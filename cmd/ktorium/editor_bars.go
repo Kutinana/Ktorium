@@ -193,10 +193,29 @@ func (a *lab) renderFileConfirmation(c *ui.Context, width, height float32, pal p
 	})
 }
 
+type manuscriptCounts struct {
+	editor            *ktory.Editor
+	revision          uint64
+	language, words   string
+	translated, total int
+}
+
+func (a *lab) currentManuscriptCounts() *manuscriptCounts {
+	e, counts := a.doc.Editor, &a.manuscriptCounts
+	revision, language := e.ProjectionRevision(), currentInterfaceLanguage()
+	if counts.editor != e || counts.revision != revision || counts.language != language {
+		translated, total := e.TranslationProgress()
+		*counts = manuscriptCounts{editor: e, revision: revision, language: language,
+			words: counted("statusWordCount", e.WordCount()), translated: translated, total: total}
+	}
+	return counts
+}
+
 func (a *lab) renderTranslationBar(c *ui.Context, width float32, pal palette) {
 	content := manuscriptWidthFor(width, ktory.TranslationMode, a.files.state.Settings.PaperWidth)
 	from, to := a.doc.Editor.TranslationLanguages()
-	progress, total := a.doc.Editor.TranslationProgress()
+	counts := a.currentManuscriptCounts()
+	progress, total := counts.translated, counts.total
 	color := pal.speaker
 	ui.Box(c).Size(width, 42).Shrink(0).Children(func() {
 		ui.Row(c).Absolute().Left(manuscriptLeft(width, content)).Top(0).Size(content, 34).

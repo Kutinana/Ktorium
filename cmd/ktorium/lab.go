@@ -29,6 +29,8 @@ type lab struct {
 	ui                   ui.Services
 	preview              previewPane
 	previewSession       previewSession
+	previewSource        previewSourcePosition
+	manuscriptCounts     manuscriptCounts
 	paperRef, previewRef ui.Handle
 	files                fileController
 	project              projectSession
@@ -153,12 +155,7 @@ func (a *lab) view(c *ui.Context) {
 	a.syncScriptOverview(c)
 	a.syncProblems(c)
 	if stage := a.preview.stage; stage != nil {
-		stage.scriptIssues = stage.scriptIssues[:0]
-		for _, problem := range a.problems.visible {
-			if problem.stageCategory != "" {
-				stage.scriptIssues = append(stage.scriptIssues, stageIssue{Category: problem.stageCategory, Detail: problem.stageDetail})
-			}
-		}
+		stage.scriptIssues = a.problems.stageIssues
 	}
 	dark := c.Theme().Dark
 	switch a.appearance {
@@ -378,7 +375,7 @@ func (a *lab) renderManuscriptStatus(c *ui.Context, contentWidth float32, pal pa
 	ui.Row(c).Key("manuscript-status").Width(contentWidth).Height(statusHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 		BorderWidth(1, 0, 0, 0).BorderColor(pal.rule).Children(func() {
 		editor := a.doc.Editor
-		count := counted("statusWordCount", editor.WordCount())
+		count := a.currentManuscriptCounts().words
 		var status string
 		if block, ok := editor.CursorBlock(); ok && block.Line.Section != "" {
 			status = block.Line.Section + " · "
