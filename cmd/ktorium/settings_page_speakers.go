@@ -515,17 +515,6 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 	})
 
 	content.space(20)
-	content.heading(c, pal, tr("scriptSpeakerSource"))
-	rawFont := sourceFont()
-	rawFont.Size, rawFont.LineHeight = 12, 1.5
-	rawHeight := max(18, newPreviewText(entry.Raw, rawFont, max(1, width-20), 0, 0).box.H) + 20
-	content.add("script-speaker-source", rawHeight, func() {
-		ui.Column(c).Size(width, rawHeight).Padding(10).Radius(8).Background(pal.text.Alpha(.04)).Children(func() {
-			ui.Text(c, entry.Raw).Font(rawFont.Family).FontSize(rawFont.Size).FixedLineHeight(18).TextColor(pal.text).Selectable().
-				Bind(a.settingsPage.focusControl("script-speaker-source-text")).HandleInput(a.handleApplicationOverlayKey)
-		})
-	})
-	content.space(20)
 	content.add("script-speaker-delete", 28, func() {
 		a.settingButton(c, pal, "script-speaker-delete-button", settingAction{
 			name: tr("scriptSpeakerDelete"), risk: true, run: func() { a.openDeleteSpeaker(entry.Key) },

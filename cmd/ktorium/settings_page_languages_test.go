@@ -84,7 +84,7 @@ func TestScriptLanguagePageWritesChineseAndShowsErrors(t *testing.T) {
 	if data, err := os.ReadFile(a.doc.Path); err != nil || string(data) != source {
 		t.Fatalf("the edit unexpectedly saved on disk: %q, %v", data, err)
 	}
-	clickSettingsCircle(t, tt)
+	clickLanguageSetting(t, tt, tr("chromeScript"))
 	tt.Key(ui.Ctrl, ui.KeyZ)
 	if a.doc.Editor.Text != source {
 		t.Fatalf("undo left %q (paper focus=%v, CanUndo=%v, CanRedo=%v, active overlay=%v)", a.doc.Editor.Text,
@@ -192,6 +192,11 @@ func TestScriptLanguageTranslationNavigationAndProgress(t *testing.T) {
 	}
 	a.openSettingsPage("languages", "")
 	tt.Frame()
+	heading, ok := tt.AccessByRole(ui.RoleHeading, messages().SettingsScriptLanguages())
+	if !ok {
+		t.Fatal("language inspector did not open")
+	}
+	tt.Scroll(heading.Bounds.X+heading.Bounds.W/2, heading.Bounds.Y+heading.Bounds.H/2, 0, 640)
 	clickLanguageSetting(t, tt, tr("scriptLanguageAddTranslation"))
 	clickLanguageSetting(t, tt, scriptLanguageLabel("ko"))
 	if _, to := e.TranslationLanguages(); a.settingsPage.open || to != "ko" || e.Cursor.Block != e.SourceLineID(1) {
@@ -216,7 +221,7 @@ func TestScriptLanguageDeletePromptAndUndo(t *testing.T) {
 	clickLanguageSetting(t, tt, tr("scriptLanguageDeleteTranslations"))
 	clickLanguageSetting(t, tt, tr("scriptLanguageDelete"))
 	requireSource(t, a, "@defaultLang: zh\n: words\n: next")
-	clickSettingsCircle(t, tt)
+	clickLanguageSetting(t, tt, tr("chromeScript"))
 	tt.Key(ui.Ctrl, ui.KeyZ)
 	requireSource(t, a, source)
 }

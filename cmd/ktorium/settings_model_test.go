@@ -217,7 +217,7 @@ func TestProgramSettingsStageTyping(t *testing.T) {
 	for _, tc := range []struct {
 		speed string
 		want  int
-	}{{"slow", 6}, {"standard", 9}, {"fast", 14}, {"instant", 40}} {
+	}{{"15", 3}, {"slow", 6}, {"standard", 9}, {"60", 12}, {"fast", 15}, {"100", 20}, {"instant", 40}} {
 		t.Run(tc.speed, func(t *testing.T) {
 			a, tt, client := stageLab(t)
 			a.files.state.Settings.StageSpeed = tc.speed
@@ -244,10 +244,13 @@ func TestProgramSettingsAutoPlayHold(t *testing.T) {
 		want       time.Duration
 		next       *float64
 	}{
+		{"500", 0, 500 * time.Millisecond, nil},
+		{"1000", 0, 1000 * time.Millisecond, nil},
 		{"short", 0, 1500 * time.Millisecond, nil},
 		{"short", 1.8, 1800 * time.Millisecond, nil},
 		{"standard", 0, 2 * time.Second, nil},
 		{"long", 0, 3 * time.Second, nil},
+		{"4000", 0, 4 * time.Second, nil},
 		{"long", .5, 500 * time.Millisecond, new(.5)},
 	} {
 		a, tt, client := stageLab(t)

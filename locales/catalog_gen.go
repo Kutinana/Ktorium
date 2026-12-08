@@ -685,21 +685,21 @@ func (msgs Messages) CommandAppMenuNavigationKeywords() string {
 	return Catalog.Format(msgs.locale, "commandAppMenuNavigationKeywords", nil)
 }
 
-// CommandAppMenuScript says "打开剧本菜单"
+// CommandAppMenuScript says "打开剧本检查器"
 // in the language the app shows.
 func CommandAppMenuScript() string { return In(i18n.Locale()).CommandAppMenuScript() }
 
-// CommandAppMenuScript says "打开剧本菜单"
+// CommandAppMenuScript says "打开剧本检查器"
 // in the language of msgs.
 func (msgs Messages) CommandAppMenuScript() string {
 	return Catalog.Format(msgs.locale, "commandAppMenuScript", nil)
 }
 
-// CommandAppMenuScriptKeywords says "打开剧本命令"
+// CommandAppMenuScriptKeywords says "剧本检查器 这份剧本 打开剧本面板"
 // in the language the app shows.
 func CommandAppMenuScriptKeywords() string { return In(i18n.Locale()).CommandAppMenuScriptKeywords() }
 
-// CommandAppMenuScriptKeywords says "打开剧本命令"
+// CommandAppMenuScriptKeywords says "剧本检查器 这份剧本 打开剧本面板"
 // in the language of msgs.
 func (msgs Messages) CommandAppMenuScriptKeywords() string {
 	return Catalog.Format(msgs.locale, "commandAppMenuScriptKeywords", nil)
@@ -3881,6 +3881,16 @@ func (msgs Messages) ProblemTitle() string {
 	return Catalog.Format(msgs.locale, "problemTitle", nil)
 }
 
+// ScriptInspectorSearch says "搜索剧本检查器"
+// in the language the app shows.
+func ScriptInspectorSearch() string { return In(i18n.Locale()).ScriptInspectorSearch() }
+
+// ScriptInspectorSearch says "搜索剧本检查器"
+// in the language of msgs.
+func (msgs Messages) ScriptInspectorSearch() string {
+	return Catalog.Format(msgs.locale, "scriptInspectorSearch", nil)
+}
+
 // ScriptLanguageAddTranslation says "添加译文语言…"
 // in the language the app shows.
 func ScriptLanguageAddTranslation() string { return In(i18n.Locale()).ScriptLanguageAddTranslation() }
@@ -4087,6 +4097,16 @@ func ScriptLanguageOther() string { return In(i18n.Locale()).ScriptLanguageOther
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageOther() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageOther", nil)
+}
+
+// ScriptLanguageOverrideSection says "试读与运行覆盖"
+// in the language the app shows.
+func ScriptLanguageOverrideSection() string { return In(i18n.Locale()).ScriptLanguageOverrideSection() }
+
+// ScriptLanguageOverrideSection says "试读与运行覆盖"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageOverrideSection() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageOverrideSection", nil)
 }
 
 // ScriptLanguagePrimary says "固定主语言"
@@ -5003,6 +5023,16 @@ func (msgs Messages) SettingsAddShortcut() string {
 	return Catalog.Format(msgs.locale, "settingsAddShortcut", nil)
 }
 
+// SettingsAdvancedSection says "高级"
+// in the language the app shows.
+func SettingsAdvancedSection() string { return In(i18n.Locale()).SettingsAdvancedSection() }
+
+// SettingsAdvancedSection says "高级"
+// in the language of msgs.
+func (msgs Messages) SettingsAdvancedSection() string {
+	return Catalog.Format(msgs.locale, "settingsAdvancedSection", nil)
+}
+
 // SettingsAppearance says "外观"
 // in the language the app shows.
 func SettingsAppearance() string { return In(i18n.Locale()).SettingsAppearance() }
@@ -5073,6 +5103,66 @@ func SettingsAutoPlayHold() string { return In(i18n.Locale()).SettingsAutoPlayHo
 // in the language of msgs.
 func (msgs Messages) SettingsAutoPlayHold() string {
 	return Catalog.Format(msgs.locale, "settingsAutoPlayHold", nil)
+}
+
+// SettingsAutoPlayHold1000 says "1 秒"
+// in the language the app shows.
+func SettingsAutoPlayHold1000() string { return In(i18n.Locale()).SettingsAutoPlayHold1000() }
+
+// SettingsAutoPlayHold1000 says "1 秒"
+// in the language of msgs.
+func (msgs Messages) SettingsAutoPlayHold1000() string {
+	return Catalog.Format(msgs.locale, "settingsAutoPlayHold1000", nil)
+}
+
+// SettingsAutoPlayHold1500 says "1.5 秒"
+// in the language the app shows.
+func SettingsAutoPlayHold1500() string { return In(i18n.Locale()).SettingsAutoPlayHold1500() }
+
+// SettingsAutoPlayHold1500 says "1.5 秒"
+// in the language of msgs.
+func (msgs Messages) SettingsAutoPlayHold1500() string {
+	return Catalog.Format(msgs.locale, "settingsAutoPlayHold1500", nil)
+}
+
+// SettingsAutoPlayHold2000 says "2 秒"
+// in the language the app shows.
+func SettingsAutoPlayHold2000() string { return In(i18n.Locale()).SettingsAutoPlayHold2000() }
+
+// SettingsAutoPlayHold2000 says "2 秒"
+// in the language of msgs.
+func (msgs Messages) SettingsAutoPlayHold2000() string {
+	return Catalog.Format(msgs.locale, "settingsAutoPlayHold2000", nil)
+}
+
+// SettingsAutoPlayHold3000 says "3 秒"
+// in the language the app shows.
+func SettingsAutoPlayHold3000() string { return In(i18n.Locale()).SettingsAutoPlayHold3000() }
+
+// SettingsAutoPlayHold3000 says "3 秒"
+// in the language of msgs.
+func (msgs Messages) SettingsAutoPlayHold3000() string {
+	return Catalog.Format(msgs.locale, "settingsAutoPlayHold3000", nil)
+}
+
+// SettingsAutoPlayHold4000 says "4 秒"
+// in the language the app shows.
+func SettingsAutoPlayHold4000() string { return In(i18n.Locale()).SettingsAutoPlayHold4000() }
+
+// SettingsAutoPlayHold4000 says "4 秒"
+// in the language of msgs.
+func (msgs Messages) SettingsAutoPlayHold4000() string {
+	return Catalog.Format(msgs.locale, "settingsAutoPlayHold4000", nil)
+}
+
+// SettingsAutoPlayHold500 says "0.5 秒"
+// in the language the app shows.
+func SettingsAutoPlayHold500() string { return In(i18n.Locale()).SettingsAutoPlayHold500() }
+
+// SettingsAutoPlayHold500 says "0.5 秒"
+// in the language of msgs.
+func (msgs Messages) SettingsAutoPlayHold500() string {
+	return Catalog.Format(msgs.locale, "settingsAutoPlayHold500", nil)
 }
 
 // SettingsAutoPlayHoldKeywords says "自动播放 停留 阅读 时间 autoplay hold wait reading time"
@@ -5487,11 +5577,11 @@ func (msgs Messages) SettingsInheritScript() string {
 	return Catalog.Format(msgs.locale, "settingsInheritScript", nil)
 }
 
-// SettingsInstant says "立即显示"
+// SettingsInstant says "瞬间"
 // in the language the app shows.
 func SettingsInstant() string { return In(i18n.Locale()).SettingsInstant() }
 
-// SettingsInstant says "立即显示"
+// SettingsInstant says "瞬间"
 // in the language of msgs.
 func (msgs Messages) SettingsInstant() string {
 	return Catalog.Format(msgs.locale, "settingsInstant", nil)
@@ -6039,6 +6129,16 @@ func (msgs Messages) SettingsShort() string {
 	return Catalog.Format(msgs.locale, "settingsShort", nil)
 }
 
+// SettingsShortcutAll says "全部"
+// in the language the app shows.
+func SettingsShortcutAll() string { return In(i18n.Locale()).SettingsShortcutAll() }
+
+// SettingsShortcutAll says "全部"
+// in the language of msgs.
+func (msgs Messages) SettingsShortcutAll() string {
+	return Catalog.Format(msgs.locale, "settingsShortcutAll", nil)
+}
+
 // SettingsShortcutCommands says "命令"
 // in the language the app shows.
 func SettingsShortcutCommands() string { return In(i18n.Locale()).SettingsShortcutCommands() }
@@ -6047,6 +6147,16 @@ func SettingsShortcutCommands() string { return In(i18n.Locale()).SettingsShortc
 // in the language of msgs.
 func (msgs Messages) SettingsShortcutCommands() string {
 	return Catalog.Format(msgs.locale, "settingsShortcutCommands", nil)
+}
+
+// SettingsShortcutCommon says "常用"
+// in the language the app shows.
+func SettingsShortcutCommon() string { return In(i18n.Locale()).SettingsShortcutCommon() }
+
+// SettingsShortcutCommon says "常用"
+// in the language of msgs.
+func (msgs Messages) SettingsShortcutCommon() string {
+	return Catalog.Format(msgs.locale, "settingsShortcutCommon", nil)
 }
 
 // SettingsShortcutConflict says "已被“{name}”使用"
@@ -6183,6 +6293,66 @@ func SettingsStageSpeed() string { return In(i18n.Locale()).SettingsStageSpeed()
 // in the language of msgs.
 func (msgs Messages) SettingsStageSpeed() string {
 	return Catalog.Format(msgs.locale, "settingsStageSpeed", nil)
+}
+
+// SettingsStageSpeed100 says "100 字/秒"
+// in the language the app shows.
+func SettingsStageSpeed100() string { return In(i18n.Locale()).SettingsStageSpeed100() }
+
+// SettingsStageSpeed100 says "100 字/秒"
+// in the language of msgs.
+func (msgs Messages) SettingsStageSpeed100() string {
+	return Catalog.Format(msgs.locale, "settingsStageSpeed100", nil)
+}
+
+// SettingsStageSpeed15 says "15 字/秒"
+// in the language the app shows.
+func SettingsStageSpeed15() string { return In(i18n.Locale()).SettingsStageSpeed15() }
+
+// SettingsStageSpeed15 says "15 字/秒"
+// in the language of msgs.
+func (msgs Messages) SettingsStageSpeed15() string {
+	return Catalog.Format(msgs.locale, "settingsStageSpeed15", nil)
+}
+
+// SettingsStageSpeed30 says "30 字/秒"
+// in the language the app shows.
+func SettingsStageSpeed30() string { return In(i18n.Locale()).SettingsStageSpeed30() }
+
+// SettingsStageSpeed30 says "30 字/秒"
+// in the language of msgs.
+func (msgs Messages) SettingsStageSpeed30() string {
+	return Catalog.Format(msgs.locale, "settingsStageSpeed30", nil)
+}
+
+// SettingsStageSpeed45 says "45 字/秒"
+// in the language the app shows.
+func SettingsStageSpeed45() string { return In(i18n.Locale()).SettingsStageSpeed45() }
+
+// SettingsStageSpeed45 says "45 字/秒"
+// in the language of msgs.
+func (msgs Messages) SettingsStageSpeed45() string {
+	return Catalog.Format(msgs.locale, "settingsStageSpeed45", nil)
+}
+
+// SettingsStageSpeed60 says "60 字/秒"
+// in the language the app shows.
+func SettingsStageSpeed60() string { return In(i18n.Locale()).SettingsStageSpeed60() }
+
+// SettingsStageSpeed60 says "60 字/秒"
+// in the language of msgs.
+func (msgs Messages) SettingsStageSpeed60() string {
+	return Catalog.Format(msgs.locale, "settingsStageSpeed60", nil)
+}
+
+// SettingsStageSpeed75 says "75 字/秒"
+// in the language the app shows.
+func SettingsStageSpeed75() string { return In(i18n.Locale()).SettingsStageSpeed75() }
+
+// SettingsStageSpeed75 says "75 字/秒"
+// in the language of msgs.
+func (msgs Messages) SettingsStageSpeed75() string {
+	return Catalog.Format(msgs.locale, "settingsStageSpeed75", nil)
 }
 
 // SettingsStageSpeedKeywords says "舞台 逐字 速度 stage speed reveal typewriter instant"

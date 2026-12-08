@@ -73,13 +73,8 @@ func (a *lab) settingsRoot(c *ui.Context, pal palette, width float32, content *s
 	s := a.settingsPage
 	s.targets = s.targets[:0]
 	query := searchQuery(s.query, s.queryPreedit)
-	for i, category := range catalog {
+	for _, category := range catalog {
 		if query == "" {
-			if i == 0 {
-				settingsGroupHeading(c, pal, content, tr("settingsScript"))
-			} else if i == scriptSettingsCategoryCount {
-				settingsGroupHeading(c, pal, content, messages().SettingsProgram())
-			}
 			target := settingsTarget{category: category.id}
 			a.addSettingsNavigation(c, pal, content, width, target, tr(category.label), a.settingsCategorySummary(category.id))
 			continue
@@ -244,11 +239,11 @@ func (a *lab) settingsSearchResults(category settingsCategory, query string) []s
 			results = append(results, settingsResult{target: settingsTarget{category.id, item, child}, name: label, navigate: true})
 		}
 	}
+	if isScriptSettingsCategory(category.id) {
+		add(name, "", 0, tr(category.keywords))
+	}
 	switch category.id {
-	case "history":
-		add(name, "", 0, tr(category.keywords))
 	case "speakers":
-		add(name, "", 0, tr(category.keywords))
 		entries, uses := a.speakerSettingsState().model()
 		original, _ := a.scriptSettingsLanguages()
 		for _, entry := range entries {
@@ -274,14 +269,12 @@ func (a *lab) settingsSearchResults(category settingsCategory, query string) []s
 				{"scriptSpeakerDefaultPortrait", "script-speaker-portrait"},
 				{"scriptSpeakerModifiers", "script-speaker-modifiers"},
 				{"scriptSpeakerAppearances", "script-speaker-appearances"},
-				{"scriptSpeakerSource", "script-speaker-source"},
 				{"scriptSpeakerDelete", "script-speaker-delete"},
 			} {
 				add(tr(field.label), field.item, key)
 			}
 		}
 	case "languages":
-		add(name, "", 0, tr(category.keywords))
 		a.refreshScriptLanguagePage()
 		s := &a.settingsPage.languages
 		for field := scriptOriginalLanguage; field < scriptLanguageFieldCount; field++ {
@@ -319,7 +312,7 @@ func (a *lab) settingsSearchResults(category settingsCategory, query string) []s
 			results = append(results, result)
 		}
 	}
-	if category.id != "speakers" && category.id != "languages" && category.id != "shortcuts" && category.id != "about" && category.id != "history" {
+	if !isScriptSettingsCategory(category.id) && category.id != "shortcuts" && category.id != "about" {
 		add(messages().SettingsRestoreCategory(), "restore-category", 0)
 	}
 	return results

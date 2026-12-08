@@ -97,8 +97,8 @@ func TestSettingsSearchMatchesNamesPinyinAndKeywords(t *testing.T) {
 		}
 	}
 	groups := searchSettings(catalog, "外观")
-	if len(groups) != 1 || groups[0].heading != "settingsAppearance" || len(groups[0].rows) != 7 {
-		t.Fatalf("category search should include all seven appearance rows, got %+v", groups)
+	if len(groups) != 1 || groups[0].heading != "settingsAppearance" || len(groups[0].rows) != 9 {
+		t.Fatalf("category search should include all nine appearance rows, got %+v", groups)
 	}
 	if groups := searchSettings(catalog, "zyqpr"); len(groups) != 0 {
 		t.Fatalf("unexpected settings matched: %+v", groups)

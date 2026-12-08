@@ -38,7 +38,7 @@ func (i menuItem) available() bool {
 }
 
 type popupMenu struct {
-	open, settings                     bool
+	open, settings, pinned             bool
 	chrome                             int
 	id                                 string
 	anchor, fileAnchor                 ui.Rect
@@ -52,7 +52,7 @@ type popupMenu struct {
 	viewport                           motion.Viewport
 	wheel                              motion.Wheel
 	edge, fade, slide, highlight, glow motion.Spring
-	wheelUntil, lastFrame              time.Time
+	wheelUntil, lastFrame, leaveSince  time.Time
 	reduced                            bool
 }
 
@@ -65,15 +65,35 @@ func popupFill(pal palette) ui.Color {
 
 func (a *lab) toggleChromeMenu(index int) {
 	if a.menu.open && a.menu.chrome == index {
+		if !a.menu.pinned {
+			a.menu.pinned = true
+			a.menu.leaveSince = time.Time{}
+			return
+		}
 		a.menu.open = false
 		return
 	}
 	a.showChromeMenu(index)
 }
 
+func (a *lab) hoverChromeMenu(index int) {
+	if index < 0 || index >= chromeMenuCount || a.client.marked != nil || a.search.marked || a.files.confirm != nil ||
+		a.menu.open && a.menu.chrome == index {
+		return
+	}
+	if a.settingsPage.open {
+		a.closeSettingsPage()
+	}
+	a.menu.start(index, "", a.chromeButtonRect(index), a.chromeMenu(index))
+	a.menu.pinned = false
+}
+
 func (a *lab) showChromeMenu(index int) {
 	if index < 0 || index >= chromeMenuCount || a.client.marked != nil || a.search.marked || a.files.confirm != nil ||
 		a.menu.open && a.menu.chrome == index {
+		if a.menu.open && a.menu.chrome == index {
+			a.menu.pinned = true
+		}
 		return
 	}
 	if a.settingsPage.open {
@@ -122,14 +142,14 @@ func (m *popupMenu) start(chrome int, id string, anchor ui.Rect, entries []menuI
 			m.slide.Snap(-4)
 		}
 	}
-	m.open, m.chrome, m.id, m.anchor, m.entries = true, chrome, id, anchor, entries
+	m.open, m.pinned, m.chrome, m.id, m.anchor, m.entries = true, true, chrome, id, anchor, entries
 	m.selected, m.hovered, m.revealSelection = -1, -1, false
 	m.settings = false
 	m.glow.Snap(0)
 	m.viewport.Snap(0)
 	m.wheel.Reset()
 	m.edge.Snap(0)
-	m.wheelUntil = time.Time{}
+	m.wheelUntil, m.leaveSince = time.Time{}, time.Time{}
 }
 
 func (m *popupMenu) selectRelative(direction int) {
@@ -164,6 +184,8 @@ func (m *popupMenu) invoke(index int) {
 	}
 	if !item.keepOpen {
 		m.open = false
+	} else {
+		m.pinned = true
 	}
 	item.action()
 }
@@ -196,7 +218,11 @@ func (a *lab) menuKey(ev ui.InputEvent) bool {
 			if ev.Key == ui.KeyLeft {
 				direction = -1
 			}
-			a.showChromeMenu((m.chrome + direction + chromeMenuCount) % chromeMenuCount)
+			next := (m.chrome + direction + chromeMenuCount) % chromeMenuCount
+			if next == chromeScript {
+				next += direction
+			}
+			a.showChromeMenu(next)
 		}
 	default:
 		return false
@@ -467,6 +493,20 @@ func (a *lab) menuPanel(c *ui.Context, pal palette, dt time.Duration) {
 	}
 	pointerX, pointerY, over := panel.PointerPosition()
 	m.updateHighlight(c, pointerX, pointerY, over && m.open, dt)
+	if m.open && m.chrome >= 0 && !m.pinned {
+		if over || panel.Hovered() || a.chrome.buttonHovered[m.chrome] {
+			m.leaveSince = time.Time{}
+		} else {
+			if m.leaveSince.IsZero() {
+				m.leaveSince = a.now
+			}
+			if elapsed := a.now.Sub(m.leaveSince); elapsed >= hoverCloseDelay {
+				m.open = false
+			} else {
+				c.After(hoverCloseDelay - elapsed)
+			}
+		}
+	}
 	panel.Children(func() {
 		ui.Box(c).Absolute().Left(menuPadding).Top(menuPadding).Right(menuPadding).Bottom(menuPadding).Clip().Children(func() {
 			width, height := m.box.W-2*menuPadding, m.box.H-2*menuPadding

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"ktorium/motion"
 )
 
 type shortcutRecording struct {
@@ -68,11 +69,64 @@ func settingsBindingKey(id string, slot int) string {
 	return fmt.Sprintf("%s.binding.%d", id, slot)
 }
 
+var commonShortcutIDs = map[string]bool{
+	"file.new": true, "file.open": true, "file.save": true,
+	"edit.undo": true, "edit.redo": true, "edit.find": true, "edit.replace": true,
+	"view.writing": true, "view.performance": true, "view.translation": true, "view.script": true, "view.structure": true,
+	"view.preview": true, "view.previewStage": true, "view.typewriter": true, "view.focus": true,
+	"nav.preview": true, "app.commandPalette": true, "app.settings": true,
+}
+
 func (a *lab) shortcutSettings(c *ui.Context, pal palette, width float32, content *settingsContent) {
 	s := a.settingsPage
 	query := searchQuery(s.shortcutQuery, s.shortcutPreedit)
+	if s.reveal != "" && s.shortcutTier == 0 {
+		id := strings.TrimPrefix(s.reveal, "binding-")
+		if strings.HasPrefix(s.reveal, "fixed-") || !commonShortcutIDs[id] {
+			s.shortcutTier = 1
+			s.shortcutExpandInit = false
+		}
+	}
+	if query == "" {
+		tier := settingRow{id: "shortcut-tier"}
+		for i, key := range []string{"settingsShortcutCommon", "settingsShortcutAll"} {
+			index := i
+			tier.options = append(tier.options, settingChoice{key, s.shortcutTier == index, func() {
+				if s.shortcutTier != index {
+					s.shortcutTier = index
+					a.ui.Invalidate()
+				}
+			}})
+		}
+		content.add("shortcut-tier", 36, func() {
+			ui.Row(c).Width(width).Height(28).AlignItems(ui.Center).Children(func() {
+				a.settingControl(c, pal, tier, measureSettingControl(c, tier), false)
+			})
+		})
+	}
+	target := 0.
+	if query != "" || s.shortcutTier == 1 {
+		target = 1
+	}
+	if !s.shortcutExpandInit || query != "" {
+		s.shortcutExpand.Snap(target)
+		s.shortcutExpandInit = true
+	} else if !s.paintingOutgoing {
+		if advanceSettingsSpring(&s.shortcutExpand, target, a.frameDelta(), motion.Layout, true, a.reduceMotion(c)) {
+			c.AnimationFrame()
+		}
+	}
+	expand := float32(max(0, min(1, s.shortcutExpand.Value)))
 	name := ""
 	for _, command := range shortcutCommands {
+		common := commonShortcutIDs[command.ID]
+		scale := float32(1)
+		if !common {
+			if expand <= 0.001 {
+				continue
+			}
+			scale = expand
+		}
 		bindings := a.shortcutBindings(command.ID)
 		if !shortcutMatches(query, command.Name(), command.Group(), menuCommandKeywords(command.ID), shortcutBindingParts(bindings)) {
 			continue
@@ -81,22 +135,33 @@ func (a *lab) shortcutSettings(c *ui.Context, pal palette, width float32, conten
 			name = messages().SettingsShortcutCommands()
 			content.heading(c, pal, name)
 		}
-		a.addShortcutRow(c, pal, width, content, "binding-"+command.ID, command.Name(), command.ID, shortcutBindingParts(bindings))
+		a.addShortcutRow(c, pal, width, content, "binding-"+command.ID, command.Name(), command.ID, shortcutBindingParts(bindings), scale)
 	}
 	fixed := false
-	for i, item := range fixedShortcuts {
-		bindings := item.Bindings()
-		if !shortcutMatches(query, item.Name(), item.Group(), "", bindings) {
-			continue
-		}
-		if !fixed {
-			if name != "" {
-				content.space(28)
+	if expand > 0.001 {
+		for i, item := range fixedShortcuts {
+			bindings := item.Bindings()
+			if !shortcutMatches(query, item.Name(), item.Group(), "", bindings) {
+				continue
 			}
-			content.heading(c, pal, messages().SettingsShortcutFixed())
-			fixed = true
+			if !fixed {
+				if name != "" {
+					content.space(28 * expand)
+				}
+				if expand >= 0.999 {
+					content.heading(c, pal, messages().SettingsShortcutFixed())
+				} else {
+					content.add("", 18*expand, func() {
+						ui.Box(c).Size(width, 18*expand).Clip().Opacity(expand).IgnoreInput(true).AccessHidden(true).Children(func() {
+							ui.Text(c, messages().SettingsShortcutFixed()).FontSize(12).TextColor(pal.speaker).Role(ui.RoleHeading).Level(3)
+						})
+					})
+					content.space(4 * expand)
+				}
+				fixed = true
+			}
+			a.addShortcutRow(c, pal, width, content, fmt.Sprintf("fixed-%d", i), item.Name(), "", bindings, expand)
 		}
-		a.addShortcutRow(c, pal, width, content, fmt.Sprintf("fixed-%d", i), item.Name(), "", bindings)
 	}
 	if name == "" && !fixed {
 		content.add("", 32, func() {
@@ -162,7 +227,7 @@ func shortcutBindingWidth(c *ui.Context, parts []string) float32 {
 	return width
 }
 
-func (a *lab) addShortcutRow(c *ui.Context, pal palette, width float32, content *settingsContent, key, name, id string, bindings [][]string) {
+func (a *lab) addShortcutRow(c *ui.Context, pal palette, width float32, content *settingsContent, key, name, id string, bindings [][]string, scale float32) {
 	s := a.settingsPage
 	recording := id != "" && s.recording.id == id
 	if len(bindings) == 0 {
@@ -240,8 +305,10 @@ func (a *lab) addShortcutRow(c *ui.Context, pal palette, width float32, content 
 	if recording && (s.recording.message != "" || s.recording.conflict != "") {
 		height += 52
 	}
-	content.add(key, height, func() {
-		row := ui.Column(c).Size(width, height)
+	scaledHeight := height * scale
+	content.add(key, scaledHeight, func() {
+		drawRow := func() {
+			row := ui.Column(c).Size(width, height)
 		over := row.Hovered()
 		actions := func() { a.shortcutRowActions(c, pal, id, addable, changed, over) }
 		row.Children(func() {
@@ -289,6 +356,12 @@ func (a *lab) addShortcutRow(c *ui.Context, pal palette, width float32, content 
 				ui.Row(c).Width(width).Height(24).Justify(ui.End).AlignItems(ui.Center).Gap(8).Children(actions)
 			}
 		})
+		}
+		if scale >= 0.999 {
+			drawRow()
+			return
+		}
+		ui.Box(c).Size(width, scaledHeight).Clip().Opacity(scale).IgnoreInput(true).AccessHidden(true).Children(drawRow)
 	})
 }
 

@@ -236,18 +236,26 @@ func TestHistoryDetailPausesIdleAndBlurAutosave(t *testing.T) {
 	assertScriptOnDisk(t, a.doc.Path, ": unsaved")
 }
 
-func TestHistorySettingsAndFileMenuEntries(t *testing.T) {
+func TestHistoryInspectorAndPaletteEntries(t *testing.T) {
 	a, tt, _ := setupHistoryLab(t, ": source")
 	tt.Key(ui.Ctrl, ui.KeyComma)
 	tt.Type(tr("commandFileHistory"))
-	if !tt.HasText(tr("commandFileHistory")) {
-		t.Fatal("settings search did not find history")
+	if slices.ContainsFunc(a.settingsPage.targets, func(target settingsTarget) bool { return target.category == "history" }) {
+		t.Fatal("program settings included document history")
+	}
+	tt.Key(ui.Alt, ui.Key4)
+	tt.Type(tr("commandFileHistory"))
+	if !slices.ContainsFunc(a.settingsPage.targets, func(target settingsTarget) bool { return target.category == "history" }) {
+		t.Fatal("inspector search did not find document history")
 	}
 	menu := a.fileMenu()
-	fileIndex := slices.IndexFunc(menu, func(item menuItem) bool { return item.id == "file.history" })
-	if fileIndex < 0 || menu[fileIndex].label != tr("menuFileHistory") ||
-		slices.ContainsFunc(menu, func(item menuItem) bool { return item.id == "file.snapshot" }) {
-		t.Fatal("file menu must include history and keep the manual action in the palette")
+	if slices.ContainsFunc(menu, func(item menuItem) bool { return item.id == "file.history" || item.id == "file.snapshot" }) {
+		t.Fatal("File menu duplicated the inspector's history entry")
+	}
+	for _, id := range []string{"file.history", "file.snapshot"} {
+		if !slices.ContainsFunc(a.paletteCommands(), func(item paletteCommand) bool { return item.id == id && item.group == tr("chromeScript") }) {
+			t.Fatalf("%s is missing from the script commands", id)
+		}
 	}
 }
 

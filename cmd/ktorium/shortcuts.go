@@ -353,8 +353,8 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 	}
 	if a.applicationOverlayOpen() {
 		switch id {
-		case "app.settings", "app.commandPalette":
-		case "script.speakers", "script.languages", "script.assets", "script.statistics", "script.tags", "script.newSpeaker", "script.declareSpeakers":
+		case "app.settings", "app.menuScript", "app.commandPalette":
+		case "script.speakers", "script.languages", "script.problems", "script.assets", "script.statistics", "script.tags", "file.history", "script.newSpeaker", "script.declareSpeakers":
 			if a.commandPalette.open {
 				return false
 			}
@@ -367,7 +367,7 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 		}
 	}
 	switch id {
-	case "app.settings", "app.commandPalette", "script.newSpeaker", "script.declareSpeakers":
+	case "app.settings", "app.menuScript", "app.commandPalette", "script.newSpeaker", "script.declareSpeakers":
 		if repeat {
 			return true
 		}
@@ -379,8 +379,6 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 		a.showChromeMenu(chromeEdit)
 	case "app.menuNavigation":
 		a.showChromeMenu(chromeNavigation)
-	case "app.menuScript":
-		a.showChromeMenu(chromeScript)
 	case "app.menuDisplay":
 		a.showChromeMenu(chromeDisplay)
 	case "app.menuHelp":
@@ -391,12 +389,12 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 	case "edit.outdent":
 		a.menu.open = false
 		a.indent(ktory.Outdent)
-	case "app.settings":
+	case "app.settings", "app.menuScript":
 		a.menu.open = false
 		if a.commandPalette.open {
 			a.closeCommandPalette()
 		}
-		a.toggleSettingsPage()
+		a.toggleSettingsPanel(id == "app.menuScript")
 	case "app.commandPalette":
 		a.menu.open = false
 		a.toggleCommandPalette()

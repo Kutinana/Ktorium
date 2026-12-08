@@ -50,8 +50,8 @@ func (s *programSettings) normalize() {
 	enum(&s.LineSpacing, "standard", "compact", "loose")
 	enum(&s.PaperWidth, "standard", "narrow", "wide")
 	enum(&s.ReduceMotion, "system", "on", "off")
-	enum(&s.StageSpeed, "standard", "slow", "fast", "instant")
-	enum(&s.AutoPlayHold, "standard", "short", "long")
+	enum(&s.StageSpeed, "standard", "15", "slow", "60", "fast", "100", "instant")
+	enum(&s.AutoPlayHold, "standard", "500", "1000", "short", "long", "4000")
 	enum(&s.AutoSave, "off", "idle", "blur")
 	enum(&s.Language, "system", "zh-Hans", "en", "ja")
 	if s.MusicVolume < 0 || s.MusicVolume > 100 {
@@ -124,10 +124,16 @@ func (s *programSettings) showUntranslated() bool {
 func (s *programSettings) stageTypeSpeed() float64 {
 	if s != nil {
 		switch s.StageSpeed {
+		case "15":
+			return 15
 		case "slow":
 			return 30
+		case "60":
+			return 60
 		case "fast":
-			return 70
+			return 75
+		case "100":
+			return 100
 		case "instant":
 			return 0
 		}

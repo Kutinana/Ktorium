@@ -42,7 +42,7 @@ func TestSpeakerSettingsNoticeAndBatchDeclaration(t *testing.T) {
 		!strings.Contains(a.doc.Editor.Text, "miki: zh=\u307f\u304d") || !a.doc.Dirty() {
 		t.Fatalf("applying the dialog should declare the literal speakers: %q", a.doc.Editor.Text)
 	}
-	clickSettingsCircle(t, tt)
+	clickLanguageSetting(t, tt, tr("chromeScript"))
 	tt.Key(ui.Ctrl, ui.KeyZ)
 	if a.doc.Editor.Text != source || a.doc.Dirty() {
 		t.Fatalf("one undo shortcut should undo the entire batch: %q (focus %v)", a.doc.Editor.Text, tt.Focused(tr("chromeScript")))

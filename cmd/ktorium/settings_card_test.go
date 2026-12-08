@@ -27,7 +27,7 @@ func TestSettingsCardBoundsAndColor(t *testing.T) {
 		clickSettingsCircle(t, tt)
 		after := tt.Image()
 		anchor := settingsButtonBounds(t, tt, tr("chromeSettings"))
-		box := settingsCardBounds(anchor, 1120, 640)
+		box := settingsCardBounds(anchor, 1120, 640, false)
 		if box != (ui.Rect{X: 54, Y: 68, W: 300, H: 560}) {
 			t.Fatalf("card bounds = %+v, anchor = %+v", box, anchor)
 		}
@@ -56,7 +56,7 @@ func TestSettingsCardBoundsAndColor(t *testing.T) {
 			clickSettingsCircle(t, tt)
 		}
 		anchor := settingsButtonBounds(t, tt, tr("chromeSettings"))
-		box := settingsCardBounds(anchor, float32(size.width), float32(size.height))
+		box := settingsCardBounds(anchor, float32(size.width), float32(size.height), false)
 		search, ok := tt.Find(tr("settingsSearch"))
 		if box.X != anchor.X+anchor.W+8 || box.Y+box.H != anchor.Y+anchor.H || box.Y < 12 ||
 			box.W != float32(size.cardWidth) || box.H != float32(size.cardHeight) ||
@@ -82,6 +82,9 @@ func TestSettingsCardOutsideWheelAndClick(t *testing.T) {
 		t.Fatal("outside click changed the manuscript cursor or its restored focus")
 	}
 	for i := 0; i < chromeMenuCount; i++ {
+		if i == chromeScript {
+			continue
+		}
 		clickSettingsCircle(t, tt)
 		box := a.chromeButtonRect(i)
 		tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
@@ -96,9 +99,7 @@ func TestSettingsCardNavigationAndTab(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.SetSize(1000, 300)
 	tt.Key(ui.Ctrl, ui.KeyComma)
-	for range scriptSettingsCategoryCount + 1 {
-		tt.Key(0, ui.KeyDown)
-	}
+	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyRight)
 	if a.settingsPage.category != "general" {
 		t.Fatalf("arrow keys did not enter General: %q", a.settingsPage.category)
@@ -120,9 +121,7 @@ func TestSettingsCardNavigationAndTab(t *testing.T) {
 	if !tt.Focused(tr("settingsSearch")) {
 		t.Fatal("Tab from the last category escaped the card")
 	}
-	for range scriptSettingsCategoryCount + 1 {
-		tt.Key(0, ui.KeyDown)
-	}
+	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
 	if a.settingsPage.category != "general" {
 		t.Fatal("Enter from search did not open the selected category")
@@ -160,13 +159,11 @@ func TestSettingsCardSearchNavigationAndInlineActions(t *testing.T) {
 	if a.files.confirm != nil {
 		t.Fatal("typing opened a confirmation")
 	}
-	for _, result := range a.settingsSearchResults(a.settingsCatalog()[8], a.settingsPage.query) {
-		if result.target.item == "Reset" && !result.navigate {
-			t.Fatal("reset is interactive in search results")
-		}
+	if _, ok := tt.AccessByRole(ui.RoleButton, tr("settingsResetAll")); ok {
+		t.Fatal("reset is interactive in search results")
 	}
 	tt.Key(0, ui.KeyEnter)
-	if a.settingsPage.category != "about" || a.settingsPage.highlighted != "Reset" || a.files.confirm != nil {
+	if a.settingsPage.category != "general" || a.settingsPage.highlighted != "Reset" || a.files.confirm != nil {
 		t.Fatalf("Enter on a dangerous result did not navigate: query=%q targets=%+v page=%q highlight=%q", a.settingsPage.query, a.settingsPage.targets, a.settingsPage.category, a.settingsPage.highlighted)
 	}
 	tt.Key(ui.Ctrl, ui.KeyF)
@@ -209,11 +206,16 @@ func TestSettingsCardDropdownFitsAndFlips(t *testing.T) {
 		t.Fatal("choosing an option did not apply it and close the dropdown")
 	}
 	tt.SetSize(1000, 640)
+	a.openSettingsPage("general", "Startup")
+	tt.Frame()
+	clickLanguageSetting(t, tt, tr("settingsStartup")+" · "+tr("settingsLastScript"))
+	if !a.menu.open || a.menu.box.Y != a.menu.anchor.Y+a.menu.anchor.H+6 {
+		t.Fatalf("dropdown setting should open below its button when space allows: %+v vs %+v", a.menu.box, a.menu.anchor)
+	}
 	a.openSettingsPage("stage", "StageSpeed")
 	tt.Frame()
-	clickLanguageSetting(t, tt, tr("settingsStageSpeed")+" · "+tr("settingsStandard"))
-	if !a.menu.open || a.menu.box.Y != a.menu.anchor.Y+a.menu.anchor.H+6 {
-		t.Fatalf("four options should use a dropdown below the button when space allows: %+v vs %+v", a.menu.box, a.menu.anchor)
+	if _, ok := tt.AccessByRole(ui.RoleSlider, tr("settingsStageSpeed")); !ok {
+		t.Fatal("stage speed should render as a stepped slider")
 	}
 }
 
@@ -378,6 +380,68 @@ func TestSettingsCardAnimationAndReversal(t *testing.T) {
 	}
 }
 
+func TestSettingsCategoryCloseReversesFromItsCurrentPosition(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 1120)
+	s := a.settingsPage
+	clickSettingsCircle(t, tt)
+	tt.Advance(3 * motion.Layout)
+	clickLanguageSetting(t, tt, tr("settingsAppearance"))
+	tt.Advance(motion.Layout / 3)
+	opening := s.catPane.Value
+	if opening <= 0 || opening >= 1 {
+		t.Fatalf("category did not start opening: %g", opening)
+	}
+
+	tt.Key(ui.Alt, ui.KeyLeft)
+	if s.closingCatPane.page == nil || s.closingCatPane.progress.Value != opening || s.width.Value != settingsRootWidth {
+		t.Fatal("closing did not keep the current position or the parent width")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleHeading, tr("settingsAppearance")); ok {
+		t.Fatal("closing category is still accessible")
+	}
+	tt.Advance(motion.Layout / 4)
+	closing := s.closingCatPane.progress.Value
+	if closing <= 0 || closing >= opening {
+		t.Fatalf("category did not reverse toward its parent: %g -> %g", opening, closing)
+	}
+	row := settingsButtonBounds(t, tt, tr("settingsAppearance"))
+	x, y := row.X+row.W/2, row.Y+row.H/2
+	tt.Press(x, y)
+	closing = s.closingCatPane.progress.Value
+	tt.Release(x, y)
+	if s.closingCatPane.page != nil || s.catPane.Value != closing {
+		t.Fatalf("reopening restarted the animation or left a duplicate visible: category=%q closing=%v progress=%g previous=%g",
+			s.category, s.closingCatPane.page != nil, s.catPane.Value, closing)
+	}
+	tt.Advance(3 * motion.Layout)
+	tt.Key(ui.Alt, ui.KeyLeft)
+	tt.Advance(3 * motion.Layout)
+	if s.closingCatPane.page != nil || s.category != "" || s.width.Value != settingsRootWidth {
+		t.Fatal("category did not disappear after closing")
+	}
+}
+
+func TestSettingsDetailCloseHonorsReduceMotion(t *testing.T) {
+	a, tt := openTestLab(t, "@speaker narrator: zh=Narrator\n\nnarrator: Text", 1320)
+	s := a.settingsPage
+	a.openSettingsPage("speakers", "")
+	tt.Frame()
+	tt.Advance(3 * motion.Layout)
+	clickSpeakerSetting(t, tt, "Narrator")
+	tt.Advance(3 * motion.Layout)
+	if s.child == 0 || s.childPane.Value != 1 {
+		t.Fatal("speaker detail did not finish opening")
+	}
+	tt.Key(ui.Alt, ui.KeyLeft)
+	if s.child != 0 || s.closingChildPane.page == nil || s.closingChildPane.progress.Value != 1 {
+		t.Fatal("speaker detail did not start closing beside its parent")
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if s.closingChildPane.page != nil || s.childPane.Value != 0 {
+		t.Fatal("reduced motion did not remove the closing detail immediately")
+	}
+}
+
 func TestSettingsCardStaysOpenUnderOverlayActions(t *testing.T) {
 	a, tt := openTestLab(t, ": text", 1120)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -389,6 +453,11 @@ func TestSettingsCardStaysOpenUnderOverlayActions(t *testing.T) {
 		t.Fatal("clicking the command palette dismissed settings")
 	}
 	tt.Key(0, ui.KeyEscape)
+	if a.commandPalette.open || !a.settingsPage.open || a.settingsPage.category != "about" {
+		t.Fatal("closing the command palette did not return to About")
+	}
+	tt.Key(ui.Alt, ui.KeyLeft)
+	clickLanguageSetting(t, tt, tr("settingsGeneral"))
 	clickLanguageSetting(t, tt, tr("settingsResetAll"))
 	if a.files.confirm == nil || !a.settingsPage.open {
 		t.Fatal("the confirmation did not open over settings")
@@ -473,68 +542,6 @@ func TestShortcutCardWidthAndRightAlignedBindings(t *testing.T) {
 	}
 }
 
-func TestSettingsCategoryCloseReversesFromItsCurrentPosition(t *testing.T) {
-	a, tt := openTestLab(t, ": text", 1120)
-	s := a.settingsPage
-	clickSettingsCircle(t, tt)
-	tt.Advance(3 * motion.Layout)
-	clickLanguageSetting(t, tt, tr("settingsAppearance"))
-	tt.Advance(motion.Layout / 3)
-	opening := s.catPane.Value
-	if opening <= 0 || opening >= 1 {
-		t.Fatalf("category did not start opening: %g", opening)
-	}
-
-	tt.Key(ui.Alt, ui.KeyLeft)
-	if s.closingCatPane.page == nil || s.closingCatPane.progress.Value != opening || s.width.Value != settingsRootWidth {
-		t.Fatal("closing did not keep the current position or the parent width")
-	}
-	if _, ok := tt.AccessByRole(ui.RoleHeading, tr("settingsAppearance")); ok {
-		t.Fatal("closing category is still accessible")
-	}
-	tt.Advance(motion.Layout / 4)
-	closing := s.closingCatPane.progress.Value
-	if closing <= 0 || closing >= opening {
-		t.Fatalf("category did not reverse toward its parent: %g -> %g", opening, closing)
-	}
-	row := settingsButtonBounds(t, tt, tr("settingsAppearance"))
-	x, y := row.X+row.W/2, row.Y+row.H/2
-	tt.Press(x, y)
-	closing = s.closingCatPane.progress.Value
-	tt.Release(x, y)
-	if s.closingCatPane.page != nil || s.catPane.Value != closing {
-		t.Fatalf("reopening restarted the animation or left a duplicate visible: category=%q closing=%v progress=%g previous=%g",
-			s.category, s.closingCatPane.page != nil, s.catPane.Value, closing)
-	}
-	tt.Advance(3 * motion.Layout)
-	tt.Key(ui.Alt, ui.KeyLeft)
-	tt.Advance(3 * motion.Layout)
-	if s.closingCatPane.page != nil || s.category != "" || s.width.Value != settingsRootWidth {
-		t.Fatal("category did not disappear after closing")
-	}
-}
-
-func TestSettingsDetailCloseHonorsReduceMotion(t *testing.T) {
-	a, tt := openTestLab(t, "@speaker narrator: zh=Narrator\n\nnarrator: Text", 1320)
-	s := a.settingsPage
-	a.openSettingsPage("speakers", "")
-	tt.Frame()
-	tt.Advance(3 * motion.Layout)
-	clickSpeakerSetting(t, tt, "Narrator")
-	tt.Advance(3 * motion.Layout)
-	if s.child == 0 || s.childPane.Value != 1 {
-		t.Fatal("speaker detail did not finish opening")
-	}
-	tt.Key(ui.Alt, ui.KeyLeft)
-	if s.child != 0 || s.closingChildPane.page == nil || s.closingChildPane.progress.Value != 1 {
-		t.Fatal("speaker detail did not start closing beside its parent")
-	}
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	if s.closingChildPane.page != nil || s.childPane.Value != 0 {
-		t.Fatal("reduced motion did not remove the closing detail immediately")
-	}
-}
-
 func TestChromeHoverToOpenAndClickToPin(t *testing.T) {
 	a, tt := openTestLab(t, ": text", 1120)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -565,6 +572,41 @@ func TestChromeHoverToOpenAndClickToPin(t *testing.T) {
 	}
 }
 
+func TestSettingsParentViewKeepsSynchronousNavigation(t *testing.T) {
+	a, _ := openTestLab(t, ": text", 1120)
+	a.openSettingsPage("general", "Startup")
+	s := a.settingsPage
+	s.withParentView("", "general", &s.rootScroll, func() {
+		a.navigateSettings(settingsTarget{category: "about", item: "Update"}, 1, "category.about")
+	})
+	if s.category != "about" || s.reveal != "Update" || s.paintingParent {
+		t.Fatalf("parent rendering restored stale navigation: category=%q reveal=%q", s.category, s.reveal)
+	}
+}
+
+func TestScriptInspectorOpensDownwardFromScriptButton(t *testing.T) {
+	for _, height := range []int{440, 820} {
+		t.Run(fmt.Sprint(height), func(t *testing.T) {
+			a, tt := openTestLab(t, ": text", 1120)
+			tt.SetSize(1120, height)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			button := settingsButtonBounds(t, tt, messages().ChromeScript())
+			tt.ClickAt(button.X+button.W/2, button.Y+button.H/2)
+			heading, ok := tt.AccessByRole(ui.RoleHeading, messages().SettingsScript())
+			if !ok || heading.Bounds.Y < button.Y || heading.Bounds.Y+heading.Bounds.H > button.Y+settingsHeaderHeight {
+				t.Fatalf("inspector header %+v is not aligned with the Script button %+v", heading.Bounds, button)
+			}
+			search, ok := tt.AccessByRole(ui.RoleTextField, messages().ScriptInspectorSearch())
+			if !ok || search.Bounds.Y+search.Bounds.H+a.settingsPage.scroll.height > float32(height-12) {
+				t.Fatalf("inspector viewport extends below a %d px window: search=%+v viewport=%g", height, search.Bounds, a.settingsPage.scroll.height)
+			}
+			if height == 440 && a.settingsPage.scroll.limit <= 0 {
+				t.Fatal("shortening the panel did not make its overflowing categories scrollable")
+			}
+		})
+	}
+}
+
 func TestHoverSettingsPanesScrollUnderPointerAndCollapse(t *testing.T) {
 	var source strings.Builder
 	source.WriteString("@defaultLang: zh\n")
@@ -576,7 +618,7 @@ func TestHoverSettingsPanesScrollUnderPointerAndCollapse(t *testing.T) {
 	tt.SetSize(1120, 340)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	s := a.settingsPage
-	button := settingsButtonBounds(t, tt, tr("chromeSettings"))
+	button := settingsButtonBounds(t, tt, tr("chromeScript"))
 	tt.Move(button.X+button.W/2, button.Y+button.H/2)
 	tt.Advance(hoverOpenDelay + 20*time.Millisecond)
 	if !s.open || s.pinned {
@@ -589,7 +631,7 @@ func TestHoverSettingsPanesScrollUnderPointerAndCollapse(t *testing.T) {
 		t.Fatalf("hover should open Speakers without pinning it: category=%q pinned=%v", s.category, s.pinned)
 	}
 
-	root := settingsCardBounds(button, 1120, 340)
+	root := settingsCardBounds(button, 1120, 340, true)
 	childX := root.X + root.W + settingsPaneGap + 24
 	childY := root.Y + root.H/2
 	childBefore := s.scroll.viewport.Value
@@ -620,10 +662,10 @@ func TestHoverSettingsPanesScrollUnderPointerAndCollapse(t *testing.T) {
 func TestSettingsParentBlankClickAndBackRestoreHover(t *testing.T) {
 	a, tt := openTestLab(t, ": text", 1120)
 	s := a.settingsPage
-	clickSettingsCircle(t, tt)
+	button := settingsButtonBounds(t, tt, tr("chromeScript"))
+	tt.ClickAt(button.X+button.W/2, button.Y+button.H/2)
 	tt.Advance(time.Second)
-	button := settingsButtonBounds(t, tt, tr("chromeSettings"))
-	root := settingsCardBounds(button, 1120, 640)
+	root := settingsCardBounds(button, 1120, 640, true)
 	clickLanguageSetting(t, tt, tr("settingsScriptSpeakers"))
 	tt.Advance(time.Second)
 	if s.category != "speakers" || !s.pinned || s.categoryPreview {

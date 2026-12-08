@@ -78,6 +78,9 @@ func (a *lab) closeCommandPalette() {
 func (a *lab) paletteCommands() []paletteCommand {
 	commands := make([]paletteCommand, 0, len(shortcutCommands))
 	for _, entry := range a.commandMenuEntries() {
+		if strings.HasPrefix(entry.id, "app.menu") {
+			continue
+		}
 		command := paletteCommand{
 			id: entry.id, name: entry.label, matchName: entry.label, group: entry.category,
 			shortcut: entry.shortcut, keywords: entry.detail, disabled: !entry.available(), run: entry.action,
@@ -93,6 +96,12 @@ func (a *lab) paletteCommands() []paletteCommand {
 		commands = append(commands, paletteCommand{
 			id: settings.ID, name: settings.Name(), matchName: settings.Name(), group: messages().ChromeSettings(),
 			keywords: settings.Keywords, shortcut: a.shortcutText(settings.ID), run: func() { a.openSettingsPage("", "") },
+		})
+	}
+	if inspector, ok := shortcutByID("app.menuScript"); ok {
+		commands = append(commands, paletteCommand{
+			id: inspector.ID, name: inspector.Name(), matchName: inspector.Name(), group: messages().ChromeScript(),
+			keywords: menuCommandKeywords(inspector.ID), shortcut: a.shortcutText(inspector.ID), run: func() { a.openSettingsRoot(true, true) },
 		})
 	}
 	for _, entry := range a.settingsCommands() {

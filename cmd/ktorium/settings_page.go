@@ -138,13 +138,31 @@ func (a *lab) settingSections(c *ui.Context, pal palette, width float32, content
 func (a *lab) settingRow(c *ui.Context, pal palette, width float32, content *settingsContent, row settingRow, separator bool) {
 	controlWidth := measureSettingControl(c, row)
 	nameWidth := settingLabelWidth(c, row.name, 14)
-	dropdown := len(row.options) != 0 && (len(row.options) > 3 || nameWidth+16+controlWidth > width)
+	dropdown := len(row.options) != 0 && row.dropdown
+	stepped := len(row.options) >= 2 && row.stepped
 	if dropdown {
 		controlWidth = settingsDropdownWidth(c, activeSettingChoice(row))
 	}
+	stacked := len(row.options) != 0 && !dropdown && !stepped && nameWidth+16+controlWidth > width
 	var footer func()
 	if row.footer.run != nil {
 		footer = func() { a.settingButton(c, pal, row.id+".footer", row.footer) }
+	}
+	if stepped {
+		valueLabel := activeSettingChoice(row)
+		valueWidth := settingLabelWidth(c, valueLabel, settingSliderFontSize)
+		valueControl := func() {
+			ui.Text(c, valueLabel).Width(valueWidth).Shrink(0).
+				FontSize(settingSliderFontSize).TextAlign(ui.End).SingleLine().TextColor(pal.text)
+		}
+		a.settingsFormRow(c, pal, width, content, row, valueWidth, 18, separator, valueControl, func() {
+			a.settingSteppedSlider(c, pal, row, width)
+			if footer != nil {
+				ui.Box(c).Height(6)
+				footer()
+			}
+		})
+		return
 	}
 	control := func() { a.settingControl(c, pal, row, controlWidth, dropdown) }
 	height := float32(0)
@@ -155,6 +173,16 @@ func (a *lab) settingRow(c *ui.Context, pal palette, width float32, content *set
 		height = 24
 	case controlWidth != 0:
 		height = 28
+	}
+	if stacked {
+		a.settingsFormRow(c, pal, width, content, row, 0, 0, separator, func() {}, func() {
+			a.settingControl(c, pal, row, min(width, controlWidth), false)
+			if footer != nil {
+				ui.Box(c).Height(6)
+				footer()
+			}
+		})
+		return
 	}
 	a.settingsFormRow(c, pal, width, content, row, controlWidth, height, separator, control, footer)
 }
@@ -249,6 +277,12 @@ func measureSettingControl(c *ui.Context, row settingRow) float32 {
 		return 36
 	case row.slider != nil:
 		return settingSliderTrackWidth + settingSliderGap + settingLabelWidth(c, "100%", settingSliderFontSize)
+	case row.stepped && len(row.options) >= 2:
+		maxLabel := float32(0)
+		for _, option := range row.options {
+			maxLabel = max(maxLabel, settingLabelWidth(c, tr(option.name), settingSliderFontSize))
+		}
+		return settingSliderTrackWidth + settingSliderGap + maxLabel
 	case len(row.options) != 0:
 		width := float32(4)
 		for _, option := range row.options {
@@ -275,6 +309,8 @@ func (a *lab) settingControl(c *ui.Context, pal palette, row settingRow, width f
 		a.settingToggle(c, pal, row)
 	case row.slider != nil:
 		a.settingSlider(c, pal, row, width)
+	case row.stepped && len(row.options) >= 2:
+		a.settingSteppedSlider(c, pal, row, width)
 	case dropdown:
 		a.settingChoiceDropdown(c, pal, row, width)
 	case len(row.options) != 0:
@@ -302,6 +338,65 @@ func (a *lab) settingControl(c *ui.Context, pal palette, row settingRow, width f
 			}
 		})
 	}
+}
+
+func (a *lab) settingSteppedSlider(c *ui.Context, pal palette, row settingRow, width float32) {
+	const radius = settingSliderThumbSize / 2
+	trackWidth := max(float32(settingSliderThumbSize+1), width)
+	travel := trackWidth - settingSliderThumbSize
+	steps := len(row.options)
+	active := 0
+	for i, option := range row.options {
+		if option.active {
+			active = i
+			break
+		}
+	}
+	track := ui.Box(c).Key("stepped-slider").Size(trackWidth, 24).Shrink(0).Focusable().Role(ui.RoleSlider).Label(row.name).
+		Range(0, float64(steps-1), float64(active)).Bind(a.settingsPage.focusControl(row.id, row.disabled))
+	position := a.settingPosition(c, row.id, float64(travel)*float64(active)/float64(steps-1))
+	track.HandleInput(func(ev ui.InputEvent) bool {
+		switch ev.Kind {
+		case ui.InputPointerDown, ui.InputPointerMove, ui.InputPointerUp:
+			if ev.Button != 0 || ev.Canceled {
+				return false
+			}
+			fraction := float64(min(travel, max(0, ev.X-radius))) / float64(travel)
+			index := max(0, min(steps-1, int(math.Round(fraction*float64(steps-1)))))
+			row.options[index].choose()
+			return true
+		case ui.InputKeyDown:
+			if ev.Mods == 0 && (ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight) {
+				next := active + 1
+				if ev.Key == ui.KeyLeft {
+					next = active - 1
+				}
+				next = max(0, min(steps-1, next))
+				row.options[next].choose()
+				return true
+			}
+			return a.handleApplicationOverlayKey(ev)
+		}
+		return false
+	}).Draw(func(out *ui.Painter, box ui.Rect) {
+		y := box.Y + (box.H-4)/2
+		center := radius + min(travel, max(0, position))
+		out.Fill(ui.Rect{X: box.X, Y: y, W: box.W, H: 4}, pal.text.Alpha(.15), 2)
+		if position > 0 {
+			out.Fill(ui.Rect{X: box.X, Y: y, W: min(box.W, center), H: 4}, pal.text, 2)
+		}
+		for i := 0; i < steps; i++ {
+			tx := box.X + radius + travel*float32(i)/float32(steps-1)
+			tickColor := pal.text.Alpha(.28)
+			if i <= active {
+				tickColor = pal.text
+			}
+			out.Fill(ui.Rect{X: tx - 1, Y: box.Y + (box.H-8)/2, W: 2, H: 8}, tickColor, 1)
+		}
+		knob := ui.Rect{X: box.X + center - radius, Y: box.Y + box.H/2 - radius, W: settingSliderThumbSize, H: settingSliderThumbSize}
+		out.Fill(knob, pal.paper, radius)
+		out.Stroke(knob, pal.text.Alpha(.30), radius, 1)
+	})
 }
 
 func (a *lab) settingPosition(c *ui.Context, id string, target float64) float32 {

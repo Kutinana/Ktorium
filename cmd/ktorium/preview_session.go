@@ -297,14 +297,20 @@ func (a *lab) tickPreviewTiming(c *ui.Context) {
 }
 
 func autoPlayLineHold(t *coreTiming, preference string) float64 {
-	multiplier := 1.
+	seconds := 2.
 	switch preference {
+	case "500":
+		seconds = .5
+	case "1000":
+		seconds = 1.
 	case "short":
-		multiplier = .75
+		seconds = 1.5
 	case "long":
-		multiplier = 1.5
+		seconds = 3.
+	case "4000":
+		seconds = 4.
 	}
-	return max(t.Reading*multiplier, t.MinimumHold)
+	return max(seconds, t.MinimumHold)
 }
 
 func (a *lab) submitPreview() {

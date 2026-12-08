@@ -25,6 +25,7 @@ type settingsSection struct {
 type settingRow struct {
 	id, name, keywords string
 	disabled           bool
+	dropdown, stepped  bool
 	options            []settingChoice
 	toggle             func()
 	on                 bool
@@ -68,6 +69,16 @@ func (a *lab) settingsCatalog() []settingsCategory {
 		}
 		return row
 	}
+	dropdownChoice := func(id string, value *string, options ...settingOption) settingRow {
+		row := choice(id, value, options...)
+		row.dropdown = true
+		return row
+	}
+	steppedChoice := func(id string, value *string, options ...settingOption) settingRow {
+		row := choice(id, value, options...)
+		row.stepped = true
+		return row
+	}
 	toggle := func(id string, value *bool) settingRow {
 		return settingRow{id: id, on: *value, toggle: func() {
 			*value = !*value
@@ -83,7 +94,7 @@ func (a *lab) settingsCatalog() []settingsCategory {
 		}}}
 	}
 	startup := []settingRow{
-		choice("Startup", &s.Startup, settingOption{"last", "settingsLastScript"}, settingOption{"blank", "settingsBlankScript"}),
+		dropdownChoice("Startup", &s.Startup, settingOption{"last", "settingsLastScript"}, settingOption{"blank", "settingsBlankScript"}),
 		toggle("AutoCheckUpdates", &s.AutoCheckUpdates),
 	}
 	theme := settingRow{id: "Theme"}
@@ -112,6 +123,10 @@ func (a *lab) settingsCatalog() []settingsCategory {
 		{id: "history", label: "commandFileHistory", keywords: "commandFileHistoryKeywords"},
 		{id: "general", label: "settingsGeneral", keywords: "settingsGeneralKeywords", sections: []settingsSection{
 			{heading: "settingsStartupSection", rows: startup},
+			{heading: "settingsAdvancedSection", rows: []settingRow{
+				{id: "Folder", buttons: []settingAction{{name: messages().SettingsOpenFolder(), run: a.openSettingsFolder}}},
+				{id: "Reset", buttons: []settingAction{{name: messages().SettingsResetAll(), run: a.confirmResetProgramSettings, risk: true}}},
+			}},
 		}},
 		{id: "appearance", label: "settingsAppearance", keywords: "settingsAppearanceKeywords", sections: []settingsSection{
 			{heading: "settingsThemeSection", rows: []settingRow{theme}},
@@ -120,6 +135,8 @@ func (a *lab) settingsCatalog() []settingsCategory {
 				{id: "Zoom", slider: &settingRange{80, 150, 10, 10, a.zoomPercent, a.setZoom}},
 				choice("LineSpacing", &s.LineSpacing, settingOption{"compact", "settingsCompact"}, standard, settingOption{"loose", "settingsLoose"}),
 				choice("PaperWidth", &s.PaperWidth, settingOption{"narrow", "settingsNarrow"}, standard, settingOption{"wide", "settingsWide"}),
+				{id: "Typewriter", on: a.typewriter, toggle: a.toggleTypewriter},
+				{id: "Focus", on: a.focus, toggle: a.toggleFocus},
 			}},
 			{heading: "settingsWindowSection", rows: []settingRow{
 				toggle("HideChrome", &a.hideChrome),
@@ -133,15 +150,26 @@ func (a *lab) settingsCatalog() []settingsCategory {
 				phonetic,
 				toggle("SpeakerEnglishInput", &s.SpeakerEnglishInput),
 			}},
-			{heading: "settingsPaperSection", rows: []settingRow{
-				{id: "Typewriter", on: a.typewriter, toggle: a.toggleTypewriter},
-				{id: "Focus", on: a.focus, toggle: a.toggleFocus},
-			}},
 		}},
 		{id: "stage", label: "settingsStage", keywords: "settingsStageKeywords", sections: []settingsSection{
 			{heading: "settingsPlaySection", rows: []settingRow{
-				choice("StageSpeed", &s.StageSpeed, settingOption{"slow", "settingsSlow"}, standard, settingOption{"fast", "settingsFast"}, settingOption{"instant", "settingsInstant"}),
-				choice("AutoPlayHold", &s.AutoPlayHold, settingOption{"short", "settingsShort"}, standard, settingOption{"long", "settingsLong"}),
+				steppedChoice("StageSpeed", &s.StageSpeed,
+					settingOption{"15", "settingsStageSpeed15"},
+					settingOption{"slow", "settingsStageSpeed30"},
+					settingOption{"standard", "settingsStageSpeed45"},
+					settingOption{"60", "settingsStageSpeed60"},
+					settingOption{"fast", "settingsStageSpeed75"},
+					settingOption{"100", "settingsStageSpeed100"},
+					settingOption{"instant", "settingsInstant"},
+				),
+				steppedChoice("AutoPlayHold", &s.AutoPlayHold,
+					settingOption{"500", "settingsAutoPlayHold500"},
+					settingOption{"1000", "settingsAutoPlayHold1000"},
+					settingOption{"short", "settingsAutoPlayHold1500"},
+					settingOption{"standard", "settingsAutoPlayHold2000"},
+					settingOption{"long", "settingsAutoPlayHold3000"},
+					settingOption{"4000", "settingsAutoPlayHold4000"},
+				),
 			}},
 			{heading: "settingsVolumeSection", rows: []settingRow{
 				volume("MusicVolume", &s.MusicVolume),
@@ -151,11 +179,8 @@ func (a *lab) settingsCatalog() []settingsCategory {
 		}},
 		{id: "files", label: "settingsFiles", keywords: "settingsFilesKeywords", sections: []settingsSection{
 			{heading: "settingsSaveSection", rows: []settingRow{
-				choice("AutoSave", &s.AutoSave, settingOption{"off", "settingsOff"}, settingOption{"idle", "settingsAutosaveIdle"}, settingOption{"blur", "settingsAutosaveBlur"}),
+				dropdownChoice("AutoSave", &s.AutoSave, settingOption{"off", "settingsOff"}, settingOption{"idle", "settingsAutosaveIdle"}, settingOption{"blur", "settingsAutosaveBlur"}),
 				backup,
-			}},
-			{heading: "settingsFilesSection", rows: []settingRow{
-				{id: "Recent", disabled: len(a.files.state.Recent) == 0, buttons: []settingAction{{name: messages().SettingsClearRecent(), run: a.clearRecent}}},
 			}},
 		}},
 		{id: "shortcuts", label: "settingsShortcuts", keywords: "settingsShortcutsKeywords", sections: []settingsSection{
@@ -166,8 +191,6 @@ func (a *lab) settingsCatalog() []settingsCategory {
 		{id: "about", label: "settingsAbout", keywords: "settingsAboutKeywords", sections: []settingsSection{
 			{rows: []settingRow{
 				{id: "Update"},
-				{id: "Folder", buttons: []settingAction{{name: messages().SettingsOpenFolder(), run: a.openSettingsFolder}}},
-				{id: "Reset", buttons: []settingAction{{name: messages().SettingsResetAll(), run: a.confirmResetProgramSettings, risk: true}}},
 			}},
 		}},
 	}
@@ -196,7 +219,7 @@ func (a *lab) settingsCommands() []settingsCommand {
 			for _, row := range section.rows {
 				commands = append(commands, settingsCommand{
 					id: "settings.item." + row.id, group: group,
-					name: messages().SettingsCommand(row.name), matchName: row.name,
+					name: row.name, matchName: row.name,
 					keywords: row.keywords,
 					action:   func() { a.openSettingsPage(category.id, row.id) },
 				})
@@ -251,13 +274,13 @@ func (a *lab) resetSettingsCategory(id string) {
 		s.ReduceMotion = d.Settings.ReduceMotion
 		a.hideChrome, a.zoomPercent = d.HideChrome, d.Zoom
 		a.applyAppearance(d.Appearance)
-	case "editing":
-		s.AutoPair, s.SpeakerSuggestions = d.Settings.AutoPair, d.Settings.SpeakerSuggestions
-		s.PhoneticSpeakers, s.SpeakerEnglishInput = d.Settings.PhoneticSpeakers, d.Settings.SpeakerEnglishInput
 		if a.typewriter != d.Typewriter {
 			a.toggleTypewriter()
 		}
 		a.focus = d.Focus
+	case "editing":
+		s.AutoPair, s.SpeakerSuggestions = d.Settings.AutoPair, d.Settings.SpeakerSuggestions
+		s.PhoneticSpeakers, s.SpeakerEnglishInput = d.Settings.PhoneticSpeakers, d.Settings.SpeakerEnglishInput
 	case "stage":
 		s.StageSpeed, s.AutoPlayHold, s.MarkUntranslated = d.Settings.StageSpeed, d.Settings.AutoPlayHold, d.Settings.MarkUntranslated
 		s.MusicVolume, s.EffectsVolume = d.Settings.MusicVolume, d.Settings.EffectsVolume

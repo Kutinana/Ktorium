@@ -98,7 +98,10 @@ func (a *lab) scriptLanguageSettings(c *ui.Context, pal palette, width float32, 
 		return
 	}
 	content.heading(c, pal, tr("scriptLanguageWhole"))
-	for field := scriptOriginalLanguage; field < scriptLanguageFieldCount; field++ {
+	a.scriptLanguageRow(c, pal, width, content, &s.model.file, 0, scriptOriginalLanguage, "")
+	content.space(16)
+	content.heading(c, pal, tr("scriptLanguageOverrideSection"))
+	for field := scriptPrimaryLanguage; field < scriptLanguageFieldCount; field++ {
 		a.scriptLanguageRow(c, pal, width, content, &s.model.file, 0, field, "")
 	}
 	if len(s.model.sections) > 0 {

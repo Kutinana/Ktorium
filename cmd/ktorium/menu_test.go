@@ -21,6 +21,9 @@ func TestChromeMenuKeysClicksAndFocusRestoration(t *testing.T) {
 	cursor := a.doc.Editor.Cursor
 
 	for index, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5} {
+		if index == chromeScript {
+			continue
+		}
 		tt.Key(ui.Alt, key)
 		if !a.menu.open || a.menu.chrome != index {
 			t.Fatalf("Alt+%d opened menu %d, open = %t", index+1, a.menu.chrome, a.menu.open)
@@ -100,30 +103,33 @@ func TestChromeMenuKeysClicksAndFocusRestoration(t *testing.T) {
 	}
 }
 
-func TestScriptMenuAndEditorSettingsEntrances(t *testing.T) {
+func TestScriptInspectorAndEditorEntrances(t *testing.T) {
 	const source = "@defaultLang: en\n@speaker Ada: en=\"Ada\"\n\nAda: hello\n  @fr: bonjour"
 	a, tt := openTestLab(t, source, 900)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Key(ui.Alt, ui.Key3)
 	tt.Key(0, ui.KeyRight)
-	if !a.menu.open || a.menu.chrome != chromeScript {
-		t.Fatal("Right from navigation should open the script menu")
-	}
-	tt.Key(0, ui.KeyRight)
-	if a.menu.chrome != chromeDisplay {
-		t.Fatal("Right from script should open the display menu")
+	if !a.menu.open || a.menu.chrome != chromeDisplay {
+		t.Fatal("Right from Navigation should go to the next popup menu")
 	}
 	tt.Key(0, ui.KeyEscape)
 	anchor := a.chromeButtonRect(chromeScript)
 	tt.ClickAt(anchor.X+16, anchor.Y+16)
-	if len(a.menu.entries) != 8 || a.menu.entries[0].label != "说话人…" || a.menu.entries[1].label != "语言…" ||
-		a.menu.entries[2].id != "script.problems" || a.menu.entries[3].id != "script.assets" || a.menu.entries[4].id != "script.statistics" ||
-		a.menu.entries[5].id != "script.tags" || a.menu.entries[6].id != "script.nextProblem" || a.menu.entries[7].id != "script.previousProblem" {
-		t.Fatalf("script menu has the wrong contents: %+v", a.menu.entries)
+	if a.menu.open || !a.settingsPage.open || !a.settingsPage.inspector || a.settingsPage.category != "" ||
+		len(a.settingsPage.targets) != scriptSettingsCategoryCount || tt.HasText(tr("settingsGeneral")) {
+		t.Fatalf("Script did not open only the inspector categories: %+v", a.settingsPage.targets)
 	}
 	tt.Key(0, ui.KeyEnter)
 	if !a.settingsPage.open || a.settingsPage.category != "speakers" {
-		t.Fatal("script menu did not open speaker settings")
+		t.Fatal("inspector did not open speaker settings")
+	}
+	tt.Key(ui.Ctrl, ui.KeyComma)
+	if !a.settingsPage.open || a.settingsPage.inspector || a.settingsPage.category != "" || tt.HasText(tr("settingsScriptSpeakers")) {
+		t.Fatal("Settings did not switch to the program preferences")
+	}
+	tt.Key(ui.Alt, ui.Key4)
+	if !a.settingsPage.open || !a.settingsPage.inspector || a.settingsPage.category != "" || !tt.HasText(tr("commandFileHistory")) {
+		t.Fatal("Alt+4 did not switch to the inspector and show history")
 	}
 	a.closeSettingsPage()
 	tt.Frame()

@@ -44,14 +44,6 @@ func (a *lab) historyDetailOpen() bool {
 		s.history.detail.doc == a.doc && s.history.detail.path == a.doc.Path
 }
 
-func (a *lab) historyMenuItem(palette bool) menuItem {
-	item := a.menuCommand("file.history", func() { a.openSettingsPage("history", "") })
-	if !palette {
-		item.label = tr("menuFileHistory")
-	}
-	return item
-}
-
 func (a *lab) syncSettingsHistory(c *ui.Context) {
 	page := a.settingsPage
 	s := &page.history

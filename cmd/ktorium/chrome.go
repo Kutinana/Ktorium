@@ -15,6 +15,7 @@ const (
 	modeSwitcherWidth = 343
 	tooltipDelay      = 600 * time.Millisecond
 	hoverOpenDelay    = 260 * time.Millisecond
+	hoverSwitchDelay  = 80 * time.Millisecond
 	hoverCloseDelay   = 280 * time.Millisecond
 )
 
@@ -58,6 +59,7 @@ type circleMotion struct {
 type editorChrome struct {
 	opacity, dirty                  motion.Spring
 	buttons                         [chromeCount]circleMotion
+	buttonHovered                   [chromeCount]bool
 	previewButtons                  [len(stagePreviewButtons)]circleMotion
 	previewOpacity                  motion.Spring
 	windowHeight                    float32
@@ -179,45 +181,63 @@ func (a *lab) circleButton(c *ui.Context, r ui.Rect, label string, icon int, sel
 		})
 }
 
+func (a *lab) hoverOpenChrome(index int) {
+	if a.client.marked != nil || a.search.marked || a.files.confirm != nil {
+		return
+	}
+	if index == chromeSettings || index == chromeScript {
+		a.openSettingsRoot(index == chromeScript, false)
+		return
+	}
+	a.hoverChromeMenu(index)
+}
+
 func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 	a.chrome.windowHeight = height
 	opacity := a.chrome.opacity.Value
 	if a.settingsPage.open || a.settingsPage.transition.Value > 0 {
 		opacity = 1
 	}
+	canHoverOpen := a.client.marked == nil && !a.search.marked && a.files.confirm == nil && c.WindowActive() && !c.WindowHidden()
+	pinnedOpen := (a.menu.open && a.menu.pinned) || (a.settingsPage.open && a.settingsPage.pinned)
+	unpinnedOpen := (a.menu.open && !a.menu.pinned) || (a.settingsPage.open && !a.settingsPage.pinned)
 	for index, labelKey := range chromeLabels {
 		label := tr(labelKey)
 		r := a.chromeButtonRect(index)
 		state := &a.chrome.buttons[index]
-		selected := a.menu.open && a.menu.chrome == index || index == chromeSettings && a.settingsPage.open
+		selected := a.menu.open && a.menu.chrome == index || a.settingsPage.open && a.settingsPage.chromeButton() == index
 		b := a.circleButton(c, r, label, chromeIcons[index], selected, opacity, state, pal)
+		hovered := b.Hovered()
+		a.chrome.buttonHovered[index] = hovered
 		b.OnClick(func() {
-			if index == chromeSettings {
+			state.openHoverSince = time.Time{}
+			if index == chromeSettings || index == chromeScript {
 				if a.client.marked == nil && !a.search.marked && a.files.confirm == nil {
 					a.menu.open = false
-					a.clickSettingsButton()
+					a.clickSettingsButton(index == chromeScript)
 				}
 			} else {
 				a.toggleChromeMenu(index)
 			}
 		})
-		hovered := b.Hovered()
-		if index == chromeSettings {
-			if hovered && !a.menu.open && !a.settingsPage.open && a.client.marked == nil &&
-				!a.search.marked && a.files.confirm == nil && c.WindowActive() && !c.WindowHidden() {
-				if state.openHoverSince.IsZero() {
-					state.openHoverSince = a.now
-				}
-				if remaining := hoverOpenDelay - a.now.Sub(state.openHoverSince); remaining > 0 {
-					c.After(remaining)
-				} else {
-					a.hoverOpenSettingsPage()
-				}
-			} else {
-				state.openHoverSince = time.Time{}
+		if hovered && canHoverOpen && !pinnedOpen && !selected {
+			delay := hoverOpenDelay
+			if unpinnedOpen {
+				delay = hoverSwitchDelay
 			}
+			if state.openHoverSince.IsZero() {
+				state.openHoverSince = a.now
+			}
+			if elapsed := a.now.Sub(state.openHoverSince); elapsed >= delay {
+				state.openHoverSince = time.Time{}
+				a.hoverOpenChrome(index)
+			} else {
+				c.After(delay - elapsed)
+			}
+		} else {
+			state.openHoverSince = time.Time{}
 		}
-		showTooltip := a.chromeHover(c, &state.hoverSince, hovered && !(selected && index == chromeSettings))
+		showTooltip := !selected && a.chromeHover(c, &state.hoverSince, hovered)
 		if showTooltip {
 			if chord := a.shortcutText(chromeCommandIDs[index]); chord != "" {
 				label += "  " + chord
@@ -405,7 +425,9 @@ func (a *lab) chromeMenuItems(index int, includeUnavailable bool) []menuItem {
 	case chromeNavigation:
 		return a.navigationMenu()
 	case chromeScript:
-		return a.scriptMenu(includeUnavailable)
+		if includeUnavailable {
+			return a.scriptCommands()
+		}
 	case chromeDisplay:
 		return a.displayMenu()
 	case chromeHelp:
@@ -414,25 +436,21 @@ func (a *lab) chromeMenuItems(index int, includeUnavailable bool) []menuItem {
 	return nil
 }
 
-func (a *lab) scriptMenu(paletteEntries bool) []menuItem {
-	items := []menuItem{
+func (a *lab) scriptCommands() []menuItem {
+	return []menuItem{
 		a.menuCommand("script.speakers", func() { a.openSettingsPage("speakers", "") }),
 		a.menuCommand("script.languages", func() { a.openSettingsPage("languages", "") }),
 		a.menuCommand("script.problems", a.openProblems),
 		a.menuCommand("script.assets", func() { a.openSettingsPage("assets", "") }),
 		a.menuCommand("script.statistics", func() { a.openSettingsPage("statistics", "") }),
 		a.menuCommand("script.tags", func() { a.openSettingsPage("tags", "") }),
+		a.menuCommand("file.history", func() { a.openSettingsPage("history", "") }),
+		a.menuCommand("file.snapshot", a.openManualSnapshot),
 		a.menuCommand("script.nextProblem", func() { a.cycleProblem(1) }),
 		a.menuCommand("script.previousProblem", func() { a.cycleProblem(-1) }),
+		a.menuCommand("script.newSpeaker", a.newScriptSpeaker),
+		a.menuCommand("script.declareSpeakers", a.openDeclareSpeakers),
 	}
-	if paletteEntries {
-		return append(items,
-			a.menuCommand("script.newSpeaker", a.newScriptSpeaker),
-			a.menuCommand("script.declareSpeakers", a.openDeclareSpeakers))
-	}
-	items[0].label = messages().ScriptMenuSpeakers()
-	items[1].label = messages().ScriptMenuLanguages()
-	return items
 }
 
 type categorizedMenuItem struct {
@@ -505,12 +523,7 @@ func (a *lab) fileMenuItems(includeUnavailable bool) []menuItem {
 		menuItem{separator: true},
 		a.menuCommand("file.exportTranslations", a.exportTranslationTable),
 		a.menuCommand("file.importTranslations", a.importTranslationTable),
-		menuItem{separator: true},
-		a.historyMenuItem(includeUnavailable),
 	)
-	if includeUnavailable {
-		items = append(items, a.menuCommand("file.snapshot", a.openManualSnapshot))
-	}
 	if len(a.files.state.Recent) > 0 {
 		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: messages().MenuRecent()})
 		for _, entry := range a.files.state.Recent[:min(6, len(a.files.state.Recent))] {
