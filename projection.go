@@ -289,6 +289,20 @@ func (e *Editor) cell(field Field, start, end int) Cell {
 	return Cell{Field: field, Start: start, End: end, Text: e.Text[start:end], Editable: true}
 }
 
+func (e *Editor) beatFields(block Block) []Cell {
+	line := block.Line
+	speaker := e.cell(SpeakerField, line.ContentStart, line.ContentStart+len(line.Speaker))
+	if e.projectedSpeaker != block.ID {
+		speaker.Text = e.speakerDisplayName(line.Speaker, line.OriginalLocale)
+	}
+	start, end := e.bodyBounds(block.LineIndex)
+	fields := []Cell{speaker, e.cell(BodyField, start, end)}
+	if e.Mode == Performance && len(line.Tags) > 0 {
+		fields = append(fields, e.cell(TagField, end, line.End))
+	}
+	return fields
+}
+
 // OriginalOption returns the label's source range, including when it lives on
 // a separate line or follows another language's label on the same line.
 func (e *Editor) OriginalOption(block Block) (text string, start, end int) {
@@ -340,7 +354,29 @@ func (e *Editor) SourceChoices() ([]SourceChoice, []int) {
 	return choices, owners
 }
 
+// ProjectionRevision changes when the editor updates its projected blocks.
+func (e *Editor) ProjectionRevision() uint64 { return e.projectionRevision }
+
+// SingleBlockChangeSince returns the block whose display fields changed after
+// revision, or zero if the intervening projection requires reconciliation.
+func (e *Editor) SingleBlockChangeSince(revision uint64) int {
+	if e.projectionRevision == revision+1 {
+		return e.localProjectionBlock
+	}
+	return 0
+}
+
+func (e *Editor) speakerProjectionBlock() int {
+	if (e.Mode == Writing || e.Mode == Performance) && e.SpeakerTyping && e.Cursor.Field == SpeakerField {
+		return e.Cursor.Block
+	}
+	return 0
+}
+
 func (e *Editor) project() {
+	e.projectionRevision++
+	e.localProjectionBlock = 0
+	e.projectedSpeaker = e.speakerProjectionBlock()
 	e.Blocks = e.Blocks[:0]
 	e.slots = e.slots[:0]
 	clear(e.blockIndex)
@@ -414,15 +450,7 @@ func (e *Editor) project() {
 				translation.beat(&block)
 				break
 			}
-			speaker := e.cell(SpeakerField, line.ContentStart, line.ContentStart+len(line.Speaker))
-			if !e.SpeakerTyping || e.Cursor.Block != block.ID || e.Cursor.Field != SpeakerField {
-				speaker.Text = e.speakerDisplayName(line.Speaker, line.OriginalLocale)
-			}
-			start, end := e.bodyBounds(i)
-			block.Fields = []Cell{speaker, e.cell(BodyField, start, end)}
-			if e.Mode == Performance && len(line.Tags) > 0 {
-				block.Fields = append(block.Fields, e.cell(TagField, end, line.End))
-			}
+			block.Fields = e.beatFields(block)
 		case e.Mode == Performance:
 			block.Depth = 0
 			block.Fields = []Cell{e.cell(RawField, line.Start, line.End)}

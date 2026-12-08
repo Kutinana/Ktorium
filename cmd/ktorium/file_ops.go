@@ -215,6 +215,7 @@ func (a *lab) replaceDocument(doc *ktory.Document, line int, remember bool) {
 	before := a.doc.Editor
 	from, to := before.SelectedTranslationLanguages()
 	e := doc.Editor
+	e.UseLiveProjection()
 	restoreTranslationPreferences(e, from, to)
 	e.SetMode(before.Mode)
 	placeFileCursor(e, line)

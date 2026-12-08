@@ -53,20 +53,24 @@ type Editor struct {
 	SpeakerTyping bool
 	textObserver  func(string)
 
-	ids            []int
-	nextID         int
-	separators     map[int]int
-	blockIndex     map[int]int
-	slots          []Position
-	structure      structure
-	draft          *draftBeat
-	emptyBeat      int
-	typing         typingRun
-	past           []editorState
-	future         []editorState
-	restoreSerial  uint64
-	restoreAt      uint64
-	performanceRaw int // Line ID of an unfinished raw draft.
+	ids                  []int
+	nextID               int
+	separators           map[int]int
+	blockIndex           map[int]int
+	slots                []Position
+	projectionRevision   uint64
+	localProjectionBlock int
+	projectedSpeaker     int
+	liveProjection       bool
+	structure            structure
+	draft                *draftBeat
+	emptyBeat            int
+	typing               typingRun
+	past                 []editorState
+	future               []editorState
+	restoreSerial        uint64
+	restoreAt            uint64
+	performanceRaw       int // Line ID of an unfinished raw draft.
 
 	replacingSelection bool
 
@@ -337,7 +341,11 @@ func (e *Editor) place(p Position, extend bool) {
 	} else {
 		e.Anchor = e.normalize(e.Anchor)
 	}
-	e.project()
+	// Draft, flow, and translation commands refresh their projection when they
+	// change its input. Only the raw speaker name depends on the cursor itself.
+	if e.projectedSpeaker != e.speakerProjectionBlock() {
+		e.project()
+	}
 }
 
 // SetMode changes the projection and settles temporary input in the previous view.
@@ -599,6 +607,9 @@ func (e *Editor) apply(edits ...sourceEdit) {
 	if len(edits) == 0 {
 		return
 	}
+	if len(edits) == 1 && e.applyBeatEdit(edits[0]) {
+		return
+	}
 	slices.SortStableFunc(edits, func(a, b sourceEdit) int { return cmp.Compare(b.start, a.start) })
 	starts := make([]sourceLineID, len(e.ids), len(e.ids)+1)
 	for i, line := range e.Script.Lines {
@@ -782,7 +793,9 @@ func (e *Editor) finishSpeaker(explicit string, colon bool) {
 		}
 	}
 	e.SpeakerTyping = false
-	e.project()
+	if e.projectedSpeaker != 0 {
+		e.project()
+	}
 }
 
 func (e *Editor) validSpeaker(id string) bool {
@@ -847,6 +860,12 @@ func (e *Editor) InSelection(id int) bool {
 
 func (e *Editor) orderedSelection() (start, end Position) {
 	start, end = e.Anchor, e.Cursor
+	if start.Block == end.Block && start.Field == end.Field {
+		if start.Offset > end.Offset {
+			return end, start
+		}
+		return start, end
+	}
 	a, b := e.slotIndex(start), e.slotIndex(end)
 	if a > b || a == b && start.Offset > end.Offset {
 		return end, start

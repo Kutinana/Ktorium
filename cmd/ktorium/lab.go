@@ -74,6 +74,7 @@ type lab struct {
 }
 
 func newLab(doc *ktory.Document) *lab {
+	doc.Editor.UseLiveProjection()
 	defaults := defaultFileState()
 	a := &lab{
 		doc: doc, settingsPage: new(settingsPage), stageConfig: defaultStageConfig(),
