@@ -9,7 +9,8 @@ Problems with the Ktory language itself (syntax, what a script does when it runs
 | Part | License |
 | --- | --- |
 | Ktorium (everything not listed below) | [AGPL-3.0-only](LICENSE) |
-| Vendored third-party code in `third_party/` and data in `data/` | Their own licenses, collected in [data/licenses](data/licenses) |
+| Third-party data in `data/` | Its own licenses, collected in [data/licenses](data/licenses) |
+| MyGo Vorbis test tone in `testdata/stage/tone.ogg` | [MIT](data/licenses/mygo.txt) |
 | Sample story *Phosphorescence* in `samples/phosphorescence` | For demonstration only. Script text, portraits and music © its author; background images © their respective authors |
 
 Scripts you write with Ktorium are yours. The AGPL does not apply to them.

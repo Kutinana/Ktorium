@@ -8,7 +8,7 @@
 - **结构**（`Ctrl+5`）以只读分支图显示节、选项、跳转和调用，可查找节名并返回原文。
 - **检查更新**在发布版中默认于启动后检查官网，也可在「设置 → 关于」手动检查并打开官网下载页。
 
-MyGo 固定为 `github.com/egoist/mygo v0.11.1`，通过 `go.mod` 的 `replace` 使用本地副本。稿纸和试读区共享底层 `ui` 的绘制、文字排版和帧时钟。构建用 Go 1.27.3，Windows x64 和 macOS 均使用 `CGO_ENABLED=0`。 [MyGo v0.11.1](https://github.com/egoist/mygo/releases/tag/v0.11.1)
+MyGo 通过 `go.mod` 固定到 `Kutinana/mygo` 的一个提交。稿纸和试读区共享底层 `ui` 的绘制、文字排版和帧时钟。构建用 Go 1.27.3，Windows x64 和 macOS 均使用 `CGO_ENABLED=0`。 [MyGo 补丁与联调](mygo.md)
 
 ## 构建和启动
 
@@ -152,10 +152,10 @@ Ktorium 以 [AGPL-3.0-only](../LICENSE) 开源；用它写的剧本不受 AGPL �
 
 ## 开发
 
-新增或修改界面文字时编辑根目录的 `locales/zh-Hans.json`。根目录 `mygo.json` 将 `zh-Hans` 设为源语言。已有 MyGo CLI 时，在根目录运行 `mygo generate`。也可用仓库里的 MyGo 从根目录运行以下命令。
+新增或修改界面文字时编辑根目录的 `locales/zh-Hans.json`。根目录 `mygo.json` 将 `zh-Hans` 设为源语言。已有 MyGo CLI 时，在根目录运行 `mygo generate`。也可用相邻 MyGo checkout 中的 CLI。 [本地联调配置](mygo.md#本地联调)
 
 ```sh
-(cd third_party/mygo && go run ./cmd/mygo generate ../..)
+go -C ../mygo run ./cmd/mygo generate ../Ktorium
 ```
 
 源码控制中须同步更新 `locales/catalog_gen.go`。普通 `go build` 和 `go test` 直接使用生成的 Go 文件。以 `en.json`、`ja.json` 追加翻译时保留同一批消息键，缺少的翻译会回落到简体中文。
@@ -171,7 +171,7 @@ Ktorium 以 [AGPL-3.0-only](../LICENSE) 开源；用它写的剧本不受 AGPL �
 
 ## MyGo 本地改动
 
-上游基线、在用补丁及提回上游的建议见 [MyGo 补丁清单](../third_party/mygo/PATCHES.md)。
+上游基线、补丁提交和向上游提 PR 的流程见 [MyGo 补丁与联调](mygo.md)。
 
 ## 平台验证与偏离
 

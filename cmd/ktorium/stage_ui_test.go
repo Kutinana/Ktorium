@@ -716,7 +716,7 @@ func TestStageSoundCacheAndScale(t *testing.T) {
 		}
 	}
 	// The same registered codecs are used by streaming music and memory sounds.
-	raw, err := os.ReadFile(filepath.Join("..", "..", "third_party", "mygo", "audio", "vorbis", "testdata", "tone.ogg"))
+	raw, err := os.ReadFile(filepath.Join(dir, "tone.ogg"))
 	if err != nil {
 		t.Fatal(err)
 	}
