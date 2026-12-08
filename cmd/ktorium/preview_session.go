@@ -135,7 +135,7 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	}
 	if s.client != nil {
 		if reply, ok := s.client.poll(); ok {
-			s.connected = !reply.disconnected
+			s.connected = !reply.Disconnected
 			a.preview.apply(reply)
 			if reply.OK {
 				a.preview.speakers = e.Script.Speakers

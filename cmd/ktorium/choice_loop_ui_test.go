@@ -248,7 +248,7 @@ func TestChoiceMenuAndShortcutsShareWritingScope(t *testing.T) {
 
 func TestPreviewRequestsPreserveRepeatedAuthorSelections(t *testing.T) {
 	a, tt := openTestLab(t, loopPreviewScene, 1080)
-	client := &coreClient{wake: make(chan struct{}, 1)}
+	client := newPreviewTestClient()
 	a.previewSession = previewSession{client: client, started: true}
 	place(t, a, tt, 4, ktory.BodyField, 0)
 	a.applyPreviewAction(previewAction{advance: true}, tt.Now())

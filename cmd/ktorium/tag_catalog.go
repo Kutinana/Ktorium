@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	ktory "ktorium"
+	"ktorium/internal/stage"
 )
 
 const tagCatalogName = "ktory.tags.json"
@@ -276,7 +277,8 @@ func defaultTagCatalog() *tagCatalog {
 	for _, name := range []string{"bg", "bgClear", "bgPan", "portrait", "playBgm", "setBgmVolume", "pauseBgm", "stopBgm", "playSe", "shake", "flash"} {
 		var object tagObject
 		var params []tagObject
-		for i, param := range stageParams[strings.ToLower(name)] {
+		names, _ := stage.Parameters(name)
+		for i, param := range names {
 			kind := "string"
 			switch param {
 			case "seconds", "volume", "x", "y", "scale", "strength":

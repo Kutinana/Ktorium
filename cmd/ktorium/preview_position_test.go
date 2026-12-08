@@ -94,7 +94,7 @@ func TestShorthandRowsShareSectionRuleAndPreviewPosition(t *testing.T) {
 }
 
 func attachPositionTestClient(a *lab, tt *ui.Tester) *coreClient {
-	client := &coreClient{wake: make(chan struct{}, 1)}
+	client := newPreviewTestClient()
 	a.previewSession = previewSession{client: client, started: true}
 	tt.Frame()
 	return client
@@ -106,7 +106,7 @@ func showPositionTestReply(t *testing.T, client *coreClient, tt *ui.Tester, curr
 	if req == nil {
 		t.Fatal("no preview request to answer")
 	}
-	client.publish(coreReply{ID: &req.ID, OK: true, Locale: "zh", Items: items, CurrentIndex: current}, nil)
+	client.Accept(coreReply{ID: &req.ID, OK: true, Locale: "zh", Items: items, CurrentIndex: current})
 	tt.Frame()
 }
 
@@ -253,7 +253,7 @@ func TestDirectiveStopMarkerAndJumpAcrossViews(t *testing.T) {
 				reply.Items = []coreItem{{Kind: "line", LineNumber: 2, Text: "First"}}
 				reply.CurrentIndex = 0
 			}
-			client.publish(reply, nil)
+			client.Accept(reply)
 			tt.Frame()
 			want := manuscriptPosition(a.doc.Editor, line-1)
 			if want.Block != a.doc.Editor.SourceLineID(line-1) || want.Field != field || a.previewPosition() != want {

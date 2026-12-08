@@ -33,4 +33,4 @@ cargo test
 cargo build --release
 ```
 
-`cargo build --release` produces the native host. With it in place, `go test ./cmd/ktorium` also runs `TestWASMMatchesNativeCore`, which sends every sample script to both builds and compares the replies byte by byte. Without it, that test is skipped.
+`cargo build --release` produces the native host. With it in place, `go test ./internal/preview` runs `TestWASMMatchesNativeCore`, which sends every sample script to both builds and compares the replies byte by byte. Without it, that test is skipped.

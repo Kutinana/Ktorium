@@ -99,10 +99,10 @@ func (s *stageView) dialogueRect(compare bool) ui.Rect {
 
 func portraitRect(frame ui.Rect, side int, aspect float32, pos stagePlacement) ui.Rect {
 	centers := [...]float32{portraitLeftW, portraitCenterW, portraitRightW}
-	h := frame.H * portraitHeight * float32(pos.scale/100)
+	h := frame.H * portraitHeight * float32(pos.Scale/100)
 	w := h * aspect
-	return ui.Rect{X: frame.X + frame.W*(centers[side]+float32(pos.x/100)) - w/2,
-		Y: frame.Y + frame.H*(portraitTop+float32(pos.y/100)), W: w, H: h}
+	return ui.Rect{X: frame.X + frame.W*(centers[side]+float32(pos.X/100)) - w/2,
+		Y: frame.Y + frame.H*(portraitTop+float32(pos.Y/100)), W: w, H: h}
 }
 
 func smoothstep(t float32) float32 {
@@ -138,22 +138,22 @@ func backgroundCrop(frame ui.Rect, w, h float32, pan stagePan, elapsed time.Dura
 	}
 	dx, dy := w-crop.W, h-crop.H
 	crop.X, crop.Y = dx/2, dy/2
-	if pan.direction == "" || pan.direction == "none" {
+	if pan.Direction == "" || pan.Direction == "none" {
 		return crop, false
 	}
 	t := 1.0
-	if pan.seconds > 0 {
-		t = min(1., max(0., elapsed.Seconds()/pan.seconds))
+	if pan.Seconds > 0 {
+		t = min(1., max(0., elapsed.Seconds()/pan.Seconds))
 	}
 	if reduced {
 		t = 0
 	}
 	progress := float32(t)
-	if pan.direction == "down" || pan.direction == "right" {
+	if pan.Direction == "down" || pan.Direction == "right" {
 		progress = 1 - progress
 	}
 	travel := dy
-	switch pan.direction {
+	switch pan.Direction {
 	case "left", "right":
 		travel = dx
 		crop.X = travel * progress

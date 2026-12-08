@@ -1,16 +1,15 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"embed"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"math"
+	"log"
+	"os"
+	"path/filepath"
 
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
+	ktory "ktorium"
+	"ktorium/internal/preview"
 )
 
 // The pattern also matches this Go file so a missing WASM file can get the
@@ -31,157 +30,71 @@ func embeddedCoreWASM() ([]byte, error) {
 	return data, nil
 }
 
-type wasmCoreTransport struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	runtime  wazero.Runtime
-	memory   api.Memory
-	alloc    api.Function
-	dealloc  api.Function
-	preview  api.Function
-	requests chan []byte
-	events   chan coreResponse
-	done     chan struct{}
-}
-
-func coreWASM(parent context.Context) (coreTransport, error) {
-	return (*draftRecovery)(nil).openCoreWASM(parent)
-}
-
-func (recovery *draftRecovery) openCoreWASM(parent context.Context) (coreTransport, error) {
+func (r *draftRecovery) openCoreWASM(parent context.Context) (coreTransport, error) {
 	data, err := embeddedCoreWASM()
 	if err != nil {
 		return nil, err
 	}
-	// No WithCloseOnContextDone: its checks in every function and loop make a
-	// preview about 4x slower. close waits for the request in flight instead.
-	config := wazero.NewRuntimeConfig()
-	if forceWASMInterpreter == "1" {
-		config = wazero.NewRuntimeConfigInterpreter()
-	}
-	runtime := wazero.NewRuntimeWithConfig(parent, config)
-	module, err := runtime.Instantiate(parent, data)
-	if err != nil {
-		_ = runtime.Close(context.Background())
-		return nil, fmt.Errorf("instantiate preview WASM: %w", err)
-	}
-	memory := module.Memory()
-	alloc, dealloc := module.ExportedFunction("alloc"), module.ExportedFunction("dealloc")
-	preview := module.ExportedFunction("preview")
-	if memory == nil || alloc == nil || dealloc == nil || preview == nil {
-		_ = runtime.Close(context.Background())
-		return nil, errors.New("missing preview WASM exports (run scripts/build-core.sh or scripts/build-core.ps1)")
-	}
-
-	ctx, cancel := context.WithCancel(parent)
-	p := &wasmCoreTransport{
-		ctx: ctx, cancel: cancel, runtime: runtime,
-		memory: memory, alloc: alloc, dealloc: dealloc, preview: preview,
-		requests: make(chan []byte), events: make(chan coreResponse, 1), done: make(chan struct{}),
-	}
-	go func() {
-		defer recovery.recoverPanic("preview WASM transport")
-		p.run()
-	}()
-	return p, nil
+	return preview.OpenWASM(parent, data, forceWASMInterpreter == "1", r.recoverPanic)
 }
 
-func marshalCoreRequest(request coreRequest) ([]byte, error) {
-	wire, err := json.Marshal(request)
-	if err != nil {
-		return nil, err
-	}
-	return append(wire, '\n'), nil
+type (
+	coreTransport        = preview.Transport
+	coreTransportFactory = preview.TransportFactory
+)
+
+type coreClient struct{ *preview.Client }
+
+func startCoreClient(open coreTransportFactory, notify func(), recovery *draftRecovery) *coreClient {
+	return &coreClient{preview.Start(open, notify, recovery.recoverPanic)}
 }
 
-func (p *wasmCoreTransport) send(request coreRequest) error {
-	wire, err := marshalCoreRequest(request)
-	if err != nil {
-		return err
-	}
-	if err := p.ctx.Err(); err != nil {
-		return err
-	}
-	select {
-	case p.requests <- wire:
-		return nil
-	case <-p.ctx.Done():
-		return p.ctx.Err()
-	}
-}
+func (c *coreClient) submit(req coreRequest) bool { return c.Submit(req) }
+func (c *coreClient) invalidate()                 { c.Invalidate() }
+func (c *coreClient) resetDocument()              { c.ResetDocument() }
+func (c *coreClient) poll() (coreReply, bool)     { return c.Poll() }
+func (c *coreClient) close()                      { c.Close() }
 
-func (p *wasmCoreTransport) replies() <-chan coreResponse { return p.events }
+// Set by package-macos.sh. The interpreter is available in that build if
+// the bundled host cannot start.
+var useBundledPreviewCore string
 
-func (p *wasmCoreTransport) close() {
-	p.cancel()
-	<-p.done
-}
-
-func (p *wasmCoreTransport) run() {
-	defer close(p.done)
-	defer close(p.events)
-	defer p.cancel()
-	defer p.runtime.Close(context.Background())
-
-	for {
-		select {
-		case <-p.ctx.Done():
-			return
-		case request := <-p.requests:
-			wire, err := p.invoke(request)
-			var response coreResponse
-			response.err = err
+func (r *draftRecovery) openPreviewCore(ctx context.Context) (coreTransport, error) {
+	if useBundledPreviewCore == "1" {
+		executable, err := os.Executable()
+		if err == nil {
+			host := filepath.Join(filepath.Dir(executable), "..", "Helpers", "ktory-core-host")
+			var transport coreTransport
+			transport, err = r.openNativeCore(ctx, host)
 			if err == nil {
-				if err := json.Unmarshal(wire, &response.reply); err != nil {
-					response.err = fmt.Errorf("%s%w", messages().PreviewCoreReplyErrorPrefix(), err)
-				}
-			}
-			select {
-			case p.events <- response:
-			case <-p.ctx.Done():
-				return
-			}
-			if response.err != nil {
-				return
+				return transport, nil
 			}
 		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		log.Printf("could not start bundled preview core, using WASM: %v", err)
 	}
+	return r.openCoreWASM(ctx)
 }
 
-// invoke runs one JSON line at a time on the module. Both buffers are owned by
-// WASM. The reply is copied before its buffer is released.
-func (p *wasmCoreTransport) invoke(line []byte) ([]byte, error) {
-	if uint64(len(line)) > math.MaxUint32 {
-		return nil, errors.New("preview request exceeds WASM address space")
-	}
-	size := uint32(len(line))
-	stack := [2]uint64{uint64(size)}
-	if err := p.alloc.CallWithStack(p.ctx, stack[:]); err != nil {
-		return nil, fmt.Errorf("allocate preview WASM request: %w", err)
-	}
-	ptr := uint32(stack[0])
-	if !p.memory.Write(ptr, line) {
-		return nil, errors.New("preview WASM request is outside linear memory")
-	}
-
-	stack = [2]uint64{uint64(ptr), uint64(size)}
-	if err := p.preview.CallWithStack(p.ctx, stack[:]); err != nil {
-		return nil, fmt.Errorf("run preview WASM: %w", err)
-	}
-	replyPtr, replySize := uint32(stack[0]>>32), uint32(stack[0])
-	stack = [2]uint64{uint64(ptr), uint64(size)}
-	if err := p.dealloc.CallWithStack(p.ctx, stack[:]); err != nil {
-		return nil, fmt.Errorf("release preview WASM request: %w", err)
-	}
-
-	data, ok := p.memory.Read(replyPtr, replySize)
-	if !ok {
-		return nil, errors.New("preview WASM reply is outside linear memory")
-	}
-	reply := bytes.Clone(data)
-	stack = [2]uint64{uint64(replyPtr), uint64(replySize)}
-	if err := p.dealloc.CallWithStack(p.ctx, stack[:]); err != nil {
-		return nil, fmt.Errorf("release preview WASM reply: %w", err)
-	}
-	return reply, nil
+func (r *draftRecovery) openNativeCore(ctx context.Context, path string) (coreTransport, error) {
+	return preview.OpenNative(ctx, path, r.recoverPanic)
 }
+
+type (
+	coreRequest = preview.Request
+	coreReply   = preview.Reply
+	coreTiming  = preview.Timing
+	coreItem    = preview.Item
+	coreOption  = preview.Option
+	coreError   = preview.Error
+	coreStage   = preview.Stage
+	stageEvent  = preview.Event
+)
+
+func sameCoreRequest(a, b coreRequest) bool { return preview.SameRequest(a, b) }
+func sameOptionalString(a, b *string) bool  { return preview.SameOptionalString(a, b) }
+func sameCoreItem(a, b coreItem) bool       { return preview.SameItem(a, b) }
+
+func coreRequestAt(editor *ktory.Editor) coreRequest { return preview.RequestAt(editor) }

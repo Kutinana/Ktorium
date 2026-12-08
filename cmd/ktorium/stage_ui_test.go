@@ -22,7 +22,7 @@ import (
 func stageLab(t *testing.T) (*lab, *ui.Tester, *coreClient) {
 	t.Helper()
 	a, tt := openTestLab(t, ": 海。\n: 船靠岸了。", 1200)
-	client := &coreClient{wake: make(chan struct{}, 1)}
+	client := newPreviewTestClient()
 	a.previewSession = previewSession{started: true, client: client}
 	tt.Frame()
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -39,7 +39,7 @@ func deliverStage(t *testing.T, tt *ui.Tester, c *coreClient, r coreReply) {
 		t.Fatal("no current request")
 	}
 	r.ID = new(req.ID)
-	c.publish(r, nil)
+	c.Accept(r)
 	tt.Frame()
 }
 func TestStageSwitchMemoryAndPlaceholders(t *testing.T) {
@@ -191,7 +191,7 @@ func TestStageBaselinesEditLanguageOpenAndStale(t *testing.T) {
 	a.setStageMode(true)
 	tt.Frame()
 	s := a.preview.stage
-	if len(s.pulses) != 0 || s.baseline.counts == nil {
+	if len(s.pulses) != 0 || !s.baseline.Active() {
 		t.Fatal("switch replayed a shot")
 	}
 	a.preview.apply(r)
@@ -215,19 +215,19 @@ func TestStageBaselinesEditLanguageOpenAndStale(t *testing.T) {
 	r.Locale, r.Items[0].Text = "ja", "海だ"
 	r.Stage.Events[0].Positional[0] = .9
 	r.ID = &old
-	c.publish(r, nil)
+	c.Accept(r)
 	tt.Frame()
-	if len(s.pulses) != 1 || s.baseline.counts != nil {
+	if len(s.pulses) != 1 || s.baseline.Active() {
 		t.Fatal("stale reply changed baseline")
 	}
 	deliverStage(t, tt, c, r)
-	if len(s.pulses) != 1 || s.baseline.counts == nil {
+	if len(s.pulses) != 1 || !s.baseline.Active() {
 		t.Fatal("language change replayed a shot")
 	}
 	a.replaceDocument(a.doc, 0, false)
 	tt.Frame()
 	deliverStage(t, tt, c, r)
-	if next := a.preview.stage; next == s || len(next.pulses) != 0 || next.baseline.counts == nil {
+	if next := a.preview.stage; next == s || len(next.pulses) != 0 || !next.baseline.Active() {
 		t.Fatal("opening identical text must establish a new baseline")
 	}
 }
@@ -675,7 +675,7 @@ func TestStageSampleStreamsAndPortraits(t *testing.T) {
 	tt.Frame()
 	newPan := s.layers[0].sprites[0].pan
 	got, _ := newPan.crop(s.frame, float32(bw), float32(bh), s.now, false)
-	want, _ := backgroundCrop(s.frame, float32(bw), float32(bh), stagePan{"up", 40}, 0, false)
+	want, _ := backgroundCrop(s.frame, float32(bw), float32(bh), stagePan{Direction: "up", Seconds: 40}, 0, false)
 	tt.Advance(time.Second)
 	still, _ := s.layers[0].sprites[0].pan.crop(s.frame, float32(bw), float32(bh), s.now, false)
 	if got != want || still != want {
@@ -771,10 +771,14 @@ func TestStagePerformanceEditFreezesCurrentEffects(t *testing.T) {
 		t.Fatal("manuscript editing left the stage active", s.pulses)
 	}
 	// A parse failure retains the last valid scene and its shot baseline.
-	baseline := s.baseline.counts
+	if len(s.target.Shots) != 1 || !s.baseline.Active() {
+		t.Fatal("edited stage has no shot baseline")
+	}
+	shot := s.target.Shots[0]
+	baseline := s.baseline.Count(shot)
 	a.preview.apply(stageJSON(t, `{"ok":false,"stage":null,"error":{"line":2,"message":"缺少右括号"}}`))
 	tt.Frame()
-	if !a.preview.errorBar.active || s.line.Text != "海。" || len(s.baseline.counts) != len(baseline) {
+	if !a.preview.errorBar.active || s.line.Text != "海。" || s.baseline.Count(shot) != baseline {
 		t.Fatal("error discarded stage")
 	}
 }
@@ -833,16 +837,16 @@ func TestStageSoundWarmupAndTransitions(t *testing.T) {
 
 	var layer stageLayer
 	now := tt.Now()
-	layer.change(now, stagePicture{id: "left"}, false, 0, stagePlacement{scale: 100}, false, false)
+	layer.change(now, stagePicture{id: "left"}, false, 0, stagePlacement{Scale: 100}, false, false)
 	if len(layer.sprites) != 1 || layer.sprites[0].rise != portraitRise || layer.sprites[0].alpha(now) != 0 || layer.sprites[0].alpha(now.Add(300*time.Millisecond)) != 1 {
 		t.Fatal(layer)
 	}
 	now = now.Add(time.Second)
-	layer.change(now, stagePicture{id: "center"}, false, 0, stagePlacement{scale: 100}, false, false)
+	layer.change(now, stagePicture{id: "center"}, false, 0, stagePlacement{Scale: 100}, false, false)
 	if len(layer.sprites) != 2 || layer.sprites[0].alpha(now.Add(250*time.Millisecond)) != 0 || layer.sprites[1].alpha(now.Add(100*time.Millisecond)) != 0 || layer.sprites[1].alpha(now.Add(200*time.Millisecond)) <= 0 {
 		t.Fatal("portrait overlap", layer)
 	}
-	layer.change(now.Add(time.Second), stagePicture{id: "center"}, false, 0, stagePlacement{scale: 100}, false, false)
+	layer.change(now.Add(time.Second), stagePicture{id: "center"}, false, 0, stagePlacement{Scale: 100}, false, false)
 	if len(layer.sprites) != 1 {
 		t.Fatal("exited sprite was retained")
 	}

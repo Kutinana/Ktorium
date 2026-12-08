@@ -62,7 +62,11 @@ func (s stageSprite) position(now time.Time) stagePlacement {
 	}
 	t := min(1., max(0., float64(now.Sub(s.movedAt))/float64(portraitMoveDuration)))
 	mix := func(a, b float64) float64 { return a + (b-a)*t }
-	return stagePlacement{mix(s.previousPlacement.x, s.placement.x), mix(s.previousPlacement.y, s.placement.y), mix(s.previousPlacement.scale, s.placement.scale)}
+	return stagePlacement{
+		X:     mix(s.previousPlacement.X, s.placement.X),
+		Y:     mix(s.previousPlacement.Y, s.placement.Y),
+		Scale: mix(s.previousPlacement.Scale, s.placement.Scale),
+	}
 }
 
 func (s stageSprite) progress(now time.Time) float32 {
@@ -243,7 +247,7 @@ func (s *stageView) accept(p *previewPane, now time.Time, configChanged bool) {
 	r := p.lastReply
 	latest := !p.waiting && !p.errorBar.active
 	playCurrent := s.playCurrent && latest
-	if r == nil || r == s.reply && !configChanged && !playCurrent && (s.baseline.counts != nil || !latest) {
+	if r == nil || r == s.reply && !configChanged && !playCurrent && (s.baseline.Active() || !latest) {
 		return
 	}
 	fresh := r != s.reply
@@ -255,7 +259,7 @@ func (s *stageView) accept(p *previewPane, now time.Time, configChanged bool) {
 		s.pending = nil
 	}
 	beat := stageBeatAt(r, r.CurrentIndex)
-	fire := s.baseline.diff(beat, s.target.Shots, latest)
+	fire := s.baseline.Diff(beat, s.target.Shots, latest)
 	if fresh {
 		s.pending = nil
 		s.setDialogue(p, r, now)
@@ -326,14 +330,14 @@ func (s *stageView) locate() {
 	}
 	add(s.locations, "background", s.target.Background)
 	for _, portrait := range s.target.Portraits {
-		add(s.locations, "portrait", portrait.id)
+		add(s.locations, "portrait", portrait.ID)
 	}
 	if s.target.BackgroundChange {
 		s.beforeLocations = map[stageResource]stageLocation{}
 		add(s.beforeLocations, "background", s.target.Before.Background)
 		if s.target.Transition == "black" || s.target.Transition == "white" {
 			for _, portrait := range s.target.Before.Portraits {
-				add(s.beforeLocations, "portrait", portrait.id)
+				add(s.beforeLocations, "portrait", portrait.ID)
 			}
 		}
 	}
@@ -449,7 +453,7 @@ func (s *stageView) updatePictures(now time.Time, reduced, frozen bool) (bool, [
 				return pic, false
 			}
 			if entry.err != nil && !previous {
-				issues = append(issues, stageIssue{"decode", file.path + " · " + entry.err.Error()})
+				issues = append(issues, stageIssue{Category: "decode", Detail: file.path + " · " + entry.err.Error()})
 			}
 			pic.bitmap = entry.image
 		}
@@ -475,7 +479,7 @@ func (s *stageView) updatePictures(now time.Time, reduced, frozen bool) (bool, [
 		s.layers[0] = stageLayer{}
 	}
 	s.beforeMidpoint = before
-	visible := s.target.stageScenery
+	visible := s.target.Scenery
 	if before {
 		visible = s.target.Before
 	}
@@ -493,12 +497,12 @@ func (s *stageView) updatePictures(now time.Time, reduced, frozen bool) (bool, [
 	s.speakerSide = visible.SpeakerSide
 	for i, portrait := range s.target.Portraits {
 		layer := &s.layers[i+1]
-		pos := portrait.placement
-		pic, ready := picture(stageResource{"portrait", portrait.id}, false, layer)
+		pos := portrait.Placement
+		pic, ready := picture(stageResource{"portrait", portrait.ID}, false, layer)
 		if before {
 			prior := visible.Portraits[i]
-			pic, _ = picture(stageResource{"portrait", prior.id}, true, layer)
-			pos = prior.placement
+			pic, _ = picture(stageResource{"portrait", prior.ID}, true, layer)
+			pos = prior.Placement
 		}
 		if ready || frozen || reduced || curtain {
 			animating := layer.change(now, pic, false, 0, pos, reduced, frozen || curtain)
@@ -513,7 +517,7 @@ func (s *stageView) updateAudio(now time.Time, resources []stageResource, latest
 	music := s.locations[stageResource{"music", s.target.Music.Track}].file
 	moving := s.audio.sync(now, s.target.Music, music, s.muted, frozen, settings.musicGain())
 	if s.audio.err != nil {
-		issues = append(issues, stageIssue{"decode", music.path + " · " + s.audio.err.Error()})
+		issues = append(issues, stageIssue{Category: "decode", Detail: music.path + " · " + s.audio.err.Error()})
 	}
 	if !latest || s.muted || frozen {
 		s.pending = nil
@@ -530,7 +534,7 @@ func (s *stageView) updateAudio(now time.Time, resources []stageResource, latest
 			continue
 		}
 		if entry.err != nil {
-			issues = append(issues, stageIssue{"decode", loc.file.path + " · " + entry.err.Error()})
+			issues = append(issues, stageIssue{Category: "decode", Detail: loc.file.path + " · " + entry.err.Error()})
 		}
 	}
 	s.pending = slices.DeleteFunc(s.pending, func(f stageEffect) bool {

@@ -1,14 +1,12 @@
 package main
 
 import (
-	"fmt"
-	"os"
 	"slices"
 	"time"
 
 	"github.com/egoist/mygo/audio"
-	_ "github.com/egoist/mygo/audio/mp3"
-	_ "github.com/egoist/mygo/audio/vorbis"
+
+	"ktorium/internal/stage"
 )
 
 type stageStream struct {
@@ -20,48 +18,11 @@ type stageStreamJob struct {
 	cancel chan struct{}
 }
 
-// MyGo's player reads, seeks and closes the decoder on its own goroutine.
-// Keep the source file open until the player closes it.
-type stageAudioDecoder struct {
-	audio.Decoder
-	file     *os.File
-	recovery *draftRecovery
-}
-
-func (d stageAudioDecoder) Read(samples []float32) (int, error) {
-	defer d.recovery.recoverPanic("stage audio stream read")
-	n, err := d.Decoder.Read(samples)
-	if n < 0 || n > len(samples) {
-		return 0, fmt.Errorf("audio decoder returned %d samples for a buffer of %d", n, len(samples))
-	}
-	return n, err
-}
-
-func (d stageAudioDecoder) SetPosition(frame int64) error {
-	defer d.recovery.recoverPanic("stage audio stream seek")
-	return d.Decoder.SetPosition(frame)
-}
-
-func (d stageAudioDecoder) Close() error {
-	defer d.recovery.recoverPanic("stage audio stream close")
-	return d.file.Close()
-}
-
 func loadAssetAudio(path string, volume float64, recovery *draftRecovery) *stageStreamJob {
 	job := &stageStreamJob{make(chan stageStream), make(chan struct{})}
 	go func() {
 		defer recovery.recoverPanic("stage audio decode")
-		f, err := os.Open(path)
-		var p *audio.Player
-		if err == nil {
-			var decoder audio.Decoder
-			decoder, _, err = audio.NewDecoder(f)
-			if err != nil {
-				f.Close()
-			} else {
-				p = audio.NewPlayer(stageAudioDecoder{Decoder: decoder, file: f, recovery: recovery}).SetVolume(volume)
-			}
-		}
+		p, err := stage.OpenAudio(path, volume, recovery.recoverPanic)
 		select {
 		case job.ready <- stageStream{p, err}:
 		case <-job.cancel:
@@ -177,8 +138,8 @@ func (a *stageAudio) setFrozen(frozen bool) {
 // unchanged target never calls Play again on a naturally finished stream.
 func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, muted, frozen bool, gain float64) bool {
 	a.setFrozen(frozen)
-	change := compareStageMusic(a.goal, target, file != a.file)
-	if change.replace {
+	change := stage.CompareMusic(a.goal, target, file != a.file)
+	if change.Replace {
 		if a.open != nil {
 			close(a.open.cancel)
 			a.open = nil
@@ -187,7 +148,7 @@ func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, mute
 			if frozen {
 				v.player.Close()
 			} else {
-				v.fade(now, 0, change.fadeOut)
+				v.fade(now, 0, change.FadeOut)
 				a.leaving = append(a.leaving, v)
 			}
 		}
@@ -202,9 +163,9 @@ func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, mute
 			a.open = loadAssetAudio(file.path, 1, a.recovery)
 		}
 	}
-	if !change.replace && target.Track == "" && target.Seconds != a.goal.Seconds {
+	if !change.Replace && target.Track == "" && target.Seconds != a.goal.Seconds {
 		for i := range a.leaving {
-			a.leaving[i].fade(now, 0, change.fadeOut)
+			a.leaving[i].fade(now, 0, change.FadeOut)
 		}
 	}
 	fresh := false
@@ -221,14 +182,14 @@ func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, mute
 	}
 	moving := a.open != nil
 	if v := &a.voice; v.player != nil {
-		if !fresh && change.volume {
+		if !fresh && change.Volume {
 			v.fade(now, target.Volume, target.Seconds)
 		}
 		moving = v.update(now, muted, gain) && !frozen || moving
-		if fresh || change.loop {
+		if fresh || change.Loop {
 			v.player.SetLoop(target.Loop)
 		}
-		if fresh || change.pause {
+		if fresh || change.Pause {
 			if frozen {
 				v.resume = !target.Paused
 			} else if target.Paused {

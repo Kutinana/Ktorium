@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/stage"
 )
 
 const (
@@ -243,7 +244,7 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, manifestPath string, assets [
 		for _, tag := range ktory.SourceLineTags(e.Text, lines, i) {
 			args := tag.Arguments(e.Text)
 			event := stageEvent{Name: tag.Name, Positional: args.Positional, Named: args.Named}
-			params, builtin := stageParams[strings.ToLower(tag.Name)]
+			params, builtin := stage.Parameters(tag.Name)
 			var reason string
 			switch {
 			case checkManifest:
@@ -253,7 +254,7 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, manifestPath string, assets [
 			case !hasManifest && builtin:
 				if args.Duplicate != "" {
 					reason = messages().StageDuplicateArgument(args.Duplicate)
-				} else if _, err := normalizeStageEvent(params, event); err != nil {
+				} else if _, err := stage.NormalizeEvent(params, event); err != nil {
 					reason = err.Error()
 				}
 			}

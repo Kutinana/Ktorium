@@ -3,19 +3,14 @@ package main
 import (
 	"context"
 	"image"
-	_ "image/jpeg"
-	_ "image/png"
-	"io"
 	"math"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
-	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp"
+
+	"ktorium/internal/stage"
 )
 
 type stageFile struct {
@@ -25,38 +20,17 @@ type stageFile struct {
 }
 
 func existingStageFile(path string) stageFile {
-	info, err := os.Stat(path)
-	if err == nil && info.Mode().IsRegular() {
-		return stageFile{path, info.ModTime(), info.Size()}
-	}
-	return stageFile{}
+	file := stage.Inspect(path)
+	return stageFile{file.Path, file.Modified, file.Size}
 }
 
 type stageResource struct{ kind, id string }
 
 func stageCandidates(base string, cfg *stageConfig, r stageResource) []string {
-	if base == "" || r.id == "" || !filepath.IsLocal(filepath.FromSlash(r.id)) {
-		return nil
-	}
-	ext := []string{""}
-	if filepath.Ext(r.id) == "" {
-		ext = stageExtensions(r.kind)
-	}
-	var paths []string
-	for _, dir := range cfg.Folders[r.kind] {
-		for _, suffix := range ext {
-			paths = append(paths, filepath.Join(base, dir, filepath.FromSlash(r.id)+suffix))
-		}
-	}
-	return paths
+	return stage.Candidates(base, cfg.Folders[r.kind], r.kind, r.id)
 }
 
-func stageExtensions(kind string) []string {
-	if kind == "music" || kind == "sound" {
-		return []string{".ogg", ".mp3", ".wav"}
-	}
-	return []string{".webp", ".png", ".jpg", ".jpeg"}
-}
+func stageExtensions(kind string) []string { return stage.Extensions(kind) }
 
 type stageLocation struct {
 	file  stageFile
@@ -64,11 +38,9 @@ type stageLocation struct {
 }
 
 func locateStageResource(base string, cfg *stageConfig, r stageResource) stageLocation {
-	paths := stageCandidates(base, cfg, r)
-	for _, path := range paths {
-		if file := existingStageFile(path); file.path != "" {
-			return stageLocation{file: file}
-		}
+	file, paths := stage.Locate(base, cfg.Folders[r.kind], r.kind, r.id)
+	if file.Path != "" {
+		return stageLocation{file: stageFile{file.Path, file.Modified, file.Size}}
 	}
 	detail := strings.Join(paths, "、")
 	if base == "" {
@@ -192,117 +164,13 @@ func decodeStageAsset(ctx context.Context, workers chan struct{}, key stageAsset
 	if ctx.Err() != nil {
 		return
 	}
-	if key.kind == "duration" {
-		file, err := os.Open(key.file.path)
-		if err != nil {
-			out.err = err
-			return
-		}
-		defer file.Close()
-		decoder, _, err := audio.NewDecoder(stageDecodeReader{ctx, file})
-		out.err = err
-		if err == nil && decoder.Len() > 0 {
-			out.duration = time.Duration(float64(time.Second) * float64(decoder.Len()) / float64(decoder.SampleRate()))
-		}
-		return
-	}
-	if key.kind == "sound" {
-		data, err := os.ReadFile(key.file.path)
-		if err == nil {
-			out.sound, err = audio.DecodeSound(data)
-		}
-		out.err = err
-		return
-	}
-	f, err := os.Open(key.file.path)
-	if err != nil {
-		out.err = err
-		return
-	}
-	defer f.Close()
-	img, _, err := image.Decode(stageDecodeReader{ctx, f})
-	if err != nil {
-		out.err = err
-		return
-	}
-	if ctx.Err() != nil {
-		return
-	}
-	b := img.Bounds()
-	switch key.kind {
-	case "portrait-avatar":
-		img = scaleStageThumbnail(ctx, img, speakerAvatarBounds(b), key.width, key.height)
-	case "asset-background", "asset-portrait":
-		crop := stageAssetCrop(b, key.width, key.height, key.kind == "asset-portrait")
-		img = scaleStageThumbnail(ctx, img, crop, key.width, key.height)
-	default:
-		widthRatio, heightRatio := float64(key.width)/float64(b.Dx()), float64(key.height)/float64(b.Dy())
-		ratio := min(widthRatio, heightRatio)
-		if key.kind == "background" {
-			ratio = max(widthRatio, heightRatio) // cover includes the part that pans into view
-		}
-		width, height := max(1, int(float64(b.Dx())*ratio)), max(1, int(float64(b.Dy())*ratio))
-		if key.kind == "portrait-tile" {
-			img = scaleStageThumbnail(ctx, img, b, width, height)
-		} else if ratio < 1 {
-			dst := image.NewRGBA(image.Rect(0, 0, width, height))
-			draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
-			img = dst
-		}
-	}
-	if img != nil && ctx.Err() == nil {
-		out.image = ui.NewBitmap(img)
+	asset, err := stage.DecodeAsset(ctx, key.file.path, key.kind, key.width, key.height)
+	out.duration, out.sound, out.err = asset.Duration, asset.Sound, err
+	if asset.Image != nil && ctx.Err() == nil {
+		out.image = ui.NewBitmap(asset.Image)
 	}
 }
 
 func scaleStageThumbnail(ctx context.Context, src image.Image, crop image.Rectangle, width, height int) image.Image {
-	// Each pass reduces either axis by at most half, so fine source details
-	// contribute to the thumbnail instead of falling between bilinear samples.
-	for crop.Dx() > 2*width || crop.Dy() > 2*height {
-		if ctx.Err() != nil {
-			return nil
-		}
-		w := max(min(width, crop.Dx()), (crop.Dx()+1)/2)
-		h := max(min(height, crop.Dy()), (crop.Dy()+1)/2)
-		next := image.NewRGBA(image.Rect(0, 0, w, h))
-		draw.ApproxBiLinear.Scale(next, next.Bounds(), src, crop, draw.Src, nil)
-		src, crop = next, next.Bounds()
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, crop, draw.Src, nil)
-	return dst
-}
-
-func stageAssetCrop(bounds image.Rectangle, width, height int, top bool) image.Rectangle {
-	w, h := bounds.Dx(), bounds.Dy()
-	if w*height > h*width {
-		w = max(1, h*width/height)
-	} else {
-		h = max(1, w*height/width)
-	}
-	x, y := bounds.Min.X+(bounds.Dx()-w)/2, bounds.Min.Y
-	if !top {
-		y += (bounds.Dy() - h) / 2
-	}
-	return image.Rect(x, y, x+w, y+h)
-}
-
-// Reading stops promptly when a scrolling thumbnail leaves the viewport.
-type stageDecodeReader struct {
-	ctx    context.Context
-	reader io.ReadSeeker
-}
-
-func (r stageDecodeReader) Read(buffer []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.reader.Read(buffer)
-}
-
-func (r stageDecodeReader) Seek(offset int64, whence int) (int64, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.reader.Seek(offset, whence)
+	return stage.ScaleThumbnail(ctx, src, crop, width, height)
 }

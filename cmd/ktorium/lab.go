@@ -154,7 +154,7 @@ func (a *lab) view(c *ui.Context) {
 		stage.scriptIssues = stage.scriptIssues[:0]
 		for _, problem := range a.problems.visible {
 			if problem.stageCategory != "" {
-				stage.scriptIssues = append(stage.scriptIssues, stageIssue{problem.stageCategory, problem.stageDetail})
+				stage.scriptIssues = append(stage.scriptIssues, stageIssue{Category: problem.stageCategory, Detail: problem.stageDetail})
 			}
 		}
 	}

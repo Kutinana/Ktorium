@@ -278,22 +278,22 @@ func TestInvalidSectionTargetHasOnlyNameProblem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer transport.close()
+	defer transport.Close()
 	for i, prefix := range []string{"->", "=>"} {
 		t.Run(prefix, func(t *testing.T) {
 			const name = "序 章！"
 			const reason = "节名“序 章！”无效：只能包含文字、数字、_ 和 -"
 			source := prefix + " " + name + "\n=== " + name + " ===\n  : 正文"
-			if err := transport.send(coreRequest{ID: uint64(i + 1), Text: source, TargetLine: 1, ChoicePath: []int{}}); err != nil {
+			if err := transport.Send(coreRequest{ID: uint64(i + 1), Text: source, TargetLine: 1, ChoicePath: []int{}}); err != nil {
 				t.Fatal(err)
 			}
 			var issue coreError
 			select {
-			case response := <-transport.replies():
-				if response.err != nil || response.reply.Error == nil {
-					t.Fatalf("expected Core to reject target: reply %+v, error %v", response.reply, response.err)
+			case response := <-transport.Replies():
+				if response.Err != nil || response.Reply.Error == nil {
+					t.Fatalf("expected Core to reject target: reply %+v, error %v", response.Reply, response.Err)
 				}
-				issue = *response.reply.Error
+				issue = *response.Reply.Error
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}

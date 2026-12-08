@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+
+	"ktorium/internal/stage"
 	"ktorium/motion"
 )
 
@@ -374,7 +376,7 @@ func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i
 		}
 		rect = portraitRect(rect, i-1, aspect, sprite.position(now))
 		rect.Y += frame.H * sprite.rise * (1 - sprite.progress(now))
-		if s.speakerSide != "" && s.speakerSide != stageSides[i-1] {
+		if s.speakerSide != "" && s.speakerSide != stage.SideName(i-1) {
 			brightness = .8
 		}
 	}

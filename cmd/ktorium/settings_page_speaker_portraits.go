@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
 	ktory "ktorium"
+	"ktorium/internal/stage"
 )
 
 type speakerPortraitChoice struct {
@@ -63,12 +65,7 @@ func speakerPortraitFiles(base string, config *stageConfig) ([]speakerPortraitCh
 	return choices, found
 }
 
-func speakerAvatarBounds(b image.Rectangle) image.Rectangle {
-	top := b.Min.Y + int(float64(b.Dy())*.08)
-	side := max(1, int(float64(b.Dx())*.60))
-	left := b.Min.X + (b.Dx()-side)/2
-	return image.Rect(left, top, left+side, top+side)
-}
+func speakerAvatarBounds(b image.Rectangle) image.Rectangle { return stage.AvatarBounds(b) }
 
 func (a *lab) speakerAsset(c *ui.Context, file stageFile, kind string, width, height float32) *ui.Bitmap {
 	if file.path == "" {

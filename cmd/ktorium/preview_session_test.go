@@ -16,7 +16,7 @@ func TestPreviewRestartFromAuxiliarySection(t *testing.T) {
 			source := "@defaultLang: zh\n#.bg(opening, transition=black)\n: First\n" + strings.Repeat(": Middle\n", 35) +
 				"=== Watch ===\n  : Auxiliary"
 			a, tt := openTestLab(t, source, 1200)
-			client := &coreClient{wake: make(chan struct{}, 1)}
+			client := newPreviewTestClient()
 			a.previewSession = previewSession{started: true, client: client}
 			a.setStageMode(mode == "stage")
 			t.Cleanup(a.closeStage)
@@ -38,7 +38,7 @@ func TestPreviewRestartFromAuxiliarySection(t *testing.T) {
 				t.Fatal("restart did not reset the preview independently of the manuscript", req, a.preview.active, a.doc.Editor.Cursor, a.paper.scrollY())
 			}
 			stage := a.preview.stage
-			if stage != nil && (stage.layers[0].target.id != "" || stage.line != nil || stage.audio.goal.Track != "" || stage.baseline.counts != nil) {
+			if stage != nil && (stage.layers[0].target.id != "" || stage.line != nil || stage.audio.goal.Track != "" || stage.baseline.Active()) {
 				t.Fatal("the old stage remained visible on restart")
 			}
 			opening := stageJSON(t, `{"ok":true,"currentIndex":-1,"stopLine":2,"timing":{"kind":"directive","autoAdvance":0},
@@ -88,7 +88,7 @@ func TestPreviewRestartFromAuxiliarySection(t *testing.T) {
 
 func TestPreviewSessionDebouncesTypingAndFollowsBeatChanges(t *testing.T) {
 	a, tt := openTestLab(t, ": Alpha\n: Beta", 1080)
-	client := &coreClient{wake: make(chan struct{}, 1)}
+	client := newPreviewTestClient()
 	a.previewSession = previewSession{client: client, started: true}
 	tt.Frame()
 	first := client.latest()
@@ -134,7 +134,7 @@ func TestPreviewSessionDebouncesTypingAndFollowsBeatChanges(t *testing.T) {
 
 func TestPreviewSessionFollowsDraftExitWithTheSameCursorPosition(t *testing.T) {
 	a, tt := openTestLab(t, "=== Watch ===\n  : Inside", 1080)
-	client := &coreClient{wake: make(chan struct{}, 1)}
+	client := newPreviewTestClient()
 	a.previewSession = previewSession{client: client, started: true}
 	place(t, a, tt, 1, ktory.BodyField, -1)
 	first := client.latest()
@@ -158,7 +158,7 @@ func TestPreviewSessionFollowsDraftExitWithTheSameCursorPosition(t *testing.T) {
 func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
 	a, tt := openTestLab(t, sampleCoreEditor(t).Text, 1200)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	client := &coreClient{wake: make(chan struct{}, 1)}
+	client := newPreviewTestClient()
 	a.previewSession = previewSession{client: client, started: true}
 	place(t, a, tt, 58, ktory.BodyField, 0)
 	first := client.latest()
@@ -213,7 +213,7 @@ func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
 
 func TestPreviewLanguageControlsUseCoreLanguageList(t *testing.T) {
 	a, tt := openTestLab(t, "@defaultLang: zh\n: 正文\n  @ja: 本文", 1200)
-	client := &coreClient{wake: make(chan struct{}, 1)}
+	client := newPreviewTestClient()
 	a.previewSession = previewSession{client: client, started: true}
 	tt.Frame()
 	if len(a.preview.languages) != 0 {
@@ -234,7 +234,7 @@ func TestPreviewLanguageControlsUseCoreLanguageList(t *testing.T) {
 func TestTranslationPreviewDefaultOriginalLeavesComparisonToCore(t *testing.T) {
 	const source = "@defaultLang: ja\n: 根\n  @en: Root\n=== Lyrics ===\n  @defaultLang: en\n  @primaryLang: en\n  : Lyrics"
 	a, tt := openTestLab(t, source, 1200)
-	client := &coreClient{wake: make(chan struct{}, 1)}
+	client := newPreviewTestClient()
 	a.previewSession = previewSession{client: client, started: true}
 	tt.Frame()
 	tt.Key(ui.Ctrl, ui.Key3)
@@ -246,7 +246,7 @@ func TestTranslationPreviewDefaultOriginalLeavesComparisonToCore(t *testing.T) {
 func TestTranslationPreviewUsesTemporaryLocalesAndSpeakerKeepsTarget(t *testing.T) {
 	const source = "@speaker yue: zh=月岛 | ja=月島\n: Alpha\n: Beta"
 	a, tt := openTestLab(t, source, 1200)
-	client := &coreClient{wake: make(chan struct{}, 1)}
+	client := newPreviewTestClient()
 	a.previewSession = previewSession{client: client, started: true}
 	place(t, a, tt, 2, ktory.BodyField, 0)
 	a.applyPreviewAction(previewAction{locale: "ja"}, tt.Now())

@@ -79,8 +79,8 @@ func TestStagePortraitRect(t *testing.T) {
 		placement           stagePlacement
 		center, top, height float32
 	}{
-		{0, stagePlacement{scale: 100}, 230, 40, 800}, {1, stagePlacement{scale: 100}, 510, 40, 800}, {2, stagePlacement{scale: 100}, 790, 40, 800},
-		{2, stagePlacement{x: -15, y: 8, scale: 110}, 640, 80, 880},
+		{0, stagePlacement{Scale: 100}, 230, 40, 800}, {1, stagePlacement{Scale: 100}, 510, 40, 800}, {2, stagePlacement{Scale: 100}, 790, 40, 800},
+		{2, stagePlacement{X: -15, Y: 8, Scale: 110}, 640, 80, 880},
 	} {
 		r := portraitRect(frame, tc.side, .5, tc.placement)
 		if !nearStage(r.X+r.W/2, tc.center) || !nearStage(r.Y, tc.top) || !nearStage(r.H, tc.height) || !nearStage(r.W, tc.height/2) {
@@ -101,7 +101,7 @@ func TestStageBackgroundCrop(t *testing.T) {
 		{"left", 1920, 540, ui.Rect{W: 960, H: 540}, ui.Rect{X: 960, W: 960, H: 540}},
 		{"right", 1920, 540, ui.Rect{X: 960, W: 960, H: 540}, ui.Rect{W: 960, H: 540}},
 	} {
-		pan := stagePan{tc.dir, 40}
+		pan := stagePan{Direction: tc.dir, Seconds: 40}
 		for _, test := range []struct {
 			elapsed          time.Duration
 			reduced, running bool
@@ -118,11 +118,11 @@ func TestStageBackgroundCrop(t *testing.T) {
 			}
 		}
 	}
-	pan := stagePan{"down", 40}
+	pan := stagePan{Direction: "down", Seconds: 40}
 	if r, move := backgroundCrop(frame, 1920, 1080, pan, time.Second, false); move || r != (ui.Rect{W: 1920, H: 1080}) {
 		t.Fatal(r, move)
 	}
-	pan.direction = "left"
+	pan.Direction = "left"
 	if r, move := backgroundCrop(frame, 1600, 1200, pan, time.Second, false); move || !nearStage(r.Y, 150) || r.X != 0 {
 		t.Fatal(r, move)
 	}
@@ -138,7 +138,7 @@ func TestStageBackgroundClockChangesAndFreeze(t *testing.T) {
 	update := func(bg, dir string, seconds float64, elapsed time.Duration) stagePanMotion {
 		s.target.Background, s.target.PanStopped = bg, dir == "none"
 		if !s.target.PanStopped {
-			s.target.Pan = stagePan{dir, seconds}
+			s.target.Pan = stagePan{Direction: dir, Seconds: seconds}
 		}
 		s.updatePictures(start.Add(elapsed), false, false)
 		sprites := s.layers[0].sprites
@@ -164,7 +164,7 @@ func TestStageBackgroundClockChangesAndFreeze(t *testing.T) {
 			t.Fatal(tc, clock)
 		}
 	}
-	if r, moving := backgroundCrop(s.frame, 1600, 1200, stagePan{"up", 0}, 0, false); moving || r.Y != 300 {
+	if r, moving := backgroundCrop(s.frame, 1600, 1200, stagePan{Direction: "up", Seconds: 0}, 0, false); moving || r.Y != 300 {
 		t.Fatal(r, moving)
 	}
 }
@@ -173,9 +173,9 @@ func TestStagePortraitMovesWithoutFading(t *testing.T) {
 	var layer stageLayer
 	start := time.Unix(1, 0)
 	pic := stagePicture{id: "phos"}
-	layer.change(start, pic, false, 0, stagePlacement{scale: 100}, false, false)
+	layer.change(start, pic, false, 0, stagePlacement{Scale: 100}, false, false)
 	now := start.Add(time.Second)
-	target := stagePlacement{x: 8, y: -4, scale: 110}
+	target := stagePlacement{X: 8, Y: -4, Scale: 110}
 	layer.change(now, pic, false, 0, target, false, false)
 	mid := now.Add(150 * time.Millisecond)
 	pic.bitmap = new(ui.Bitmap)
@@ -184,7 +184,7 @@ func TestStagePortraitMovesWithoutFading(t *testing.T) {
 		t.Fatal(layer)
 	}
 	sprite := layer.sprites[0]
-	if sprite.position(mid) != (stagePlacement{4, -2, 105}) || sprite.position(now.Add(300*time.Millisecond)) != target || sprite.alpha(mid) != 1 {
+	if sprite.position(mid) != (stagePlacement{X: 4, Y: -2, Scale: 105}) || sprite.position(now.Add(300*time.Millisecond)) != target || sprite.alpha(mid) != 1 {
 		t.Fatal(sprite)
 	}
 }
@@ -196,7 +196,7 @@ func TestStageSettingsRebuildSilentBaseline(t *testing.T) {
 	p := previewPane{lastReply: &r, current: -1, active: true}
 	s.accept(&p, time.Time{}, false)
 	s.accept(&p, time.Time{}, true)
-	if len(s.target.Shots) != 1 || len(s.pulses) != 0 || s.baseline.counts[s.target.Shots[0]] != 1 {
+	if len(s.target.Shots) != 1 || len(s.pulses) != 0 || s.baseline.Count(s.target.Shots[0]) != 1 {
 		t.Fatal(s.target, s.baseline, s.pulses)
 	}
 	p.waiting = true
@@ -205,7 +205,7 @@ func TestStageSettingsRebuildSilentBaseline(t *testing.T) {
 	r2 := r
 	p.lastReply, p.waiting = &r2, false
 	s.accept(&p, time.Time{}, false)
-	if len(s.pulses) != 0 || s.baseline.counts[s.target.Shots[0]] != 1 {
+	if len(s.pulses) != 0 || s.baseline.Count(s.target.Shots[0]) != 1 {
 		t.Fatal(s.baseline, s.pulses)
 	}
 	r3 := r
