@@ -1,6 +1,6 @@
 # Ktorium releases
 
-Pushing a tag such as `v0.1.0-alpha.1` starts the [Release workflow](../.github/workflows/release.yml). It verifies the checked-in preview core, embeds newly built WASM, tests the editor on macOS and Windows, and builds the release packages with the exact tag displayed in About. GitHub publishes after both platform jobs succeed. Tags with a prerelease suffix become GitHub prereleases.
+Pushing a tag such as `v0.1.0-alpha.1` starts the [Release workflow](../.github/workflows/release.yml). It verifies the checked-in preview core, embeds newly built WASM, tests the editor on macOS and Windows, and builds the release packages with the exact tag displayed in About. GitHub publishes the release as soon as the Windows packages succeed. The notarized macOS DMG is added to the same release when its job finishes; a macOS failure leaves the Windows release in place. Tags with a prerelease suffix become GitHub prereleases.
 
 | Platform | GitHub Release asset |
 | --- | --- |
@@ -20,7 +20,7 @@ Set the following Actions secrets on `Kutinana/Ktorium`. The runner imports the 
 | `MACOS_NOTARY_KEY_ID` | App Store Connect API key ID |
 | `MACOS_NOTARY_ISSUER_ID` | App Store Connect API issuer ID |
 
-Use a Team API key from App Store Connect for notarization. Once the five secrets are set, use **Run workflow** on **Release** with a version such as `v0.1.0-alpha.1` to check signing, notarization and stapling. A manual run uploads the macOS DMG as a workflow artifact. Tag pushes publish the release after both platform jobs succeed. [App Store Connect API keys](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)
+Use a Team API key from App Store Connect for notarization. Once the five secrets are set, use **Run workflow** on **Release** with a version such as `v0.1.0-alpha.1` to check signing, notarization and stapling. A manual run uploads the macOS DMG as a workflow artifact. Tag pushes publish the release with the Windows packages and add the DMG once notarization succeeds. [App Store Connect API keys](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)
 
 The packaging log prints Apple's submission UUID as soon as the upload succeeds. The runner waits up to two hours for a result. If that wait times out, Apple continues processing. Use **Run workflow** with the submission UUID to check its status without uploading another package.
 

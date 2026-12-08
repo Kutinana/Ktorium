@@ -187,10 +187,12 @@ jobs:
             dist/release/Ktorium-${{ github.ref_name }}-windows-amd64-setup.exe
           if-no-files-found: error
 
+  # Windows publishes on its own: Apple's notary service can keep the macOS
+  # package waiting for hours. publish-macos adds the DMG once it is notarized.
   publish:
     name: Publish GitHub Release
     if: github.event_name == 'push'
-    needs: [macos, windows]
+    needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -200,9 +202,8 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
-          pattern: release-*
+          name: release-windows-amd64
           path: dist/release
-          merge-multiple: true
       - name: Publish packages and update metadata
         env:
           GH_TOKEN: ${{ github.token }}
@@ -214,6 +215,24 @@ jobs:
             flags+=(--prerelease)
           fi
           gh release create "$TAG" --verify-tag --title "Ktorium $TAG" --generate-notes "${flags[@]}" \
-            "dist/release/Ktorium-$TAG-macos-arm64.dmg" \
             "dist/release/Ktorium-$TAG-windows-amd64.zip" \
             "dist/release/Ktorium-$TAG-windows-amd64-setup.exe" "$feed"
+
+  publish-macos:
+    name: Add the macOS package to the release
+    if: github.event_name == 'push'
+    needs: [macos, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: dist/release
+      - name: Upload the notarized DMG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "dist/release/Ktorium-$TAG-macos-arm64.dmg" --repo "$GITHUB_REPOSITORY"
