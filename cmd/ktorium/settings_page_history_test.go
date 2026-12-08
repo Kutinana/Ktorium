@@ -1,14 +1,17 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/filelock"
 	"ktorium/internal/history"
 )
 
@@ -180,11 +183,9 @@ func TestHistoryCompareAndRestoreKeepTheNormalUndoStack(t *testing.T) {
 
 	waitHistory(t, tt, func() bool { return a.settingsPage.history.detail.comparison(current) != nil })
 	clickHistory(t, tt, tr("historyRestoreAll"))
-	if a.files.confirm == nil || a.files.confirm.Title != tr("historyRestoreQuestion") {
-		t.Fatal("whole restore skipped confirmation")
+	if a.files.confirm != nil {
+		t.Fatal("an undoable restore interrupted the author with a confirmation")
 	}
-	requireSource(t, a, current)
-	a.answerFileConfirmation(fileProceed)
 	requireSource(t, a, older)
 	if a.settingsPage.open || !a.doc.Dirty() || len(a.files.toast.Actions) != 1 {
 		t.Fatal("whole restore must close history, mark the manuscript dirty, and offer undo")
@@ -302,5 +303,74 @@ func TestHistoryMetadataAndSaveAsUseCurrentPath(t *testing.T) {
 	}
 	if entries, err := history.Load(root, originalPath); err != nil || len(entries) != 1 || !entries[0].Pinned {
 		t.Fatalf("Save As changed the original path's history: %v, %v", entries, err)
+	}
+}
+
+func TestHistoryReadRetryKeepsTheInspectorOpen(t *testing.T) {
+	a, tt, root := setupHistoryLab(t, ": saved")
+	dir, err := history.BackupFolder(root, a.doc.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Dir(dir), []byte("obstruct backup folder"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.openSettingsPage("history", "")
+	waitHistory(t, tt, func() bool { return tt.HasText(tr("historyReadError")) })
+	if err := os.Remove(filepath.Dir(dir)); err != nil {
+		t.Fatal(err)
+	}
+	createHistoryFixture(t, a, root, ": captured", "Recovered", a.fileNow())
+	clickHistory(t, tt, messages().FileRetry())
+	waitHistory(t, tt, func() bool { return tt.HasText("Recovered") })
+	if !a.settingsPage.open || a.settingsPage.category != "history" {
+		t.Fatal("retry navigated away from history")
+	}
+}
+
+func TestHistoryShowsPendingEditsInOrderAndRollsBackFailedWrite(t *testing.T) {
+	a, tt, root := setupHistoryLab(t, ": draft")
+	createHistoryFixture(t, a, root, ": saved", "Before", a.fileNow())
+	a.openSettingsPage("history", "")
+	s := &a.settingsPage.history
+	waitHistory(t, tt, func() bool { return s.ready })
+	snapshot := s.list.snapshots[0]
+	dir, err := history.BackupFolder(root, a.doc.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(filepath.Join(dir, ".history.lock"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := filelock.Lock(lock)
+	if err != nil {
+		lock.Close()
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(unlock)
+	defer release()
+	a.editHistorySnapshot(a.doc.Path, snapshot, "After", false)
+	tt.Frame()
+	if !tt.HasText("After") || s.list.snapshots[0].Name != "Before" {
+		t.Fatal("the row did not show the new name while the index was locked")
+	}
+	visible := snapshot
+	visible.Name = "After"
+	a.editHistorySnapshot(a.doc.Path, visible, visible.Name, true)
+	release()
+	waitHistory(t, tt, func() bool { return len(s.edits) == 0 && s.ready })
+	snapshot = s.list.snapshots[0]
+	if snapshot.Name != "After" || !snapshot.Pinned {
+		t.Fatalf("ordered metadata writes lost an edit: %+v", snapshot)
+	}
+
+	location := a.files.location
+	a.files.location = filepath.Join(t.TempDir(), "missing", "settings.json")
+	a.editHistorySnapshot(a.doc.Path, snapshot, "Unwritable", true)
+	a.files.location = location
+	waitHistory(t, tt, func() bool { return len(s.edits) == 0 && s.ready })
+	if !tt.HasText("After") || tt.HasText("Unwritable") || !strings.Contains(a.files.toast.Text, tr("historyUpdateError")) {
+		t.Fatal("failed rename did not restore the saved row and explain the failure")
 	}
 }

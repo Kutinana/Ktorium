@@ -88,7 +88,11 @@ func TestScriptHistoryRetentionAndMetadataEdits(t *testing.T) {
 	now := time.Date(2026, 12, 6, 14, 30, 0, 0, time.Local)
 	saveHistoryTestSnapshot(t, root, path, ": pinned backup", "", Save, now)
 	pinned := requireScriptHistory(t, root, path, 1)[0]
-	if err := Edit(root, path, pinned.File, "named and pinned", true); err != nil {
+	if err := Edit(root, path, pinned, "named and pinned", false); err != nil {
+		t.Fatal(err)
+	}
+	// Another window pinned the entry from its original view.
+	if err := Edit(root, path, pinned, pinned.Name, true); err != nil {
 		t.Fatal(err)
 	}
 	saveHistoryTestSnapshot(t, root, path, ": manual", "", Manual, now)
@@ -107,7 +111,7 @@ func TestScriptHistoryRetentionAndMetadataEdits(t *testing.T) {
 	if manual.Source != Manual {
 		t.Fatalf("manual entry was pruned: %+v", manual)
 	}
-	if err := Edit(root, path, pinned.File, "", false); err != nil {
+	if err := Edit(root, path, got[len(got)-1], "", false); err != nil {
 		t.Fatal(err)
 	}
 	requireScriptHistory(t, root, path, scriptBackupLimit+1)

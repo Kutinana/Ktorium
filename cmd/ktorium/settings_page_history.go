@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,7 +26,16 @@ type historyNameDialog struct {
 	motion                overlayMotion
 }
 
+type historyEditKey struct{ path, file string }
+
+type historyEdit struct {
+	after, saved history.Snapshot
+	done         chan struct{}
+	err          error
+}
+
 type historySettingsPage struct {
+	edits  map[historyEditKey]*historyEdit
 	path   string
 	list   historyListResult
 	ready  bool
@@ -210,7 +220,10 @@ func (a *lab) historySettings(c *ui.Context, pal palette, left, top, width, heig
 	s := &a.settingsPage.history
 	switch {
 	case s.list.err != nil:
-		a.historyNotice(c, pal, content, "historyReadError")
+		a.historyReadError(c, pal, content, func() {
+			s.list.err = nil
+			s.refreshList()
+		})
 	case !s.ready && len(s.list.snapshots) == 0:
 		a.historyNotice(c, pal, content, "historyReading")
 	case len(s.list.snapshots) == 0:
@@ -261,10 +274,26 @@ func (a *lab) historyNotice(c *ui.Context, pal palette, content *settingsContent
 	})
 }
 
+func (a *lab) historyReadError(c *ui.Context, pal palette, content *settingsContent, retry func()) {
+	content.add("history-read-error", 32, func() {
+		ui.Row(c).FillWidth().Height(32).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, tr("historyReadError")).FontSize(13).TextColor(pal.speaker)
+			a.settingTextButton(c, pal, "history-retry", messages().FileRetry(), func() {
+				retry()
+				c.AnimationFrame()
+			})
+		})
+	})
+}
+
 func historyRowKey(snapshot history.Snapshot) string { return "history-entry-" + snapshot.File }
 
 func (a *lab) historySnapshotRow(c *ui.Context, pal palette, width float32, index int, snapshot history.Snapshot, summary history.Summary, now time.Time) {
 	s := a.settingsPage
+	edit, pending := s.history.edits[historyEditKey{a.doc.Path, snapshot.File}]
+	if pending {
+		snapshot = edit.after
+	}
 	key, name := historyRowKey(snapshot), historySnapshotName(snapshot)
 	frame := ui.Box(c).Key(key+"-frame").Size(width, 46)
 	hover := frame.Hovered()
@@ -323,7 +352,7 @@ func (a *lab) openHistorySnapshotMenu(snapshot history.Snapshot, key string, bou
 		{label: tr(pin), action: func() {
 			a.editHistorySnapshot(path, snapshot, snapshot.Name, !snapshot.Pinned)
 		}},
-		{label: tr("historyDelete"), action: func() { a.confirmDeleteHistorySnapshot(path, snapshot.File) }},
+		{label: tr("historyDelete"), disabled: a.settingsPage.history.edits[historyEditKey{path, snapshot.File}] != nil, action: func() { a.confirmDeleteHistorySnapshot(path, snapshot.File) }},
 	})
 	if a.menu.open {
 		a.menu.settings = true
@@ -332,14 +361,80 @@ func (a *lab) openHistorySnapshotMenu(snapshot history.Snapshot, key string, bou
 }
 
 func (a *lab) editHistorySnapshot(path string, snapshot history.Snapshot, name string, pinned bool) {
+	s := &a.settingsPage.history
+	key := historyEditKey{path, snapshot.File}
 	if path != a.doc.Path {
 		return
 	}
 	root, err := a.settingsDirectory()
-	if err == nil {
-		err = history.Edit(root, path, snapshot.File, name, pinned)
+	if err != nil {
+		a.historyListUpdated(err, "historyUpdateError")
+		return
 	}
-	a.historyListUpdated(err, "historyUpdateError")
+	after := snapshot
+	after.Name, after.Pinned = strings.TrimSpace(name), pinned
+	if after == snapshot {
+		return
+	}
+	if s.edits == nil {
+		s.edits = make(map[historyEditKey]*historyEdit)
+	}
+	previous := s.edits[key]
+	edit := &historyEdit{after: after, done: make(chan struct{})}
+	s.edits[key] = edit
+	services := a.ui
+	go func() {
+		// Preserve the order of quick edits to the same snapshot.
+		edit.saved = snapshot
+		if previous != nil {
+			<-previous.done
+			edit.saved = previous.saved
+		}
+		edit.err = history.Edit(root, path, edit.saved, after.Name, after.Pinned)
+		if edit.err == nil {
+			edit.saved = after
+		}
+		close(edit.done)
+		services.Invalidate()
+	}()
+	a.ui.Invalidate()
+}
+
+// The visible row uses the proposed metadata while the index is being written.
+// Complete on the UI thread, including when the inspector has been dismissed.
+func (a *lab) finishHistoryEdits(wait bool) {
+	s := &a.settingsPage.history
+	for key, edit := range s.edits {
+		if wait {
+			<-edit.done
+		} else {
+			select {
+			case <-edit.done:
+			default:
+				continue
+			}
+		}
+		delete(s.edits, key)
+		settled := edit.saved
+		if edit.err != nil {
+			a.showFileToast(filepath.Base(key.path) + " · " + tr("historyUpdateError"))
+			a.files.toast.aboveSettings = a.settingsPage.open
+		}
+		if s.detail.path == key.path && s.detail.snapshot.File == key.file {
+			s.detail.snapshot = settled
+		}
+		if s.path == key.path {
+			for i := range s.list.snapshots {
+				if s.list.snapshots[i].File == key.file {
+					s.list.snapshots[i] = settled
+					break
+				}
+			}
+			// Discard any scan that began before this write. The next scan
+			// also reflects pruning and changes made by another window.
+			s.refreshList()
+		}
+	}
 }
 
 func (a *lab) confirmDeleteHistorySnapshot(path, file string) {

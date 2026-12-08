@@ -119,6 +119,7 @@ func main() {
 	})
 	mygo.App.OnQuit(func() {
 		if editor != nil {
+			editor.finishHistoryEdits(true)
 			editor.finishRecovery(editor.doc.Dirty())
 		}
 	})

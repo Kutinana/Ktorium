@@ -125,6 +125,7 @@ func (a *lab) view(c *ui.Context) {
 	defer a.recovery.recoverPanic("editor view")
 	a.previousFrame, a.now = a.now, c.Now()
 	a.ui = c.Services()
+	a.finishHistoryEdits(false)
 	a.applyEditingSettings()
 	a.rememberOverlayFocus(c)
 	if a.window != nil {

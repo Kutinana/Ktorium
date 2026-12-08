@@ -103,8 +103,8 @@ func (a *lab) historyRestoreButton(c *ui.Context, pal palette) {
 	detail := &a.settingsPage.history.detail
 	result := detail.comparison(a.doc.Editor.Text)
 	disabled := result == nil || result.err != nil || result.current == result.snapshot
-	a.settingActionButton(c, pal, "history-restore", settingAction{name: tr("historyRestoreAll"), run: a.confirmRestoreHistory},
-		26, 8, 12, disabled).Shrink(0)
+	a.settingActionButton(c, pal, "history-restore", settingAction{name: tr("historyRestoreAll"), run: a.restoreHistorySnapshot},
+		26, 8, 12, disabled).Shrink(0).Tooltip(tr("historyRestoreDetail"))
 }
 
 func (a *lab) historyDetailSettings(c *ui.Context, pal palette, left, top, width, height float32, content *settingsContent) float32 {
@@ -116,7 +116,7 @@ func (a *lab) historyDetailSettings(c *ui.Context, pal palette, left, top, width
 	case result == nil:
 		a.historyNotice(c, pal, content, "historyComparing")
 	case result.err != nil:
-		a.historyNotice(c, pal, content, "historyReadError")
+		a.historyReadError(c, pal, content, func() { detail.result = nil })
 	case detail.full:
 		if result.current == result.snapshot {
 			a.historyNotice(c, pal, content, "historyIdentical")
@@ -371,7 +371,7 @@ func historyLineSpans(row history.DiffRow, tint, foreground ui.Color, removed bo
 	return spans
 }
 
-func (a *lab) confirmRestoreHistory() {
+func (a *lab) restoreHistorySnapshot() {
 	if a.files.confirm != nil || !a.historyDetailOpen() {
 		return
 	}
@@ -380,20 +380,11 @@ func (a *lab) confirmRestoreHistory() {
 	if result == nil || result.err != nil || result.current == result.snapshot {
 		return
 	}
-	snapshot := detail.snapshot
-	a.files.confirm = &fileConfirmation{
-		Title: tr("historyRestoreQuestion"), Detail: tr("historyRestoreDetail"), Primary: tr("historyRestore"),
-		run: func() {
-			if !a.canApplyHistoryComparison(result) || !a.recordBeforeHistoryRestore() {
-				return
-			}
-			if a.doc.RestoreSnapshot(result.snapshot) {
-				a.closeSettingsPage()
-				a.historyRestoreToast(historyMessage("historyRestored", "time", historyRestoreTime(snapshot.At, a.fileNow())))
-			}
-		},
+	at := detail.snapshot.At
+	if a.recordBeforeHistoryRestore() && a.doc.RestoreSnapshot(result.snapshot) {
+		a.closeSettingsPage()
+		a.historyRestoreToast(historyMessage("historyRestored", "time", historyRestoreTime(at, a.fileNow())))
 	}
-	a.ui.Invalidate()
 }
 
 func (a *lab) canApplyHistoryComparison(result *historyComparison) bool {

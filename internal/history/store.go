@@ -416,7 +416,9 @@ func readScriptSnapshotFile(dir, file string) (string, error) {
 	return string(content), err
 }
 
-func Edit(root, path, file, name string, pinned bool) error {
+// Edit applies only the metadata fields changed from the caller's view. A
+// rename and a pin from different windows can therefore coexist.
+func Edit(root, path string, before Snapshot, name string, pinned bool) error {
 	dir, err := BackupFolder(root, path)
 	if err != nil {
 		return err
@@ -431,10 +433,15 @@ func Edit(root, path, file, name string, pinned bool) error {
 		return err
 	}
 	for i, snapshot := range snapshots {
-		if snapshot.File != file {
+		if snapshot.File != before.File {
 			continue
 		}
-		snapshots[i].Name, snapshots[i].Pinned = strings.TrimSpace(name), pinned
+		if name != before.Name {
+			snapshots[i].Name = strings.TrimSpace(name)
+		}
+		if pinned != before.Pinned {
+			snapshots[i].Pinned = pinned
+		}
 		if err := writeScriptHistoryIndex(dir, snapshots); err != nil {
 			return err
 		}
