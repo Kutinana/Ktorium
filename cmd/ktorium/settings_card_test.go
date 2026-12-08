@@ -592,16 +592,48 @@ func TestScriptInspectorOpensDownwardFromScriptButton(t *testing.T) {
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			button := settingsButtonBounds(t, tt, messages().ChromeScript())
 			tt.ClickAt(button.X+button.W/2, button.Y+button.H/2)
-			heading, ok := tt.AccessByRole(ui.RoleHeading, messages().SettingsScript())
-			if !ok || heading.Bounds.Y < button.Y || heading.Bounds.Y+heading.Bounds.H > button.Y+settingsHeaderHeight {
-				t.Fatalf("inspector header %+v is not aligned with the Script button %+v", heading.Bounds, button)
-			}
 			search, ok := tt.AccessByRole(ui.RoleTextField, messages().ScriptInspectorSearch())
-			if !ok || search.Bounds.Y+search.Bounds.H+a.settingsPage.scroll.height > float32(height-12) {
+			box := settingsCardBounds(button, 1120, float32(height), true)
+			if !ok || search.Bounds.Y < box.Y+settingsListInset || search.Bounds.Y > box.Y+settingsListInset+4 ||
+				search.Bounds.Y+search.Bounds.H+a.settingsPage.scroll.height > float32(height-12) {
 				t.Fatalf("inspector viewport extends below a %d px window: search=%+v viewport=%g", height, search.Bounds, a.settingsPage.scroll.height)
 			}
 			if height == 440 && a.settingsPage.scroll.limit <= 0 {
 				t.Fatal("shortening the panel did not make its overflowing categories scrollable")
+			}
+		})
+	}
+}
+
+func TestSettingsHoverSwitchesPanesAfterClick(t *testing.T) {
+	for _, inspector := range []bool{false, true} {
+		t.Run(fmt.Sprint(inspector), func(t *testing.T) {
+			a, tt := openTestLab(t, "@speaker actor: zh=角色\nactor: text", 1120)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			button, first, second := "chromeSettings", "settingsGeneral", "settingsAppearance"
+			category := "appearance"
+			if inspector {
+				button, first, second = "chromeScript", "settingsScriptSpeakers", "settingsScriptLanguages"
+				category = "languages"
+			}
+			anchor := settingsButtonBounds(t, tt, tr(button))
+			tt.ClickAt(anchor.X+anchor.W/2, anchor.Y+anchor.H/2)
+			clickLanguageSetting(t, tt, tr(first))
+			firstCategory := a.settingsPage.category
+			hover := func(label string) {
+				row := settingsButtonBounds(t, tt, tr(label))
+				tt.Move(row.X+row.W/2, row.Y+row.H/2)
+				tt.Advance(settingsHoverCatDelay + 20*time.Millisecond)
+			}
+			hover(second)
+			if s := a.settingsPage; !s.pinned || s.category != category || !s.categoryPreview {
+				t.Fatalf("hover after clicking a root row did not switch to %s", category)
+			}
+			child := a.settingsPage.catPaneBox
+			tt.ClickAt(child.X+24, child.Y+child.H-12)
+			hover(first)
+			if s := a.settingsPage; !s.pinned || s.category != firstCategory || !s.categoryPreview {
+				t.Fatalf("hover after clicking the second pane did not switch to %s", firstCategory)
 			}
 		})
 	}
@@ -671,7 +703,7 @@ func TestSettingsParentBlankClickAndBackRestoreHover(t *testing.T) {
 	if s.category != "speakers" || !s.pinned || s.categoryPreview {
 		t.Fatal("clicking Speakers did not keep it open")
 	}
-	tt.ClickAt(root.X+root.W-20, root.Y+20)
+	tt.ClickAt(root.X+root.W-20, root.Y+root.H-20)
 	if !s.open || s.category != "" || s.selected != "" || s.width.Value != float64(root.W) {
 		t.Fatalf("root blank click left the wrong settings state: open=%v category=%q selection=%q width=%g", s.open, s.category, s.selected, s.width.Value)
 	}

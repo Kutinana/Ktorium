@@ -88,9 +88,9 @@ func (s *stageView) pixelScale() float32 {
 	return 1
 }
 
-func (s *stageView) dialogueRect(compare bool) ui.Rect {
+func (s *stageView) dialogueRect(showSecondary bool) ui.Rect {
 	height := float32(.42)
-	if compare {
+	if showSecondary {
 		height = .52
 	}
 	h := s.pixel(s.frame.H * height)

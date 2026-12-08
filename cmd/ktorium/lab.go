@@ -18,7 +18,6 @@ const (
 	previewMinimum   float32 = 380
 	dividerWidth     float32 = 1
 	dividerGrip      float32 = 8
-	dividerInset             = (dividerGrip - dividerWidth) / 2
 )
 
 type lab struct {
@@ -57,12 +56,12 @@ type lab struct {
 	commandPalette       commandPaletteState
 	overlayFocus         *ui.Handle
 
-	split                                      motion.Spring
-	previewFraction                            float32
-	windowWidth, editorWidth                   float32
-	dividerGrab                                float32
-	previewClosed, splitShown, dividerDragging bool
-	previewFocused                             bool
+	split                          motion.Spring
+	previewFraction, projectWidth  float32
+	windowWidth, editorWidth       float32
+	previewClosed, splitShown      bool
+	previewFocused                 bool
+	projectDivider, previewDivider workspaceDivider
 
 	stageMode, stageMuted bool
 	previewAutoPlay       bool
@@ -82,7 +81,8 @@ func newLab(doc *ktory.Document) *lab {
 	a := &lab{
 		doc: doc, settingsPage: new(settingsPage), stageConfig: defaultStageConfig(),
 		appearance: defaults.Appearance, typewriter: defaults.Typewriter,
-		previewFraction: defaults.PreviewFraction, hideChrome: defaults.HideChrome, zoomPercent: defaults.Zoom,
+		previewFraction: defaults.PreviewFraction, projectWidth: defaults.ProjectWidth,
+		hideChrome: defaults.HideChrome, zoomPercent: defaults.Zoom,
 	}
 	a.files.state = defaults
 	a.applyEditingSettings()
@@ -204,11 +204,19 @@ func (a *lab) renderWorkspace(c *ui.Context, width, height float32, pal palette)
 	ui.Row(c).Size(width, height).Children(func() {
 		sidebar := a.projectSidebarWidth()
 		if sidebar > 0 {
-			a.renderProjectFiles(c, height, pal)
+			ui.Box(c).Size(chromeWorkspaceInset, height).Shrink(0)
+			a.renderProjectFiles(c, sidebar-chromeWorkspaceInset-dividerWidth, height, pal)
+			ui.Box(c).Size(dividerWidth, height).Shrink(0)
 		}
 		ui.Row(c).Size(width-sidebar, height).Shrink(0).Children(func() {
 			a.renderDocumentWorkspace(c, width-sidebar, height, pal)
 		})
+		if sidebar > 0 {
+			a.renderDivider(c, &a.projectDivider, sidebar-dividerWidth/2, height, pal)
+		}
+		if a.splitShown {
+			a.renderDivider(c, &a.previewDivider, sidebar+a.editorWidth+dividerWidth/2, height, pal)
+		}
 		a.renderWorkspaceHints(c, width, height, pal)
 		a.renderPreviewButtons(c, width, pal)
 	})
@@ -219,24 +227,29 @@ func (a *lab) renderDocumentWorkspace(c *ui.Context, width, height float32, pal 
 		a.editorView(c, a.editorWidth, height, pal)
 	})
 	if paneWidth := width - a.editorWidth; paneWidth > dividerWidth {
-		ui.Box(c).Size(dividerWidth, height).Shrink(0).Background(pal.text.Alpha(.10))
+		ui.Box(c).Size(dividerWidth, height).Shrink(0)
 		paneWidth -= dividerWidth
 		surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label(messages().PreviewTitle()).
 			Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
 		a.preview.zoom = float32(a.zoomPercent) / 100
 		a.preview.titleRightInset = c.TitleBar().Right
 		a.preview.focused = a.previewFocused
+		a.preview.splitResizing = a.splitResizing()
 		a.preview.onTitleDoubleClick = a.toggleWindowMaximize
 		a.preview.selectMode = a.setStageMode
 		a.preview.render(c, surface, paneWidth, height, a.splitShown)
 	}
-	if a.splitShown && a.editorWidth <= width-dividerGrip {
-		ui.Box(c).Absolute().Left(a.editorWidth-dividerInset).Top(0).Size(dividerGrip, height).
-			Role(ui.RoleNone).KeepFocus().Cursor(ui.CursorResizeEW).HandleInput(a.dividerInput)
-	}
+}
+
+// splitResizing reports frames where the editor width changes continuously:
+// a divider drag, or the split animating after a pane is shown or hidden.
+func (a *lab) splitResizing() bool {
+	return a.projectDivider.dragging || a.previewDivider.dragging || a.split.Value != a.split.Target
 }
 
 func (a *lab) layoutSplit(c *ui.Context, width float32) {
+	resized := a.windowWidth != width
+	a.windowWidth = width
 	sidebar := a.projectSidebarWidth()
 	contentWidth := width - sidebar
 	threshold := previewThreshold
@@ -256,12 +269,12 @@ func (a *lab) layoutSplit(c *ui.Context, width float32) {
 	if changed {
 		dt = min(dt, time.Second/60)
 	}
-	resized := a.windowWidth != width && !changed && a.split.Value == a.split.Target
+	resized = resized && !changed && a.split.Value == a.split.Target
 	if step(&a.split, float64(target), dt, motion.Layout, false,
-		a.reduceMotion(c) || a.previousFrame.IsZero() || a.dividerDragging || resized) {
+		a.reduceMotion(c) || a.previousFrame.IsZero() || a.projectDivider.dragging || a.previewDivider.dragging || resized) {
 		c.AnimationFrame()
 	}
-	a.windowWidth, a.editorWidth, a.splitShown = width, min(contentWidth, float32(a.split.Value)), shown
+	a.editorWidth, a.splitShown = min(contentWidth, float32(a.split.Value)), shown
 }
 
 func (a *lab) modeSwitcherLayout(c *ui.Context) (total float32, widths [5]float32) {
@@ -341,6 +354,7 @@ func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32
 	}
 	a.paper.viewportTop = top
 	a.paper.topMoving = a.chrome.translationHeight.Value != a.chrome.translationHeight.Target
+	a.paper.splitResizing = a.splitResizing()
 	a.paper.settings = a.files.state.Settings
 	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewTarget())
 	a.paper.revealSearch(c)

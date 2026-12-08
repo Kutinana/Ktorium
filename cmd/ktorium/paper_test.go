@@ -85,8 +85,9 @@ func TestPaperChoiceLayoutAndRhythmStop(t *testing.T) {
 func TestLabSplitFocusAndEditorViewport(t *testing.T) {
 	a, tester := openTestLab(t, ": 外面的拍", 1000)
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
-	// The file rail needs clearance for the preview marker at paper.Left-30.
-	if a.editorWidth != 559 || a.paper.viewportWidth != 559 || a.paper.width != 407 || a.paper.left != 76 {
+	rail := a.chromeButtonRect(chromeFile)
+	if a.editorWidth != 559 || a.paper.viewportWidth != 559 || a.paper.width != a.editorWidth-2*paperMargin ||
+		a.paper.previewMarkerRect().X-(rail.X+rail.W) != rail.X {
 		t.Fatalf("editor viewport %.1f / %.1f, manuscript %.1f", a.editorWidth, a.paper.viewportWidth, a.paper.width)
 	}
 	tester.Press(a.editorWidth-2, 100)

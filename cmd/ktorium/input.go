@@ -94,7 +94,7 @@ func (a *lab) overlayKey(ev ui.InputEvent) bool {
 		}
 		return true
 	}
-	return a.handleApplicationOverlayKey(ev)
+	return a.handleApplicationOverlayKey(ev) || a.menuKey(ev)
 }
 
 func (a *lab) previewInput(ev ui.InputEvent) bool {
@@ -113,29 +113,6 @@ func (a *lab) previewInput(ev ui.InputEvent) bool {
 		a.applyPreviewAction(action, ev.Time)
 	}
 	return handled
-}
-
-func (a *lab) dividerInput(ev ui.InputEvent) bool {
-	switch ev.Kind {
-	case ui.InputPointerDown:
-		if ev.Button == 0 {
-			a.dividerGrab, a.dividerDragging = ev.X-dividerInset, true
-			return true
-		}
-	case ui.InputPointerMove:
-		if a.dividerDragging {
-			width := a.windowWidth - a.projectSidebarWidth()
-			editorWidth := a.editorWidth + ev.X - dividerInset - a.dividerGrab
-			editorWidth = min(width-previewMinimum-dividerWidth, max(editorMinimum, editorWidth))
-			a.previewFraction = (width - editorWidth - dividerWidth) / width
-			return true
-		}
-	case ui.InputPointerUp:
-		dragging := a.dividerDragging
-		a.dividerDragging = false
-		return dragging
-	}
-	return false
 }
 
 func (a *lab) input(ev ui.InputEvent) bool {

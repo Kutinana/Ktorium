@@ -63,7 +63,7 @@ func TestStructureViewSelectsCaretAndReturnsToPreviousView(t *testing.T) {
 	if a.viewMode() != structureMode || e.Cursor.Block != e.SourceLineID(5) || s.option != 0 {
 		t.Fatalf("option selection = %d, caret = %+v", s.option, e.Cursor)
 	}
-	if req := coreRequestAt(e); req.TargetLine != 6 || !slices.Contains(req.ChoicePath, 6) {
+	if req := coreRequestAt(e); req.TargetLine != 5 || len(req.ChoicePath) != 0 {
 		t.Fatalf("preview request after selecting option: %+v", req)
 	}
 	tt.ClickAt(box.X+36, rowY)
@@ -251,13 +251,20 @@ func TestStructureViewMenuPaletteAndManualViewport(t *testing.T) {
 	if scroll <= 0 {
 		t.Fatal("test did not scroll the manuscript")
 	}
-	tt.Key(ui.Alt, ui.Key3)
-	if err := tt.Click(messages().CommandViewStructure()); err != nil {
-		t.Fatal(err)
+	tt.Key(ui.Alt, ui.Key5)
+	menu := &a.menu
+	index := slices.IndexFunc(menu.entries, func(item menuItem) bool { return item.id == "view.structure" })
+	if !menu.open || menu.chrome != chromeDisplay || index < 0 {
+		t.Fatal("Display did not list the Structure view")
 	}
+	tt.ClickAt(menu.box.X+70, menu.box.Y+menuPadding+menu.tops[index]+menuRow/2)
 	s := &a.structure
-	if a.viewMode() != structureMode || a.menu.open {
-		t.Fatalf("navigation menu failed to open structure: mode=%v open=%v", a.viewMode(), a.menu.open)
+	if a.viewMode() != structureMode || !menu.open || !menu.entries[index].checked {
+		t.Fatalf("Display did not select Structure: mode=%v open=%v", a.viewMode(), menu.open)
+	}
+	tt.Key(0, ui.KeyEscape)
+	if menu.open {
+		t.Fatal("Escape did not close the Display menu after switching to Structure")
 	}
 	x, y := s.x.Value, s.y.Value
 	tt.Scroll(450, 310, 0, 30)
@@ -317,7 +324,7 @@ func TestStructureCameraFitsVisibleCanvasAndStartsAtCursor(t *testing.T) {
 			tt.Key(ui.Ctrl, ui.Key5)
 			s := &a.structure
 			button := a.chromeButtonRect(chromeFile)
-			if s.canvas.X != button.X+button.W+16 || s.canvas.Y != 0 ||
+			if s.canvas.X-(button.X+button.W) != button.X || s.canvas.Y != 0 ||
 				s.canvas.Y+s.canvas.H != structureToolTop(s.size.Y)-12 {
 				t.Fatalf("visible canvas = %+v, viewport = %+v", s.canvas, s.size)
 			}

@@ -33,6 +33,43 @@ func (p *paper) measureLineNumbers(count int) {
 	p.lineNumberWidth = p.shape(strings.Repeat("0", digits), p.lineNumberFont(), 0, ui.Start).width
 }
 
+func (p *paper) resizeScriptViewport(anchor *paperRow, anchorY float32, caret, marker int) {
+	// Keep estimated heights for offscreen rows until release. Walk from the
+	// anchored row using the new heights, so widening cannot expose stale
+	// geometry at the bottom of the viewport.
+	resize := func(row *paperRow) {
+		if row == nil || row.exiting {
+			return
+		}
+		run := &row.texts[0]
+		row.x, row.body, row.right = p.left, p.left+p.lineNumberWidth+p.s(16), p.left+p.width
+		row.lineNumber.x, run.x = row.x, row.body
+		room := max(1, row.right-row.body)
+		if run.room != room && !run.script.fits(room) {
+			run.room = room
+			shapeScript(run, run.script.spans)
+		}
+		run.room = room
+		height := max(run.font.Size*run.font.LineHeight, run.height)
+		if row.height != height {
+			row.height = height
+			row.heightSpring.Snap(float64(height))
+			p.rowMotion.positionsDirty = true
+		}
+	}
+	resize(p.byID[caret])
+	resize(p.byID[marker])
+	for _, row := range p.rows[max(0, anchor.index-1):] {
+		resize(row)
+		if row.index >= anchor.index {
+			anchorY += row.height
+			if anchorY >= p.viewportHeight+scriptFontSize*scriptLineHeight {
+				break
+			}
+		}
+	}
+}
+
 func (p *paper) scriptRow(e *ktory.Editor, block ktory.Block, row paperRowLayout) paperRowLayout {
 	row.x, row.body, row.raw = p.left, p.left+p.lineNumberWidth+p.s(16), true
 	numberColor := p.palette.speaker.Alpha(.50)
@@ -46,15 +83,24 @@ func (p *paper) scriptRow(e *ktory.Editor, block ktory.Block, row paperRowLayout
 	font.Size = p.s(font.Size)
 	run := paperText{value: cell.Text, x: row.body, room: max(1, row.right-row.body),
 		font: font, color: p.palette.text, field: ktory.RawField, sourceLen: len(cell.Text)}
-	spans := scriptSpans(e.Text, block.Line, p.palette)
+	var spans []ui.Span
 	if previous := p.byID[block.ID]; previous != nil && len(previous.texts) == 1 {
 		old := previous.texts[0]
-		if old.script != nil && old.value == run.value && old.font == run.font &&
-			old.room == run.room && slices.Equal(old.script.spans, spans) {
-			run.shapedText, run.wraps, run.script = old.shapedText, old.wraps, old.script
+		if old.script != nil && old.value == run.value && old.font == run.font {
+			if p.layoutKey.mode == ktory.ScriptMode && p.layoutKey.source == e.Text && p.layoutKey.dark == p.palette.dark {
+				spans = old.script.spans
+			} else {
+				spans = scriptSpans(e.Text, block.Line, p.palette)
+			}
+			if (old.room == run.room || old.script.fits(run.room)) && slices.Equal(old.script.spans, spans) {
+				run.shapedText, run.wraps, run.script = old.shapedText, old.wraps, old.script
+			}
 		}
 	}
 	if run.script == nil {
+		if spans == nil {
+			spans = scriptSpans(e.Text, block.Line, p.palette)
+		}
 		shapeScript(&run, spans)
 	}
 	row.texts = []paperText{run}
@@ -106,9 +152,15 @@ type scriptWrap struct {
 type scriptTextLayout struct {
 	spans, display []ui.Span
 	shape          ui.TextShape
+	unwrappedWidth float32
+	unwrappedLTR   bool
 	colored        bool
 	fade           uint8
 	faded          *ui.TextLayout
+}
+
+func (s *scriptTextLayout) fits(width float32) bool {
+	return s.unwrappedLTR && s.unwrappedWidth <= width
 }
 
 func shapeScript(run *paperText, spans []ui.Span) {
@@ -125,7 +177,10 @@ func shapeScript(run *paperText, spans []ui.Span) {
 		// A wrap probe is needed only while building this script layout.
 		// Preedit text can change on frames between reconciliations.
 		indentWidth, _ := ui.ShapeText(indent, font, 0).Size()
-		wrapped := ui.ShapeText(body, font, max(1, room-indentWidth)).Lines()
+		probe := ui.ShapeText(body, font, max(1, room-indentWidth))
+		probeWidth, _ := probe.Size()
+		state.unwrappedWidth = indentWidth + probeWidth
+		wrapped := probe.Lines()
 		if len(wrapped) > 1 {
 			prefix := len(value) - len(body)
 			prefixUnits, indentUnits := ui.UTF16Len(value[:prefix]), ui.UTF16Len(indent)
@@ -139,7 +194,13 @@ func shapeScript(run *paperText, spans []ui.Span) {
 	}
 	layout := ui.ShapeRichTextWith(state.display, font, state.shape)
 	w, h := layout.Size()
-	run.shapedText = shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
+	lines := layout.Lines()
+	// An unwrapped, left-aligned source line has the same caret and paint
+	// geometry at every width that still fits it. Indented lines must also
+	// fit the plain-text wrap probe, whose font ignores syntax highlighting.
+	state.unwrappedWidth = max(state.unwrappedWidth, w)
+	state.unwrappedLTR = len(lines) == 1 && !lines[0].RTL && state.unwrappedWidth <= room
+	run.shapedText = shapedText{layout: layout, lines: lines, width: w, height: h}
 	run.script = state
 }
 

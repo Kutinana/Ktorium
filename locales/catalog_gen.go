@@ -3400,28 +3400,6 @@ func (msgs Messages) PreviewClickContinue() string {
 	return Catalog.Format(msgs.locale, "previewClickContinue", nil)
 }
 
-// PreviewCompareAdd says "+ 对照"
-// in the language the app shows.
-func PreviewCompareAdd() string { return In(i18n.Locale()).PreviewCompareAdd() }
-
-// PreviewCompareAdd says "+ 对照"
-// in the language of msgs.
-func (msgs Messages) PreviewCompareAdd() string {
-	return Catalog.Format(msgs.locale, "previewCompareAdd", nil)
-}
-
-// PreviewCompareLanguage says "对照 · {language}"
-// in the language the app shows.
-func PreviewCompareLanguage(language string) string {
-	return In(i18n.Locale()).PreviewCompareLanguage(language)
-}
-
-// PreviewCompareLanguage says "对照 · {language}"
-// in the language of msgs.
-func (msgs Messages) PreviewCompareLanguage(language string) string {
-	return Catalog.Format(msgs.locale, "previewCompareLanguage", map[string]any{"language": language})
-}
-
 // PreviewContinueHint says "点击或按空格继续 · Esc 回到稿纸"
 // in the language the app shows.
 func PreviewContinueHint() string { return In(i18n.Locale()).PreviewContinueHint() }
@@ -3566,6 +3544,28 @@ func PreviewMainLanguage() string { return In(i18n.Locale()).PreviewMainLanguage
 // in the language of msgs.
 func (msgs Messages) PreviewMainLanguage() string {
 	return Catalog.Format(msgs.locale, "previewMainLanguage", nil)
+}
+
+// PreviewSecondaryAdd says "+ 副语言"
+// in the language the app shows.
+func PreviewSecondaryAdd() string { return In(i18n.Locale()).PreviewSecondaryAdd() }
+
+// PreviewSecondaryAdd says "+ 副语言"
+// in the language of msgs.
+func (msgs Messages) PreviewSecondaryAdd() string {
+	return Catalog.Format(msgs.locale, "previewSecondaryAdd", nil)
+}
+
+// PreviewSecondaryLanguage says "副语言 · {language}"
+// in the language the app shows.
+func PreviewSecondaryLanguage(language string) string {
+	return In(i18n.Locale()).PreviewSecondaryLanguage(language)
+}
+
+// PreviewSecondaryLanguage says "副语言 · {language}"
+// in the language of msgs.
+func (msgs Messages) PreviewSecondaryLanguage(language string) string {
+	return Catalog.Format(msgs.locale, "previewSecondaryLanguage", map[string]any{"language": language})
 }
 
 // PreviewSectionTitle says "试读 · {name}"
@@ -6134,16 +6134,6 @@ func SettingsSaveSection() string { return In(i18n.Locale()).SettingsSaveSection
 // in the language of msgs.
 func (msgs Messages) SettingsSaveSection() string {
 	return Catalog.Format(msgs.locale, "settingsSaveSection", nil)
-}
-
-// SettingsScript says "这份剧本"
-// in the language the app shows.
-func SettingsScript() string { return In(i18n.Locale()).SettingsScript() }
-
-// SettingsScript says "这份剧本"
-// in the language of msgs.
-func (msgs Messages) SettingsScript() string {
-	return Catalog.Format(msgs.locale, "settingsScript", nil)
 }
 
 // SettingsScriptLanguages says "语言"

@@ -30,7 +30,7 @@ func TestPopupMenuFitsLongCommandAndShortcut(t *testing.T) {
 	}
 }
 
-func TestEnglishPreviewToolbarFitsComparisonAtMinimumWidth(t *testing.T) {
+func TestEnglishPreviewToolbarFitsSecondaryLanguageAtMinimumWidth(t *testing.T) {
 	previous := locales.InterfaceChoice()
 	t.Cleanup(func() { locales.SetInterfaceChoice(previous) })
 	locales.SetInterfaceChoice("en")
@@ -42,15 +42,15 @@ func TestEnglishPreviewToolbarFitsComparisonAtMinimumWidth(t *testing.T) {
 		Languages: []string{"en", "zh-Hant", "ja", "de"}})
 	tt.Frame()
 	main, secondary, close := pane.toolbar.main, pane.toolbar.secondary, pane.toolbar.close
-	full := messages().PreviewCompareLanguage(previewLanguageName("zh-Hant"))
+	full := messages().PreviewSecondaryLanguage(previewLanguageName("zh-Hant"))
 	if want := languageLabel(full, 0).box.W; !nearStage(secondary.label.box.W, want) {
-		t.Fatalf("the comparison label was truncated despite enough room: got %.1f px, want %.1f px for %q", secondary.label.box.W, want, full)
+		t.Fatalf("the secondary language label was truncated despite enough room: got %.1f px, want %.1f px for %q", secondary.label.box.W, want, full)
 	}
 	if main.hit.X+main.hit.W+previewLanguageGap > secondary.hit.X+.01 || !nearStage(secondary.hit.X+secondary.hit.W, pane.left+pane.columnWidth) {
-		t.Fatalf("language controls lost their gap or column alignment: main=%+v comparison=%+v", main.hit, secondary.hit)
+		t.Fatalf("language controls lost their gap or column alignment: main=%+v secondary=%+v", main.hit, secondary.hit)
 	}
 	if got := pane.toolbarAction(close.hit.X+close.hit.W/2, close.hit.Y+close.hit.H/2); !got.changeSecondary || got.secondaryLocale != "" {
-		t.Fatalf("comparison close action = %+v", got)
+		t.Fatalf("secondary language close action = %+v", got)
 	}
 }
 

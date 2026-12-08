@@ -66,7 +66,7 @@ var shortcutCommands = []shortcutCommand{
 	{"view.performance", "commandViewPerformance", "chromeDisplay", "performance view", []shortcutChord{{ui.Ctrl, ui.Key2}}},
 	{"view.translation", "commandViewTranslation", "chromeDisplay", "translation view", []shortcutChord{{ui.Ctrl, ui.Key3}}},
 	{"view.script", "commandViewScript", "chromeDisplay", "script source view", []shortcutChord{{ui.Ctrl, ui.Key4}}},
-	{"view.structure", "commandViewStructure", "chromeNavigation", "structure graph branch view", []shortcutChord{{ui.Ctrl, ui.Key5}}},
+	{"view.structure", "commandViewStructure", "chromeDisplay", "structure graph branch view", []shortcutChord{{ui.Ctrl, ui.Key5}}},
 	{"view.preview", "commandViewPreview", "chromeDisplay", "toggle preview panel", []shortcutChord{{ui.Ctrl, ui.KeyBackslash}}},
 	{"view.previewText", "commandViewPreviewText", "chromeDisplay", "preview text mode", nil},
 	{"view.previewStage", "commandViewPreviewStage", "chromeDisplay", "preview stage mode", []shortcutChord{{ui.Ctrl | ui.Shift, ui.KeyBackslash}}},

@@ -28,14 +28,14 @@ var (
 )
 
 type stageCaption struct {
-	item                       *coreItem
-	width, height, size, scale float32
-	visible                    int
-	box, bodyClip              ui.Rect
-	bodyScroll                 float32
-	compare, markUntranslated  bool
-	body, name, secondary      previewText
-	badge                      previewBadge
+	item                            *coreItem
+	width, height, size, scale      float32
+	visible                         int
+	box, bodyClip                   ui.Rect
+	bodyScroll                      float32
+	showSecondary, markUntranslated bool
+	body, name, secondary           previewText
+	badge                           previewBadge
 }
 type stageButton struct {
 	hover           motion.Spring
@@ -120,18 +120,18 @@ func (s *stageView) layoutCaption(p *previewPane) {
 		*c = stageCaption{}
 		return
 	}
-	compare := p.secondaryLocale != nil
+	showSecondary := p.secondaryLocale != nil
 	mark := p.settings.showUntranslated()
 	x := s.pixel(w * .12)
 	width := max(1, w-2*x)
 	nameY := s.pixel(h * .69)
-	if compare {
+	if showSecondary {
 		nameY = s.pixel(h * .595)
 	}
-	if c.item != item || c.width != w || c.height != h || c.scale != s.scale || c.compare != compare || c.markUntranslated != mark {
-		*c = stageCaption{item: item, width: w, height: h, scale: s.scale, compare: compare, markUntranslated: mark,
-			visible: -1, size: max(dialogueMinFont/s.pixelScale(), h*dialogueFontSize), box: s.dialogueRect(compare)}
-		if compare && item.SecondaryText != nil {
+	if c.item != item || c.width != w || c.height != h || c.scale != s.scale || c.showSecondary != showSecondary || c.markUntranslated != mark {
+		*c = stageCaption{item: item, width: w, height: h, scale: s.scale, showSecondary: showSecondary, markUntranslated: mark,
+			visible: -1, size: max(dialogueMinFont/s.pixelScale(), h*dialogueFontSize), box: s.dialogueRect(showSecondary)}
+		if showSecondary && item.SecondaryText != nil {
 			font := stageFont(item.SecondaryLocale, p.activeSecondaryLocale(), h*translationFontSize)
 			font.LineHeight = translationLeading
 			c.secondary = s.secondaryText(*item.SecondaryText, font, width)
@@ -161,7 +161,7 @@ func (s *stageView) layoutCaption(p *previewPane) {
 	if len(lines) > 0 {
 		first := max(0, len(lines)-3)
 		// At the minimum 12 px font, a narrow frame may fit fewer full rows.
-		// Keep the most recent row and the comparison inside the frame.
+		// Keep the most recent row and the secondary text inside the frame.
 		for first < len(lines)-1 && c.body.box.H-lines[first].Rect.Y > available {
 			first++
 		}
@@ -174,8 +174,8 @@ func (s *stageView) layoutCaption(p *previewPane) {
 func (s *stageView) layoutOptions(p *previewPane) {
 	w, h := s.frame.W, s.frame.H
 	width := s.pixel(w * optionWidthW)
-	compare := p.secondaryLocale != nil
-	area := ui.Rect{X: s.pixel((w - width) / 2), W: width, H: s.dialogueRect(compare).Y}
+	showSecondary := p.secondaryLocale != nil
+	area := ui.Rect{X: s.pixel((w - width) / 2), W: width, H: s.dialogueRect(showSecondary).Y}
 	mark := p.settings.showUntranslated()
 	if area == s.optionView && s.optionItem == s.choice && s.optionScale == s.scale && s.optionMarkUntranslated == mark {
 		return
@@ -189,14 +189,14 @@ func (s *stageView) layoutOptions(p *previewPane) {
 	y, gap, size := float32(0), s.pixel(h*optionGap), h*optionFontSize
 	textWidth := max(1, width-2*size)
 	height := s.pixel(h * .07)
-	if compare {
+	if showSecondary {
 		height = s.pixel(h * .095)
 	}
 	for _, o := range s.choice.Options {
 		var b stageButton
 		b.main, b.badge = layoutTextWithBadge(previewSingleLine, o.Text, stageFont(o.ActualLocale, p.locale, size), textWidth, 0, 0, size/17,
 			mark && untranslatedLocale(o.ActualLocale, o.RequestedLocale))
-		if compare && o.SecondaryText != nil {
+		if showSecondary && o.SecondaryText != nil {
 			b.secondary = previewSingleLine(*o.SecondaryText, stageFont(o.SecondaryLocale, p.activeSecondaryLocale(), h*.022), textWidth, 0, 0)
 		}
 		b.box = ui.Rect{X: area.X, Y: y, W: width, H: height}

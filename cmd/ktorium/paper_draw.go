@@ -207,7 +207,7 @@ func (p *paper) updateSelection(e *ktory.Editor, dt time.Duration, geometryChang
 		p.selection = next
 	}
 	for i, r := range target {
-		moving = springRectangle(&p.selection[i], r, dt, p.reduced || p.dragging) || moving
+		moving = springRectangle(&p.selection[i], r, dt, p.reduced || p.dragging || p.splitResizing) || moving
 	}
 	geometry.moving = step(&p.selectionOpacity, 1, dt, motion.SelectionFade, true, p.reduced || p.dragging) || moving
 	if !geometry.moving {

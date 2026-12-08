@@ -13,6 +13,7 @@ import (
 const (
 	settingsRevealDuration = 1200 * time.Millisecond
 	settingsContentInset   = 16
+	settingsListInset      = 8
 	settingsRootWidth      = 300
 	settingsPaneGap        = 8
 	settingsHoverCatDelay  = 220 * time.Millisecond
@@ -934,7 +935,7 @@ func (a *lab) updateSettingsHover(c *ui.Context, inside, canCollapseCategory boo
 	}
 
 	category := s.categoryUnderPointer
-	if category == "" || category == s.category || s.category != "" && !s.categoryPreview || blocked || s.waitForHoverMove {
+	if category == "" || category == s.category || blocked || s.waitForHoverMove {
 		s.hoverCategory, s.hoverCategorySince = "", time.Time{}
 	} else {
 		if s.hoverCategory != category {
@@ -1055,9 +1056,6 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 		}
 		s.focusRow = settingsFocus{}
 		title := messages().SettingsTitle()
-		if s.inspector {
-			title = messages().SettingsScript()
-		}
 		var category settingsCategory
 		for _, entry := range catalog {
 			if entry.id == s.category {
@@ -1066,24 +1064,26 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 				break
 			}
 		}
-		title = a.settingsChildTitle(title)
-		a.settingsHeader(c, pal, width, title)
+		if !s.inspector || s.category != "" {
+			a.settingsHeader(c, pal, width, a.settingsChildTitle(title))
+		}
 		firstControl := len(s.focusOrder)
 		var content settingsContent
 		left, top := float32(settingsContentInset), float32(settingsHeaderHeight+12)
 		contentWidth := width - 2*left
 		switch s.category {
 		case "":
+			left, contentWidth = settingsListInset, width-2*settingsListInset
 			searchLabel := messages().SettingsSearch()
 			if s.inspector {
 				searchLabel = messages().ScriptInspectorSearch()
+				top = settingsListInset
 			}
 			ui.Box(c).Absolute().Left(left).Top(top).Width(contentWidth).Children(func() {
 				pageSearch(c, "settings-search", contentWidth, pal, &s.query, searchLabel, s.registerFocus(&s.queryInput),
 					&s.queryPreedit, &s.focusSearch, a.resetSettingsResults, a.handleApplicationOverlayKey)
 			})
 			top += 32
-			left, contentWidth = 8, width-16
 			a.settingsRoot(c, pal, contentWidth, &content, catalog)
 		case "speakers":
 			a.speakerSettings(c, pal, contentWidth, &content)
@@ -1119,6 +1119,9 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 			})
 		}
 		viewportHeight := max(0, height-top)
+		if s.category == "" {
+			viewportHeight = max(0, viewportHeight-settingsListInset)
+		}
 		a.settingsViewport(c, pal, left, top, contentWidth, viewportHeight, content)
 		if s.collectFocus {
 			recoverFocus := !a.menu.open && !a.commandPalette.open && a.files.confirm == nil &&
@@ -1220,7 +1223,11 @@ func drawSettingsChevron(p *ui.Painter, x, y float32, direction ui.Key, ink ui.C
 func (a *lab) settingsViewport(c *ui.Context, pal palette, left, top, width, height float32, content settingsContent) {
 	s := a.settingsPage
 	s.scroll.height = height
-	s.scroll.limit = float64(max(0, content.height+12-height))
+	bottom := float32(12)
+	if s.category == "" {
+		bottom = 0 // The root viewport already leaves room below the last row.
+	}
+	s.scroll.limit = float64(max(0, content.height+bottom-height))
 	if s.reveal != "" {
 		index := slices.IndexFunc(content.items, func(item settingsContentItem) bool { return item.id == s.reveal })
 		var item settingsContentItem

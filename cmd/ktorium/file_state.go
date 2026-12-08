@@ -33,6 +33,7 @@ type fileState struct {
 	ProjectRoot     string                      `json:"projectRoot,omitempty"`
 	Windows         map[string]mygo.WindowState `json:"windows"`
 	PreviewFraction float32                     `json:"previewFraction"`
+	ProjectWidth    float32                     `json:"projectWidth"`
 	PreviewClosed   bool                        `json:"previewClosed"`
 	Mode            ktory.Mode                  `json:"mode"`
 	Appearance      mygo.ThemeSource            `json:"appearance"`
@@ -46,7 +47,7 @@ type fileState struct {
 }
 
 func defaultFileState() fileState {
-	return fileState{PreviewFraction: .44, Appearance: mygo.ThemeSystem, Typewriter: true, HideChrome: true, Zoom: 100,
+	return fileState{PreviewFraction: .44, ProjectWidth: projectFilesWidth, Appearance: mygo.ThemeSystem, Typewriter: true, HideChrome: true, Zoom: 100,
 		Settings: defaultProgramSettings()}
 }
 
@@ -67,6 +68,9 @@ func loadFileState(location string) (fileState, error) {
 	}
 	if state.PreviewFraction <= 0 || state.PreviewFraction >= 1 || math.IsNaN(float64(state.PreviewFraction)) {
 		state.PreviewFraction = .44
+	}
+	if state.ProjectWidth < projectFilesMinimum || state.ProjectWidth > projectFilesMaximum {
+		state.ProjectWidth = projectFilesWidth
 	}
 	if state.Mode != ktory.Writing && state.Mode != ktory.Performance && state.Mode != ktory.TranslationMode && state.Mode != ktory.ScriptMode {
 		state.Mode = ktory.Writing
@@ -159,6 +163,7 @@ func (a *lab) applyFileState(state fileState, location string, themeOverride myg
 	}
 	a.stageMode, a.stageMuted = state.StageMode, state.StageMuted
 	a.previewFraction, a.previewClosed = state.PreviewFraction, state.PreviewClosed
+	a.projectWidth = state.ProjectWidth
 	a.focus, a.typewriter, a.hideChrome, a.zoomPercent = state.Focus, state.Typewriter, state.HideChrome, state.Zoom
 	a.applyEditingSettings()
 	e := a.doc.Editor
@@ -178,6 +183,7 @@ func (a *lab) captureFileState() {
 	}
 	state.StageMode, state.StageMuted = a.stageMode, a.stageMuted
 	state.PreviewFraction, state.PreviewClosed = a.previewFraction, a.previewClosed
+	state.ProjectWidth = a.projectWidth
 	state.Focus, state.Typewriter, state.HideChrome, state.Zoom = a.focus, a.typewriter, a.hideChrome, a.zoomPercent
 	state.Mode = a.doc.Editor.Mode
 	state.TranslateFrom, state.TranslateTo = a.doc.Editor.SelectedTranslationLanguages()

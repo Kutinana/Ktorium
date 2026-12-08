@@ -78,7 +78,9 @@ func (a *lab) openStructureView() {
 	s.entryCursor, s.entryAnchor = e.Cursor, e.Anchor
 	a.search.replaceOpen, a.search.replaceFocus = false, false
 	a.paper.stopViewportSlide()
-	a.paperRef.Focus()
+	if !a.menu.open {
+		a.paperRef.Focus()
+	}
 	a.ui.Invalidate()
 }
 
@@ -92,7 +94,9 @@ func (a *lab) leaveStructureView(restoreCursor bool) {
 		e.SetCursor(s.entryAnchor, false)
 		e.SetCursor(s.entryCursor, s.entryAnchor != s.entryCursor)
 	}
-	a.paperRef.Focus()
+	if !a.menu.open {
+		a.paperRef.Focus()
+	}
 	a.ui.Invalidate()
 }
 

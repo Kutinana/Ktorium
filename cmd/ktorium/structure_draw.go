@@ -18,8 +18,7 @@ func (a *lab) renderStructureView(c *ui.Context, width, height float32, pal pale
 	s := &a.structure
 	s.size = ui.Point{X: width, Y: height}
 	// The viewport already begins after the mode bar and ends above the status line.
-	rail := a.chromeButtonRect(chromeFile)
-	left := min(width, rail.X+rail.W+16)
+	left := min(width, chromeWorkspaceInset)
 	s.canvas = ui.Rect{X: left, W: width - left, H: max(0, structureToolTop(height)-12)}
 	if !s.positioned && len(s.graph.Nodes) > 0 {
 		block, _ := a.doc.Editor.CursorBlock()

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,6 +15,117 @@ import (
 )
 
 const benchmarkViewport = 960
+
+// Showing or hiding the project files animates the manuscript width for
+// several frames; each of those frames must stay as cheap as a divider drag.
+func BenchmarkPhosphorescenceProjectToggle(b *testing.B) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "samples", "phosphorescence", "phosphorescence.ktr"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		mode ktory.Mode
+	}{{"Script", ktory.ScriptMode}, {"Writing", ktory.Writing}} {
+		b.Run(tc.name, func(b *testing.B) {
+			a, tester := openTestLab(b, string(source), 1534)
+			b.Cleanup(a.closePreview)
+			a.requestProjectPath(filepath.Dir(a.doc.Path))
+			a.setMode(tc.mode)
+			tester.Advance(3 * time.Second)
+			var elapsed, slowest time.Duration
+			frames := 0
+			b.ReportAllocs()
+			for b.Loop() {
+				a.toggleProjectFiles()
+				for range 40 {
+					start := time.Now()
+					tester.Advance(time.Second / 60)
+					duration := time.Since(start)
+					elapsed += duration
+					slowest = max(slowest, duration)
+					frames++
+				}
+			}
+			b.ReportMetric(float64(elapsed.Nanoseconds())/float64(frames), "ns/frame")
+			b.ReportMetric(float64(slowest.Nanoseconds()), "max-ns/frame")
+		})
+	}
+}
+
+func BenchmarkPhosphorescenceDividerDrag(b *testing.B) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "samples", "phosphorescence", "phosphorescence.ktr"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		mode ktory.Mode
+	}{{"Script", ktory.ScriptMode}, {"Writing", ktory.Writing}} {
+		b.Run(tc.name, func(b *testing.B) {
+			a, tester := openTestLab(b, string(source), 1534)
+			b.Cleanup(a.closePreview)
+			a.requestProjectPath(filepath.Dir(a.doc.Path))
+			if a.projectSidebarWidth() == 0 {
+				b.Fatal("project sidebar not shown")
+			}
+			a.setMode(tc.mode)
+			e := a.doc.Editor
+			for _, block := range slices.Backward(e.Blocks) {
+				if block.Line.IsBeat() && !block.Draft {
+					e.SetCursor(previewBlockStart(block), false)
+					break
+				}
+			}
+			req := coreRequestAt(e)
+			req.ID, req.Locale, req.SecondaryLocale = 1, new("zh"), new("ja")
+			run, closeTransport := benchmarkCoreRoundTrip(b, coreWASM)
+			reply, err := run(req)
+			closeTransport()
+			if err != nil || !reply.OK || len(reply.Items) < 20 {
+				b.Fatalf("cannot prepare preview history: %v, %+v", err, reply.Error)
+			}
+			if a.previewSession.client != nil {
+				a.previewSession.client.close()
+			}
+			a.previewSession = previewSession{started: true, observed: true, base: coreRequestAt(e), anchor: previewAnchorAt(e), cursor: e.Cursor}
+			a.preview.request = req
+			a.preview.apply(reply)
+			tester.Advance(3 * time.Second)
+			const frames = 60
+			x, y := a.projectSidebarWidth()+a.editorWidth+.5, float32(340)
+			initial := a.editorWidth
+			tester.Press(x, y)
+			var elapsed, slowest time.Duration
+			b.ReportAllocs()
+			for b.Loop() {
+				for frame := 1; frame <= frames; frame++ {
+					// Sweep through both narrower and wider manuscript widths.
+					offset := frame * 8
+					switch {
+					case frame <= 15:
+						offset = -offset
+					case frame <= 45:
+						offset -= 240
+					default:
+						offset = 480 - offset
+					}
+					start := time.Now()
+					tester.Move(x+float32(offset), y)
+					duration := time.Since(start)
+					elapsed += duration
+					slowest = max(slowest, duration)
+					if frame == 45 && a.editorWidth < initial+110 {
+						b.Fatalf("drag did not reach the expected width: %.1f", a.editorWidth)
+					}
+				}
+			}
+			tester.Release(x, y)
+			b.ReportMetric(float64(elapsed.Nanoseconds())/float64(b.N*frames), "ns/frame")
+			b.ReportMetric(float64(slowest.Nanoseconds()), "max-ns/frame")
+		})
+	}
+}
 
 func benchmarkScript(tb testing.TB, lines int) string {
 	tb.Helper()

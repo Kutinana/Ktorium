@@ -129,11 +129,11 @@ func (p *previewPane) layoutToolbar() {
 	p.historyY += previewBarHeight
 	right = p.left + p.columnWidth
 	secondary := p.activeSecondaryLocale()
-	secondaryLabel := messages().PreviewCompareAdd()
+	secondaryLabel := messages().PreviewSecondaryAdd()
 	secondaryArrow := secondary != "" && len(p.languages) > 2
 	closeSpace := float32(0)
 	if secondary != "" {
-		secondaryLabel = messages().PreviewCompareLanguage(previewLanguageName(secondary))
+		secondaryLabel = messages().PreviewSecondaryLanguage(previewLanguageName(secondary))
 		closeSpace = 25
 		hit := ui.Rect{X: right - closeSpace, Y: previewControlY + 3, W: 22, H: 22}
 		label := newPreviewText("×", interfaceFont(10, 14, 400), 0, 0, 0)

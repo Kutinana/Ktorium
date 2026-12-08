@@ -181,7 +181,7 @@ func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
 	m := &a.menu
 	if !m.open || m.id != "preview-secondary" || len(m.entries) != 3 ||
 		!m.entries[0].disabled || m.entries[0].detail != "主语言" || m.entries[1].label != "日本語" {
-		t.Fatalf("comparison menu entries = %+v", m.entries)
+		t.Fatalf("secondary language menu entries = %+v", m.entries)
 	}
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
@@ -189,11 +189,11 @@ func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
 		t.Fatalf("setting Japanese as secondary gave request %+v", got)
 	}
 	if !m.open || !m.entries[1].checked {
-		t.Fatal("comparison selection did not update the check")
+		t.Fatal("secondary language selection did not update the check")
 	}
 	tt.Key(0, ui.KeyEscape)
 	if m.open {
-		t.Fatal("Escape did not dismiss comparison menu")
+		t.Fatal("Escape did not dismiss secondary language menu")
 	}
 	click(p.toolbar.segments[1].hit)
 	primary := client.latest()
@@ -203,7 +203,7 @@ func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
 	}
 	click(p.toolbar.close.hit)
 	if got := client.latest(); got.SecondaryLocale != nil || !samePreviewTarget(*got, *first) {
-		t.Fatalf("closing comparison changed the target or kept comparison: %+v", got)
+		t.Fatalf("clearing the secondary language changed the target or left it enabled: %+v", got)
 	}
 	click(p.toolbar.segments[2].hit)
 	if got := client.latest(); !sameOptionalString(got.Locale, new("en")) || !samePreviewTarget(*got, *first) {
@@ -231,7 +231,7 @@ func TestPreviewLanguageControlsUseCoreLanguageList(t *testing.T) {
 	}
 }
 
-func TestTranslationPreviewDefaultOriginalLeavesComparisonToCore(t *testing.T) {
+func TestTranslationPreviewDefaultOriginalLeavesSecondaryLanguageToCore(t *testing.T) {
 	const source = "@defaultLang: ja\n: 根\n  @en: Root\n=== Lyrics ===\n  @defaultLang: en\n  @primaryLang: en\n  : Lyrics"
 	a, tt := openTestLab(t, source, 1200)
 	client := newPreviewTestClient()
@@ -239,7 +239,7 @@ func TestTranslationPreviewDefaultOriginalLeavesComparisonToCore(t *testing.T) {
 	tt.Frame()
 	tt.Key(ui.Ctrl, ui.Key3)
 	if got := client.latest(); got == nil || !sameOptionalString(got.Locale, new("en")) || got.SecondaryLocale != nil {
-		t.Fatalf("default 原文 to English changed Core's comparison rules: %+v", got)
+		t.Fatalf("default 原文 to English changed Core's secondary language rules: %+v", got)
 	}
 }
 

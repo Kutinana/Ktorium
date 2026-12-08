@@ -1,5 +1,22 @@
 # 长剧本性能基线
 
+## 《磷光》三栏分界线拖动
+
+在 Apple M4 Pro、macOS 26.7.3（arm64）、Go 1.27.3 和仓库锁定的 MyGo 版本上，用项目文件列表、编辑区和中日双语文字试读模拟一次 60 帧的来回拖动。窗口宽 1534 DIP。改动前使用 `d0e3aef` 加同一份基准，前后各跑五轮。帧耗时包括指针事件处理、界面布局和绘制指令生成。原生窗口的 GPU 合成与呈现耗时未测量。
+
+| 视图 | 各轮平均帧耗时的中位数（ms） | 300 帧中的最慢一帧（ms） |
+| --- | ---: | ---: |
+| 脚本 | 13.20 → 4.64 | 22.51 → 7.35 |
+| 写作 | 4.97 → 4.73 | 9.64 → 7.26 |
+
+拖动帧只重排可见脚本行及光标、试读标记所在的行。试读历史中仍能单行放下的文字复用排版。松手时补齐屏外布局，保持视口锚定同一行。`TestScriptDividerKeepsVisibleLayoutOnRelease` 将拖动中的可见行与完整排版比较，并核对松手前后的行位置。
+
+```sh
+CGO_ENABLED=0 go test ./cmd/ktorium -run '^$' -bench '^BenchmarkPhosphorescenceDividerDrag$' -benchtime=1x -benchmem -count=5
+```
+
+## 初始基线
+
 下表记录 `v0.1.0-alpha.1` 的一次全量测试与基准运行。测试机为 Apple M4 Pro，运行 macOS 26.7.3（arm64）和 Go 1.27.3，使用 `CGO_ENABLED=0`。
 
 | 基准 | 行数 | ns/op | B/op | allocs/op |

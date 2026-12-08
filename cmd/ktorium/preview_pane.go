@@ -48,6 +48,8 @@ type previewRow struct {
 	options                 []previewOption
 	y, height               float32
 	width                   float32
+	unwrappedWidth          float32
+	unwrappedLTR            bool
 	zoom                    float32
 	locale, secondaryLocale string
 	markUntranslated        bool
@@ -90,6 +92,7 @@ type previewPane struct {
 	markUntranslated           bool
 	focused, hintFocused       bool
 	active                     bool
+	splitResizing              bool
 	reflow, transition         bool
 	pointerDown                previewAction
 	palette                    palette
@@ -323,8 +326,9 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 	}
 	zoom := p.contentZoom()
 	mark := p.settings.showUntranslated()
-	if row.width == p.columnWidth && row.locale == p.locale && row.secondaryLocale == secondaryLocale && row.zoom == zoom &&
-		row.markUntranslated == mark {
+	if row.locale == p.locale && row.secondaryLocale == secondaryLocale && row.zoom == zoom && row.markUntranslated == mark &&
+		(row.width == p.columnWidth || row.unwrappedLTR && row.unwrappedWidth <= p.columnWidth) {
+		row.width = p.columnWidth
 		return
 	}
 	row.width, row.locale, row.secondaryLocale = p.columnWidth, p.locale, secondaryLocale
@@ -390,6 +394,23 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 		}
 		row.secondary = newPreviewProse(*row.item.SecondaryText, styled(secondaryFont, 14*zoom, 14*1.7*zoom, 400), p.columnWidth, 0, row.height)
 		row.height += row.secondary.box.H
+	}
+	// Left-aligned history text that fits on a line keeps its geometry as
+	// the column resizes. Keep the usual layout path for badges and choices.
+	row.unwrappedLTR = !untranslated
+	row.unwrappedWidth = 0
+	if row.unwrappedLTR {
+		for _, text := range [...]previewText{row.name, row.line, row.secondary} {
+			if text.layout == nil {
+				continue
+			}
+			lines := text.layout.Lines()
+			if len(lines) != 1 || lines[0].RTL || text.box.W > p.columnWidth {
+				row.unwrappedLTR = false
+				break
+			}
+			row.unwrappedWidth = max(row.unwrappedWidth, text.box.W)
+		}
 	}
 }
 
@@ -598,7 +619,7 @@ func (p *previewPane) animateChoiceHover(dt time.Duration, hovered int) bool {
 func (p *previewPane) animateScroll(c *ui.Context, now time.Time, dt time.Duration) bool {
 	if !p.waiting && !p.manual && p.current >= 0 && p.current < len(p.rows) {
 		target := min(p.limit, max(0, p.offsetFor(p.rows[p.current])))
-		if p.reduced {
+		if p.reduced || p.splitResizing {
 			p.scroll.Snap(target)
 		} else {
 			p.scroll.Retarget(target)

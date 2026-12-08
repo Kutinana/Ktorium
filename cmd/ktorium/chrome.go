@@ -116,16 +116,22 @@ func (a *lab) updateChrome(c *ui.Context, near bool) {
 	}
 }
 
+const (
+	chromeButtonInset    float32 = 14
+	chromeButtonSize     float32 = 32
+	chromeWorkspaceInset         = 2*chromeButtonInset + chromeButtonSize
+)
+
 func (a *lab) chromeButtonRect(index int) ui.Rect {
 	if index >= chromeHelp {
-		return ui.Rect{X: 14, Y: a.chrome.windowHeight - 44 - float32(chromeSettings-index)*40, W: 32, H: 32}
+		return ui.Rect{X: chromeButtonInset, Y: a.chrome.windowHeight - 44 - float32(chromeSettings-index)*40, W: chromeButtonSize, H: chromeButtonSize}
 	}
 	top := float32(12)
 	if runtime.GOOS == "darwin" {
 		top = 52
 	}
 	top += float32(index * 40)
-	return ui.Rect{X: 14, Y: top, W: 32, H: 32}
+	return ui.Rect{X: chromeButtonInset, Y: top, W: chromeButtonSize, H: chromeButtonSize}
 }
 
 func (a *lab) chromeHover(c *ui.Context, since *time.Time, hovered bool) bool {
@@ -292,10 +298,9 @@ func (a *lab) renderTooltip(c *ui.Context, tip *tooltipMotion, show bool, x, y, 
 }
 
 func (a *lab) renderFileName(c *ui.Context, width, switcherWidth float32, pal palette) {
-	fileButton := a.chromeButtonRect(0)
-	x := fileButton.X + fileButton.W + 12
+	x := chromeWorkspaceInset
 	if bar := c.TitleBar(); runtime.GOOS == "darwin" && bar.Left != 0 {
-		x = bar.Left + 12
+		x = max(x, bar.Left)
 	}
 	sidebar := a.projectSidebarWidth()
 	x = max(12, x-sidebar)
@@ -636,7 +641,6 @@ func (a *lab) navigationMenu() []menuItem {
 	jump.disabled = a.previewPosition().Block == 0
 	items := []menuItem{
 		jump,
-		a.menuCommand("view.structure", func() { a.setMode(structureMode) }),
 		{separator: true},
 		{heading: true, label: messages().MenuOutline()},
 		a.menuCommand("nav.start", func() { a.goToSourceLine(outlineDestination(e.Script.Lines, -1)) }),
@@ -720,7 +724,8 @@ func (a *lab) displayMenu() []menuItem {
 		id   string
 		mode ktory.Mode
 	}{{"view.writing", ktory.Writing}, {"view.performance", ktory.Performance},
-		{"view.translation", ktory.TranslationMode}, {"view.script", ktory.ScriptMode}} {
+		{"view.translation", ktory.TranslationMode}, {"view.script", ktory.ScriptMode},
+		{"view.structure", structureMode}} {
 		items = append(items, radio(option.id, a.viewMode() == option.mode, func() { a.setMode(option.mode) }))
 	}
 	zoom := func(id string, percent int) menuItem {

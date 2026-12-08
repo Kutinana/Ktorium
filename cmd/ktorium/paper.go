@@ -91,6 +91,7 @@ type paper struct {
 	ready                                      bool
 	left, width, viewportWidth, viewportHeight float32
 	viewportTop, previousTop                   float32
+	splitResizing, deferredScriptLayout        bool
 	topMoving                                  bool
 	limit                                      float64
 	rowMotion                                  paperRowMotion
@@ -287,9 +288,28 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 			p.edge.Snap(0)
 		}
 	}
-	layoutChanged := !p.ready || p.layoutKey != key
+	deferScript := p.splitResizing && !cursorChanged && e.Anchor == p.lastAnchor &&
+		(p.search == nil || !p.search.reveal)
+	layoutChanged := !p.ready || p.layoutKey != key || p.deferredScriptLayout && !deferScript
+	var resizeAnchor *paperRow
+	var anchorY float32
 	if layoutChanged {
-		p.updateLayout(e, key)
+		previous := p.layoutKey
+		previous.width, previous.left = key.width, key.left
+		widthOnly := p.ready && p.layoutEditor == e && p.layoutRevision == e.ProjectionRevision() && previous == key
+		if widthOnly && (p.splitResizing || p.deferredScriptLayout) {
+			if rows := p.rowsInViewport(-p.scrollY(), 0, height); len(rows) > 0 {
+				resizeAnchor = rows[0]
+				anchorY = resizeAnchor.y - p.scrollY()
+			}
+		}
+		if resizeAnchor != nil && deferScript && key.mode == ktory.ScriptMode && !p.rowsSliding {
+			p.resizeScriptViewport(resizeAnchor, anchorY, e.Cursor.Block, preview.Block)
+			p.layoutKey, p.deferredScriptLayout = key, true
+		} else {
+			p.updateLayout(e, key)
+			p.deferredScriptLayout = false
+		}
 		dt = min(dt, time.Second/60)
 	}
 	if p.lastAction.After(lastFrame) || p.manual.After(lastFrame) || focus != p.focusMode || typewriter != p.typewriter {
@@ -346,7 +366,9 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		}
 	}
 
-	if haveCaret && p.pin {
+	if resizeAnchor != nil {
+		p.viewport.Snap(min(p.limit, max(0, float64(resizeAnchor.y-anchorY)-p.edge.Value)))
+	} else if haveCaret && p.pin {
 		p.viewport.Snap(min(p.limit, max(0, float64(p.viewportTop+caretY-p.pinY))))
 		p.pin = structural || p.topMoving
 	} else if haveCaret && !p.pointerPlaced && !p.dragging && (cursorChanged || p.reveal || lineMid != p.lastCaretY || !p.ready) {
@@ -631,7 +653,7 @@ func (p *paper) focusRow(cursor, marker *paperRow, pending, editorChanged bool) 
 }
 
 func (p *paper) updateCaret(geom ui.Rect, dt time.Duration, visible bool) bool {
-	instant := p.reduced || !p.caretVisible || p.dragging || p.composed != nil
+	instant := p.reduced || !p.caretVisible || p.dragging || p.splitResizing || p.composed != nil
 	p.caretVisible = visible
 	if !visible {
 		return false

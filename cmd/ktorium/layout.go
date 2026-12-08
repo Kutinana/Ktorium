@@ -24,7 +24,7 @@ const (
 	choiceGap     float32 = 14
 	choiceMargin  float32 = 18
 	paperGap      float32 = 20
-	paperMargin   float32 = 76 // Radial button's right edge plus the preview marker offset.
+	paperMargin   float32 = chromeWorkspaceInset + previewMarkerOffset
 )
 
 func manuscriptWidth(viewport float32) float32 {

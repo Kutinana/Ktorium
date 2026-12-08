@@ -209,8 +209,9 @@ func TestFileNameDrawsBesideFileButton(t *testing.T) {
 		t.Fatal("file button was not laid out")
 	}
 	name, ok := tt.Find(a.fileName())
-	if !ok || name.X != button.X+button.W+12 {
-		t.Fatalf("filename begins at x=%v, want x=%v", name.X, button.X+button.W+12)
+	want := button.X + button.W + button.X
+	if !ok || name.X != want {
+		t.Fatalf("filename begins at x=%v, want x=%v", name.X, want)
 	}
 
 	// Find reports the clickable box. Check that the text itself starts there.

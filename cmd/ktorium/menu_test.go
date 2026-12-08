@@ -14,6 +14,44 @@ import (
 	ktory "ktorium"
 )
 
+func TestDisplayMenuSelectsStructureFromWorkspaceFocus(t *testing.T) {
+	a, tt := openTestLab(t, "@defaultLang: zh\n: 你好\n  @en: Hello", 1140)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	for _, item := range a.navigationMenu() {
+		if item.id == "view.structure" {
+			t.Fatal("Navigation still lists Structure")
+		}
+	}
+	command, _ := shortcutByID("view.structure")
+	if command.Group() != tr("chromeDisplay") {
+		t.Fatalf("Structure shortcut group is %q", command.Group())
+	}
+	for i, focus := range []struct {
+		name string
+		set  func()
+	}{
+		{"manuscript", func() { a.paperRef.Focus() }},
+		{"preview", func() { a.previewRef.Focus() }},
+		{"find", func() { tt.Key(ui.Ctrl, ui.KeyF) }},
+		{"settings search", func() { tt.Key(ui.Ctrl, ui.KeyComma) }},
+		{"command palette", func() { a.toggleCommandPalette() }},
+	} {
+		focus.set()
+		tt.Frame()
+		tt.Key(ui.Ctrl, ui.Key5)
+		items := a.displayMenu()
+		if a.viewMode() != structureMode || items[4].id != "view.structure" || !items[4].radio || !items[4].checked {
+			t.Fatalf("%s: Ctrl+5 did not select Structure", focus.name)
+		}
+		back := i % 4
+		tt.Key(ui.Ctrl, []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4}[back])
+		if a.viewMode() != []ktory.Mode{ktory.Writing, ktory.Performance, ktory.TranslationMode, ktory.ScriptMode}[back] {
+			t.Fatalf("%s: could not return from Structure to view %d", focus.name, back+1)
+		}
+	}
+}
+
 func TestChromeMenuKeysClicksAndFocusRestoration(t *testing.T) {
 	a, tt := openTestLab(t, ": alpha\n: omega", 860)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})

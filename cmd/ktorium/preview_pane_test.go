@@ -321,16 +321,16 @@ func TestPreviewToolbarSwitchesByPaneWidthAndLanguageCount(t *testing.T) {
 	}
 	x, y := toolbar.secondary.hit.X+8, previewControlY+14
 	if got := pane.clickAction(x, y); !got.changeSecondary || got.secondaryLocale != "ja" || got.menu != noPreviewMenu {
-		t.Fatalf("two languages should enable comparison directly: %+v", got)
+		t.Fatalf("two languages should enable the secondary language directly: %+v", got)
 	}
 	reply.SecondaryLocale = new("ja")
 	pane.apply(reply)
 	tt.Frame()
 	if got := pane.clickAction(toolbar.secondary.hit.X+8, y); got != (previewAction{}) {
-		t.Fatalf("two languages should leave the comparison label inert: %+v", got)
+		t.Fatalf("two languages should leave the secondary language label inert: %+v", got)
 	}
 	if got := pane.clickAction(toolbar.close.hit.X+8, y); !got.changeSecondary || got.secondaryLocale != "" {
-		t.Fatalf("comparison close control did not clear the locale: %+v", got)
+		t.Fatalf("secondary language close control did not clear the locale: %+v", got)
 	}
 	tt.SetSize(475, 640) // 419 px after the two side insets.
 	if len(toolbar.segments) != 0 || toolbar.main.hit.W == 0 {
@@ -424,7 +424,7 @@ func TestPreviewFallbackBadgeFollowsLastLineAndScalesWithContent(t *testing.T) {
 	}
 }
 
-func TestPreviewFixedPrimaryUsesCoreComparisonEvenWhenGlobalComparisonIsOff(t *testing.T) {
+func TestPreviewFixedPrimaryUsesCoreSecondaryLanguageWithGlobalSecondaryLanguageOff(t *testing.T) {
 	var pane previewPane
 	tt := previewTester(&pane)
 	for _, step := range []struct {
@@ -450,15 +450,15 @@ func TestPreviewFixedPrimaryUsesCoreComparisonEvenWhenGlobalComparisonIsOff(t *t
 				t.Fatalf("fixed English primary line did not render as translated: %+v", row)
 			}
 			if pane.activeSecondaryLocale() != "" {
-				t.Fatal("the per-item comparison altered the reader's global controls")
+				t.Fatal("the per-item secondary language altered the reader's global controls")
 			}
 			if step.locale == "zh" {
 				if got := row.item.SecondaryText; got == nil || *got != "你要去斯卡伯勒集市吗？" ||
 					row.secondary.layout == nil || row.secondary.box.Y != row.line.box.Y+row.line.box.H {
-					t.Fatalf("Core's Chinese comparison was not directly under the English line: %+v", row)
+					t.Fatalf("Core's secondary Chinese text was not directly under the English line: %+v", row)
 				}
 			} else if row.secondary.layout != nil || row.height != row.line.box.H {
-				t.Fatal("an English-only Core reply rendered a comparison")
+				t.Fatal("an English-only Core reply rendered secondary text")
 			}
 		})
 	}

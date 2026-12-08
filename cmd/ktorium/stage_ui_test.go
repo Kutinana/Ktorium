@@ -862,8 +862,8 @@ func TestStageCaptionAndChoiceMeasurements(t *testing.T) {
 	{"kind":"choice","pending":true,"options":[{"text":"海边","canSelect":true},{"text":"灯塔","secondaryText":"Tower","canSelect":true}]}]}`)
 	r.Items[0].Text = strings.Repeat("海", 100)
 	r.Items[0].SecondaryText = new(strings.Repeat("Tower ", 90))
-	for _, compare := range []bool{false, true} {
-		if compare {
+	for _, showSecondary := range []bool{false, true} {
+		if showSecondary {
 			r.SecondaryLocale = new("en")
 		}
 		deliverStage(t, tt, c, r)
@@ -871,18 +871,18 @@ func TestStageCaptionAndChoiceMeasurements(t *testing.T) {
 		cap := s.caption
 		lines := cap.body.layout.Lines()
 		bgH, nameY, buttonH := float32(227), float32(373), float32(38)
-		if compare {
+		if showSecondary {
 			bgH, nameY, buttonH = 281, 321, 51
 		}
 		if s.frame.W != 960 || s.frame.H != 540 || cap.box != (ui.Rect{Y: 540 - bgH, W: 960, H: bgH}) ||
 			cap.name.box.X != 115 || cap.name.box.Y != nameY || cap.body.box.X != 115 || cap.body.box.Y != nameY+27 || cap.bodyClip.W != 730 ||
 			!nearStage(cap.size, 18.36) || len(lines) != 3 || !nearStage(lines[1].Baseline-lines[0].Baseline, 18.36*1.72) || cap.bodyScroll != 0 {
-			t.Fatal(compare, s.frame, cap, lines)
+			t.Fatal(showSecondary, s.frame, cap, lines)
 		}
-		if compare && (len(cap.secondary.layout.Lines()) != 2 || cap.secondary.box.X != 115 || !nearStage(cap.secondary.box.Y, cap.body.box.Y+cap.bodyClip.H+8)) {
+		if showSecondary && (len(cap.secondary.layout.Lines()) != 2 || cap.secondary.box.X != 115 || !nearStage(cap.secondary.box.Y, cap.body.box.Y+cap.bodyClip.H+8)) {
 			t.Fatal(cap.secondary)
 		}
-		if !compare && cap.secondary.layout != nil {
+		if !showSecondary && cap.secondary.layout != nil {
 			t.Fatal(cap.secondary)
 		}
 		b, sub := s.options[0], s.options[1]
@@ -903,7 +903,7 @@ func TestStageCaptionAndChoiceMeasurements(t *testing.T) {
 				}
 			}
 			if !ink {
-				t.Fatal("clipped body line", compare, line)
+				t.Fatal("clipped body line", showSecondary, line)
 			}
 		}
 	}

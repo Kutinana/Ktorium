@@ -7,25 +7,36 @@ import (
 )
 
 const (
-	projectFilesWidth  float32 = 214
-	projectFileHeight  float32 = 32
-	projectFilesGutter float32 = 52
+	projectFilesWidth   float32 = 214
+	projectFilesMinimum float32 = 170
+	projectFilesMaximum float32 = 420
+	projectFileHeight   float32 = 32
 )
 
 func (a *lab) projectSidebarWidth() float32 {
 	if a.project.workspace != nil && a.project.sidebar {
-		return projectFilesWidth
+		return a.clampProjectWidth(a.projectWidth)
 	}
 	return 0
+}
+
+func (a *lab) clampProjectWidth(width float32) float32 {
+	remaining := float32(320)
+	if splitMinimum := editorMinimum + previewMinimum + dividerWidth; !a.previewClosed &&
+		a.windowWidth >= projectFilesMinimum+splitMinimum {
+		remaining = splitMinimum
+	}
+	limit := min(projectFilesMaximum, max(projectFilesMinimum, a.windowWidth-remaining))
+	return min(limit, max(projectFilesMinimum, width))
 }
 
 func (a *lab) previewOrigin() float32 {
 	return a.projectSidebarWidth() + a.editorWidth + dividerWidth
 }
 
-func (a *lab) renderProjectFiles(c *ui.Context, height float32, pal palette) {
+func (a *lab) renderProjectFiles(c *ui.Context, width, height float32, pal palette) {
 	p := &a.project
-	panel := ui.Column(c).Size(projectFilesWidth, height).Shrink(0).Padding(toolbarHeight, 0, 0, projectFilesGutter).
+	panel := ui.Column(c).Size(width, height).Shrink(0).PaddingTop(toolbarHeight).
 		Background(pal.text.Alpha(.035)).Label(messages().CommandFileProjectFiles())
 	panel.Children(func() {
 		ui.Row(c).Height(36).Padding(0, 8).Gap(4).AlignItems(ui.Center).Children(func() {
