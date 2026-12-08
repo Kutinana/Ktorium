@@ -48,6 +48,54 @@ go test -run '^$' -bench '^Benchmark(EditorType|Parse|PaperReconcile)$' -benchme
 
 `TestLongManuscriptReusesLayoutsWhileTypingAndScrolling` 在 5,000 行剧本连续输入和滚动，逐次检查未编辑的正文行是否复用原排版。换回旧缓存时，测试在第一次输入后失败。
 
+## 空闲帧
+
+稿纸只推进仍在动的行。行高或位移变化时才重新定位，选区、节线和命中索引复用已有几何。动画停稳后，光标通过 MyGo 的 `DrawOver` 和 `Painter.After` 重绘。下一次输入仍从最近一次绘制的时间推进弹簧。
+
+2026-12-08 在 Apple M4 Pro、macOS 26.7.3（arm64）、Go 1.27.3、`CGO_ENABLED=0` 和本地 MyGo workspace 下测量。下两节的表格均取三轮中位数。“初始”为逐行推进、整稿解析的版本，“本轮前”为首轮优化的测试程序在本次对照中的读数。
+
+| 行数 | 初始 ns/frame | 本轮前 ns/frame | 本轮后 ns/frame | ns/op 前 → 后 | B/op 前 → 后 | allocs/op 前 → 后 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5,000 | 414,391 | 50,519 | 6,763 | 24,249 → 3,246 | 3,813 → 0 | 71 → 0 |
+| 10,000 | 832,534 | 50,699 | 6,791 | 24,336 → 3,259 | 3,813 → 0 | 71 → 0 |
+
+`BenchmarkEditorIdleFrame` 开稿后先推进 3 秒，再以 16 ms 为步进。`ns/op` 和分配量按每次推进统计，`ns/frame` 按实际绘制帧数折算。仓库原有的光标呼吸频率为 30 Hz，本轮前后均为每次推进平均绘制 0.48 帧。万行每帧比 5,000 行高 0.4%。另用相同步进直接数分配，每组实际绘制 60 帧，均为 0 次堆分配。
+
+```sh
+CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkEditorIdleFrame$/^(5000Lines|10000Lines)$' -benchmem -count=3 ./cmd/ktorium
+go test -count=1 -v -run '^Test(EditorIdleFrameAllocations|IdleCaretRepaintsWithoutRebuildingTheView|PaperPlaceRowsMatchesFullPass)$' ./cmd/ktorium
+```
+
+`TestPaperPlaceRowsMatchesFullPass` 对照每帧的行坐标、弹簧值、命中列表与滚动上限。光标测试还比较实际像素，确认呼吸时只有光标区域发生变化。Windows 发布版在万行稿件和《磷光》上静置 10 秒的进程 CPU 占用待真机测量。
+
+## 单行增量解析与光标移动
+
+对白或旁白的单行编辑通过上下文检查时，只重新分类这一行，保留行 ID 和结构关系。稿纸窗口复用行、标签和编辑栏的存储，原位平移后续字节范围。后续行达到 8,192 行时，最多分四段更新，全部完成后编辑命令才返回。选项标签按所在行保存相对偏移，默认语言选项的字数修正随结构计算一次。声明、选项、翻译看法、围栏和结构变动仍走全量解析。普通光标移动复用已有投影和排版。
+
+打字和光标移动均在宽 960 的写作看法中测量，关闭舞台预览，启用减少动态效果。键入基准每 32 个字符在计时区外撤销，光标基准在相邻的两个正文栏之间交替按上下键。
+
+| 基准 | 行数 | 初始 ns/op | 本轮前 ns/op | 本轮后 ns/op | B/op 前 → 后 | allocs/op 前 → 后 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `BenchmarkEditorType` | 5,000 | 4,437,844 | 307,259 | 165,854 | 1,812,600 → 446,176 | 310 → 277 |
+| `BenchmarkEditorType` | 10,000 | 10,332,570 | 473,193 | 204,584 | 3,589,190 → 856,082 | 343 → 284 |
+| `BenchmarkEditorMoveCursor` | 5,000 | 6,033,134 | 320,342 | 321,989 | 18,634 → 20,283 | 373 → 377 |
+| `BenchmarkEditorMoveCursor` | 10,000 | 12,614,665 | 321,463 | 324,255 | 18,633 → 20,282 | 373 → 377 |
+| `BenchmarkPaperReconcile` | 5,000 | 43,988 | 39,527 | 37,872 | 3,372 → 3,404 | 39 → 39 |
+| `BenchmarkPaperReconcile` | 10,000 | 87,555 | 75,194 | 76,526 | 3,372 → 3,404 | 39 → 39 |
+| `BenchmarkParse` | 5,000 | 2,323,095 | 2,401,660 | 2,370,408 | 4,527,109 → 4,527,106 | 1,067 → 1,067 |
+| `BenchmarkParse` | 10,000 | 4,989,397 | 5,001,874 | 4,884,242 | 10,652,339 → 10,652,339 | 2,097 → 2,097 |
+
+首轮记录的万行键入耗时为 0.480 ms，比 5,000 行高 61.4%。本次同机复测中，差距由 54.0% 降至 23.4%。万行键入耗时下降 56.8%，分配字节数下降 76.1%，每次分配 284 次，初始为 16,462 次。万行稿纸 reconcile 耗时比本轮前高 1.8%。
+
+等价性测试通过后，整组基准另跑三轮，5,000 行和万行键入分别为 0.175 ms 和 0.222 ms，相差 26.8%。这次顺序复测中，万行全量解析和稿纸 reconcile 分别慢了 7.2% 和 7.4%。单独对这两项交替运行前后版本六轮，每轮交换顺序，万行全量解析的中位数为 4.843 → 4.801 ms（−0.9%），稿纸 reconcile 为 73.71 → 77.35 µs（+4.9%）。
+
+```sh
+CGO_ENABLED=0 go test -run '^$' -bench '^Benchmark(EditorType|EditorMoveCursor|PaperReconcile|Parse)$/^(5000Lines|10000Lines)$' -benchmem -count=3 ./cmd/ktorium
+go test -count=1 -v -run '^Test(IncrementalManuscriptEditing|LongBeatEditsShiftAllSourceRanges|LiveProjectionRetainsEarlierSnapshots|TypingBeforeChoicesKeepsOptionStructure|RandomManuscriptProblemsMatchFullParse|WASMMatchesNativeCore)$' ./...
+```
+
+`TestIncrementalManuscriptEditing` 对两份长稿和 `samples/` 下的全部剧本各执行 2,000 次固定种子的编辑、撤销和重做，逐步比较全量解析、结构构建、投影及说话人诊断。两份长稿各有 148 次普通写作编辑，均命中增量路径。`TestRandomManuscriptProblemsMatchFullParse` 在同五份稿件上另跑每份 2,000 步，每步核对应用层问题列表及诊断所在行。
+
 ## 舞台预览后端
 
 `BenchmarkCorePreview` 在同一台 M4 Pro 上分别跑 WASM 编译模式、WASM 解释器和 macOS 分发包采用的原生子进程传输。冷启动测量打开后端到解码首个正文回复的时间。热请求从开头到结尾选取等距的五个正文位置，带上实际分支路径和中日双语设置，并在每次操作发送完整剧本。每轮确认 Core 到达目标行并返回舞台数据。计时覆盖请求编码、传输、Core 执行和回复解码。
