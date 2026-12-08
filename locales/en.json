@@ -472,6 +472,8 @@
   "scriptSpeakerUnsetPortrait": "Not Set",
   "scriptSpeakerUnused": "Unused in the script",
   "scriptTranslationSettings": "Language Settings…",
+  "searchReadOnlyMatches": "These matches are in protected fields and can only be searched.",
+  "searchOriginalOnly": "Matches are in the source. Choose Source and Translation to replace them.",
   "searchClose": "Close Find",
   "searchCollapseReplace": "Hide Replace",
   "searchDeleteAll": "Delete All",

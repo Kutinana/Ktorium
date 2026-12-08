@@ -68,7 +68,7 @@ macOS 用 `Cmd` 代替 `Ctrl`，用 `Option` 代替 `Alt`。输入法组字时�
 | `Ctrl+S` / `Ctrl+Shift+S` | 保存 / 另存为 |
 | `Ctrl+Z` / `Ctrl+Y` 或 `Ctrl+Shift+Z` | 撤销 / 重做 |
 | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` / `Ctrl+A` | 剪切 / 复制 / 粘贴 / 全选 |
-| `Ctrl+F` | 查找。查找框里用 `Enter` / `Shift+Enter` 循环，`Esc` 回到当前匹配处 |
+| `Ctrl+F` | 查找单栏选中的文字，从光标附近开始。直接输入可改搜别的词。查找框里用 `Enter` / `Shift+Enter` 循环，`Esc` 回到当前匹配处 |
 | `Ctrl+1` 至 `Ctrl+5` | 写作 / 演出 / 翻译 / 脚本 / 结构 |
 | `Ctrl+]` / `Ctrl+[` | 在演出和脚本里缩进 / 退缩进 |
 | 在原文行首或有跨行选区时按 `Tab` / `Shift+Tab` | 在演出和脚本里缩进 / 退缩进 |

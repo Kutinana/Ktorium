@@ -227,3 +227,46 @@ func TestReplacePerformanceProtectsStructureAndInlineComments(t *testing.T) {
 	tt.Key(ui.Ctrl|ui.Alt, ui.KeyEnter)
 	requireSource(t, a, "// rose\n@speaker rose: zh=rose\n=== rose ===\n  rose: lily .bg(rose) // rose\n    @en: lily // rose\n  #choice\n    * [lily] -> rose\n")
 }
+
+func TestSearchUsesSelectedOccurrenceAndReplacesSeedOnTyping(t *testing.T) {
+	a, tt := openTestLab(t, ": rose\n: rose or rose\n: lily", 920)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	e := a.doc.Editor
+	e.SetCursor(positionAt(t, a, 1, ktory.BodyField, len("rose or rose")), false)
+	e.SetCursor(positionAt(t, a, 1, ktory.BodyField, len("rose or ")), true)
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyF)
+	hit, ok := a.search.match()
+	if !ok || a.search.query != "rose" || a.search.current != 2 || hit.position != e.Cursor {
+		t.Fatalf("find lost the selected occurrence: query=%q current=%d hit=%+v", a.search.query, a.search.current, hit)
+	}
+	tt.Type("lily")
+	if a.search.query != "lily" || len(a.search.matches) != 1 {
+		t.Fatalf("typing did not replace the preselected query: %q", a.search.query)
+	}
+}
+
+func TestReplaceFieldSurvivesPaletteAndExplainsProtectedHits(t *testing.T) {
+	a, tt := openTestLab(t, "@speaker sam: zh=Sam\nsam: hello", 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.KeyH)
+	tt.Type("Sam")
+	if !tt.HasText(messages().SearchReadOnlyMatches()) || a.search.hasReplaceMatch() {
+		t.Fatal("protected matches did not explain why replacement is unavailable")
+	}
+	tt.Key(0, ui.KeyTab)
+	tt.Compose("sa", 2)
+	tt.Key(ui.Ctrl, ui.KeyP)
+	if a.commandPalette.open {
+		t.Fatal("the palette interrupted replacement composition")
+	}
+	tt.Compose("", 0)
+	tt.Key(ui.Ctrl, ui.KeyP)
+	if !a.commandPalette.open {
+		t.Fatal("palette did not open from replacement")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if !tt.Focused(messages().SearchReplacement()) {
+		t.Fatal("palette dismissal lost replacement field focus")
+	}
+}

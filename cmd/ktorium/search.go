@@ -41,6 +41,7 @@ type searchState struct {
 	replaceInput                                              ui.Handle
 	key                                                       searchKey
 	matches                                                   []searchMatch
+	replaceable, replaceableOriginal                          bool
 	lines                                                     map[int]ktory.Block
 	current, revision                                         int
 }
@@ -58,6 +59,7 @@ func (s *searchState) updateStructure(e *ktory.Editor, graph structureGraph, sou
 	}
 	s.key, s.current, s.reveal = key, 0, false
 	s.matches = s.matches[:0]
+	s.replaceable, s.replaceableOriginal = false, false
 	clear(s.lines)
 	query := strings.ToLower(s.query)
 	if query == "" {
@@ -102,6 +104,7 @@ func (s *searchState) update(e *ktory.Editor) {
 	}
 	s.key, s.current = key, 0
 	s.matches = s.matches[:0]
+	s.replaceable, s.replaceableOriginal = false, false
 	clear(s.lines)
 	if key.query == "" {
 		return
@@ -113,13 +116,19 @@ func (s *searchState) update(e *ktory.Editor) {
 	if s.lines == nil {
 		s.lines = make(map[int]ktory.Block)
 	}
+	origin := e.Cursor
+	if e.Anchor.Block == origin.Block && e.Anchor.Field == origin.Field {
+		origin.Offset = min(origin.Offset, e.Anchor.Offset)
+	}
+	originBlock, hasOrigin := e.CursorBlock()
+	seek := !keep && hasOrigin
 	for _, block := range e.Blocks {
 		if block.Rule || block.Draft {
 			continue
 		}
+		start := len(s.matches)
 		switch e.Mode {
 		case ktory.Performance, ktory.ScriptMode:
-			start := len(s.matches)
 			line := block.Line
 			value := e.Text[line.Start:line.End]
 			prose, speakers := e.SearchTextRanges(block, ktory.RawField)
@@ -150,14 +159,45 @@ func (s *searchState) update(e *ktory.Editor) {
 				}
 			}
 		}
+		if seek && block.LineIndex >= originBlock.LineIndex {
+			for i := start; i < len(s.matches); i++ {
+				if block.ID != origin.Block || s.matches[i].atOrAfter(block, origin) {
+					s.current, seek = i, false
+					break
+				}
+			}
+		}
 	}
 	if keep {
 		s.current = min(s.closestMatch(old), max(len(s.matches)-1, 0))
+	}
+	for _, hit := range s.matches {
+		if hit.span.End <= hit.span.Start {
+			continue
+		}
+		if key.mode == ktory.TranslationMode && hit.field == originalField {
+			s.replaceableOriginal = true
+		} else {
+			s.replaceable = true
+		}
 	}
 	current, hasMatch := s.match()
 	if hasMatch && (!keep || old.position != current.position || old.start != current.start) {
 		s.reveal = true
 	}
+}
+
+func (hit searchMatch) atOrAfter(block ktory.Block, origin ktory.Position) bool {
+	if hit.source {
+		cell, ok := block.Cell(origin.Field)
+		return !ok || block.Line.Start+hit.end > cell.Start+origin.Offset
+	}
+	if hit.field == origin.Field {
+		return hit.end > origin.Offset
+	}
+	// Writing puts the speaker before the body. Translation puts the
+	// read-only original before the editable translation.
+	return origin.Field == ktory.SpeakerField || origin.Field == ktory.StopField
 }
 
 func (s *searchState) closestMatch(old searchMatch) int {
@@ -259,6 +299,9 @@ func (s *searchState) height(c *ui.Context, dt time.Duration, reduced bool) floa
 	extra := 0.
 	if s.open && s.replaceOpen {
 		extra = 35
+		if s.replaceHint() != "" {
+			extra += 24
+		}
 	}
 	if advanceSettingsSpring(&s.replaceHeight, extra, dt, motion.Layout, false, reduced) {
 		c.AnimationFrame()
@@ -274,13 +317,20 @@ func (a *lab) openSearch() {
 	if a.client.marked != nil || a.search.marked || a.search.replaceMarked {
 		return
 	}
-	a.doc.Editor.FinishWritingInput()
+	e := a.doc.Editor
+	if !a.search.open && !a.structure.active && e.Anchor.Block == e.Cursor.Block && e.Anchor.Field == e.Cursor.Field {
+		if selection := e.Copy(); selection != "" && !strings.ContainsAny(selection, "\r\n") {
+			a.search.query = selection
+		}
+	}
+	e.FinishWritingInput()
 	if !a.search.open {
 		a.search.replaceOpen, a.search.replaceOriginal = false, false
 		a.search.reveal = len(a.search.matches) > 0
 		if a.search.key.mode == ktory.Performance {
 			a.search.revision++
 		}
+		a.search.key = searchKey{}
 	}
 	a.search.open, a.search.focus = true, true
 }
@@ -390,7 +440,7 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 				s.marked = false
 			}
 			if s.focus {
-				input.Focus()
+				s.input.SelectAll(c)
 				s.focus = false
 			}
 			if len(s.matches) > 0 {
@@ -398,18 +448,21 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 			} else if s.query != "" {
 				ui.Text(c, messages().SearchNoResults()).FontSize(13).TextColor(errorColor).Shrink(0)
 			}
-			searchButton(c, "↑", messages().SearchPrevious(), pal, len(s.matches) == 0, func() { s.move(-1) })
-			searchButton(c, "↓", messages().SearchNext(), pal, len(s.matches) == 0, func() { s.move(1) })
-			searchButton(c, "×", messages().SearchClose(), pal, false, a.closeSearch)
+			searchButton(c, "↑", messages().SearchPrevious(), "Shift+Enter", pal, len(s.matches) == 0, func() { s.move(-1) })
+			searchButton(c, "↓", messages().SearchNext(), "Enter", pal, len(s.matches) == 0, func() { s.move(1) })
+			searchButton(c, "×", messages().SearchClose(), "Esc", pal, false, a.closeSearch)
 		})
 		if !a.structure.active && (s.replaceOpen || s.replaceHeight.Value > 0) {
 			a.renderReplaceRow(c, barWidth, pal)
+			if hint := s.replaceHint(); hint != "" && s.replaceOpen {
+				ui.Text(c, hint).Height(24).Shrink(0).PaddingX(12).FontSize(11).TextColor(pal.speaker).SingleLine().Tooltip(hint)
+			}
 		}
 	})
 }
 
-func searchButton(c *ui.Context, text, label string, pal palette, disabled bool, action func()) {
-	button := ui.ButtonBase(c).Label(label).Size(24, 24).Shrink(0).Radius(6).KeepFocus().Disabled(disabled).
+func searchButton(c *ui.Context, text, label, shortcut string, pal palette, disabled bool, action func()) {
+	button := ui.ButtonBase(c).Label(label).Tooltip(label+" · "+shortcut).Size(24, 24).Shrink(0).Radius(6).KeepFocus().Disabled(disabled).
 		Row().AlignItems(ui.Center).Justify(ui.Center)
 	if button.Hovered() && !disabled {
 		button.Background(pal.text.Alpha(.08))

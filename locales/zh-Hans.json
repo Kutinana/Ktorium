@@ -472,6 +472,8 @@
   "scriptSpeakerUnsetPortrait": "未设置",
   "scriptSpeakerUnused": "正文中未使用",
   "scriptTranslationSettings": "语言设置…",
+  "searchReadOnlyMatches": "这些匹配位于受保护的字段，只能查找。",
+  "searchOriginalOnly": "匹配都在原文中。选「原文和译文」即可替换。",
   "searchClose": "关闭查找",
   "searchCollapseReplace": "收起替换",
   "searchDeleteAll": "全部删除",

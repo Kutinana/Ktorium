@@ -32,6 +32,23 @@ func (s *searchState) canReplace(hit searchMatch) bool {
 		(s.key.mode != ktory.TranslationMode || s.replaceOriginal || hit.field == ktory.TranslationField)
 }
 
+func (s *searchState) hasReplaceMatch() bool {
+	return s.replaceable || s.replaceOriginal && s.replaceableOriginal
+}
+
+func (s *searchState) replaceHint() string {
+	if len(s.matches) == 0 || s.key.mode == ktory.ScriptMode || s.key.mode == structureMode {
+		return ""
+	}
+	if s.hasReplaceMatch() {
+		return ""
+	}
+	if s.replaceableOriginal {
+		return messages().SearchOriginalOnly()
+	}
+	return messages().SearchReadOnlyMatches()
+}
+
 func (a *lab) replaceSearch(all bool) {
 	s, e := &a.search, a.doc.Editor
 	if a.structure.active || !s.open || !s.replaceOpen || e.Mode == ktory.ScriptMode || a.client.marked != nil || s.marked || s.replaceMarked {
@@ -179,13 +196,7 @@ func (a *lab) renderReplaceRow(c *ui.Context, width float32, pal palette) {
 			input.Focus()
 			s.replaceFocus = false
 		}
-		disabled := true
-		for _, hit := range s.matches {
-			if s.canReplace(hit) {
-				disabled = false
-				break
-			}
-		}
+		disabled := !s.hasReplaceMatch()
 		replaceRowButton(c, pal, messages().CommandEditReplace(), "Enter", disabled, func() { a.replaceSearch(false) })
 		all := messages().SearchReplaceAll()
 		if s.replacement == "" {

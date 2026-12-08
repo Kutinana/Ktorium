@@ -15,6 +15,8 @@ func (a *lab) rememberOverlayFocus(c *ui.Context) {
 	switch {
 	case a.settingsPage.open:
 		a.overlayFocus = a.settingsPage.focusedControl(c)
+	case a.search.replaceInput.Focused(c):
+		a.overlayFocus = &a.search.replaceInput
 	case a.search.input.Focused(c):
 		a.overlayFocus = &a.search.input
 	case a.previewRef.Focused(c):

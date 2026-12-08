@@ -320,7 +320,7 @@ func (a *lab) applicationOverlayOpen() bool {
 }
 
 func (a *lab) applicationShortcut(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputKeyDown || a.client.marked != nil || a.search.marked ||
+	if ev.Kind != ui.InputKeyDown || a.client.marked != nil || a.search.marked || a.search.replaceMarked ||
 		a.overlayComposing() || a.files.confirm != nil || a.files.selecting {
 		return false
 	}
@@ -344,7 +344,7 @@ func (a *lab) applicationShortcut(ev ui.InputEvent) bool {
 }
 
 func (a *lab) invokeShortcut(id string, repeat bool) bool {
-	if a.client.marked != nil || a.search.marked || a.overlayComposing() ||
+	if a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.overlayComposing() ||
 		a.files.confirm != nil || a.files.selecting {
 		return false
 	}

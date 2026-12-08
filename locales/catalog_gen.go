@@ -4898,6 +4898,26 @@ func (msgs Messages) ScriptTranslationSettings() string {
 	return Catalog.Format(msgs.locale, "scriptTranslationSettings", nil)
 }
 
+// SearchReadOnlyMatches says "这些匹配位于受保护的字段，只能查找。"
+// in the language the app shows.
+func SearchReadOnlyMatches() string { return In(i18n.Locale()).SearchReadOnlyMatches() }
+
+// SearchReadOnlyMatches says "这些匹配位于受保护的字段，只能查找。"
+// in the language of msgs.
+func (msgs Messages) SearchReadOnlyMatches() string {
+	return Catalog.Format(msgs.locale, "searchReadOnlyMatches", nil)
+}
+
+// SearchOriginalOnly says "匹配都在原文中。选「原文和译文」即可替换。"
+// in the language the app shows.
+func SearchOriginalOnly() string { return In(i18n.Locale()).SearchOriginalOnly() }
+
+// SearchOriginalOnly says "匹配都在原文中。选「原文和译文」即可替换。"
+// in the language of msgs.
+func (msgs Messages) SearchOriginalOnly() string {
+	return Catalog.Format(msgs.locale, "searchOriginalOnly", nil)
+}
+
 // SearchClose says "关闭查找"
 // in the language the app shows.
 func SearchClose() string { return In(i18n.Locale()).SearchClose() }

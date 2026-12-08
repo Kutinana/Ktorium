@@ -472,6 +472,8 @@
   "scriptSpeakerUnsetPortrait": "未設定",
   "scriptSpeakerUnused": "本文で未使用",
   "scriptTranslationSettings": "言語設定…",
+  "searchReadOnlyMatches": "一致箇所は保護された項目のため、検索のみ可能です。",
+  "searchOriginalOnly": "原文に一致しました。「原文と訳文」を選ぶと置換できます。",
   "searchClose": "検索を閉じる",
   "searchCollapseReplace": "置換を折りたたむ",
   "searchDeleteAll": "すべて削除",
