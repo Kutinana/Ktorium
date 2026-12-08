@@ -39,6 +39,31 @@ func requireScriptHistory(t *testing.T, root, path string, count int) []Snapshot
 	return got
 }
 
+func TestLoadRejectsFilesInPlaceOfBackupDirectories(t *testing.T) {
+	for _, scope := range []string{"backups", "script"} {
+		t.Run(scope, func(t *testing.T) {
+			root := t.TempDir()
+			script := filepath.Join(root, "draft.ktr")
+			dir, err := BackupFolder(root, script)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireScriptHistory(t, root, script, 0)
+			blocked := dir
+			if scope == "backups" {
+				blocked = filepath.Dir(dir)
+			}
+			if err := os.MkdirAll(filepath.Dir(blocked), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			putHistoryTestFile(t, blocked, "blocks the history directory")
+			if _, err := Load(root, script); err == nil {
+				t.Fatalf("loading history silently ignored the file at %q", blocked)
+			}
+		})
+	}
+}
+
 func TestScriptHistorySourcesAndAutomaticSaveInterval(t *testing.T) {
 	root, path := t.TempDir(), filepath.Join(t.TempDir(), "draft.ktr")
 	now := time.Date(2026, 12, 6, 14, 30, 0, 0, time.Local)

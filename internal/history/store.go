@@ -260,6 +260,17 @@ func Load(root, path string) ([]Snapshot, error) {
 	}
 	unlock, err := lockScriptHistory(dir)
 	if errors.Is(err, os.ErrNotExist) {
+		// Windows also reports a missing lock path when a file occupies
+		// either of the two directories managed by the history store.
+		for _, folder := range []string{filepath.Dir(dir), dir} {
+			info, statErr := os.Stat(folder)
+			if statErr == nil && !info.IsDir() {
+				return nil, fmt.Errorf("history backup path %q is not a directory", folder)
+			}
+			if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+				return nil, statErr
+			}
+		}
 		return nil, nil
 	}
 	if err != nil {
