@@ -379,3 +379,70 @@ func TestChromeMenuWaitsForComposition(t *testing.T) {
 		t.Fatal("file menu did not fade away after Escape")
 	}
 }
+
+func TestChromeHoverSwitchesPinnedPopups(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		from, to  int
+		clickItem string
+	}{
+		{name: "click button", from: chromeFile, to: chromeEdit},
+		{name: "click checkbox", from: chromeDisplay, to: chromeSettings, clickItem: "view.focus"},
+		{name: "click category", from: chromeScript, to: chromeDisplay, clickItem: "settingsScriptSpeakers"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt := openTestLab(t, ": text", 1120)
+			t.Cleanup(a.closePreview)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			button := func(index int) (float32, float32) {
+				r := a.chromeButtonRect(index)
+				return r.X + r.W/2, r.Y + r.H/2
+			}
+			active := func(index int, pinned bool) bool {
+				if index == chromeScript || index == chromeSettings {
+					return a.settingsPage.open && a.settingsPage.pinned == pinned &&
+						a.settingsPage.chromeButton() == index && !a.menu.open
+				}
+				return a.menu.open && a.menu.pinned == pinned && a.menu.chrome == index && !a.settingsPage.open
+			}
+			if tc.clickItem == "" {
+				tt.ClickAt(button(tc.from))
+			} else {
+				tt.Move(button(tc.from))
+				tt.Advance(hoverOpenDelay + 20*time.Millisecond)
+				if !active(tc.from, false) {
+					t.Fatal("hover did not open the first popup")
+				}
+				label := tr(tc.clickItem)
+				if tc.from == chromeDisplay {
+					label = a.menuCommand(tc.clickItem, nil).label
+				}
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !active(tc.from, true) {
+				t.Fatal("click did not pin the first popup")
+			}
+			tt.Move(button(tc.from))
+			tt.Advance(hoverSwitchDelay + 20*time.Millisecond)
+			if !active(tc.from, true) || tc.from == chromeScript && a.settingsPage.category != "speakers" {
+				t.Fatal("hovering the active button changed its popup")
+			}
+			tt.Move(button(tc.to))
+			tt.Advance(hoverSwitchDelay / 2)
+			if !active(tc.from, true) {
+				t.Fatal("hover switched before the delay")
+			}
+			tt.Advance(hoverSwitchDelay/2 + 20*time.Millisecond)
+			if !active(tc.to, true) {
+				t.Fatal("hover did not switch to the next pinned popup")
+			}
+			tt.Move(1040, 300)
+			tt.Advance(hoverCloseDelay + 20*time.Millisecond)
+			if !active(tc.to, true) {
+				t.Fatal("the switched popup closed when the pointer left")
+			}
+		})
+	}
+}

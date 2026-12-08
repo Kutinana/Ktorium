@@ -82,7 +82,7 @@ func (a *lab) toggleChromeMenu(index int) {
 	a.showChromeMenu(index)
 }
 
-func (a *lab) hoverChromeMenu(index int) {
+func (a *lab) hoverChromeMenu(index int, pinned bool) {
 	if index < 0 || index >= chromeMenuCount || a.client.marked != nil || a.search.marked || a.files.confirm != nil ||
 		a.menu.open && a.menu.chrome == index {
 		return
@@ -91,7 +91,7 @@ func (a *lab) hoverChromeMenu(index int) {
 		a.closeSettingsPage()
 	}
 	a.menu.start(index, "", a.chromeButtonRect(index), a.chromeMenu(index))
-	a.menu.pinned = false
+	a.menu.pinned = pinned
 }
 
 func (a *lab) showChromeMenu(index int) {

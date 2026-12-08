@@ -186,15 +186,12 @@ func (a *lab) circleButton(c *ui.Context, r ui.Rect, label string, icon int, sel
 		})
 }
 
-func (a *lab) hoverOpenChrome(index int) {
-	if a.client.marked != nil || a.search.marked || a.files.confirm != nil {
-		return
-	}
+func (a *lab) hoverOpenChrome(index int, pinned bool) {
 	if index == chromeSettings || index == chromeScript {
-		a.openSettingsRoot(index == chromeScript, false)
+		a.openSettingsRoot(index == chromeScript, pinned)
 		return
 	}
-	a.hoverChromeMenu(index)
+	a.hoverChromeMenu(index, pinned)
 }
 
 func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
@@ -203,9 +200,9 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 	if a.settingsPage.open || a.settingsPage.transition.Value > 0 {
 		opacity = 1
 	}
-	canHoverOpen := a.client.marked == nil && !a.search.marked && a.files.confirm == nil && c.WindowActive() && !c.WindowHidden()
+	canHoverOpen := a.client.marked == nil && !a.search.marked && a.files.confirm == nil && !a.settingsPageComposing() && c.WindowActive() && !c.WindowHidden()
 	pinnedOpen := (a.menu.open && a.menu.pinned) || (a.settingsPage.open && a.settingsPage.pinned)
-	unpinnedOpen := (a.menu.open && !a.menu.pinned) || (a.settingsPage.open && !a.settingsPage.pinned)
+	popupOpen := a.menu.open || a.settingsPage.open
 	for index, labelKey := range chromeLabels {
 		label := tr(labelKey)
 		r := a.chromeButtonRect(index)
@@ -225,9 +222,9 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 				a.toggleChromeMenu(index)
 			}
 		})
-		if hovered && canHoverOpen && !pinnedOpen && !selected {
+		if hovered && canHoverOpen && !selected {
 			delay := hoverOpenDelay
-			if unpinnedOpen {
+			if popupOpen {
 				delay = hoverSwitchDelay
 			}
 			if state.openHoverSince.IsZero() {
@@ -235,7 +232,7 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 			}
 			if elapsed := a.now.Sub(state.openHoverSince); elapsed >= delay {
 				state.openHoverSince = time.Time{}
-				a.hoverOpenChrome(index)
+				a.hoverOpenChrome(index, pinnedOpen)
 			} else {
 				c.After(delay - elapsed)
 			}
