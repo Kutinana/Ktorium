@@ -33,41 +33,17 @@ func (p *paper) measureLineNumbers(count int) {
 	p.lineNumberWidth = p.shape(strings.Repeat("0", digits), p.lineNumberFont(), 0, ui.Start).width
 }
 
-func (p *paper) resizeScriptViewport(anchor *paperRow, anchorY float32, caret, marker int) {
-	// Keep estimated heights for offscreen rows until release. Walk from the
-	// anchored row using the new heights, so widening cannot expose stale
-	// geometry at the bottom of the viewport.
-	resize := func(row *paperRow) {
-		if row == nil || row.exiting {
-			return
-		}
-		run := &row.texts[0]
-		row.x, row.body, row.right = p.left, p.left+p.lineNumberWidth+p.s(16), p.left+p.width
-		row.lineNumber.x, run.x = row.x, row.body
-		room := max(1, row.right-row.body)
-		if run.room != room && !run.script.fits(room) {
-			run.room = room
-			shapeScript(run, run.script.spans)
-		}
+func (p *paper) resizeScriptRow(row *paperRow) {
+	run := &row.texts[0]
+	row.x, row.body, row.right = p.left, p.left+p.lineNumberWidth+p.s(16), p.left+p.width
+	row.lineNumber.x, run.x = row.x, row.body
+	room := max(1, row.right-row.body)
+	if run.room != room && !run.script.fits(room) {
 		run.room = room
-		height := max(run.font.Size*run.font.LineHeight, run.height)
-		if row.height != height {
-			row.height = height
-			row.heightSpring.Snap(float64(height))
-			p.rowMotion.positionsDirty = true
-		}
+		shapeScript(run, run.script.spans)
 	}
-	resize(p.byID[caret])
-	resize(p.byID[marker])
-	for _, row := range p.rows[max(0, anchor.index-1):] {
-		resize(row)
-		if row.index >= anchor.index {
-			anchorY += row.height
-			if anchorY >= p.viewportHeight+scriptFontSize*scriptLineHeight {
-				break
-			}
-		}
-	}
+	run.room = room
+	row.height = max(run.font.Size*run.font.LineHeight, run.height)
 }
 
 func (p *paper) scriptRow(e *ktory.Editor, block ktory.Block, row paperRowLayout) paperRowLayout {

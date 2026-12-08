@@ -195,7 +195,10 @@ func (a *lab) followTransfer(ev ui.InputEvent) bool {
 	p.manual = time.Time{}
 	p.edge.Snap(0)
 	if e.Mode == ktory.TranslationMode && pos.Field == ktory.StopField {
-		if box, middle, ok := p.documentGeometry(pos); ok {
+		if p.widthLayout.pending {
+			p.pointerAction(ev.Time)
+			p.widthLayout.reveal = pos
+		} else if box, middle, ok := p.documentGeometry(pos); ok {
 			p.pointerAction(ev.Time)
 			p.slideTo(box, middle, false)
 		}

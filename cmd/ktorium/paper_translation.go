@@ -141,23 +141,17 @@ func (p *paper) drawTranslationSourceBadge(out *ui.Painter, badge *paperSourceBa
 	}
 }
 
-func (p *paper) prepareTranslationLayouts(layouts []paperRowLayout) {
+func (p *paper) prepareTranslationSpeakerRow(row *paperRowLayout, first, last bool) {
 	pad, headingHeight := p.s(16), p.s(22)
-	for i := range layouts {
-		row := &layouts[i]
-		if row.kind != ktory.SpeakerDeclaration {
-			continue
-		}
-		if i == 0 || layouts[i-1].kind != ktory.SpeakerDeclaration {
-			p.shiftTranslationRow(row, pad+headingHeight)
-			heading := p.text(messages().TranslationSpeakerName(), interfaceFont(p.s(12), headingHeight, 600), max(1, p.width-2*pad), p.left+pad, pad,
-				ui.Start, p.palette.speaker, ktory.StopField)
-			row.texts = append(row.texts, heading)
-		}
-		if i+1 == len(layouts) || layouts[i+1].kind != ktory.SpeakerDeclaration {
-			row.height += 2 * pad
-			row.trailing = pad
-		}
+	if first {
+		p.shiftTranslationRow(row, pad+headingHeight)
+		heading := p.text(messages().TranslationSpeakerName(), interfaceFont(p.s(12), headingHeight, 600), max(1, p.width-2*pad), p.left+pad, pad,
+			ui.Start, p.palette.speaker, ktory.StopField)
+		row.texts = append(row.texts, heading)
+	}
+	if last {
+		row.height += 2 * pad
+		row.trailing = pad
 	}
 }
 

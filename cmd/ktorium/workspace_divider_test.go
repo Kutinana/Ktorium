@@ -1,8 +1,10 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,7 +92,7 @@ func TestScriptDividerKeepsVisibleLayoutOnRelease(t *testing.T) {
 	tt.Press(x, 350)
 	for _, offset := range []float32{-140, 135, -120} {
 		tt.Move(x+offset, 350)
-		if !p.deferredScriptLayout {
+		if !p.widthLayout.pending {
 			t.Fatal("script resized without deferring offscreen layout")
 		}
 		for _, row := range p.rowsInViewport(-p.scrollY(), 0, p.viewportHeight) {
@@ -117,11 +119,125 @@ func TestScriptDividerKeepsVisibleLayoutOnRelease(t *testing.T) {
 	}
 	before := visible()
 	tt.Release(x-120, 350)
-	tt.Advance(time.Second)
-	after := visible()
-	if p.deferredScriptLayout || !slices.EqualFunc(before, after, func(a, b paintedLine) bool {
-		return a.id == b.id && nearStage(a.y, b.y)
-	}) {
-		t.Fatalf("visible script moved after release: before %+v, after %+v", before, after)
+	if !p.widthLayout.pending {
+		t.Fatal("release synchronously laid out the offscreen script")
+	}
+	for range len(p.rows) {
+		after := visible()
+		if !slices.EqualFunc(before, after, func(a, b paintedLine) bool {
+			return a.id == b.id && nearStage(a.y, b.y)
+		}) {
+			t.Fatalf("visible script moved after release: before %+v, after %+v", before, after)
+		}
+		if !p.widthLayout.pending {
+			break
+		}
+		tt.Advance(time.Second / 60)
+	}
+	if p.widthLayout.pending {
+		t.Fatal("offscreen layout did not finish")
+	}
+	for _, row := range p.rows {
+		if row.widthRevision != p.widthLayout.version {
+			t.Fatalf("line %d was not rewrapped", row.lineIndex+1)
+		}
+	}
+}
+
+func TestDeferredScriptLayoutHandlesNavigation(t *testing.T) {
+	source := strings.Repeat(": "+strings.Repeat("绕过灯塔之后继续向前走", 13)+"\n", 900) + ": distant match"
+	for _, action := range []string{"scroll", "jump", "search"} {
+		t.Run(action, func(t *testing.T) {
+			a, tt := openTestLab(t, source, 1280)
+			t.Cleanup(a.closePreview)
+			a.previewSession = previewSession{started: true}
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			a.setMode(ktory.ScriptMode)
+			tt.Frame()
+			x, y := a.previewOrigin()-.5, float32(350)
+			tt.Press(x, y)
+			tt.Move(x-135, y)
+			tt.Release(x-135, y)
+			p := &a.paper
+			if !p.widthLayout.pending {
+				t.Fatal("fixture needs unfinished offscreen layout")
+			}
+
+			switch action {
+			case "scroll":
+				tt.Scroll(p.left+20, y, 0, float32(p.limit)*2)
+				if p.viewport.Value != p.limit {
+					t.Fatalf("scroll reached %g, want end of document at %g", p.viewport.Value, p.limit)
+				}
+			case "jump":
+				a.goToSourceLine(900)
+				tt.Frame()
+				if a.doc.Editor.Cursor.Block != p.rows[len(p.rows)-1].id {
+					t.Fatal("jump did not move the caret to the last line")
+				}
+			case "search":
+				tt.Key(ui.Ctrl, ui.KeyF)
+				tt.Type("distant match")
+				if _, ok := a.search.match(); !ok {
+					t.Fatal("search did not find the last line")
+				}
+			}
+			last := p.rows[len(p.rows)-1]
+			if p.widthLayout.pending || last.y-p.scrollY() >= p.viewportHeight ||
+				last.texts[0].room != max(1, p.left+p.width-last.body) {
+				t.Fatalf("%s left stale geometry or failed to reveal the last line", action)
+			}
+		})
+	}
+}
+
+func TestDeferredManuscriptLayoutMatchesFullPass(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "samples", "phosphorescence", "phosphorescence.ktr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		mode ktory.Mode
+	}{{"performance", ktory.Performance}, {"translation", ktory.TranslationMode}} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt := openTestLab(t, string(source), 1280)
+			t.Cleanup(a.closePreview)
+			a.previewSession = previewSession{started: true}
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			a.setMode(tc.mode)
+			tt.Frame()
+			p := &a.paper
+			x, y := a.previewOrigin()-.5, float32(350)
+			tt.Press(x, y)
+			tt.Move(x-150, y)
+			if !p.widthLayout.pending {
+				t.Fatal("divider did not defer offscreen layout")
+			}
+			tt.Release(x-150, y)
+			tt.Advance(time.Second)
+			e := a.doc.Editor
+			full := &paper{width: p.width, left: p.left, zoom: p.zoom, reduced: true,
+				viewportHeight: p.viewportHeight, settings: p.settings, errorLine: p.errorLine}
+			full.updateLayout(e, p.layoutKey)
+			full.placeRows(full.byID[e.Cursor.Block], nil, 0, 0, false, p.typewriter, 0)
+			if p.widthLayout.pending || len(p.rows) != len(full.rows) || p.limit != full.limit {
+				t.Fatalf("rows or scroll extent differ after settling: %d/%d rows, %g/%g extent", len(p.rows), len(full.rows), p.limit, full.limit)
+			}
+			for i, row := range p.rows {
+				want := full.rows[i]
+				if row.id != want.id || row.y != want.y || row.height != want.height ||
+					row.x != want.x || row.body != want.body || row.right != want.right || row.trailing != want.trailing ||
+					!slices.EqualFunc(row.chips, want.chips, func(a, b paperChip) bool {
+						return a.box == b.box && a.label.width == b.label.width && a.label.height == b.label.height
+					}) ||
+					!slices.Equal(row.transfer.fragments, want.transfer.fragments) ||
+					!slices.EqualFunc(row.texts, want.texts, func(a, b paperText) bool {
+						return a.value == b.value && a.x == b.x && a.y == b.y && a.room == b.room && slices.Equal(a.lines, b.lines)
+					}) {
+					t.Fatalf("final geometry differs on row %d (source line %d)", i, row.lineIndex+1)
+				}
+			}
+		})
 	}
 }

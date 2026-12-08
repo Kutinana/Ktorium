@@ -189,7 +189,7 @@ type paperPreviewMarker struct {
 	y, alpha motion.Spring
 }
 
-func (p *paper) updatePreviewMarker(row *paperRow, field ktory.Field, dt time.Duration) bool {
+func (p *paper) updatePreviewMarker(row *paperRow, field ktory.Field, dt time.Duration, resizing bool) bool {
 	m := &p.previewMarker
 	if row == nil {
 		if m.alpha.Target != 0 {
@@ -209,7 +209,7 @@ func (p *paper) updatePreviewMarker(row *paperRow, field ktory.Field, dt time.Du
 	if m.alpha.Target != .70 || m.y.Target != y {
 		dt = min(dt, time.Second/60)
 	}
-	moving := step(&m.y, y, dt, motion.Caret, false, p.reduced || m.alpha.Value == 0)
+	moving := step(&m.y, y, dt, motion.Caret, false, resizing || p.reduced || m.alpha.Value == 0)
 	return step(&m.alpha, .70, dt, motion.Press, true, p.reduced) || moving
 }
 

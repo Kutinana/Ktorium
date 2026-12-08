@@ -262,6 +262,7 @@ func (a *lab) layoutSplit(c *ui.Context, width float32) {
 		target = min(contentWidth-previewMinimum-dividerWidth, max(editorMinimum, contentWidth*(1-a.previewFraction)-dividerWidth))
 	}
 	changed := a.splitShown != shown
+	a.paper.splitWidthChanged = !resized && a.split.Target != float64(target)
 	if changed && !shown && a.previewRef.Focused(c) {
 		a.paperRef.Focus(c)
 	}

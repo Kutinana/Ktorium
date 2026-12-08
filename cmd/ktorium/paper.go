@@ -13,6 +13,7 @@ import (
 type paperRow struct {
 	paperRowLayout
 	order, index                          int
+	widthRevision                         uint64
 	y                                     float32
 	exiting, animating                    bool
 	shake                                 float32
@@ -91,7 +92,8 @@ type paper struct {
 	ready                                      bool
 	left, width, viewportWidth, viewportHeight float32
 	viewportTop, previousTop                   float32
-	splitResizing, deferredScriptLayout        bool
+	splitResizing, splitWidthChanged           bool
+	widthLayout                                paperWidthLayout
 	topMoving                                  bool
 	limit                                      float64
 	rowMotion                                  paperRowMotion
@@ -195,6 +197,10 @@ func (p *paper) inputScroll(ev ui.InputEvent) {
 	if ev.DY == 0 {
 		return
 	}
+	if p.widthLayout.pending {
+		p.widthLayout.scroll = append(p.widthLayout.scroll, ev)
+		return
+	}
 	p.pin = false
 	p.pointerPlaced = false
 	p.manual, p.manualResume = ev.Time, false
@@ -288,28 +294,8 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 			p.edge.Snap(0)
 		}
 	}
-	deferScript := p.splitResizing && !cursorChanged && e.Anchor == p.lastAnchor &&
-		(p.search == nil || !p.search.reveal)
-	layoutChanged := !p.ready || p.layoutKey != key || p.deferredScriptLayout && !deferScript
-	var resizeAnchor *paperRow
-	var anchorY float32
+	layoutChanged, resizeAnchor, anchorY := p.layoutWidth(c, e, key, preedit, preview)
 	if layoutChanged {
-		previous := p.layoutKey
-		previous.width, previous.left = key.width, key.left
-		widthOnly := p.ready && p.layoutEditor == e && p.layoutRevision == e.ProjectionRevision() && previous == key
-		if widthOnly && (p.splitResizing || p.deferredScriptLayout) {
-			if rows := p.rowsInViewport(-p.scrollY(), 0, height); len(rows) > 0 {
-				resizeAnchor = rows[0]
-				anchorY = resizeAnchor.y - p.scrollY()
-			}
-		}
-		if resizeAnchor != nil && deferScript && key.mode == ktory.ScriptMode && !p.rowsSliding {
-			p.resizeScriptViewport(resizeAnchor, anchorY, e.Cursor.Block, preview.Block)
-			p.layoutKey, p.deferredScriptLayout = key, true
-		} else {
-			p.updateLayout(e, key)
-			p.deferredScriptLayout = false
-		}
 		dt = min(dt, time.Second/60)
 	}
 	if p.lastAction.After(lastFrame) || p.manual.After(lastFrame) || focus != p.focusMode || typewriter != p.typewriter {
@@ -329,7 +315,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	geometryChanged := layoutChanged || p.rowMotion.geometryChanged || shakeChanged
 	p.updateChoiceGeometry()
 	moving = p.updateSectionRules(e, dt) || moving
-	moving = p.updatePreviewMarker(previewRow, preview.Field, dt) || moving
+	moving = p.updatePreviewMarker(previewRow, preview.Field, dt, resizeAnchor != nil) || moving
 	p.compose(e.Cursor, preedit)
 	geom, lineMid, haveCaret := p.documentGeometry(e.Cursor)
 	if p.composed != nil {
@@ -344,6 +330,19 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		p.limit = max(p.limit, float64(bottom-height))
 	}
 	caretY := geom.Y + geom.H/2
+	if resizeAnchor != nil {
+		p.viewport.Snap(min(p.limit, max(0, float64(resizeAnchor.y-anchorY)-p.edge.Value)))
+	}
+	for _, ev := range p.widthLayout.scroll {
+		p.inputScroll(ev)
+	}
+	p.widthLayout.scroll = p.widthLayout.scroll[:0]
+	if target := p.widthLayout.reveal; target.Block != 0 {
+		if box, middle, ok := p.documentGeometry(target); ok {
+			p.slideTo(box, middle, false)
+		}
+		p.widthLayout.reveal = ktory.Position{}
+	}
 	if cursorChanged || e.Anchor != p.lastAnchor || focused && focusChanged {
 		p.lastAction = now
 	}
@@ -366,12 +365,10 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		}
 	}
 
-	if resizeAnchor != nil {
-		p.viewport.Snap(min(p.limit, max(0, float64(resizeAnchor.y-anchorY)-p.edge.Value)))
-	} else if haveCaret && p.pin {
+	if resizeAnchor == nil && haveCaret && p.pin {
 		p.viewport.Snap(min(p.limit, max(0, float64(p.viewportTop+caretY-p.pinY))))
 		p.pin = structural || p.topMoving
-	} else if haveCaret && !p.pointerPlaced && !p.dragging && (cursorChanged || p.reveal || lineMid != p.lastCaretY || !p.ready) {
+	} else if resizeAnchor == nil && haveCaret && !p.pointerPlaced && !p.dragging && (cursorChanged || p.reveal || lineMid != p.lastCaretY || !p.ready) {
 		allowed := p.manual.IsZero() || p.manualResume && !now.Before(p.manual.Add(motion.ManualGrace))
 		if allowed || !typewriter && p.reveal {
 			p.reveal = false
@@ -389,7 +386,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		p.viewport.Snap(min(p.limit, max(0, p.viewport.Value)))
 	}
 	p.lastCaretY = lineMid
-	moving = p.updateCaret(geom, dt, haveCaret && focused && geom.W != 0) || moving
+	moving = p.updateCaret(geom, dt, haveCaret && focused && geom.W != 0, resizeAnchor != nil) || moving
 	moving = p.updatePlaceholder(c, e, now, dt) || moving
 	moving = p.updateSelection(e, dt, geometryChanged) || moving
 	moving = p.updatePopup(e, dt) || moving
@@ -404,6 +401,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 }
 
 func (p *paper) updateLayout(e *ktory.Editor, key paperLayoutKey) {
+	p.widthLayout.pending = false
 	if !p.reuseWritingLayout(e, key) && !p.reconcileWritingBeat(e, key) {
 		p.palette = colors(key.dark)
 		p.font = scriptFont(e.Script.Language)
@@ -437,12 +435,16 @@ func (p *paper) slideTo(geom ui.Rect, lineMid float32, center bool) {
 	}
 }
 
-func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
+func (p *paper) rotateLayoutCache() {
 	// Keep the last pass's full working set available. A size limit smaller
 	// than a long manuscript evicts its unchanged rows before the scan can
 	// reuse them. Only layouts used by this pass advance to the next one.
 	clear(p.previousLayouts)
 	p.layouts, p.previousLayouts = p.previousLayouts, p.layouts
+}
+
+func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
+	p.rotateLayoutCache()
 
 	fresh := make(map[int]*paperRow, len(e.Blocks))
 	owners := make(map[int]int, len(e.Blocks))
@@ -474,8 +476,14 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 	layouts := make([]paperRowLayout, len(blocks))
 	beatOwners := make(map[int]float32)
 	_, target := e.TranslationLanguages()
+	projection := paperWidthProjection{blocks: blocks, owners: owners, sectionIndent: sectionIndent}
+	if e.Mode == ktory.Performance || e.Mode == ktory.TranslationMode {
+		p.widthLayout.projection = projection
+	} else {
+		p.widthLayout.projection = paperWidthProjection{}
+	}
 	for i, block := range blocks {
-		layouts[i] = p.block(e, block, owners, sectionIndent[block.Line.SectionStart])
+		layouts[i] = p.projectedRow(e, projection, i)
 		if e.Mode != ktory.ScriptMode && (block.Kind == ktory.Jump || block.Kind == ktory.Call) {
 			name := lineSlice(e, block.Line.BodyStart, block.Line.BodyEnd)
 			if destination := sections[project.SectionKey(name)]; destination != 0 {
@@ -488,11 +496,8 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 			beatOwners[block.ID] = layouts[i].spacing
 		}
 	}
-	if e.Mode == ktory.TranslationMode {
-		p.prepareTranslationLayouts(layouts)
-		if target == "" {
-			layouts = append([]paperRowLayout{p.translationIntro()}, layouts...)
-		}
+	if e.Mode == ktory.TranslationMode && target == "" {
+		layouts = append([]paperRowLayout{p.translationIntro()}, layouts...)
 	}
 	for order, next := range layouts {
 		switch {
@@ -652,8 +657,8 @@ func (p *paper) focusRow(cursor, marker *paperRow, pending, editorChanged bool) 
 	return cursor
 }
 
-func (p *paper) updateCaret(geom ui.Rect, dt time.Duration, visible bool) bool {
-	instant := p.reduced || !p.caretVisible || p.dragging || p.splitResizing || p.composed != nil
+func (p *paper) updateCaret(geom ui.Rect, dt time.Duration, visible, resizing bool) bool {
+	instant := resizing || p.reduced || !p.caretVisible || p.dragging || p.splitResizing || p.composed != nil
 	p.caretVisible = visible
 	if !visible {
 		return false
@@ -878,6 +883,9 @@ func (p *paper) hitText(text paperText, id int, point ui.Point) ktory.Position {
 
 func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, bool) {
 	row := p.byID[pos.Block]
+	if p.widthLayout.pending {
+		p.resizeWidthRow(p.layoutEditor, row)
+	}
 	geom, _, ok := p.documentGeometry(pos)
 	if !ok || row == nil {
 		return ktory.Position{}, false
@@ -923,6 +931,9 @@ func (p *paper) vertical(pos ktory.Position, direction int) (ktory.Position, boo
 		candidate := p.rows[i]
 		if candidate.rule || candidate.exiting || candidate.id == translationIntroID || direction*(candidate.order-row.order) <= 0 {
 			continue
+		}
+		if p.widthLayout.pending {
+			p.resizeWidthRow(p.layoutEditor, candidate)
 		}
 		if candidate.stop && pos.Field != ktory.TranslationField {
 			return ktory.Position{Block: candidate.id, Field: ktory.StopField}, true

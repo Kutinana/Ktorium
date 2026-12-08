@@ -35,10 +35,11 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 		{"workspace_divider.go", "dividerFadeDuration", "120*time.Millisecond"}: "分界线悬停高光按交互规格在 120 ms 内淡入或淡出",
 	}
 	allowed[occurrence{"internal/history/store.go", "autoBackupInterval", "5*time.Minute"}] = "自动保存备份的最短间隔"
+	allowed[occurrence{"paper_width.go", "paperWidthBudget", "2*time.Millisecond"}] = "每帧补排稿件非可见行的耗时预算"
 	allowed[occurrence{"settings_card.go", "settingsRevealDuration", "1200*time.Millisecond"}] = "设置目标行提示的停留时长"
 	allowed[occurrence{"settings_card.go", "settingsHoverCatDelay", "220*time.Millisecond"}] = "悬停设置分类后向右展开子窗口的等待"
 	allowed[occurrence{"chrome.go", "hoverOpenDelay", "260*time.Millisecond"}] = "悬停侧栏按钮后自动展开菜单或设置的等待"
-	allowed[occurrence{"chrome.go", "hoverSwitchDelay", "80*time.Millisecond"}] = "未固定弹出层之间悬停切换的防抖等待"
+	allowed[occurrence{"chrome.go", "hoverSwitchDelay", "80*time.Millisecond"}] = "竖栏弹出层之间悬停切换的防抖等待"
 	allowed[occurrence{"chrome.go", "hoverCloseDelay", "280*time.Millisecond"}] = "指针移出未固定弹出层后自动收起的宽限时间"
 	allowed[occurrence{"core_diagnostics.go", "coreDiagnosticDelay", "250*time.Millisecond"}] = "输入稳定后提交 Core 静态诊断"
 	allowed[occurrence{"problems.go", "problemEditDelay", "600*time.Millisecond"}] = "原文检查防抖"
