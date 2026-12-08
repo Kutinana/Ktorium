@@ -81,23 +81,30 @@ notarize() {
     if [ -n "$keychain" ]; then
         set -- --keychain "$keychain" "$@"
     fi
-    xcrun notarytool submit "$archive" --keychain-profile "$notary_profile" --wait \
-        --timeout 35m --output-format json "$@" >"$work/notarization.json"
-    cat "$work/notarization.json"
-    if [ "$(plutil -extract status raw -o - "$work/notarization.json")" != Accepted ]; then
-        submission=$(plutil -extract id raw -o - "$work/notarization.json")
-        xcrun notarytool log "$submission" --keychain-profile "$notary_profile" "$@"
+    xcrun notarytool submit "$archive" --keychain-profile "$notary_profile" \
+        --output-format json "$@" >"$work/notary-submission.json"
+    submission=$(plutil -extract id raw -o - "$work/notary-submission.json")
+    printf 'Apple notarization submission for %s: %s\n' "${archive##*/}" "$submission"
+    if xcrun notarytool wait "$submission" --keychain-profile "$notary_profile" \
+        --timeout 2h --output-format json "$@" >"$work/notary-result.json"; then
+        cat "$work/notary-result.json"
+        if [ "$(plutil -extract status raw -o - "$work/notary-result.json")" = Accepted ]; then
+            return 0
+        fi
+        xcrun notarytool log "$submission" --keychain-profile "$notary_profile" "$@" || true
         return 1
+    else
+        wait_result=$?
+        printf 'Notarization wait ended with exit %s for submission %s.\n' "$wait_result" "$submission" >&2
+        xcrun notarytool info "$submission" --keychain-profile "$notary_profile" \
+            --output-format json "$@" || true
+        return "$wait_result"
     fi
 }
 
 if [ -n "$signing_identity" ]; then
     sign --identifier ink.ktory.ktorium.preview --options runtime --timestamp "$helper"
     sign --options runtime --timestamp "$app"
-    ditto -c -k --keepParent "$app" "$work/Ktorium-notarization.zip"
-    notarize "$work/Ktorium-notarization.zip"
-    xcrun stapler staple "$app"
-    xcrun stapler validate "$app"
 else
     printf '%s\n' 'Creating a locally testable ad hoc build. Developer ID distribution requires signing and notarization.'
     codesign --force --sign - --identifier ink.ktory.ktorium.preview --options runtime "$helper"

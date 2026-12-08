@@ -6,8 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to use for the signed macOS test package
-        required: true
+        description: Version for a new macOS test package
+        type: string
+      submission_id:
+        description: Apple submission UUID to check instead of building a package
         type: string
 
 permissions:
@@ -17,8 +19,33 @@ concurrency:
   group: release-${{ github.event_name }}-${{ github.ref }}
 
 jobs:
+  notarization-status:
+    name: Check existing Apple notarization
+    if: github.event_name == 'workflow_dispatch' && inputs.submission_id != ''
+    runs-on: macos-latest
+    steps:
+      - name: Read submission status
+        env:
+          SUBMISSION_ID: ${{ inputs.submission_id }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SUBMISSION_ID" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
+            echo '::error::Enter a valid Apple notarization submission UUID.'
+            exit 2
+          fi
+          umask 077
+          key_file=$(mktemp "$RUNNER_TEMP/ktorium-notary-key.XXXXXX")
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s' "$NOTARY_KEY" | base64 -D > "$key_file"
+          xcrun notarytool info "$SUBMISSION_ID" --key "$key_file" \
+            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --output-format json
+
   core:
     name: Verify and build preview WASM
+    if: github.event_name == 'push' || inputs.submission_id == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
