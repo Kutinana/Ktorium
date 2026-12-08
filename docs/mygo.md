@@ -1,6 +1,6 @@
 # MyGo 补丁与联调
 
-Ktorium 保留 `github.com/egoist/mygo` 的包路径，通过 `go.mod` 的 `replace` 和 `go.sum` 固定 fork 的源代码。普通构建和 CI 从 Go 模块代理下载固定版本。当前基线是上游 `v0.11.1`（`a6b1443931c10`），八组补丁在 `Kutinana/mygo` 的 `ktorium` 分支。 [上游基线](https://github.com/egoist/mygo/tree/v0.11.1) · [补丁分支](https://github.com/Kutinana/mygo/commits/ktorium/)
+Ktorium 保留 `github.com/egoist/mygo` 的包路径，通过 `go.mod` 的 `replace` 和 `go.sum` 固定 fork 的源代码。普通构建和 CI 从 Go 模块代理下载固定版本。当前基线是上游 `v0.11.1`（`a6b1443931c10`），九组补丁在 `Kutinana/mygo` 的 `ktorium` 分支。 [上游基线](https://github.com/egoist/mygo/tree/v0.11.1) · [补丁分支](https://github.com/Kutinana/mygo/commits/ktorium/)
 
 ## 本地联调
 
@@ -26,6 +26,7 @@ go list -m -f '{{.Dir}}' github.com/egoist/mygo
 | [`88d33fa0`](https://github.com/Kutinana/mygo/commit/88d33fa0) | **原生文本事件观察。** 自定义客户端的上屏、组字和取消组字也触发 `ObserveInput`。同一事件只上报一次。 |
 | [`879b68d8`](https://github.com/Kutinana/mygo/commit/879b68d8) | **滚动透传。** `Element.ScrollThrough` 让浮层保留点击响应，同时将滚动交给背后的界面。 |
 | [`316a1e46`](https://github.com/Kutinana/mygo/commit/316a1e46) | **布局像素比例。** `Context.PixelScale` 允许布局阶段选择适合设备像素密度的图片和缓存。 |
+| `fbd53c62` | **Windows Restart Manager 退出。** 安装程序升级前关闭运行中的 Ktorium 时，主进程随之正常退出而不在关窗后残留后台进程（见 Ktorium `cf2479a`）。 |
 
 ## 提上游 PR 与升级基线
 
