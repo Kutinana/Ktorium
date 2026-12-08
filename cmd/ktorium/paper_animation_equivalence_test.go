@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,51 @@ import (
 	ktory "ktorium"
 	"ktorium/motion"
 )
+
+func TestIdleCaretRepaintsWithoutRebuildingTheView(t *testing.T) {
+	a := newLab(&ktory.Document{Editor: ktory.NewEditor(": A quiet page")})
+	builds := 0
+	tester := ui.NewTesterWith(func(c *ui.Context) {
+		builds++
+		a.view(c)
+	}, 780, 480, ui.TesterOptions{Now: time.Unix(1, 0)})
+	tester.Advance(3 * time.Second)
+	settled, frame := builds, a.paper.lastFrame
+	if !a.paper.caretVisible {
+		t.Fatal("fixture has no caret")
+	}
+	before := tester.Image()
+	pixels := bytes.Clone(before.Pix)
+	tester.Advance(motion.BreathPeriod / 2)
+	after := tester.Image()
+	if builds != settled || !a.paper.lastFrame.After(frame) {
+		t.Fatalf("breathing caret advanced from %v to %v with %d view builds", frame, a.paper.lastFrame, builds-settled)
+	}
+	if got, want := a.paper.caretAlpha, float32(motion.Breath(a.paper.lastFrame.Sub(a.paper.lastAction))); got != want {
+		t.Fatalf("painted caret opacity %v, want %v", got, want)
+	}
+	changed := 0
+	x := int(a.paper.caretX.Value)
+	y := int(a.paper.viewportTop + float32(a.paper.caretY.Value) - a.paper.scrollY())
+	for row := range after.Rect.Dy() {
+		for col := range after.Rect.Dx() {
+			at := after.PixOffset(col, row)
+			if !bytes.Equal(pixels[at:at+4], after.Pix[at:at+4]) {
+				if col < x-1 || col > x+3 || row < y-1 || row > y+int(a.paper.caretH.Value)+1 {
+					t.Fatalf("idle paint changed pixel (%d,%d) outside the caret", col, row)
+				}
+				changed++
+			}
+		}
+	}
+	if changed == 0 {
+		t.Fatal("the caret did not change opacity on screen")
+	}
+	tester.Type("文")
+	if builds == settled || a.doc.Editor.Text != ": 文A quiet page" {
+		t.Fatal("typing after idle did not update the manuscript")
+	}
+}
 
 func TestPaperPlaceRowsMatchesFullPass(t *testing.T) {
 	const source = "@defaultLang: zh\n@languages: zh, ja\n: 起点\n  @ja: 始まり\n" +

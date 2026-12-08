@@ -355,7 +355,7 @@ func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32
 	} else {
 		a.paper.problemAlpha.Snap(0)
 	}
-	surface.Draw(a.paper.draw)
+	surface.Draw(a.paper.draw).DrawOver(a.drawManuscriptOverlay)
 	x, y, over := surface.PointerPosition()
 	pointer, hit := a.paperPointer(x, y, over, c.Modifiers())
 	if pointer != ui.CursorText {

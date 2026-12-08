@@ -64,6 +64,30 @@ func BenchmarkEditorIdleFrame(b *testing.B) {
 	})
 }
 
+func TestEditorIdleFrameAllocations(t *testing.T) {
+	for _, lines := range []int{5000, 10000} {
+		t.Run(strconv.Itoa(lines), func(t *testing.T) {
+			a, tester := openTestLab(t, benchmarkScript(t, lines), benchmarkViewport)
+			tester.Advance(3 * time.Second)
+			frames := 0
+			allocations := testing.AllocsPerRun(3, func() {
+				frames = 0
+				for range 125 {
+					before := a.paper.lastFrame
+					tester.Advance(16 * time.Millisecond)
+					if a.paper.lastFrame.After(before) {
+						frames++
+					}
+				}
+			})
+			if frames == 0 || allocations > 85*float64(frames) {
+				t.Fatalf("%.0f allocations across %d painted frames", allocations, frames)
+			}
+			t.Logf("%.2f allocations per painted frame (%d frames)", allocations/float64(frames), frames)
+		})
+	}
+}
+
 func BenchmarkEditorMoveCursor(b *testing.B) {
 	benchmarkScripts(b, func(b *testing.B, source string) {
 		a, tester := openTestLab(b, source, benchmarkViewport)

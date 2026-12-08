@@ -465,7 +465,33 @@ func (p *paper) draw(out *ui.Painter, viewport ui.Rect) {
 			out.Fill(ui.Rect{X: x + t.x, Y: y + t.y, W: t.room, H: t.height}, background, 0)
 			p.drawText(out, t, x, y, 1)
 		}
+	})
+}
+
+func (a *lab) drawManuscriptOverlay(out *ui.Painter, viewport ui.Rect) {
+	if viewport.W <= 0 || viewport.H <= 0 {
+		return
+	}
+	p := &a.paper
+	out.Clip(viewport, 0, func() {
+		coord := viewport.Y - p.scrollY()
 		if p.caretVisible {
+			caretY := float32(p.caretY.Value) - p.scrollY()
+			if caretY >= -100 && caretY <= p.viewportHeight+100 {
+				now := out.Now()
+				if now.After(a.now) {
+					// A paint-only frame still precedes the next input and spring step.
+					a.previousFrame, a.now = a.now, now
+					p.lastFrame = now
+				}
+				elapsed := now.Sub(p.lastAction)
+				p.caretAlpha = float32(motion.Breath(elapsed))
+				if elapsed < motion.BreathHold {
+					out.After(motion.BreathHold - elapsed)
+				} else {
+					out.After(motion.BreathFrame)
+				}
+			}
 			box := ui.Rect{X: viewport.X + float32(p.caretX.Value), Y: coord + float32(p.caretY.Value),
 				W: 2, H: float32(p.caretH.Value)}
 			out.Fill(box, p.palette.text.Alpha(p.caretAlpha), 0)

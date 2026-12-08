@@ -366,7 +366,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		p.viewport.Snap(min(p.limit, max(0, p.viewport.Value)))
 	}
 	p.lastCaretY = lineMid
-	moving = p.updateCaret(c, geom, now, dt, haveCaret && focused && geom.W != 0) || moving
+	moving = p.updateCaret(geom, dt, haveCaret && focused && geom.W != 0) || moving
 	moving = p.updatePlaceholder(c, e, now, dt) || moving
 	moving = p.updateSelection(e, dt, geometryChanged) || moving
 	moving = p.updatePopup(e, dt) || moving
@@ -629,7 +629,7 @@ func (p *paper) focusRow(cursor, marker *paperRow, pending, editorChanged bool) 
 	return cursor
 }
 
-func (p *paper) updateCaret(c *ui.Context, geom ui.Rect, now time.Time, dt time.Duration, visible bool) bool {
+func (p *paper) updateCaret(geom ui.Rect, dt time.Duration, visible bool) bool {
 	instant := p.reduced || !p.caretVisible || p.dragging || p.composed != nil
 	p.caretVisible = visible
 	if !visible {
@@ -638,17 +638,6 @@ func (p *paper) updateCaret(c *ui.Context, geom ui.Rect, now time.Time, dt time.
 	x := step(&p.caretX, float64(geom.X), dt, motion.Caret, false, instant)
 	y := step(&p.caretY, float64(geom.Y), dt, motion.Caret, false, instant)
 	h := step(&p.caretH, float64(geom.H), dt, motion.Caret, false, instant)
-	caretY := float32(p.caretY.Value) - p.scrollY()
-	pastViewport := caretY < -100 || caretY > p.viewportHeight+100
-	if !pastViewport {
-		elapsed := now.Sub(p.lastAction)
-		p.caretAlpha = float32(motion.Breath(elapsed))
-		if elapsed < motion.BreathHold {
-			c.After(motion.BreathHold - elapsed)
-		} else {
-			c.After(motion.BreathFrame)
-		}
-	}
 	return x || y || h
 }
 
