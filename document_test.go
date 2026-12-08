@@ -75,6 +75,41 @@ func TestSaveEditedSourcePreservesUntouchedBytes(t *testing.T) {
 	}
 }
 
+func TestRestoreSnapshotPublishesDirtyState(t *testing.T) {
+	const saved = ": 原稿"
+	const edited = ": 修改"
+	doc := openTestDocument(t, "restore.ktr", saved)
+	e := doc.Editor
+	if !e.ApplyScriptSettingsEdits(ScriptSettingsEdit{End: len(saved), Text: edited}) {
+		t.Fatal("failed to prepare unsaved edits")
+	}
+	var observed []bool
+	e.SetTextObserver(func(text string) {
+		if text != e.Text {
+			t.Fatalf("callback delivered stale text %q, current %q", text, e.Text)
+		}
+		observed = append(observed, doc.Dirty())
+	})
+	if !doc.RestoreSnapshot(saved) || e.Text != saved || !doc.Dirty() {
+		t.Fatal("restoring the saved bytes should require a save")
+	}
+	if len(observed) != 2 || !observed[0] || !observed[1] {
+		t.Fatalf("observer saw incorrect dirty states: %v", observed)
+	}
+	if !e.Undo() || e.Text != edited || !doc.Dirty() {
+		t.Fatal("undo should restore the prior edit")
+	}
+	if !e.Undo() || e.Text != saved || doc.Dirty() {
+		t.Fatal("undoing both edits should leave the original document clean")
+	}
+	if !e.Redo() || !e.Redo() || e.Text != saved || !doc.Dirty() {
+		t.Fatal("redo should restore the pending-save state")
+	}
+	if err := doc.Save(); err != nil || doc.Dirty() {
+		t.Fatalf("saving the restored snapshot should clear dirty state, err = %v", err)
+	}
+}
+
 func TestSaveAsCreatesAndReplacesFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "new.ktr")

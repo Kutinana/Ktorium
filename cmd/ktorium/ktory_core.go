@@ -41,6 +41,10 @@ type wasmCoreTransport struct {
 }
 
 func coreWASM(parent context.Context) (coreTransport, error) {
+	return (*draftRecovery)(nil).openCoreWASM(parent)
+}
+
+func (recovery *draftRecovery) openCoreWASM(parent context.Context) (coreTransport, error) {
 	data, err := embeddedCoreWASM()
 	if err != nil {
 		return nil, err
@@ -67,7 +71,10 @@ func coreWASM(parent context.Context) (coreTransport, error) {
 		memory: memory, alloc: alloc, dealloc: dealloc, preview: preview,
 		requests: make(chan []byte), events: make(chan coreResponse, 1), done: make(chan struct{}),
 	}
-	go p.run()
+	go func() {
+		defer recovery.recoverPanic("preview WASM transport")
+		p.run()
+	}()
 	return p, nil
 }
 

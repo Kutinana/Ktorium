@@ -22,3 +22,17 @@ func lockScriptHistoryFile(file *os.File) (func(), error) {
 		return func() { file.Close() }, nil
 	}
 }
+
+func tryLockRecoveryFile(file *os.File) (bool, error) {
+	for {
+		err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		switch {
+		case errors.Is(err, unix.EINTR):
+			continue
+		case errors.Is(err, unix.EWOULDBLOCK):
+			return false, nil
+		default:
+			return err == nil, err
+		}
+	}
+}

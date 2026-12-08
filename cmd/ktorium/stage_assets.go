@@ -110,6 +110,7 @@ type stageAssets struct {
 	tick       uint64
 	frameStart uint64
 	onReady    func()
+	recovery   *draftRecovery
 }
 
 func (a *stageAssets) get(key stageAssetKey) (*stageAsset, bool) {
@@ -124,8 +125,9 @@ func (a *stageAssets) get(key stageAssetKey) (*stageAsset, bool) {
 		ctx, cancel := context.WithCancel(a.ctx)
 		entry = &stageAsset{done: make(chan struct{}), cancel: cancel}
 		a.cache[key] = entry
-		workers, notify := a.workers, a.onReady
+		workers, notify, recovery := a.workers, a.onReady, a.recovery
 		go func() {
+			defer recovery.recoverPanic("stage asset decode")
 			defer cancel()
 			decodeStageAsset(ctx, workers, key, entry)
 			if notify != nil && ctx.Err() == nil {

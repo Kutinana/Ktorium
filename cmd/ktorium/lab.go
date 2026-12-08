@@ -32,6 +32,7 @@ type lab struct {
 	previewSession       previewSession
 	paperRef, previewRef ui.Handle
 	files                fileController
+	recovery             *draftRecovery
 	menu                 popupMenu
 	search               searchState
 	problems             problemState
@@ -117,6 +118,7 @@ func (a *lab) setMode(mode ktory.Mode) {
 }
 
 func (a *lab) view(c *ui.Context) {
+	defer a.recovery.recoverPanic("editor view")
 	a.previousFrame, a.now = a.now, c.Now()
 	a.ui = c.Services()
 	a.applyEditingSettings()

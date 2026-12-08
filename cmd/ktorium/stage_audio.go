@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"time"
@@ -19,21 +20,46 @@ type stageStreamJob struct {
 	cancel chan struct{}
 }
 
-func loadStageMusic(path string) *stageStreamJob {
-	return loadAssetAudio(path, 1)
+// MyGo's player reads, seeks and closes the decoder on its own goroutine.
+// Keep the source file open until the player closes it.
+type stageAudioDecoder struct {
+	audio.Decoder
+	file     *os.File
+	recovery *draftRecovery
 }
 
-func loadAssetAudio(path string, volume float64) *stageStreamJob {
+func (d stageAudioDecoder) Read(samples []float32) (int, error) {
+	defer d.recovery.recoverPanic("stage audio stream read")
+	n, err := d.Decoder.Read(samples)
+	if n < 0 || n > len(samples) {
+		return 0, fmt.Errorf("audio decoder returned %d samples for a buffer of %d", n, len(samples))
+	}
+	return n, err
+}
+
+func (d stageAudioDecoder) SetPosition(frame int64) error {
+	defer d.recovery.recoverPanic("stage audio stream seek")
+	return d.Decoder.SetPosition(frame)
+}
+
+func (d stageAudioDecoder) Close() error {
+	defer d.recovery.recoverPanic("stage audio stream close")
+	return d.file.Close()
+}
+
+func loadAssetAudio(path string, volume float64, recovery *draftRecovery) *stageStreamJob {
 	job := &stageStreamJob{make(chan stageStream), make(chan struct{})}
 	go func() {
+		defer recovery.recoverPanic("stage audio decode")
 		f, err := os.Open(path)
 		var p *audio.Player
 		if err == nil {
-			p, err = audio.OpenStream(f)
+			var decoder audio.Decoder
+			decoder, _, err = audio.NewDecoder(f)
 			if err != nil {
 				f.Close()
 			} else {
-				p.SetVolume(volume)
+				p = audio.NewPlayer(stageAudioDecoder{Decoder: decoder, file: f, recovery: recovery}).SetVolume(volume)
 			}
 		}
 		select {
@@ -97,14 +123,15 @@ func (v *stageVoice) setFrozen(frozen bool) {
 }
 
 type stageAudio struct {
-	goal    stageMusic
-	file    stageFile
-	open    *stageStreamJob
-	err     error
-	voice   stageVoice
-	leaving []stageVoice
-	sounds  []*audio.Player
-	frozen  bool
+	recovery *draftRecovery
+	goal     stageMusic
+	file     stageFile
+	open     *stageStreamJob
+	err      error
+	voice    stageVoice
+	leaving  []stageVoice
+	sounds   []*audio.Player
+	frozen   bool
 }
 
 func (a *stageAudio) close() {
@@ -120,7 +147,7 @@ func (a *stageAudio) close() {
 	for _, p := range a.sounds {
 		p.Close()
 	}
-	*a = stageAudio{}
+	*a = stageAudio{recovery: a.recovery}
 }
 
 func (a *stageAudio) play(s *audio.Sound, volume float64) {
@@ -172,7 +199,7 @@ func (a *stageAudio) sync(now time.Time, target stageMusic, file stageFile, mute
 		}
 		a.voice, a.file, a.err = stageVoice{}, file, nil
 		if file.path != "" {
-			a.open = loadStageMusic(file.path)
+			a.open = loadAssetAudio(file.path, 1, a.recovery)
 		}
 	}
 	if !change.replace && target.Track == "" && target.Seconds != a.goal.Seconds {

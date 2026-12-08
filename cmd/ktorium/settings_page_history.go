@@ -87,8 +87,9 @@ func (a *lab) syncSettingsHistory(c *ui.Context) {
 	}
 	task := make(chan historyListResult, 1)
 	s.task = task
-	services := c.Services()
+	recovery, services := a.recovery, c.Services()
 	go func() {
+		defer recovery.recoverPanic("history scan")
 		snapshots, err := loadScriptHistory(root, path)
 		result := historyListResult{snapshots: snapshots, err: err}
 		if err == nil && len(snapshots) != 0 {

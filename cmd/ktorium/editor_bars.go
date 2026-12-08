@@ -170,11 +170,15 @@ func (a *lab) renderFileConfirmation(c *ui.Context, width, height float32, pal p
 				}
 				ui.Box(c).Grow(1)
 				ui.Row(c).Height(30).Gap(6).Children(func() {
-					if model.Discard {
+					if model.recoveryDiscard != nil {
+						barButton(c, messages().RecoveryDiscard(), pal, false, func() { a.answerFileConfirmation(fileDiscard) })
+					} else if model.Discard {
 						barButton(c, messages().FileDiscard(), pal, false, func() { a.answerFileConfirmation(fileDiscard) })
 					}
 					ui.Box(c).Grow(1)
-					barButton(c, messages().SettingsCancel(), pal, false, func() { a.answerFileConfirmation(fileCancel) })
+					if model.recoveryDiscard == nil {
+						barButton(c, messages().SettingsCancel(), pal, false, func() { a.answerFileConfirmation(fileCancel) })
+					}
 					barButton(c, model.Primary, pal, true, func() { a.answerFileConfirmation(fileProceed) })
 				})
 			})

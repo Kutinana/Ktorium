@@ -128,7 +128,7 @@ func (e *Editor) ReplaceSearchText(source string, ranges []TextRange, replacemen
 		return false
 	}
 	e.record(0, time.Time{}, false)
-	e.Text = text.String()
+	e.setText(text.String())
 	e.reparse(starts)
 	e.place(e.Cursor, false)
 	return true

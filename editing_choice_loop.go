@@ -207,7 +207,8 @@ func (e *Editor) restoreChoiceUndo(from, to *[]editorState) bool {
 	state := (*from)[last]
 	current := e.state()
 	current.choice = e.choiceUndoState(state.choice.only)
-	*to = append(*to, current)
+	*to = limitEditorHistory(append(*to, current))
+	(*from)[last] = editorState{}
 	*from = (*from)[:last]
 	// Keep the author's live option text and selection while undoing its
 	// style, even if they typed more text after toggling.

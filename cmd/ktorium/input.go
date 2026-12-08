@@ -138,6 +138,7 @@ func (a *lab) dividerInput(ev ui.InputEvent) bool {
 }
 
 func (a *lab) input(ev ui.InputEvent) bool {
+	defer a.recovery.recoverPanic("editor input")
 	if a.overlayKey(ev) || a.searchKey(ev) {
 		return true
 	}

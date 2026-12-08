@@ -75,6 +75,7 @@ func (a *lab) speakerAsset(c *ui.Context, file stageFile, kind string, width, he
 		return nil
 	}
 	s := &a.settingsPage.speakers
+	s.assets.recovery = a.recovery
 	s.assets.onReady = c.Services().Invalidate
 	img, ready := s.assets.get(thumbnailKey(c, file, kind, width, height))
 	if !ready {

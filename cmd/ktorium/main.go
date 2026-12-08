@@ -18,6 +18,9 @@ import (
 )
 
 func main() {
+	recovery := &draftRecovery{}
+	defer recovery.recoverPanic("main")
+
 	options, err := parseLaunchOptions(os.Args[1:])
 	if err != nil {
 		usage := messages().CliUsage()
@@ -33,8 +36,10 @@ func main() {
 	if !options.snapshot {
 		if dir, err := defaultSettingsDirectory(); err == nil {
 			location = filepath.Join(dir, "state-mygo.json")
+			recovery.dir = filepath.Join(dir, "recovery")
 		}
 	}
+	defer recovery.start()()
 	state, err := loadFileState(location)
 	if err != nil {
 		log.Print(messages().StartupReadStateError(err.Error()))
@@ -44,6 +49,7 @@ func main() {
 	mygo.App.SetName("Ktorium")
 	mygo.App.SetMenu(nil)
 	mygo.App.OnOpenFile(func(path string) {
+		defer recovery.recoverPanic("open file event")
 		if !strings.EqualFold(filepath.Ext(path), ".ktr") {
 			return
 		}
@@ -58,10 +64,14 @@ func main() {
 		}
 	})
 	mygo.App.OnReady(func() {
+		defer recovery.recoverPanic("application startup")
 		doc, openError := startupDocumentWithSettings(requested, state, defaultScriptPath())
 		editor = newLab(doc)
+		editor.recovery = recovery
+		recovery.watch(doc)
 		editor.applyFileState(state, location, options.theme)
 		editor.refreshLanguage()
+		editor.promptRecovery()
 		mygo.Theme.SetSource(editor.appearance)
 		windowStateKey := ""
 		if location != "" {
@@ -87,7 +97,9 @@ func main() {
 		editor.window.OnFileDrop(func(event *mygo.FileDropEvent) { editor.requestFileDrop(event.Paths) })
 		if releaseVersion != "" {
 			timer := time.AfterFunc(updateStartupDelay, func() {
+				defer recovery.recoverPanic("startup update timer")
 				mygo.RunOnMain(func() {
+					defer recovery.recoverPanic("startup update check")
 					if !editor.window.IsDestroyed() {
 						editor.checkForUpdates(true)
 					}
@@ -101,6 +113,11 @@ func main() {
 		})
 		if openError != nil {
 			editor.showFileToast(openErrorMessage(openError))
+		}
+	})
+	mygo.App.OnQuit(func() {
+		if editor != nil {
+			editor.finishRecovery(editor.doc.Dirty())
 		}
 	})
 	mygo.App.OnWindowAllClosed(mygo.App.Quit)

@@ -27,6 +27,10 @@ func (e *Editor) ApplyScriptSettingsEdits(changes ...ScriptSettingsEdit) bool {
 }
 
 func (e *Editor) applyScriptSettings(edits ...sourceEdit) bool {
+	return e.applyScriptSettingsChange(false, edits...)
+}
+
+func (e *Editor) applyScriptSettingsChange(restoringSnapshot bool, edits ...sourceEdit) bool {
 	slices.SortStableFunc(edits, func(left, right sourceEdit) int { return cmp.Compare(left.start, right.start) })
 	previousStart, previousEnd := -1, 0
 	changes := edits[:0]
@@ -47,7 +51,7 @@ func (e *Editor) applyScriptSettings(edits ...sourceEdit) bool {
 	view := e.tableProjection()
 	view.apply(changes...)
 	e.CancelDeletionConfirmation()
-	e.commitSourceProjection(view)
+	e.commitSourceProjection(view, restoringSnapshot)
 	e.past[len(e.past)-1].scriptSettings = true
 	e.closeCandidates()
 	if _, exists := e.block(e.translationEmpty); !exists {

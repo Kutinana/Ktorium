@@ -173,6 +173,7 @@ func (c *textClient) SetMarkedText(replace *ui.TextInputRange, text string, sele
 }
 
 func (c *textClient) ReplaceText(replace *ui.TextInputRange, text string) {
+	defer c.lab.recovery.recoverPanic("editor input")
 	// On Windows, WM_CHAR comes through the paper's InputText observer.
 	// IMM results go directly to the native client, even without preedit.
 	nativeIME := runtime.GOOS == "windows" && c.lab.textEventTime.IsZero()

@@ -1929,6 +1929,46 @@ func (msgs Messages) FileDiscard() string {
 	return Catalog.Format(msgs.locale, "fileDiscard", nil)
 }
 
+// RecoveryQuestion says "恢复上次未保存的草稿？"
+// in the language the app shows.
+func RecoveryQuestion() string { return In(i18n.Locale()).RecoveryQuestion() }
+
+// RecoveryQuestion says "恢复上次未保存的草稿？"
+// in the language of msgs.
+func (msgs Messages) RecoveryQuestion() string {
+	return Catalog.Format(msgs.locale, "recoveryQuestion", nil)
+}
+
+// RecoveryRestore says "恢复草稿"
+// in the language the app shows.
+func RecoveryRestore() string { return In(i18n.Locale()).RecoveryRestore() }
+
+// RecoveryRestore says "恢复草稿"
+// in the language of msgs.
+func (msgs Messages) RecoveryRestore() string {
+	return Catalog.Format(msgs.locale, "recoveryRestore", nil)
+}
+
+// RecoveryDiscard says "放弃"
+// in the language the app shows.
+func RecoveryDiscard() string { return In(i18n.Locale()).RecoveryDiscard() }
+
+// RecoveryDiscard says "放弃"
+// in the language of msgs.
+func (msgs Messages) RecoveryDiscard() string {
+	return Catalog.Format(msgs.locale, "recoveryDiscard", nil)
+}
+
+// RecoveryDiskError says "无法更新草稿恢复文件，旧草稿仍在恢复目录中。"
+// in the language the app shows.
+func RecoveryDiskError() string { return In(i18n.Locale()).RecoveryDiskError() }
+
+// RecoveryDiskError says "无法更新草稿恢复文件，旧草稿仍在恢复目录中。"
+// in the language of msgs.
+func (msgs Messages) RecoveryDiskError() string {
+	return Catalog.Format(msgs.locale, "recoveryDiskError", nil)
+}
+
 // FileDiscardChangesDetail says "未保存的更改将会丢失。"
 // in the language the app shows.
 func FileDiscardChangesDetail() string { return In(i18n.Locale()).FileDiscardChangesDetail() }

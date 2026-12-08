@@ -254,12 +254,12 @@ func (e *Editor) ImportTranslationTable(text string) (TranslationImportResult, e
 	}
 	view.applyTranslationTable(columns, rows, &result)
 	if view.Text != e.Text {
-		e.commitSourceProjection(view)
+		e.commitSourceProjection(view, false)
 	}
 	return result, nil
 }
 
-func (e *Editor) commitSourceProjection(view *Editor) {
+func (e *Editor) commitSourceProjection(view *Editor, restoringSnapshot bool) {
 	e.record(0, time.Time{}, false)
 	e.CancelPairDeletion()
 	// Source edits can move the insertion point without committing the draft.
@@ -288,7 +288,12 @@ func (e *Editor) commitSourceProjection(view *Editor) {
 	if e.flow != nil && e.flow.origin != e.draft {
 		remapDraft(e.flow.origin)
 	}
-	e.Text, e.ids, e.nextID = view.Text, view.ids, view.nextID
+	if restoringSnapshot {
+		e.restoreSerial++
+		e.restoreAt = e.restoreSerial
+	}
+	e.setText(view.Text)
+	e.ids, e.nextID = view.ids, view.nextID
 	e.Script, e.structure, e.separators = view.Script, view.structure, view.separators
 	e.project()
 	e.Cursor, e.Anchor = e.normalize(e.Cursor), e.normalize(e.Anchor)

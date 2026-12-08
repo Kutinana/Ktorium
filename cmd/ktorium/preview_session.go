@@ -80,7 +80,7 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	}
 	if !s.started {
 		s.started = true
-		s.client = startCoreClient(coreWASM, c.Services().Invalidate)
+		s.client = startCoreClient(a.recovery.openCoreWASM, c.Services().Invalidate, a.recovery)
 	}
 
 	anchor := previewAnchorAt(e)

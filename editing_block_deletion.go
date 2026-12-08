@@ -321,7 +321,7 @@ func (e *Editor) recordBlockDeletion() {
 	if e.choiceInput() {
 		e.finishChoiceUndo(e.flow.id)
 	}
-	e.past = append(e.past, e.blockDeletionState())
+	e.recordPast(e.blockDeletionState())
 	e.future = nil
 	e.typing = typingRun{}
 }

@@ -1,6 +1,7 @@
 package ktory
 
 import (
+	"crypto/sha256"
 	"errors"
 	"io"
 	"os"
@@ -29,6 +30,14 @@ type diskVersion struct {
 }
 
 func NewDocument() *Document { return &Document{Editor: NewEditor("")} }
+
+// NewRecoveredDocument opens an untitled draft that still needs saving,
+// including an intentionally empty draft.
+func NewRecoveredDocument(text string) *Document {
+	e := NewEditor(text)
+	e.restoreSerial, e.restoreAt = 1, 1
+	return &Document{Editor: e}
+}
 
 func OpenDocument(path string) (*Document, error) {
 	path, err := filepath.Abs(path)
@@ -80,6 +89,11 @@ func (d *Document) Dirty() bool {
 	return d.Missing || d.Editor.Text != d.disk.text || d.Editor.restoreAt > d.savedRestoreSerial
 }
 
+// SavedTextDigest identifies the on-disk revision against which edits were made.
+func (d *Document) SavedTextDigest() [sha256.Size]byte {
+	return sha256.Sum256([]byte(d.disk.text))
+}
+
 // RestoreSnapshot replaces the manuscript as one undoable edit and leaves it
 // pending a save, even if those bytes are already in the on-disk version.
 func (d *Document) RestoreSnapshot(snapshot string) bool {
@@ -102,12 +116,7 @@ func (d *Document) RestoreSnapshot(snapshot string) bool {
 	for sourceEnd < len(source) && !utf8.RuneStart(source[sourceEnd]) {
 		sourceEnd, snapshotEnd = sourceEnd+1, snapshotEnd+1
 	}
-	if !e.ApplyScriptSettingsEdits(ScriptSettingsEdit{Start: start, End: sourceEnd, Text: snapshot[start:snapshotEnd]}) {
-		return false
-	}
-	e.restoreSerial++
-	e.restoreAt = e.restoreSerial
-	return true
+	return e.applyScriptSettingsChange(true, sourceEdit{start: start, end: sourceEnd, text: snapshot[start:snapshotEnd]})
 }
 
 // ReadExternal compares the bytes even when metadata matches. If they

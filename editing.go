@@ -50,6 +50,7 @@ type Editor struct {
 	Candidates    []Speaker
 	Candidate     int
 	SpeakerTyping bool
+	textObserver  func(string)
 
 	ids            []int
 	nextID         int
@@ -65,6 +66,8 @@ type Editor struct {
 	restoreSerial  uint64
 	restoreAt      uint64
 	performanceRaw int // Line ID of an unfinished raw draft.
+
+	replacingSelection bool
 
 	pairConfirmation         deletionConfirmation
 	pairingDisabled          bool
@@ -130,6 +133,23 @@ func NewEditor(text string) *Editor {
 		e.Cursor, e.Anchor = first, first
 	}
 	return e
+}
+
+// SetTextObserver sets a callback for source changes made by editor commands.
+// It receives the current text immediately and runs on the editor's owner
+// thread before the changed source is reparsed.
+func (e *Editor) SetTextObserver(observe func(string)) {
+	e.textObserver = observe
+	if observe != nil {
+		observe(e.Text)
+	}
+}
+
+func (e *Editor) setText(text string) {
+	e.Text = text
+	if e.textObserver != nil {
+		e.textObserver(text)
+	}
 }
 
 func (e *Editor) prepareEmptyDraft() bool {
@@ -464,7 +484,7 @@ func (e *Editor) record(key Key, at time.Time, group bool) {
 	if !group || at.IsZero() || e.typing.at.IsZero() ||
 		e.typing.block != e.Cursor.Block || e.typing.field != e.Cursor.Field ||
 		e.typing.key != key || at.Before(e.typing.at) || at.Sub(e.typing.at) >= 500*time.Millisecond {
-		e.past = append(e.past, e.state())
+		e.recordPast(e.state())
 	}
 	e.future = nil
 	e.typing = typingRun{}
@@ -474,8 +494,9 @@ func (e *Editor) record(key Key, at time.Time, group bool) {
 }
 
 func (e *Editor) restore(state editorState) {
-	e.Text, e.ids, e.separators = state.text, state.ids, maps.Clone(state.separators)
 	e.restoreAt = state.restoreAt
+	e.setText(state.text)
+	e.ids, e.separators = state.ids, maps.Clone(state.separators)
 	e.Cursor, e.Anchor, e.emptyBeat = state.cursor, state.anchor, state.emptyBeat
 	e.translationEmpty, e.translationSpaces = state.translationEmpty, ""
 	e.draft, e.typing, e.SpeakerTyping = nil, typingRun{}, false
@@ -535,7 +556,8 @@ func (e *Editor) Undo() bool {
 		return false
 	}
 	state := e.past[i]
-	e.future = append(e.future, e.historyState(state))
+	e.future = limitEditorHistory(append(e.future, e.historyState(state)))
+	e.past[i] = editorState{}
 	e.past = e.past[:i]
 	e.restore(state)
 	return true
@@ -558,7 +580,8 @@ func (e *Editor) Redo() bool {
 		return false
 	}
 	state := e.future[i]
-	e.past = append(e.past, e.historyState(state))
+	e.recordPast(e.historyState(state))
+	e.future[i] = editorState{}
 	e.future = e.future[:i]
 	e.restore(state)
 	return true
@@ -573,9 +596,10 @@ func (e *Editor) apply(edits ...sourceEdit) {
 	for i, line := range e.Script.Lines {
 		starts[line.Start] = e.ids[i]
 	}
+	text := e.Text
 	for _, edit := range edits {
 		shift := len(edit.text) - (edit.end - edit.start)
-		afterBOM := edit.start == len("\ufeff") && strings.HasPrefix(e.Text, "\ufeff")
+		afterBOM := edit.start == len("\ufeff") && strings.HasPrefix(text, "\ufeff")
 		moved := make(map[int]int, len(starts)+1)
 		for start, id := range starts {
 			switch {
@@ -596,8 +620,9 @@ func (e *Editor) apply(edits ...sourceEdit) {
 			moved[edit.newStart] = edit.newID
 		}
 		starts = moved
-		e.Text = e.Text[:edit.start] + edit.text + e.Text[edit.end:]
+		text = text[:edit.start] + edit.text + text[edit.end:]
 	}
+	e.setText(text)
 	e.reparse(starts)
 }
 
@@ -1160,9 +1185,19 @@ func (e *Editor) insertText(text string, at time.Time, paste bool) {
 	if first.Block != last.Block || first.Field != last.Field {
 		before := e.state()
 		count := len(e.past)
+		// Keep both steps available until they can be replaced by one snapshot.
+		wasReplacing := e.replacingSelection
+		e.replacingSelection = true
+		defer func() {
+			e.replacingSelection = wasReplacing
+			if !wasReplacing {
+				e.past = limitEditorHistory(e.past)
+			}
+		}()
 		e.eraseSelectionKeepingStart(true)
 		e.insertText(text, at, paste)
 		if e.Text != before.text {
+			clear(e.past[count:])
 			e.past = append(e.past[:count], before)
 			e.future, e.typing = nil, typingRun{}
 		}

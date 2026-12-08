@@ -42,6 +42,7 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 	allowed[occurrence{"update_check.go", "updateStartupDelay", "5*time.Second"}] = "启动后发起后台更新检查的等待"
 	allowed[occurrence{"update_check.go", "updateCheckInterval", "24*time.Hour"}] = "自动更新检查的最短间隔"
 	allowed[occurrence{"update_check.go", "updateTimeout", "10*time.Second"}] = "更新检查网络请求的超时"
+	allowed[occurrence{"recovery.go", "recoveryInterval", "20*time.Second"}] = "未保存草稿的恢复文件写入间隔"
 	seen := make(map[occurrence]bool)
 	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

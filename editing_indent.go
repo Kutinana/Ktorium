@@ -155,7 +155,7 @@ func (e *Editor) shiftSourceIndent(first, last, delta int) {
 			text.WriteString(e.Text[line.Start:line.Next])
 		}
 	}
-	e.Text = text.String()
+	e.setText(text.String())
 	e.reparse(starts)
 	e.Anchor = anchor
 	e.place(cursor, true)

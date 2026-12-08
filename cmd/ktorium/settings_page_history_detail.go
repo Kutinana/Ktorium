@@ -63,8 +63,9 @@ func (a *lab) syncHistoryComparison(c *ui.Context) {
 	request := make(chan historyComparison, 1)
 	detail.task = request
 	path, file, previous := detail.path, detail.snapshot.File, detail.result
-	services := c.Services()
+	recovery, services := a.recovery, c.Services()
 	go func() {
+		defer recovery.recoverPanic("history detail")
 		result := historyComparison{current: current}
 		if previous == nil {
 			result.snapshot, result.err = readScriptSnapshot(root, path, file)

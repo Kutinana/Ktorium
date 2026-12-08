@@ -592,6 +592,7 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 	if assetPage {
 		b := &a.assetBrowser
 		b.hoverAnchor = ui.Rect{}
+		b.cache.recovery = a.recovery
 		b.cache.onReady = c.Services().Invalidate
 		b.cache.frameStart = b.cache.tick + 1
 		defer b.cache.cancelInvisible()

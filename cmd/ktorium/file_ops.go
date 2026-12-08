@@ -39,6 +39,7 @@ type fileConfirmation struct {
 	Title, Detail, Primary string
 	Discard                bool
 	run, cancel            func()
+	recoveryDiscard        func()
 }
 
 type fileAnswer uint8
@@ -127,6 +128,7 @@ func (a *lab) requestFileClose() bool {
 	if a.doc.Dirty() {
 		a.confirmFileChange(func() {
 			a.persistFileState()
+			a.finishRecovery(false)
 			if a.files.close != nil {
 				a.files.close()
 			}
@@ -134,6 +136,7 @@ func (a *lab) requestFileClose() bool {
 		return false
 	}
 	a.persistFileState()
+	a.finishRecovery(false)
 	return true
 }
 
@@ -158,7 +161,7 @@ func (a *lab) confirmFileChange(run func()) {
 
 func (a *lab) answerFileConfirmation(answer fileAnswer) {
 	prompt := a.files.confirm
-	if prompt == nil {
+	if prompt == nil || answer == fileCancel && prompt.recoveryDiscard != nil {
 		return
 	}
 	a.files.confirm = nil
@@ -179,7 +182,9 @@ func (a *lab) answerFileConfirmation(answer fileAnswer) {
 			}
 		})
 	case fileDiscard:
-		if prompt.Discard {
+		if prompt.recoveryDiscard != nil {
+			prompt.recoveryDiscard()
+		} else if prompt.Discard {
 			prompt.run()
 		}
 	}
@@ -207,6 +212,9 @@ func (a *lab) replaceDocument(doc *ktory.Document, line int, remember bool) {
 	e.SetMode(before.Mode)
 	placeFileCursor(e, line)
 	a.doc = doc
+	before.SetTextObserver(nil)
+	a.recovery.watch(doc)
+	a.recovery.clear()
 	a.leaveAssetPage()
 	a.applyEditingSettings()
 	a.files.notice, a.files.toast = nil, fileToast{}
@@ -306,6 +314,7 @@ func (a *lab) saveCurrentWithOrigin(done func(bool), automatic bool) {
 		return
 	}
 	if !a.doc.Dirty() {
+		a.recovery.clear()
 		done(true)
 		return
 	}
@@ -315,6 +324,7 @@ func (a *lab) saveCurrentWithOrigin(done func(bool), automatic bool) {
 		return
 	}
 	if !a.doc.Dirty() {
+		a.recovery.clear()
 		done(true)
 		return
 	}
@@ -351,6 +361,7 @@ func (a *lab) writeSaveAs(path string, retry func()) bool {
 			return false
 		}
 		if !a.doc.Dirty() {
+			a.recovery.clear()
 			return true
 		}
 	}
@@ -386,6 +397,8 @@ func (a *lab) writeFile(path string, retry func(), automatic bool) bool {
 		a.showSaveError(err, retry)
 		return false
 	}
+	a.recovery.watch(a.doc)
+	a.recovery.clear()
 	a.files.notice = nil
 	a.files.allowedUnreadable = nil
 	a.files.state.recordFile(a.doc.Path, fileCursorLine(a.doc.Editor))
@@ -457,8 +470,12 @@ func (a *lab) pickFile(title, fileName string, filters []mygo.FileFilter, done f
 		return
 	}
 	go func() {
+		defer a.recovery.recoverPanic("file dialog")
 		path, err := choose()
-		mygo.RunOnMain(func() { complete(path, err) })
+		mygo.RunOnMain(func() {
+			defer a.recovery.recoverPanic("file dialog completion")
+			complete(path, err)
+		})
 	}()
 }
 
@@ -466,6 +483,7 @@ func (a *lab) checkExternalFile() {
 	if a.doc.Path == "" || a.files.selecting {
 		return
 	}
+	defer func() { a.recovery.capture(a.doc) }()
 	external, err := a.doc.ReadExternal()
 	if errors.Is(err, os.ErrNotExist) {
 		if !a.doc.Missing {
@@ -559,6 +577,7 @@ func (a *lab) keepLocalChanges() {
 		a.files.allowedUnreadable = nil
 		if doc != nil {
 			a.doc.KeepEditsAgainst(doc)
+			a.recovery.watch(a.doc)
 		}
 	}
 	a.files.notice = nil

@@ -33,10 +33,13 @@ type coreClient struct {
 	cancel context.CancelFunc
 }
 
-func startCoreClient(open coreTransportFactory, notify func()) *coreClient {
+func startCoreClient(open coreTransportFactory, notify func(), recovery *draftRecovery) *coreClient {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &coreClient{wake: make(chan struct{}, 1), done: make(chan struct{}), cancel: cancel}
-	go c.run(ctx, open, notify)
+	go func() {
+		defer recovery.recoverPanic("preview core client")
+		c.run(ctx, open, notify)
+	}()
 	return c
 }
 

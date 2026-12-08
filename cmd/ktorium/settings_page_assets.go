@@ -140,7 +140,7 @@ func (a *lab) toggleAssetAudio(file scriptAsset) {
 	b.stopAudio()
 	if !same {
 		b.previewFile = file.file
-		b.audioOpen = loadAssetAudio(file.file.path, a.assetVolume(file))
+		b.audioOpen = loadAssetAudio(file.file.path, a.assetVolume(file), a.recovery)
 	}
 	a.ui.Invalidate()
 }

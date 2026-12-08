@@ -225,7 +225,7 @@ func TestCoreCoalescesWhileOpeningTransport(t *testing.T) {
 
 func testCoreClient(t *testing.T, open coreTransportFactory) *coreClient {
 	t.Helper()
-	client := startCoreClient(open, nil)
+	client := startCoreClient(open, nil, nil)
 	t.Cleanup(client.close)
 	return client
 }

@@ -210,8 +210,10 @@ func (a *lab) startUpdateCheck(automatic bool, now time.Time, client *http.Clien
 	a.update.status = updateChecking
 	a.ui.Invalidate()
 	go func() {
+		defer a.recovery.recoverPanic("update check")
 		release, err := fetchEditorUpdate(client, feed, version)
 		dispatch(func() {
+			defer a.recovery.recoverPanic("update check completion")
 			if a.window != nil && a.window.IsDestroyed() {
 				return
 			}

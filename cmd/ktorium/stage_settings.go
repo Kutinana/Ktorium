@@ -25,6 +25,8 @@ func (a *lab) syncStageVisibility() {
 		if s.script != "" {
 			s.base = filepath.Dir(s.script)
 		}
+		s.assets.recovery = a.recovery
+		s.audio.recovery = a.recovery
 		a.preview.stage = s
 		a.preview.reflow = true
 	}
