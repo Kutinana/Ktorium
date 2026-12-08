@@ -3,12 +3,18 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to use for the signed macOS test package
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name }}-${{ github.ref }}
 
 jobs:
   core:
@@ -18,7 +24,7 @@ jobs:
       - uses: actions/checkout@v6
       - name: Validate release tag
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.version || github.ref_name }}
         run: python3 scripts/write-update-feed.py "$TAG" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" "$RUNNER_TEMP/editor"
       - run: rustup toolchain install
         working-directory: core
@@ -38,7 +44,7 @@ jobs:
     runs-on: macos-latest
     env:
       CGO_ENABLED: '0'
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ inputs.version || github.ref_name }}
       MACOS_NOTARY_PROFILE: ktorium-release
     steps:
       - uses: actions/checkout@v6
@@ -116,11 +122,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos-arm64
-          path: dist/release/Ktorium-${{ github.ref_name }}-macos-arm64.dmg
+          path: dist/release/Ktorium-${{ env.TAG }}-macos-arm64.dmg
           if-no-files-found: error
 
   windows:
     name: Windows (amd64)
+    if: github.event_name == 'push'
     needs: core
     runs-on: windows-latest
     env:
@@ -147,6 +154,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
+    if: github.event_name == 'push'
     needs: [macos, windows]
     runs-on: ubuntu-latest
     permissions:

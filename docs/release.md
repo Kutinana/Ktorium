@@ -19,6 +19,8 @@ Set the following Actions secrets on `Kutinana/Ktorium`. The runner imports the 
 | `MACOS_NOTARY_KEY_ID` | App Store Connect API key ID |
 | `MACOS_NOTARY_ISSUER_ID` | App Store Connect API issuer ID |
 
+Use a Team API key from App Store Connect for notarization. Once the five secrets are set, use **Run workflow** on **Release** with a version such as `v0.1.0-alpha.1` to check signing, notarization and stapling. A manual run uploads the macOS DMG as a workflow artifact. Tag pushes publish the release after both platform jobs succeed. [App Store Connect API keys](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)
+
 The bundle identifier is `ink.ktory.ktorium`. This Developer ID build uses the identifier in `Info.plist` and has no provisioning-profile dependency. The macOS package includes the arm64 `ktory-core-host` preview helper and signs it inside `Contents/Helpers` before signing the app. If the helper fails to start, the editor uses the embedded WASM interpreter. [Apple nested code signing](https://developer.apple.com/library/archive/technotes/tn2206/)
 
 For local packaging, run these commands from a native shell on an Apple silicon Mac. The installed app needs neither Go nor Rust.
