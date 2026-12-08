@@ -6,6 +6,18 @@ import (
 	ktory "ktorium"
 )
 
+func (p *paper) reuseWritingLayout(e *ktory.Editor, key paperLayoutKey) bool {
+	previous := p.layoutKey
+	if !p.ready || p.layoutEditor != e || p.layoutRevision != e.ProjectionRevision() ||
+		key.mode != ktory.Writing || previous.cell != ktory.BodyField || key.cell != ktory.BodyField || key.typing {
+		return false
+	}
+	// In writing mode, body-to-body moves affect row motion and caret geometry
+	// in render. The same projection uses the same text and adornment layouts.
+	previous.block = key.block
+	return previous == key
+}
+
 func (p *paper) reconcileWritingBeat(e *ktory.Editor, key paperLayoutKey) bool {
 	previous := p.layoutKey
 	if !p.ready || key.mode != ktory.Writing || key.cell != ktory.BodyField || key.typing ||
@@ -29,29 +41,30 @@ func (p *paper) reconcileWritingBeat(e *ktory.Editor, key paperLayoutKey) bool {
 	// Match everything outside the beat's body, including its physical line
 	// ending and any tag suffix. An edit to the manuscript structure uses the
 	// full projection even when the number of visible rows happens to match.
-	if p.layoutKey.source[:before.BodyStart] != key.source[:after.BodyStart] ||
-		p.layoutKey.source[before.BodyEnd:] != key.source[after.BodyEnd:] {
-		return false
-	}
 	row := p.byID[block.ID]
 	if row == nil {
 		return false
 	}
-	indent := p.s(choiceIndent)
-	for i := range e.Blocks {
-		projected, existing := &e.Blocks[i], p.rows[i]
-		if existing.exiting || projected.Draft || projected.Flow != 0 || projected.ID != existing.id ||
-			projected.LineIndex != existing.lineIndex || projected.Kind != existing.kind ||
-			float32(projected.Depth)*indent != existing.indent || projected.Choice != existing.choice {
+	if p.layoutEditor != e || e.SingleBlockChangeSince(p.layoutRevision) != block.ID {
+		if p.layoutKey.source[:before.BodyStart] != key.source[:after.BodyStart] ||
+			p.layoutKey.source[before.BodyEnd:] != key.source[after.BodyEnd:] {
 			return false
 		}
-		if projected.Line.IsBeat() && existing != row {
-			// The editor's field projection can change independently of the
-			// source bytes, for example when Undo restores field boundaries.
-			if len(projected.Fields) != 2 || len(existing.texts) != 2 ||
-				projected.Fields[0].Text != existing.texts[0].value ||
-				projected.Fields[1].Text != existing.texts[1].value {
+		indent := p.s(choiceIndent)
+		for i := range e.Blocks {
+			projected, existing := &e.Blocks[i], p.rows[i]
+			if existing.exiting || projected.Draft || projected.Flow != 0 || projected.ID != existing.id ||
+				projected.LineIndex != existing.lineIndex || projected.Kind != existing.kind ||
+				float32(projected.Depth)*indent != existing.indent || projected.Choice != existing.choice {
 				return false
+			}
+			if projected.Line.IsBeat() && existing != row {
+				// Undo can restore field boundaries outside the changed text.
+				if len(projected.Fields) != 2 || len(existing.texts) != 2 ||
+					projected.Fields[0].Text != existing.texts[0].value ||
+					projected.Fields[1].Text != existing.texts[1].value {
+					return false
+				}
 			}
 		}
 	}

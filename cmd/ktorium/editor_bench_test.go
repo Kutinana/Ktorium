@@ -38,6 +38,54 @@ func benchmarkScripts(b *testing.B, run func(b *testing.B, source string)) {
 	}
 }
 
+func BenchmarkEditorMoveCursor(b *testing.B) {
+	benchmarkScripts(b, func(b *testing.B, source string) {
+		a, tester := openTestLab(b, source, benchmarkViewport)
+		tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+		// Start inside the first section's dialogue, where two ordinary
+		// manuscript rows are adjacent and both fit in the viewport width.
+		var start ktory.Position
+		for _, block := range a.doc.Editor.Blocks {
+			if block.LineIndex == 20 {
+				start = ktory.Position{Block: block.ID, Field: ktory.BodyField}
+				break
+			}
+		}
+		if start.Block == 0 {
+			b.Fatal("fixture dialogue row is missing")
+		}
+		a.doc.Editor.SetCursor(start, false)
+		tester.Frame()
+		first := a.doc.Editor.Cursor
+		tester.Key(0, ui.KeyDown)
+		second := a.doc.Editor.Cursor
+		if first.Field != ktory.BodyField || second.Field != ktory.BodyField || second.Block == first.Block {
+			b.Fatalf("Down moved from %+v to %+v, want adjacent body fields", first, second)
+		}
+		tester.Key(0, ui.KeyUp)
+		if got := a.doc.Editor.Cursor; got != first {
+			b.Fatalf("Up from %+v moved to %+v, want %+v", second, got, first)
+		}
+
+		key := ui.KeyDown
+		for b.Loop() {
+			tester.Key(0, key)
+			if key == ui.KeyDown {
+				key = ui.KeyUp
+			} else {
+				key = ui.KeyDown
+			}
+		}
+		want := first
+		if key == ui.KeyUp {
+			want = second
+		}
+		if a.doc.Editor.Cursor != want || a.doc.Editor.Text != source {
+			b.Fatal("the cursor did not alternate between manuscript rows")
+		}
+	})
+}
+
 func BenchmarkEditorType(b *testing.B) {
 	benchmarkScripts(b, func(b *testing.B, source string) {
 		a, tester := openTestLab(b, source, benchmarkViewport)

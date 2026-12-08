@@ -66,6 +66,8 @@ type paper struct {
 	palette                                    palette
 	rows                                       []*paperRow
 	byID                                       map[int]*paperRow
+	layoutEditor                               *ktory.Editor
+	layoutRevision                             uint64
 	choices                                    []paperChoice
 	sectionRules                               map[int]*sectionRule
 	previewMarker                              paperPreviewMarker
@@ -368,12 +370,13 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 }
 
 func (p *paper) updateLayout(e *ktory.Editor, key paperLayoutKey) {
-	if !p.reconcileWritingBeat(e, key) {
+	if !p.reuseWritingLayout(e, key) && !p.reconcileWritingBeat(e, key) {
 		p.palette = colors(key.dark)
 		p.font = scriptFont(e.Script.Language)
 		p.reconcile(e, p.ready && key.mode != p.layoutKey.mode)
 	}
 	p.layoutKey = key
+	p.layoutEditor, p.layoutRevision = e, e.ProjectionRevision()
 	p.writingBeat = ktory.Line{}
 	if key.mode == ktory.Writing && key.cell == ktory.BodyField {
 		if block, ok := e.CursorBlock(); ok && !block.Draft && block.Line.IsBeat() {

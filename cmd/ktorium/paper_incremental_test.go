@@ -31,6 +31,27 @@ func incrementalTestPaper(e *ktory.Editor) *paper {
 	}
 }
 
+func TestPaperCursorMovementReusesWritingLayout(t *testing.T) {
+	e := ktory.NewEditor(paperIncrementalSource)
+	p := incrementalTestPaper(e)
+	p.updateLayout(e, p.makeLayoutKey(e, false))
+	p.ready = true
+	p.placeRows(nil, nil, 0, 0, false, false, 0)
+	before := &p.rows[0]
+	for _, line := range []int{9, 7, 3} {
+		e.SetCursor(ktory.Position{Block: e.SourceLineID(line), Field: ktory.BodyField}, false)
+		if e.Cursor.Block != e.SourceLineID(line) || e.Cursor.Field != ktory.BodyField {
+			t.Fatalf("fixture has no body at source line %d", line)
+		}
+		p.updateLayout(e, p.makeLayoutKey(e, false))
+		p.placeRows(nil, nil, 0, 0, false, false, 0)
+		if &p.rows[0] != before {
+			t.Fatalf("moving the writing cursor to line %d rebuilt the row layout", line)
+		}
+		requirePaperMatchesFull(t, p, e, false)
+	}
+}
+
 func TestPaperIncrementalWrapAndUndoMatchFullLayout(t *testing.T) {
 	e := ktory.NewEditor(paperIncrementalSource)
 	p := incrementalTestPaper(e)
