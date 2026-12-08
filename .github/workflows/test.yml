@@ -69,3 +69,20 @@ jobs:
       - run: go vet ./...
       - name: Test editor and require Go/Rust parser parity
         run: go test -count=1 ./...
+      - name: Ensure Inno Setup 6 is installed
+        if: matrix.os == 'windows-latest'
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'Installing Inno Setup failed.' }
+          }
+      - name: Smoke-test Windows release packaging
+        if: matrix.os == 'windows-latest'
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'ktorium-package-test'
+          ./scripts/package-windows.ps1 -Tag v0.0.0-ci -OutputDirectory $output
+          foreach ($name in 'Ktorium-v0.0.0-ci-windows-amd64.zip', 'Ktorium-v0.0.0-ci-windows-amd64-setup.exe') {
+            if (-not (Test-Path (Join-Path $output $name) -PathType Leaf)) {
+              throw "Missing release asset: $name"
+            }
+          }

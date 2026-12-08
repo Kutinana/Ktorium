@@ -21,6 +21,8 @@ Saving changes only the text you edited. Line endings, blank lines and spacing s
 
 The first Alpha will support Apple silicon Macs running macOS 13 or later and Windows x64. Builds will be published on [ktory.ink](https://ktory.ink), with copies on GitHub Releases.
 
+On Windows 10 or later, the setup EXE is recommended: it installs for the current user without administrator rights and registers `.ktr` files. Alternatively, extract the portable ZIP and launch `Ktorium.exe` directly, without installing or registering file associations.
+
 ## Build from source
 
 You need Go 1.27.3 or later. No C toolchain is needed.

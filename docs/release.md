@@ -1,11 +1,12 @@
 # Ktorium releases
 
-Pushing a tag such as `v0.1.0-alpha.1` starts the [Release workflow](../.github/workflows/release.yml). It verifies the checked-in preview core, embeds newly built WASM, tests the editor on macOS and Windows, and builds both packages with the exact tag displayed in About. GitHub publishes after both packages succeed. Tags with a prerelease suffix become GitHub prereleases.
+Pushing a tag such as `v0.1.0-alpha.1` starts the [Release workflow](../.github/workflows/release.yml). It verifies the checked-in preview core, embeds newly built WASM, tests the editor on macOS and Windows, and builds the release packages with the exact tag displayed in About. GitHub publishes after both platform jobs succeed. Tags with a prerelease suffix become GitHub prereleases.
 
 | Platform | GitHub Release asset |
 | --- | --- |
 | macOS 13 or later on Apple silicon | `Ktorium-v0.1.0-alpha.1-macos-arm64.dmg` |
-| Windows x64 | `Ktorium-v0.1.0-alpha.1-windows-amd64.zip` |
+| Windows 10 or later, x64 (installer, recommended) | `Ktorium-v0.1.0-alpha.1-windows-amd64-setup.exe` |
+| Windows 10 or later, x64 (portable ZIP) | `Ktorium-v0.1.0-alpha.1-windows-amd64.zip` |
 
 ## Apple signing setup
 
@@ -32,6 +33,16 @@ For local packaging, run these commands from a native shell on an Apple silicon 
 sh scripts/package-macos.sh v0.1.0-alpha.1 dist/release
 ```
 
+## Windows packaging
+
+Local Windows packaging requires Go and Inno Setup 6 (`winget install JRSoftware.InnoSetup`). The packaging script locates ISCC automatically; set the `ISCC` environment variable to its executable path for a custom installation.
+
+```powershell
+.\scripts\package-windows.ps1 -Tag v0.1.0-alpha.1 -OutputDirectory dist/release
+```
+
+The script builds both the per-user installer and the portable ZIP. Neither requires Go or Rust on the user's machine.
+
 ## Update feed
 
 The Release workflow attaches `beta.json` for a prerelease or `stable.json` for a stable tag. The JSON points to the tagged GitHub Release. After publication, put the matching file in the separate `Kutinana/Ktory` repository at `website/public/editor/<channel>.json`. The `ktory-home` Vercel production project deploys that site from Ktory `main`.
@@ -47,4 +58,6 @@ curl --fail --silent --show-error --location https://ktory.ink/editor/beta.json
 1. On a clean Apple silicon Mac, download the DMG, move `Ktorium.app` to Applications and double-click it. Verify Gatekeeper accepts the notarized download and the app launches without Go or Rust.
 2. Download the tag's source archive and extract `samples/phosphorescence` with its assets. Drag `phosphorescence.ktr` into Ktorium and verify that it opens, accepts an edit and previews on stage. Also open a `.ktr` through Finder to check the file association.
 3. Open About. Confirm the displayed tag and, roughly five seconds after the window begins its startup tasks, a successful Beta update check. The current version should report up to date when the feed lists the same version.
-4. On Windows x64, extract the ZIP and open `Ktorium.exe`. Confirm a GUI window opens, the sample can be edited and previewed, and About shows the release tag.
+4. On Windows x64, run the setup EXE. Confirm it installs without an administrator prompt and adds Ktorium to the Start menu. Double-click a sample `.ktr` file: check that it opens in Ktorium and displays the document icon in Explorer. Confirm the sample can be edited and previewed, and About shows the release tag.
+5. With the installed Ktorium running, install a newer build over it. Leave an unsaved edit open. Confirm Setup closes the running editor, upgrades in place and preserves user settings, and that reopening the script offers the unsaved edit as a recovery draft. Uninstall Ktorium from Settings › Apps and confirm the program, shortcuts and its file association are removed, while user settings and scripts remain.
+6. Also extract the portable ZIP and launch `Ktorium.exe` directly; it does not register shortcuts or file associations.

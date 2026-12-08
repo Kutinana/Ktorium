@@ -12,6 +12,8 @@ MyGo 通过 `go.mod` 固定到 `Kutinana/mygo` 的一个提交。稿纸和试读
 
 ## 构建和启动
 
+Windows 10/11 x64 用户推荐下载 `-windows-amd64-setup.exe` 安装包，无需管理员权限，安装后可从开始菜单启动，也可双击 `.ktr` 文件打开。也可下载 `-windows-amd64.zip` 便携包，解压后直接运行 `Ktorium.exe`，但不会注册文件关联和快捷方式。更新时直接运行新版安装包即可覆盖升级；在 Windows 设置的「应用」中卸载不会删除用户设置或剧本。
+
 在 Windows 10/11 x64 上从项目目录打开 PowerShell。
 
 ```powershell
@@ -20,7 +22,7 @@ MyGo 通过 `go.mod` 固定到 `Kutinana/mygo` 的一个提交。稿纸和试读
 .\dist\ktorium.exe .\samples\lab.ktr
 ```
 
-Windows 图标来自 `cmd/ktorium` 中的资源文件，换图标时修改源图后在 `cmd/ktorium` 运行 `go generate`。设置卡片中「关于」显示构建时注入的发布版本，开发版显示 Go 的构建信息。
+Windows 程序图标源图为 `cmd/ktorium/winres/ktory_logo.png`，修改后在 `cmd/ktorium` 运行 `go generate`。安装包中的剧本图标来自同目录的 `ktr_document.png`，由打包脚本自动生成 ICO。设置卡片中「关于」显示构建时注入的发布版本，开发版显示 Go 的构建信息。
 
 在 macOS 上从项目目录运行。
 
@@ -152,6 +154,12 @@ go test ./...
 (cd cmd/ktorium && go test ./...)
 mkdir -p dist
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui" -o dist/ktorium.exe ./cmd/ktorium
+```
+
+在 Windows 本机生成正式安装包和便携 ZIP 需要 Inno Setup 6（`winget install JRSoftware.InnoSetup`）：
+
+```powershell
+.\scripts\package-windows.ps1 -Tag v0.1.0-alpha.1 -OutputDirectory dist/release
 ```
 
 Ktorium 以 [AGPL-3.0-only](../LICENSE) 开源；用它写的剧本不受 AGPL 约束，修改版分发须开源并改名。所用第三方组件的许可文本位于 [data/licenses/](../data/licenses/)，与 `LICENSE` 一起随发布包和发布页提供。

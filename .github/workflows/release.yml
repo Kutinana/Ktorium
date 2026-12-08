@@ -171,12 +171,20 @@ jobs:
           path: ${{ runner.temp }}/preview-wasm
       - run: Copy-Item "$env:RUNNER_TEMP/preview-wasm/ktory_core_host.wasm" cmd/ktorium/ktory_core.wasm
       - run: go test ./...
-      - name: Build the GUI executable and package the ZIP
+      - name: Ensure Inno Setup 6 is installed
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'Installing Inno Setup failed.' }
+          }
+      - name: Build the GUI executable and package the ZIP and installer
         run: ./scripts/package-windows.ps1 -Tag $env:TAG -OutputDirectory dist/release
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows-amd64
-          path: dist/release/Ktorium-${{ github.ref_name }}-windows-amd64.zip
+          path: |
+            dist/release/Ktorium-${{ github.ref_name }}-windows-amd64.zip
+            dist/release/Ktorium-${{ github.ref_name }}-windows-amd64-setup.exe
           if-no-files-found: error
 
   publish:
@@ -207,4 +215,5 @@ jobs:
           fi
           gh release create "$TAG" --verify-tag --title "Ktorium $TAG" --generate-notes "${flags[@]}" \
             "dist/release/Ktorium-$TAG-macos-arm64.dmg" \
-            "dist/release/Ktorium-$TAG-windows-amd64.zip" "$feed"
+            "dist/release/Ktorium-$TAG-windows-amd64.zip" \
+            "dist/release/Ktorium-$TAG-windows-amd64-setup.exe" "$feed"

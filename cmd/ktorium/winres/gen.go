@@ -34,6 +34,7 @@ import (
 	"image/png"
 	"log"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,14 +48,15 @@ const languageID = 0x0409 // en-US
 func main() {
 	log.SetFlags(0)
 	version := flag.String("version", "0.1.0", "release version (with an optional v prefix)")
+	iconDir := flag.String("icons", "", "optional directory for installer ICO files")
 	flag.Parse()
-	if err := generate(strings.TrimPrefix(*version, "v")); err != nil {
+	if err := generate(strings.TrimPrefix(*version, "v"), *iconDir); err != nil {
 		log.Fatal(err)
 	}
 }
 
 // generate runs from cmd/ktorium via go generate.
-func generate(version string) error {
+func generate(version, iconDir string) error {
 	base, _, _ := strings.Cut(version, "+")
 	base, _, prerelease := strings.Cut(base, "-")
 	parts := strings.Split(base, ".")
@@ -70,21 +72,33 @@ func generate(version string) error {
 		versionParts[i] = uint16(value)
 	}
 
-	src, err := os.ReadFile("winres/ktory_logo.png")
+	logo, err := readIconPNG("winres/ktory_logo.png")
 	if err != nil {
 		return err
-	}
-	logo, err := png.Decode(bytes.NewReader(src))
-	if err != nil {
-		return fmt.Errorf("decode logo: %w", err)
-	}
-	if logo.Bounds().Dx() != logo.Bounds().Dy() {
-		return fmt.Errorf("logo must be square, got %v", logo.Bounds())
 	}
 
 	icons, group, err := iconResources(logo)
 	if err != nil {
 		return err
+	}
+	if iconDir != "" {
+		document, err := readIconPNG("winres/ktr_document.png")
+		if err != nil {
+			return err
+		}
+		docIcons, docGroup, err := iconResources(document)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(iconDir, 0755); err != nil {
+			return err
+		}
+		if err := writeICO(filepath.Join(iconDir, "Ktorium.ico"), icons, group); err != nil {
+			return err
+		}
+		if err := writeICO(filepath.Join(iconDir, "ktr_document.ico"), docIcons, docGroup); err != nil {
+			return err
+		}
 	}
 	const (
 		rtIcon      = 3
@@ -109,6 +123,39 @@ func generate(version string) error {
 		}
 	}
 	return nil
+}
+
+func readIconPNG(path string) (image.Image, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	icon, err := png.Decode(bytes.NewReader(src))
+	if err != nil {
+		return nil, fmt.Errorf("decode %s: %w", path, err)
+	}
+	if icon.Bounds().Dx() != icon.Bounds().Dy() {
+		return nil, fmt.Errorf("%s must be square, got %v", path, icon.Bounds())
+	}
+	return icon, nil
+}
+
+// An ICO directory uses the same image metadata as a PE icon group,
+// but stores a 32-bit file offset in place of each 16-bit resource ID.
+func writeICO(path string, icons map[uint16][]byte, group []byte) error {
+	const headerSize, groupEntrySize, icoEntrySize = 6, 14, 16
+	var file, images bytes.Buffer
+	file.Write(group[:headerSize])
+	offset := headerSize + icoEntrySize*len(icons)
+	for i := headerSize; i < len(group); i += groupEntrySize {
+		entry := group[i : i+groupEntrySize]
+		payload := icons[binary.LittleEndian.Uint16(entry[12:])]
+		file.Write(entry[:12])
+		_ = binary.Write(&file, binary.LittleEndian, uint32(offset+images.Len()))
+		images.Write(payload)
+	}
+	file.Write(images.Bytes())
+	return os.WriteFile(path, file.Bytes(), 0644)
 }
 
 func iconResources(logo image.Image) (map[uint16][]byte, []byte, error) {
