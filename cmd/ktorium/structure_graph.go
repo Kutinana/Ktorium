@@ -5,6 +5,7 @@ import (
 	"unicode"
 
 	ktory "ktorium"
+	"ktorium/internal/project"
 )
 
 const (
@@ -19,8 +20,14 @@ type structureNode struct {
 	Line, EndLine, Beats, Layer           int
 	Start, Opening, Continuation, Missing bool
 	Unreachable, Duplicate, Nested        bool
+	Ambiguous                             bool
+	External                              project.Location
 	X, Y                                  float64
 	Options                               []structureOption
+}
+
+func (n structureNode) isReference() bool {
+	return n.Missing || n.External.Path != ""
 }
 
 type structureOption struct {
@@ -45,6 +52,7 @@ type structureGraph struct {
 	lineNodes             []int
 	layerTop, layerBottom []float32
 	reachableWidth        float32
+	project               bool
 }
 
 func (g structureGraph) nodeAtLine(line int) int {
@@ -58,6 +66,7 @@ type structureTransfer struct {
 	kind             ktory.Kind
 	target           string
 	line, to, option int
+	external         bool
 }
 
 func buildStructureGraph(source string) structureGraph {
@@ -65,8 +74,14 @@ func buildStructureGraph(source string) structureGraph {
 }
 
 func buildStructureGraphForEditor(editor *ktory.Editor) structureGraph {
+	return buildStructureGraphInProject(editor, "", nil)
+}
+
+// The graph shows the active manuscript. Other manuscripts contribute target
+// cards and locations without contributing their control flow.
+func buildStructureGraphInProject(editor *ktory.Editor, path string, symbols *project.Symbols) structureGraph {
 	source, lines := editor.Text, editor.Script.Lines
-	var g structureGraph
+	g := structureGraph{project: symbols != nil}
 	g.lineNodes = make([]int, len(lines))
 	section := -1
 	for i, line := range lines {
@@ -167,7 +182,13 @@ func buildStructureGraphForEditor(editor *ktory.Editor) structureGraph {
 			} else if name != "ROOT" {
 				to = len(g.Nodes)
 				names[name] = to
-				g.Nodes = append(g.Nodes, structureNode{Name: transfer.Target, Missing: true, Line: -1})
+				node := structureNode{Name: transfer.Target, Missing: true, Line: -1}
+				location, status := symbols.ResolveSection(path, transfer.Target)
+				if status == project.Resolved && location.Path != "" && location.Path != path {
+					node.External, node.Missing = location, false
+				}
+				node.Ambiguous = status == project.Ambiguous
+				g.Nodes = append(g.Nodes, node)
 			}
 			if transfer.Kind == ktory.Call && to >= 0 && to < nodeCount {
 				callers[to] = append(callers[to], from)
@@ -176,7 +197,8 @@ func buildStructureGraphForEditor(editor *ktory.Editor) structureGraph {
 		if transfer.Kind == ktory.Break && option >= 0 {
 			g.Nodes[from].Options[option].Break = true
 		}
-		transfers[from] = append(transfers[from], structureTransfer{transfer.Kind, transfer.Target, i, to, option})
+		external := to >= nodeCount && g.Nodes[to].External.Path != ""
+		transfers[from] = append(transfers[from], structureTransfer{transfer.Kind, transfer.Target, i, to, option, external})
 	}
 
 	// Compute which calls may resume. Explicit returns preserve the caller;
@@ -257,13 +279,7 @@ func structureSummary(text string) string {
 }
 
 func structureSectionKey(name string) string {
-	// Core's ordinal matching keeps dotless i and long s distinct from I and S.
-	return strings.Map(func(r rune) rune {
-		if r == '\u0131' || r == '\u017f' {
-			return r
-		}
-		return unicode.ToUpper(r)
-	}, name)
+	return project.SectionKey(name)
 }
 
 func scanStructureTransfers(options []structureOption, transfers []structureTransfer, returns []bool, visit func(structureTransfer, bool)) (exits, next bool) {
@@ -283,7 +299,9 @@ func scanStructureTransfers(options []structureOption, transfers []structureTran
 		case ktory.Return:
 			exits = true
 		case ktory.Call:
-			if t.to >= 0 && t.to < len(returns) && returns[t.to] {
+			// An external call might return to this file. Keep the local
+			// continuation available without assuming the sibling's behavior.
+			if t.external || t.to >= 0 && t.to < len(returns) && returns[t.to] {
 				continue
 			}
 		}

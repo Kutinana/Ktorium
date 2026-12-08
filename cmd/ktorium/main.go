@@ -50,7 +50,7 @@ func main() {
 	mygo.App.SetMenu(nil)
 	mygo.App.OnOpenFile(func(path string) {
 		defer recovery.recoverPanic("open file event")
-		if !strings.EqualFold(filepath.Ext(path), ".ktr") {
+		if !strings.EqualFold(filepath.Ext(path), ".ktr") && !isProjectFolder(path) {
 			return
 		}
 		if editor == nil {
@@ -65,8 +65,9 @@ func main() {
 	})
 	mygo.App.OnReady(func() {
 		defer recovery.recoverPanic("application startup")
-		doc, openError := startupDocumentWithSettings(requested, state, defaultScriptPath())
+		doc, workspace, openError := startupWorkspace(requested, state, defaultScriptPath())
 		editor = newLab(doc)
+		editor.project = workspace
 		editor.recovery = recovery
 		recovery.watch(doc)
 		editor.applyFileState(state, location, options.theme)
@@ -168,7 +169,7 @@ func parseLaunchOptions(args []string) (launchOptions, error) {
 		return options, err
 	}
 	if len(paths) > 1 {
-		return options, errors.New(messages().CliSingleScript())
+		return options, errors.New(messages().CliSingleSource())
 	}
 	if len(paths) == 1 {
 		options.path = paths[0]

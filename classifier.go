@@ -104,8 +104,9 @@ func (line Line) HiddenInWriting() bool {
 }
 
 type Speaker struct {
-	ID    string
-	Names map[string]string
+	ID      string
+	Names   map[string]string
+	Aliases []string // Literal references supplied by a shared declaration.
 }
 
 type Script struct {

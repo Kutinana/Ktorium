@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -74,6 +75,43 @@ func TestStructureViewSelectsCaretAndReturnsToPreviousView(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	if a.viewMode() != ktory.ScriptMode || e.Cursor.Block != e.SourceLineID(2) {
 		t.Fatalf("Enter did not return to heading: mode=%v caret=%+v", a.viewMode(), e.Cursor)
+	}
+}
+
+func TestStructureViewRefreshesAndOpensExternalSection(t *testing.T) {
+	root := t.TempDir()
+	const chapter = "chapters/later.ktr"
+	writeOverviewFile(t, root, "opening.ktr", ": Opening\n-> Finale")
+	a, tt := openTestLab(t, "", 940)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(root)
+	a.project.sidebar = false
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.Key5)
+	s := &a.structure
+	if len(s.graph.Nodes) != 2 || !s.graph.Nodes[1].Missing {
+		t.Fatalf("target should be missing before the sibling is added: %+v", s.graph.Nodes)
+	}
+	e := a.doc.Editor
+	writeOverviewFile(t, root, filepath.FromSlash(chapter), "// Chapter\n=== Finale ===\n  : Ending")
+	file, err := a.project.workspace.Script(chapter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.refreshProjectFiles(true)
+	tt.Frame()
+	if a.doc.Editor != e || s.graph.Nodes[1].External.Path != file.Path || s.graph.Nodes[1].Missing || !tt.HasText(chapter) {
+		t.Fatalf("same source did not acquire an external target: %+v, visible text = %v", s.graph.Nodes, tt.Texts())
+	}
+	box := s.card(1)
+	cursor := e.Cursor
+	tt.ClickAt(box.X+20, toolbarHeight+box.Y+12)
+	if s.selected != 1 || a.doc.Editor != e || e.Cursor != cursor {
+		t.Fatal("selecting an external card moved the local caret")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if a.doc.Path != file.Path || fileCursorLine(a.doc.Editor) != 2 {
+		t.Fatalf("did not open the sibling at its target section: %q:%d", a.doc.Path, fileCursorLine(a.doc.Editor))
 	}
 }
 

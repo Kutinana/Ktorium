@@ -304,6 +304,33 @@ func (a *lab) speakerSettings(c *ui.Context, pal palette, width float32, content
 			}).OnClick(func() { a.navigateSettings(settingsTarget{category: "speakers", child: entry.Key}, 1, key) })
 		})
 	}
+	shared := false
+	for _, entry := range a.project.symbols.SharedSpeakerDeclarations(a.doc.Path) {
+		speaker := ktory.ScriptSpeaker{ID: entry.Speaker.ID, Names: entry.Speaker.Names}
+		if !speakerEntryMatches(speaker, query) && !speakerMatches(query, entry.Speaker.Aliases...) {
+			continue
+		}
+		shown = true
+		if !shared {
+			shared = true
+			content.add("", 22, func() {
+				ui.Text(c, tr("projectSharedSpeakers")).Height(22).PaddingX(8).FontSize(11).TextColor(pal.speaker)
+			})
+		}
+		name := speakerDisplayName(speaker, original)
+		key := fmt.Sprintf("shared-speaker-%s-%d", entry.Path, entry.Line)
+		content.add(key, speakerRowHeight, func() {
+			button := ui.ButtonBase(c).Key(key).Label(name).Size(width, speakerRowHeight).
+				Radius(6).PaddingX(8).Row().AlignItems(ui.Center).
+				Bind(page.focusControl(key)).HandleInput(a.handleApplicationOverlayKey)
+			if button.Hovered() {
+				button.Background(pal.text.Alpha(.06))
+			}
+			button.Children(func() {
+				speakerListLabel(c, pal, name, a.relativeProjectPath(entry.Path), false)
+			}).OnClick(func() { a.requestProjectLocation(entry.Path, entry.Line+1) })
+		})
+	}
 	undeclared := false
 	for _, use := range uses {
 		if !speakerMatches(query, use.Name) {

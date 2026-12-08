@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	ktory "ktorium"
+	"ktorium/internal/project"
 )
 
 func TestStructureGraphTransfersAndChoices(t *testing.T) {
@@ -34,6 +35,34 @@ func TestStructureGraphTransfersAndChoices(t *testing.T) {
 	assertStructureEdge(t, graph, 1, -1, 10, -1, structureEnd)
 	if !graph.Nodes[4].Missing || graph.Nodes[4].Name != "Gone" || !slices.Equal(graph.Unreachable, []int{3}) {
 		t.Fatalf("missing and unreachable = %+v / %v", graph.Nodes[4], graph.Unreachable)
+	}
+}
+
+func TestStructureGraphResolvesExternalTargetsWithoutImportingFlow(t *testing.T) {
+	const opening, sibling, other = "opening.ktr", "chapters/later.ktr", "chapters/other.ktr"
+	source := ": Opening\n=> Advice\n-> Finale\n-> Ambiguous\n-> Missing\n=== Local ===\n  : Local"
+	editor := ktory.NewEditor(source)
+	symbols := project.NewSymbols([]project.FileSymbols{
+		project.CollectSymbols(opening, editor),
+		project.CollectSymbols(sibling, ktory.NewEditor("=== Advice ===\n  -> Local\n=== Finale ===\n  : End\n=== Ambiguous ===")),
+		project.CollectSymbols(other, ktory.NewEditor("=== Ambiguous ===\n  : Duplicate")),
+	})
+	g := buildStructureGraphInProject(editor, opening, symbols)
+	if len(g.Nodes) != 6 || !slices.Equal(g.Unreachable, []int{1}) {
+		t.Fatalf("graph imported foreign control flow or marked external cards unreachable: %+v", g.Nodes)
+	}
+	for i, line := range []int{0, 2} {
+		node := g.Nodes[2+i]
+		if node.Missing || node.Unreachable || node.External != (project.Location{Path: sibling, Line: line}) {
+			t.Fatalf("external card = %+v", node)
+		}
+	}
+	assertStructureEdge(t, g, 0, 2, 1, -1, structureCall)
+	if edge := assertStructureEdge(t, g, 0, 3, 2, -1, structureJump); edge.inactive {
+		t.Fatal("possible return from an external call hid the caller's next jump")
+	}
+	if !g.Nodes[4].Ambiguous || !g.Nodes[4].Missing || !g.Nodes[5].Missing || g.Nodes[5].Ambiguous {
+		t.Fatalf("ambiguous and missing targets were not distinguished: %+v", g.Nodes[4:])
 	}
 }
 

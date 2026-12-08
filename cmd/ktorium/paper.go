@@ -2,11 +2,11 @@ package main
 
 import (
 	"math"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/project"
 	"ktorium/motion"
 )
 
@@ -40,6 +40,7 @@ type paperChoice struct {
 
 type paperLayoutKey struct {
 	source                              string
+	project                             *project.Symbols
 	mode                                ktory.Mode
 	block, count                        int
 	cell                                ktory.Field
@@ -80,6 +81,8 @@ type paper struct {
 	zoom                                       float32
 	settings                                   programSettings
 	search                                     *searchState
+	projectSymbols                             *project.Symbols
+	projectPath                                string
 	speakersFirst, speakersLast                *paperRow
 	ready                                      bool
 	left, width, viewportWidth, viewportHeight float32
@@ -215,7 +218,7 @@ func (p *paper) scrollY() float32 {
 
 func (p *paper) makeLayoutKey(e *ktory.Editor, dark bool) paperLayoutKey {
 	from, to := e.TranslationLanguages()
-	key := paperLayoutKey{source: e.Text, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
+	key := paperLayoutKey{source: e.Text, project: p.projectSymbols, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
 		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left, zoom: p.zoom,
 		from: from, to: to, searchVersion: p.search.version(), errorLine: p.errorLine,
 		locale: currentInterfaceLanguage(), fontPreference: p.settings.PaperFont, lineSpacing: p.settings.LineSpacing}
@@ -412,7 +415,7 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 			owners[block.LineIndex] = block.ID
 		}
 		if block.Kind == ktory.Section && block.Line.Section != "" {
-			sections[strings.ToLower(block.Line.Section)] = block.ID
+			sections[project.SectionKey(block.Line.Section)] = block.ID
 		}
 	}
 	sectionIndent := make(map[int]int)
@@ -438,8 +441,10 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 		layouts[i] = p.block(e, block, owners, sectionIndent[block.Line.SectionStart])
 		if e.Mode != ktory.ScriptMode && (block.Kind == ktory.Jump || block.Kind == ktory.Call) {
 			name := lineSlice(e, block.Line.BodyStart, block.Line.BodyEnd)
-			if destination := sections[strings.ToLower(name)]; destination != 0 {
-				layouts[i].transfer = p.transferLink(block, layouts[i], destination)
+			if destination := sections[project.SectionKey(name)]; destination != 0 {
+				layouts[i].transfer = p.transferLink(block, layouts[i], paperTransfer{target: destination})
+			} else if loc, status := p.projectSymbols.ResolveSection(p.projectPath, name); status == project.Resolved && loc.Path != p.projectPath {
+				layouts[i].transfer = p.transferLink(block, layouts[i], paperTransfer{external: loc})
 			}
 		}
 		if block.Line.IsBeat() || block.Draft {
@@ -639,7 +644,7 @@ func (p *paper) placeRows(current, focusRow *paperRow, groupStart, groupEnd int,
 		row.y = y + float32(row.flowSlide.Value)
 		y += float32(max(0, row.heightSpring.Value))
 		if !row.exiting && row.heightSpring.Value > 0 &&
-			(row.transfer.target != 0 || row.flow.description != "" || row.multilineLink.W > 0 || row.repeat) {
+			(row.transfer.valid() || row.flow.description != "" || row.multilineLink.W > 0 || row.repeat) {
 			if row.flowSlide.Value == 0 {
 				p.pointerRows = append(p.pointerRows, row)
 			} else {

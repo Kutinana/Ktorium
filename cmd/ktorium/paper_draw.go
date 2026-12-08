@@ -167,7 +167,7 @@ func (p *paper) updatePopup(e *ktory.Editor, dt time.Duration) bool {
 	} else if e.Cursor.Field == ktory.SpeakerField {
 		selected = e.Candidate
 		for _, candidate := range e.Candidates {
-			entries = append(entries, entry{e.Script.DisplayName(candidate.ID), candidate.ID})
+			entries = append(entries, entry{e.SpeakerDisplayName(candidate.ID), candidate.ID})
 		}
 	}
 	open := p.focused && haveCaret && len(entries) > 0
@@ -425,7 +425,7 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 		}
 		for _, text := range r.texts {
 			if text.x >= r.body {
-				if hover > 0 && r.flow.kind != 0 && r.transfer.target != 0 {
+				if hover > 0 && r.flow.kind != 0 && r.transfer.valid() {
 					text.color = text.color.Mix(p.palette.text, hover)
 				}
 				p.drawText(out, text, x, y, alpha)

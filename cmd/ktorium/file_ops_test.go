@@ -396,7 +396,7 @@ func TestLaunchOptionsAllowScriptPathBetweenFlags(t *testing.T) {
 	if err != nil || got != wantLiteral {
 		t.Errorf("launch options for a path after -- = %+v, %v; want %+v", got, err, wantLiteral)
 	}
-	if _, err := parseLaunchOptions([]string{"first.ktr", "--theme=light", "second.ktr"}); err == nil || err.Error() != messages().CliSingleScript() {
+	if _, err := parseLaunchOptions([]string{"first.ktr", "--theme=light", "second.ktr"}); err == nil || err.Error() != messages().CliSingleSource() {
 		t.Errorf("launch error for two paths = %v", err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/project"
 	"ktorium/motion"
 )
 
@@ -17,14 +18,15 @@ const structureMode = ktory.ScriptMode + 1
 const (
 	structureCardHeader  float32 = 60
 	structureCompact     float32 = 34
+	structureExternal    float32 = 46
 	structureOptionRow   float32 = 20
 	structureMaxOptions          = 6
 	structureDetailScale         = .60
 )
 
 type structureCardKey struct {
-	lineID int
-	ghost  string
+	lineID      int
+	ghost, file string
 }
 
 type structureCardPose struct {
@@ -46,6 +48,8 @@ type structureViewState struct {
 	entryCursor, entryAnchor     ktory.Position
 	editor                       *ktory.Editor
 	text, source                 string
+	path                         string
+	symbols                      *project.Symbols
 	editedAt                     time.Time
 	graph                        structureGraph
 	keys                         []structureCardKey
@@ -92,8 +96,10 @@ func (a *lab) leaveStructureView(restoreCursor bool) {
 
 func (a *lab) syncStructure(c *ui.Context) {
 	e, s := a.doc.Editor, &a.structure
+	path, symbols := a.doc.Path, a.project.symbols
 	if s.editor != e {
 		*s = structureViewState{active: s.active, editor: e, text: e.Text,
+			path: path, symbols: symbols,
 			entryCursor: e.Cursor, entryAnchor: e.Anchor, selected: -1, option: -1}
 		s.zoom.Snap(1)
 		s.rebuild(e)
@@ -102,14 +108,19 @@ func (a *lab) syncStructure(c *ui.Context) {
 	if s.text != e.Text {
 		s.text, s.editedAt = e.Text, c.Now()
 	}
-	if s.source == s.text {
+	projectChanged := s.path != path || s.symbols != symbols
+	if s.source == s.text && !projectChanged {
 		return
 	}
-	if wait := s.editedAt.Add(problemEditDelay).Sub(c.Now()); wait > 0 {
+	if wait := s.editedAt.Add(problemEditDelay).Sub(c.Now()); s.source != s.text && wait > 0 {
 		c.After(wait)
 		return
 	}
+	s.path, s.symbols = path, symbols
 	s.rebuild(e)
+	if projectChanged && a.search.key.mode == structureMode {
+		a.search.key = searchKey{}
+	}
 }
 
 func (s *structureViewState) rebuild(e *ktory.Editor) {
@@ -124,13 +135,13 @@ func (s *structureViewState) rebuild(e *ktory.Editor) {
 		optionID = s.optionID
 	}
 	s.selected, s.option, s.optionID = -1, -1, 0
-	s.graph, s.source = buildStructureGraphForEditor(e), e.Text
+	s.graph, s.source = buildStructureGraphInProject(e, s.path, s.symbols), e.Text
 	s.keys = make([]structureCardKey, len(s.graph.Nodes))
 	s.poses = make([]structureCardPose, len(s.graph.Nodes))
 	for i, node := range s.graph.Nodes {
 		key := structureCardKey{lineID: e.SourceLineID(node.Line)}
-		if node.Missing {
-			key = structureCardKey{ghost: node.Name}
+		if node.isReference() {
+			key = structureCardKey{ghost: structureSectionKey(node.Name), file: node.External.Path}
 		}
 		s.keys[i] = key
 		pose, exists := old[key]
@@ -196,6 +207,8 @@ func (pose *structureCardPose) layoutOptions(node structureNode) {
 
 func structureNodeTitle(node structureNode) string {
 	switch {
+	case node.Ambiguous:
+		return messages().ProjectAmbiguousSection(node.Name)
 	case node.Missing:
 		return messages().StructureMissing(node.Name)
 	case node.Opening:
@@ -215,6 +228,9 @@ func (s *structureViewState) cardHeight(index int, detailed bool) float32 {
 	node := s.graph.Nodes[index]
 	if !detailed || node.Missing {
 		return structureCompact
+	}
+	if node.External.Path != "" {
+		return structureExternal
 	}
 	pose := s.poses[index]
 	height := pose.optionBottom
@@ -358,8 +374,8 @@ func (s *structureViewState) graphBounds() ui.Rect {
 
 func (a *lab) focusStructureLine(line int, selectNode bool) {
 	s := &a.structure
-	if s.source != a.doc.Editor.Text && selectNode {
-		s.text = a.doc.Editor.Text
+	if selectNode && (s.source != a.doc.Editor.Text || s.path != a.doc.Path || s.symbols != a.project.symbols) {
+		s.text, s.path, s.symbols = a.doc.Editor.Text, a.doc.Path, a.project.symbols
 		s.rebuild(a.doc.Editor)
 	}
 	index := s.graph.nodeAtLine(line)
@@ -379,7 +395,7 @@ func (a *lab) locateStructureCursor() {
 func (a *lab) selectStructureNode(index, option int) {
 	s, e := &a.structure, a.doc.Editor
 	s.selected, s.option, s.optionID = index, option, 0
-	if index < 0 || s.graph.Nodes[index].Missing || s.source != e.Text {
+	if index < 0 || s.graph.Nodes[index].isReference() || s.editor != e || s.source != e.Text {
 		return
 	}
 	line := s.graph.Nodes[index].Line
@@ -396,10 +412,18 @@ func (a *lab) selectStructureNode(index, option int) {
 
 func (a *lab) revealStructureSelection() {
 	s, e := &a.structure, a.doc.Editor
-	if s.selected < 0 || s.graph.Nodes[s.selected].Missing || s.source != e.Text {
+	if s.selected < 0 || s.editor != e || s.source != e.Text {
 		return
 	}
-	line := s.graph.Nodes[s.selected].Line
+	node := s.graph.Nodes[s.selected]
+	if node.Missing {
+		return
+	}
+	if node.External.Path != "" {
+		a.requestProjectLocation(node.External.Path, node.External.Line+1)
+		return
+	}
+	line := node.Line
 	if s.option >= 0 {
 		line = s.graph.Nodes[s.selected].Options[s.option].Line
 	}

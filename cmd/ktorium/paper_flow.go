@@ -177,6 +177,6 @@ func (a *lab) renderPaperTooltip(c *ui.Context, width float32, pal palette) {
 	if remain > 0 {
 		c.After(remain)
 	}
-	a.renderTooltip(c, &a.chrome.paperTooltip, remain <= 0, row.shiftX()+anchor.X+anchor.W+6,
+	a.renderTooltip(c, &a.chrome.paperTooltip, remain <= 0, a.projectSidebarWidth()+row.shiftX()+anchor.X+anchor.W+6,
 		a.chrome.paperHoverY+a.paper.viewportTop, width, text, pal, false)
 }

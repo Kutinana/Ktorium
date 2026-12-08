@@ -116,6 +116,10 @@ func (a *lab) requestRecent(path string) {
 
 func (a *lab) requestFileDrop(paths []string) {
 	for _, path := range paths {
+		if isProjectFolder(path) {
+			a.requestProjectPath(path)
+			return
+		}
 		if strings.EqualFold(filepath.Ext(path), ".ktr") {
 			a.confirmFileChange(func() { a.openFilePath(path, false) })
 			return
@@ -214,7 +218,9 @@ func (a *lab) replaceDocument(doc *ktory.Document, line int, remember bool) {
 	restoreTranslationPreferences(e, from, to)
 	e.SetMode(before.Mode)
 	placeFileCursor(e, line)
+	a.selectProjectDocument(doc)
 	a.doc = doc
+	a.rememberProjectDocument(doc)
 	before.SetTextObserver(nil)
 	a.recovery.watch(doc)
 	a.recovery.clear()
@@ -400,6 +406,11 @@ func (a *lab) writeFile(path string, retry func(), automatic bool) bool {
 		a.showSaveError(err, retry)
 		return false
 	}
+	a.selectProjectDocument(a.doc)
+	if path != "" {
+		a.refreshProjectFiles(false)
+	}
+	a.rememberProjectDocument(a.doc)
 	a.recovery.watch(a.doc)
 	a.recovery.clear()
 	a.files.notice = nil
@@ -435,6 +446,10 @@ func (a *lab) chooseFile(save bool, done func(string, error)) {
 
 // An empty suggested name selects an open dialog.
 func (a *lab) pickFile(title, fileName string, filters []mygo.FileFilter, done func(string, error)) {
+	a.pickPath(title, fileName, filters, false, done)
+}
+
+func (a *lab) pickPath(title, fileName string, filters []mygo.FileFilter, directory bool, done func(string, error)) {
 	dialogs := a.files.dialogs
 	if dialogs == nil {
 		if a.window == nil {
@@ -444,7 +459,9 @@ func (a *lab) pickFile(title, fileName string, filters []mygo.FileFilter, done f
 		dialogs = mygo.Dialog
 	}
 	dir := a.files.state.LastDirectory
-	if a.doc.Path != "" {
+	if a.project.workspace != nil && (directory || a.doc.Path == "") {
+		dir = a.project.workspace.Root()
+	} else if a.doc.Path != "" {
 		dir = filepath.Dir(a.doc.Path)
 	}
 	if dir == "" {
@@ -457,7 +474,7 @@ func (a *lab) pickFile(title, fileName string, filters []mygo.FileFilter, done f
 			return dialogs.Save(mygo.SaveDialogOptions{Parent: parent, Title: title, Filters: filters,
 				DefaultPath: filepath.Join(dir, fileName), CreateDirectories: true})
 		}
-		paths, err := dialogs.Open(mygo.OpenDialogOptions{Parent: parent, Title: title, Filters: filters, DefaultPath: dir})
+		paths, err := dialogs.Open(mygo.OpenDialogOptions{Parent: parent, Title: title, Filters: filters, DefaultPath: dir, Directory: directory})
 		if len(paths) == 0 {
 			return "", err
 		}

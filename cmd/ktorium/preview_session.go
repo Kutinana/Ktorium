@@ -138,7 +138,7 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 			s.connected = !reply.Disconnected
 			a.preview.apply(reply)
 			if reply.OK {
-				a.preview.speakers = e.Script.Speakers
+				a.preview.speakers = e.KnownSpeakers()
 				s.lineID = 0
 				if line, _, ok := a.preview.currentSourceLine(); ok {
 					s.lineID = e.SourceLineID(line - 1)
@@ -330,7 +330,9 @@ func (a *lab) submitPreview() {
 	if s.client == nil {
 		return
 	}
-	if s.client.submit(req) {
+	wire := req
+	wire.Text = a.project.symbols.WithSharedSpeakerDeclarations(a.doc.Path, req.Text)
+	if s.client.submit(wire) {
 		a.preview.follow(req)
 	} else if s.editing || !sameCoreRequest(a.preview.request, req) {
 		// Returning to the request already on screen can cancel an intermediate

@@ -364,7 +364,7 @@ func (a *lab) renderMenu(c *ui.Context, width, height float32, pal palette) {
 		if !a.splitShown || anchor.W == 0 {
 			m.open = false
 		} else {
-			m.anchor = offsetRect(anchor, a.editorWidth+dividerWidth, 0)
+			m.anchor = offsetRect(anchor, a.previewOrigin(), 0)
 		}
 	}
 	if m.open && m.chrome >= 0 {

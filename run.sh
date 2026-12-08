@@ -3,7 +3,7 @@ set -eu
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 if [ "$#" -gt 1 ]; then
-    printf 'Usage: %s [script.ktr]\n' "$0" >&2
+    printf 'Usage: %s [script.ktr or project-folder]\n' "$0" >&2
     exit 2
 fi
 

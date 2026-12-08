@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/project"
 	"ktorium/motion"
 )
 
@@ -16,11 +17,13 @@ type transferFragment struct {
 
 type paperTransfer struct {
 	target    int
+	external  project.Location
 	fragments []transferFragment
 }
 
-func (p *paper) transferLink(block ktory.Block, row paperRowLayout, target int) paperTransfer {
-	link := paperTransfer{target: target}
+func (link paperTransfer) valid() bool { return link.target != 0 || link.external.Path != "" }
+
+func (p *paper) transferLink(block ktory.Block, row paperRowLayout, link paperTransfer) paperTransfer {
 	if row.flow.kind != 0 {
 		label := row.texts[len(row.texts)-1]
 		box := row.flow.box
@@ -166,6 +169,10 @@ func (a *lab) followTransfer(ev ui.InputEvent) bool {
 	hit := p.pointerTargetAt(ev.X, ev.Y)
 	if !hit.transfer {
 		return false
+	}
+	if loc := hit.row.transfer.external; loc.Path != "" {
+		a.requestProjectLocation(loc.Path, loc.Line+1)
+		return true
 	}
 	pos := ktory.Position{Block: hit.row.transfer.target, Field: ktory.StopField}
 	switch e.Mode {

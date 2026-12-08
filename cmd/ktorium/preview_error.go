@@ -17,6 +17,7 @@ const (
 
 type previewErrorBar struct {
 	issue                         coreError
+	displayMessage                string
 	active, expanded              bool
 	copiedUntil                   time.Time
 	height, opacity, expandedFade motion.Spring
@@ -39,7 +40,7 @@ func (b *previewErrorBar) set(issue coreError) {
 		b.scroll.reset()
 		b.copiedUntil = time.Time{}
 	}
-	b.issue, b.active = issue, true
+	b.issue, b.active, b.displayMessage = issue, true, ""
 }
 
 func (b *previewErrorBar) dismiss() {
@@ -48,8 +49,16 @@ func (b *previewErrorBar) dismiss() {
 }
 
 func (b *previewErrorBar) fullMessage() string {
+	message := b.message()
 	if b.issue.Line > 0 {
-		return messages().PreviewErrorLineColumn(strconv.Itoa(b.issue.Line), strconv.Itoa(b.issue.Column), b.issue.Message)
+		return messages().PreviewErrorLineColumn(strconv.Itoa(b.issue.Line), strconv.Itoa(b.issue.Column), message)
+	}
+	return message
+}
+
+func (b *previewErrorBar) message() string {
+	if b.displayMessage != "" {
+		return b.displayMessage
 	}
 	return b.issue.Message
 }
@@ -60,7 +69,7 @@ func (b *previewErrorBar) layout(left, width float32) {
 	b.closedArrow = newPreviewText("›", arrowFont, 0, left, 5)
 	b.openArrow = newPreviewText("⌄", arrowFont, 0, left, 5)
 	textLeft := left + 18
-	message := b.issue.Message
+	message := b.message()
 	if b.issue.Line > 0 {
 		message = messages().PreviewErrorLine(strconv.Itoa(b.issue.Line), message)
 	}

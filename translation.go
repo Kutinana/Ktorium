@@ -193,7 +193,7 @@ func (tx *translationProjection) beat(block *Block) {
 	if nameLocale == "" {
 		nameLocale = line.OriginalLocale
 	}
-	block.SpeakerName = e.Script.displayName(line.Speaker, nameLocale)
+	block.SpeakerName = e.speakerDisplayName(line.Speaker, nameLocale)
 	slot.source = tx.setSource(block, source, base)
 	tx.finish(block, slot)
 }

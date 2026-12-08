@@ -1,10 +1,14 @@
 package preview
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	ktory "ktorium"
+	"ktorium/internal/project"
 )
 
 func loadTestWASM(t testing.TB) []byte {
@@ -14,6 +18,27 @@ func loadTestWASM(t testing.TB) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+func TestWASMSharedSpeakerPreservesActiveSourceLine(t *testing.T) {
+	declarations := ktory.NewEditor("@speaker yue: zh=月岛 | en=Moon")
+	workspace := project.NewSymbols([]project.FileSymbols{project.CollectSymbols("cast.ktr", declarations)})
+	const active = "=== Hall ===\r\n  yue: Hello"
+	data := loadTestWASM(t)
+	client := openTestClient(t, func(ctx context.Context) (Transport, error) {
+		return OpenWASM(ctx, data, false, nil)
+	})
+	const line = 2
+	client.Submit(Request{Text: workspace.WithSharedSpeakerDeclarations("scene.ktr", active),
+		EntryBlock: new("Hall"), TargetLine: line, Locale: new("en")})
+	reply := waitCoreReply(t, client)
+	if !reply.OK || reply.CurrentIndex != 0 || len(reply.Items) != 1 {
+		t.Fatalf("shared declaration prevented preview: %+v", reply)
+	}
+	item := reply.Items[0]
+	if item.LineNumber != line || item.SpeakerName == nil || *item.SpeakerName != "Moon" {
+		t.Fatalf("preview lost its original line or shared speaker name: %+v", item)
+	}
 }
 
 func TestWASMWorkerDefersPanicGuard(t *testing.T) {

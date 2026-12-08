@@ -80,7 +80,7 @@ func (g *structureGraph) layout() {
 			layers[n.Layer] = append(layers[n.Layer], i)
 		} else {
 			n.Layer = -1
-			if n.Missing {
+			if n.isReference() {
 				detachedGhosts = append(detachedGhosts, i)
 			} else {
 				n.Unreachable = true
@@ -188,7 +188,7 @@ func (g *structureGraph) layout() {
 }
 
 func structureNodeHeight(n structureNode) float64 {
-	if n.Missing {
+	if n.isReference() {
 		return 50
 	}
 	count := 0

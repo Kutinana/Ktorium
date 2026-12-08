@@ -32,6 +32,7 @@ type lab struct {
 	previewSession       previewSession
 	paperRef, previewRef ui.Handle
 	files                fileController
+	project              projectSession
 	recovery             *draftRecovery
 	menu                 popupMenu
 	search               searchState
@@ -141,6 +142,7 @@ func (a *lab) view(c *ui.Context) {
 	if runtime.GOOS == "darwin" && a.window == nil {
 		a.windowShortcuts(c, ui.Ctrl)
 	}
+	a.syncProjectSymbols()
 	a.syncStructure(c)
 	a.syncSearch()
 	a.syncStageVisibility()
@@ -202,35 +204,51 @@ func (a *lab) view(c *ui.Context) {
 
 func (a *lab) renderWorkspace(c *ui.Context, width, height float32, pal palette) {
 	ui.Row(c).Size(width, height).Children(func() {
-		ui.Column(c).Size(a.editorWidth, height).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
-			a.editorView(c, a.editorWidth, height, pal)
+		sidebar := a.projectSidebarWidth()
+		if sidebar > 0 {
+			a.renderProjectFiles(c, height, pal)
+		}
+		ui.Row(c).Size(width-sidebar, height).Shrink(0).Children(func() {
+			a.renderDocumentWorkspace(c, width-sidebar, height, pal)
 		})
-		if paneWidth := width - a.editorWidth; paneWidth > dividerWidth {
-			ui.Box(c).Size(dividerWidth, height).Shrink(0).Background(pal.text.Alpha(.10))
-			paneWidth -= dividerWidth
-			surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label(messages().PreviewTitle()).
-				Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
-			a.preview.zoom = float32(a.zoomPercent) / 100
-			a.preview.titleRightInset = c.TitleBar().Right
-			a.preview.focused = a.previewFocused
-			a.preview.onTitleDoubleClick = a.toggleWindowMaximize
-			a.preview.selectMode = a.setStageMode
-			a.preview.render(c, surface, paneWidth, height, a.splitShown)
-		}
-		if a.splitShown && a.editorWidth <= width-dividerGrip {
-			ui.Box(c).Absolute().Left(a.editorWidth-dividerInset).Top(0).Size(dividerGrip, height).
-				Role(ui.RoleNone).KeepFocus().Cursor(ui.CursorResizeEW).HandleInput(a.dividerInput)
-		}
 		a.renderWorkspaceHints(c, width, height, pal)
 		a.renderPreviewButtons(c, width, pal)
 	})
 }
 
+func (a *lab) renderDocumentWorkspace(c *ui.Context, width, height float32, pal palette) {
+	ui.Column(c).Size(a.editorWidth, height).Shrink(0).AlignItems(ui.Center).Clip().Children(func() {
+		a.editorView(c, a.editorWidth, height, pal)
+	})
+	if paneWidth := width - a.editorWidth; paneWidth > dividerWidth {
+		ui.Box(c).Size(dividerWidth, height).Shrink(0).Background(pal.text.Alpha(.10))
+		paneWidth -= dividerWidth
+		surface := ui.Box(c).Size(paneWidth, height).Shrink(0).Clip().Label(messages().PreviewTitle()).
+			Focusable().FocusRing(false).Bind(&a.previewRef).Disabled(!a.splitShown).HandleInput(a.previewInput)
+		a.preview.zoom = float32(a.zoomPercent) / 100
+		a.preview.titleRightInset = c.TitleBar().Right
+		a.preview.focused = a.previewFocused
+		a.preview.onTitleDoubleClick = a.toggleWindowMaximize
+		a.preview.selectMode = a.setStageMode
+		a.preview.render(c, surface, paneWidth, height, a.splitShown)
+	}
+	if a.splitShown && a.editorWidth <= width-dividerGrip {
+		ui.Box(c).Absolute().Left(a.editorWidth-dividerInset).Top(0).Size(dividerGrip, height).
+			Role(ui.RoleNone).KeepFocus().Cursor(ui.CursorResizeEW).HandleInput(a.dividerInput)
+	}
+}
+
 func (a *lab) layoutSplit(c *ui.Context, width float32) {
-	shown := width >= previewThreshold && !a.previewClosed
-	target := width
+	sidebar := a.projectSidebarWidth()
+	contentWidth := width - sidebar
+	threshold := previewThreshold
+	if sidebar > 0 {
+		threshold = editorMinimum + previewMinimum + dividerWidth
+	}
+	shown := contentWidth >= threshold && !a.previewClosed
+	target := contentWidth
 	if shown {
-		target = min(width-previewMinimum-dividerWidth, max(editorMinimum, width*(1-a.previewFraction)-dividerWidth))
+		target = min(contentWidth-previewMinimum-dividerWidth, max(editorMinimum, contentWidth*(1-a.previewFraction)-dividerWidth))
 	}
 	changed := a.splitShown != shown
 	if changed && !shown && a.previewRef.Focused(c) {
@@ -245,7 +263,7 @@ func (a *lab) layoutSplit(c *ui.Context, width float32) {
 		a.reduceMotion(c) || a.previousFrame.IsZero() || a.dividerDragging || resized) {
 		c.AnimationFrame()
 	}
-	a.windowWidth, a.editorWidth, a.splitShown = width, min(width, float32(a.split.Value)), shown
+	a.windowWidth, a.editorWidth, a.splitShown = width, min(contentWidth, float32(a.split.Value)), shown
 }
 
 func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
@@ -257,7 +275,8 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 		if !a.splitShown {
 			right = bar.Right
 		}
-		if ui.Box(c).Absolute().Top(0).Left(bar.Left).Size(max(0, width-bar.Left-right), 44).DragWindow().WindowDoubleClicked() {
+		left := max(0, bar.Left-a.projectSidebarWidth())
+		if ui.Box(c).Absolute().Top(0).Left(left).Size(max(0, width-left-right), 44).DragWindow().WindowDoubleClicked() {
 			a.toggleWindowMaximize()
 		}
 		a.renderFileName(c, width, pal)
@@ -298,6 +317,7 @@ func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32
 		a.doc.Editor.FinishWritingInput()
 	}
 	a.paper.zoom, a.paper.search = float32(a.zoomPercent)/100, &a.search
+	a.paper.projectSymbols, a.paper.projectPath = a.project.symbols, a.doc.Path
 	a.paper.errorLine = -1
 	if a.doc.Editor.Mode == ktory.ScriptMode && a.preview.errorBar.active {
 		a.paper.errorLine = a.preview.errorBar.issue.Line - 1

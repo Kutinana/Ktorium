@@ -182,11 +182,16 @@ func TestTranslationTableFileMenuAndDialogs(t *testing.T) {
 	dialogs := &testFileDialogs{savePath: filepath.Join(dir, "table")}
 	a.files.dialogs = dialogs
 	menu := a.fileMenu()
-	if !menu[4].separator || menu[5].label != "导出译文表…" || menu[6].label != "导入译文表…" ||
-		menu[5].shortcut != "" || menu[6].shortcut != "" {
+	index := slices.IndexFunc(menu, func(item menuItem) bool { return item.id == "file.exportTranslations" })
+	if index < 1 || index+2 >= len(menu) || !menu[index-1].separator || !menu[index+2].separator {
 		t.Fatal("translation table actions are outside their file menu group")
 	}
-	menu[5].action()
+	export, importTable := menu[index], menu[index+1]
+	if export.label != "导出译文表…" || importTable.label != "导入译文表…" ||
+		export.shortcut != "" || importTable.shortcut != "" {
+		t.Fatal("translation table actions changed their labels or shortcuts")
+	}
+	export.action()
 	if len(dialogs.saveCalls) != 1 || dialogs.saveCalls[0].DefaultPath != filepath.Join(dir, strings.TrimSuffix(filepath.Base(path), ".ktr")+".translations.csv") ||
 		len(dialogs.saveCalls[0].Filters) != 1 || dialogs.saveCalls[0].Filters[0].Name != translationTableFilter().Name {
 		t.Fatalf("CSV save dialog = %+v", dialogs.saveCalls)
@@ -196,7 +201,7 @@ func TestTranslationTableFileMenuAndDialogs(t *testing.T) {
 		a.files.toast.Text != "已导出译文表：共 1 行" || a.doc.Path != path || a.doc.Dirty() {
 		t.Fatalf("export changed the document or did not write CSV: %q, %v", data, err)
 	}
-	menu[6].action()
+	importTable.action()
 	if len(dialogs.openCalls) != 1 || dialogs.openCalls[0].DefaultPath != dir || len(dialogs.openCalls[0].Filters) != 2 ||
 		dialogs.openCalls[0].Filters[0].Name != translationTableFilter().Name || a.doc.Dirty() ||
 		a.files.toast.Text != "译文表与剧本内容一致，无需导入" {
@@ -204,18 +209,18 @@ func TestTranslationTableFileMenuAndDialogs(t *testing.T) {
 	}
 
 	writeTestScript(t, dialogs.openPath, "id,type,section,speaker\n")
-	menu[6].action()
+	importTable.action()
 	if a.doc.Dirty() || a.files.toast.Text != "未能导入：无效的 Ktorium 译文表（缺少 id 列或语言列），请使用由 Ktorium 导出的译文表重试。" {
 		t.Fatalf("invalid header changed the document or displayed the wrong error: %+v", a.files.toast)
 	}
 	dialogs.openPath = filepath.Join(dir, "不存在.csv")
-	menu[6].action()
+	importTable.action()
 	if a.doc.Dirty() || a.files.toast.Text != "未能打开：未找到该文件。" {
 		t.Fatalf("missing CSV changed the document or displayed the wrong error: %+v", a.files.toast)
 	}
 	writeTestScript(t, dialogs.openPath, "id,zh,en\nroot/1,海,Sea\nroot/2,不在此处,Missing")
 	before := a.doc.Editor.Cursor
-	menu[6].action()
+	importTable.action()
 	tt.Frame()
 	skipReason := messages().TranslationCSVSkipReason(messages().TranslationCSVLocationMissing(), "1")
 	want := messages().TranslationCSVSkipped(messages().TranslationCSVImported("0", "1"), "1", skipReason)

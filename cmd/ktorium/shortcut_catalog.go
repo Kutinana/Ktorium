@@ -17,6 +17,9 @@ func (c shortcutCommand) Group() string { return tr(c.GroupKey) }
 var shortcutCommands = []shortcutCommand{
 	{"file.new", "commandFileNew", "chromeFile", "new document script", []shortcutChord{{ui.Ctrl, ui.KeyN}}},
 	{"file.open", "commandFileOpen", "chromeFile", "open document script", []shortcutChord{{ui.Ctrl, ui.KeyO}}},
+	{"file.openProject", "commandFileOpenProject", "chromeFile", "open project workspace folder", []shortcutChord{{ui.Ctrl | ui.Shift, ui.KeyO}}},
+	{"file.projectFiles", "commandFileProjectFiles", "chromeFile", "project files workspace sidebar", nil},
+	{"file.closeProject", "commandFileCloseProject", "chromeFile", "close project workspace folder", nil},
 	{"file.save", "commandFileSave", "chromeFile", "save write document", []shortcutChord{{ui.Ctrl, ui.KeyS}}},
 	{"file.saveAs", "commandFileSaveAs", "chromeFile", "save as copy document", []shortcutChord{{ui.Ctrl | ui.Shift, ui.KeyS}}},
 	{"file.history", "commandFileHistory", "chromeFile", "history snapshots backups", nil},

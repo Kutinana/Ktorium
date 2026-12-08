@@ -28,7 +28,8 @@ func (a *lab) observeDeletionConfirmation(ev ui.InputEvent) {
 			a.chromeButtonRect(chromeHelp).Contains(ev.X, ev.Y) ||
 			a.pendingOption() && (a.chromeButtonRect(chromeEdit).Contains(ev.X, ev.Y) ||
 				a.menu.open && a.menu.chrome == chromeEdit && a.menu.box.Contains(ev.X, ev.Y))
-		if !preserveWriting && a.client.marked == nil && (ev.X >= a.editorWidth || ev.Y < a.paper.viewportTop ||
+		left := a.projectSidebarWidth()
+		if !preserveWriting && a.client.marked == nil && (ev.X < left || ev.X >= left+a.editorWidth || ev.Y < a.paper.viewportTop ||
 			ev.Y >= a.paper.viewportTop+a.paper.viewportHeight) {
 			a.doc.Editor.FinishWritingInput()
 		}
@@ -123,7 +124,7 @@ func (a *lab) dividerInput(ev ui.InputEvent) bool {
 		}
 	case ui.InputPointerMove:
 		if a.dividerDragging {
-			width := a.windowWidth
+			width := a.windowWidth - a.projectSidebarWidth()
 			editorWidth := a.editorWidth + ev.X - dividerInset - a.dividerGrab
 			editorWidth = min(width-previewMinimum-dividerWidth, max(editorMinimum, editorWidth))
 			a.previewFraction = (width - editorWidth - dividerWidth) / width

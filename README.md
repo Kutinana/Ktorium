@@ -11,7 +11,8 @@ Ktorium shows a script as a manuscript page, not as code. A preview beside it pl
 - **Translation** puts each line next to its translation, for any language pair in the script.
 - **Script** shows the plain source with syntax colors and line numbers.
 - **Structure** draws sections, choices, jumps and calls as a map.
-- **Preview** follows the caret. Stage mode plays backgrounds, portraits and music from the folders next to your script.
+- **Projects** open a folder of scripts with a file sidebar, shared speaker declarations and chapter links.
+- **Preview** follows the caret. Stage mode loads backgrounds, portraits and music from the project root or, for a standalone script, its folder.
 - **History** keeps backups and snapshots you can compare line by line and restore.
 
 Saving changes only the text you edited. Line endings, blank lines and spacing stay as you wrote them.

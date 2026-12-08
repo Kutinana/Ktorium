@@ -256,7 +256,7 @@ func TestSectionNameProblems(t *testing.T) {
 	const source = "=== 第一章 ===\n=== ストーリー ===\n=== 프롤로그 ===\n=== Café ===\n=== Cafe\u0301_Ⅳ-２ ===\n" +
 		"=== 第 二 章 ===\n=== 序章！ ===\n=== chapter.2 ===\n===   ==="
 	e := ktory.NewEditor(source)
-	problems := scanScriptProblemsWithAssets(e, "", nil)
+	problems := scanScriptProblemsWithAssets(e, projectContext{}, nil, nil)
 	want := []string{"第 二 章", "序章！", "chapter.2", ""}
 	if len(problems) != len(want) {
 		t.Fatalf("section name problems: %+v", problems)

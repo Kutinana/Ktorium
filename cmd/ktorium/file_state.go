@@ -30,6 +30,7 @@ type fileState struct {
 	Recent          []recentFile                `json:"recent"`
 	LastPath        string                      `json:"lastPath"`
 	LastDirectory   string                      `json:"lastDirectory"`
+	ProjectRoot     string                      `json:"projectRoot,omitempty"`
 	Windows         map[string]mygo.WindowState `json:"windows"`
 	PreviewFraction float32                     `json:"previewFraction"`
 	PreviewClosed   bool                        `json:"previewClosed"`
@@ -171,6 +172,10 @@ func (a *lab) applyFileState(state fileState, location string, themeOverride myg
 
 func (a *lab) captureFileState() {
 	state := &a.files.state
+	state.ProjectRoot = ""
+	if a.project.workspace != nil {
+		state.ProjectRoot = a.project.workspace.Root()
+	}
 	state.StageMode, state.StageMuted = a.stageMode, a.stageMuted
 	state.PreviewFraction, state.PreviewClosed = a.previewFraction, a.previewClosed
 	state.Focus, state.Typewriter, state.HideChrome, state.Zoom = a.focus, a.typewriter, a.hideChrome, a.zoomPercent

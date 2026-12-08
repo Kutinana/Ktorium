@@ -259,6 +259,8 @@ func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
 	if bar := c.TitleBar(); runtime.GOOS == "darwin" && bar.Left != 0 {
 		x = bar.Left + 12
 	}
+	sidebar := a.projectSidebarWidth()
+	x = max(12, x-sidebar)
 	room := min(200, (width-modeSwitcherWidth)/2-x-20)
 	a.chrome.nameVisible = room >= 56
 	a.chrome.nameHint = false
@@ -268,7 +270,7 @@ func (a *lab) renderFileName(c *ui.Context, width float32, pal palette) {
 		return
 	}
 	r := ui.Rect{X: x, Y: 13, W: room, H: 26}
-	a.menu.fileAnchor = r
+	a.menu.fileAnchor = offsetRect(r, sidebar, 0)
 	opacity := float32(a.chrome.opacity.Value)
 	if a.settingsPage.open {
 		opacity = 1
@@ -469,14 +471,24 @@ func (a *lab) fileMenuItems(includeUnavailable bool) []menuItem {
 	items := []menuItem{
 		a.menuCommand("file.new", a.requestNew),
 		a.menuCommand("file.open", a.requestOpen),
+		a.menuCommand("file.openProject", a.requestOpenProject),
 		a.menuCommand("file.save", a.saveFile),
 		a.menuCommand("file.saveAs", a.saveAs),
-		{separator: true},
+	}
+	if a.project.workspace != nil || includeUnavailable {
+		files := a.menuCommand("file.projectFiles", a.toggleProjectFiles)
+		files.checked, files.disabled = a.project.sidebar, a.project.workspace == nil
+		closeProject := a.menuCommand("file.closeProject", a.closeProject)
+		closeProject.disabled = a.project.workspace == nil
+		items = append(items, files, closeProject)
+	}
+	items = append(items,
+		menuItem{separator: true},
 		a.menuCommand("file.exportTranslations", a.exportTranslationTable),
 		a.menuCommand("file.importTranslations", a.importTranslationTable),
-		{separator: true},
+		menuItem{separator: true},
 		a.historyMenuItem(includeUnavailable),
-	}
+	)
 	if includeUnavailable {
 		items = append(items, a.menuCommand("file.snapshot", a.openManualSnapshot))
 	}

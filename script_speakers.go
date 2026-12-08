@@ -15,6 +15,7 @@ type ScriptSpeaker struct {
 	ID, Group, Raw, Modifiers, PortraitID, PortraitSide, Error string
 	Reference                                                  string // A prefix that can be used to address this speaker.
 	Names                                                      map[string]string
+	Aliases                                                    []string // All literal dialogue prefixes accepted by the declaration.
 	Key, Line, LastLine, ErrorLine, Count, IDCount, FirstLine  int
 	Problem                                                    error
 }
@@ -44,7 +45,6 @@ type speakerSource struct {
 	ScriptSpeaker
 	idStart, mappingStart int
 	parts                 []speakerPart
-	aliases               map[string]bool
 	modifierLines         []speakerModifierLine
 	usage                 []speakerOccurrence
 }
@@ -83,11 +83,23 @@ func (e *Editor) ScriptSpeakers() []ScriptSpeaker {
 // in one pass so both lists reflect the same source.
 func (e *Editor) ScriptSpeakerManagement() ([]ScriptSpeaker, []SpeakerUse) {
 	declarations, undeclared := e.speakerSources()
+	return declarationEntries(declarations), undeclared
+}
+
+// ParseSpeakerDeclarations extracts declarations from already parsed source.
+// Editor line IDs and dialogue usage statistics are left unset.
+func ParseSpeakerDeclarations(text string, parsed Script) []ScriptSpeaker {
+	e := Editor{Text: text, Script: parsed}
+	declarations, _ := e.speakerDeclarations()
+	return declarationEntries(declarations)
+}
+
+func declarationEntries(declarations []speakerSource) []ScriptSpeaker {
 	out := make([]ScriptSpeaker, 0, len(declarations))
 	for _, declaration := range declarations {
 		out = append(out, declaration.ScriptSpeaker)
 	}
-	return out, undeclared
+	return out
 }
 
 func (e *Editor) UndeclaredSpeakers() []SpeakerUse {
@@ -95,7 +107,7 @@ func (e *Editor) UndeclaredSpeakers() []SpeakerUse {
 	return undeclared
 }
 
-func (e *Editor) speakerSources() ([]speakerSource, []SpeakerUse) {
+func (e *Editor) speakerDeclarations() ([]speakerSource, map[string]int) {
 	var declarations []speakerSource
 	aliases := make(map[string]int)
 	for index, line := range e.Script.Lines {
@@ -104,14 +116,16 @@ func (e *Editor) speakerSources() ([]speakerSource, []SpeakerUse) {
 		}
 		id, head, mapping, parts, err := speakerDeclarationParts(e.Text, line)
 		item := speakerSource{ScriptSpeaker: ScriptSpeaker{Key: e.SourceLineID(index), ID: id, Line: index, LastLine: index, FirstLine: -1, ErrorLine: index,
-			Names: make(map[string]string), PortraitSide: "left", Reference: id}, idStart: head, mappingStart: mapping, parts: parts, aliases: make(map[string]bool)}
+			Names: make(map[string]string), PortraitSide: "left", Reference: id}, idStart: head, mappingStart: mapping, parts: parts}
 		if id != "" && validSpeakerIdentifier(id) {
-			item.aliases[id] = true
+			item.Aliases = append(item.Aliases, id)
 		}
 		for _, part := range parts {
 			name := part.name(e.Text)
 			if name != "" {
-				item.aliases[name] = true
+				if !slices.Contains(item.Aliases, name) {
+					item.Aliases = append(item.Aliases, name)
+				}
 				if item.Reference == "" {
 					probe := name + ":"
 					if prefix, ok := findSpeakerOccurrence(probe, 0, classifyLine(probe, 0, len(probe), len(probe))); ok && prefix.name == name {
@@ -124,7 +138,7 @@ func (e *Editor) speakerSources() ([]speakerSource, []SpeakerUse) {
 			}
 		}
 		if err == nil {
-			for alias := range item.aliases {
+			for _, alias := range item.Aliases {
 				if _, exists := aliases[alias]; exists {
 					err = ErrSpeakerDuplicate
 					break
@@ -175,12 +189,17 @@ func (e *Editor) speakerSources() ([]speakerSource, []SpeakerUse) {
 		if err != nil {
 			item.Problem, item.Error = err, err.Error()
 		} else {
-			for alias := range item.aliases {
+			for _, alias := range item.Aliases {
 				aliases[alias] = len(declarations)
 			}
 		}
 		declarations = append(declarations, item)
 	}
+	return declarations, aliases
+}
+
+func (e *Editor) speakerSources() ([]speakerSource, []SpeakerUse) {
+	declarations, aliases := e.speakerDeclarations()
 	byName := make(map[string]int)
 	var undeclared []SpeakerUse
 	for i, line := range e.Script.Lines {
@@ -198,6 +217,9 @@ func (e *Editor) speakerSources() ([]speakerSource, []SpeakerUse) {
 				item.IDCount++
 			}
 			item.usage = append(item.usage, occurrence)
+			continue
+		}
+		if e.sharedSpeakerAlias(occurrence.name) {
 			continue
 		}
 		index, exists := byName[occurrence.name]
@@ -254,7 +276,7 @@ func validateSpeakerID(declarations []speakerSource, key int, id string) error {
 		return ErrSpeakerID
 	}
 	for _, item := range declarations {
-		if item.Key != key && item.aliases[id] {
+		if item.Key != key && slices.Contains(item.Aliases, id) {
 			return ErrSpeakerDuplicate
 		}
 	}
@@ -309,7 +331,7 @@ func (e *Editor) SetScriptSpeakerName(key int, language, value string) error {
 		return ErrSpeakerName
 	}
 	for _, other := range declarations {
-		if other.Key != key && other.aliases[value] {
+		if other.Key != key && slices.Contains(other.Aliases, value) {
 			return ErrSpeakerDuplicate
 		}
 	}
@@ -513,7 +535,7 @@ func (e *Editor) DeclareSpeakers(additions []SpeakerAddition) error {
 			return ErrSpeakerName
 		}
 		if reserved[addition.ID] || reserved[addition.Name] ||
-			slices.ContainsFunc(declarations, func(item speakerSource) bool { return item.aliases[addition.Name] }) {
+			slices.ContainsFunc(declarations, func(item speakerSource) bool { return slices.Contains(item.Aliases, addition.Name) }) {
 			return ErrSpeakerDuplicate
 		}
 		reserved[addition.ID], reserved[addition.Name] = true, true

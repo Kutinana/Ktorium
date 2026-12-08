@@ -73,6 +73,8 @@ type Editor struct {
 	pairingDisabled          bool
 	suggestionsDisabled      bool
 	phoneticsDisabled        bool
+	sharedSpeakers           []Speaker
+	sharedSpeakerAliases     map[string]int
 	pairComposing            bool
 	pairJumps, pairDeletions uint64
 	blockDeletion            blockDeletionConfirmation
@@ -636,10 +638,11 @@ func (e *Editor) candidates(prefix string, all bool) {
 	if e.suggestionsDisabled {
 		return
 	}
+	speakers := e.KnownSpeakers()
 	if all {
-		e.Candidates = slices.Clone(e.Script.Speakers)
+		e.Candidates = slices.Clone(speakers)
 	} else {
-		e.Candidates = matchingSpeakersWithReadings(e.Script.Speakers, prefix, !e.phoneticsDisabled)
+		e.Candidates = matchingSpeakersWithReadings(speakers, prefix, !e.phoneticsDisabled)
 	}
 	if len(e.Candidates) > 0 {
 		e.Candidate = 0
@@ -689,12 +692,13 @@ func (e *Editor) AcceptCandidate(index int) {
 }
 
 func (e *Editor) exactSpeaker(input string, phonetic bool) string {
-	for _, speaker := range e.Script.Speakers {
+	speakers := e.KnownSpeakers()
+	for _, speaker := range speakers {
 		if input == speaker.ID {
 			return speaker.ID
 		}
 	}
-	for _, speaker := range e.Script.Speakers {
+	for _, speaker := range speakers {
 		for _, name := range speaker.Names {
 			if input != "" && input == name {
 				return speaker.ID
@@ -704,7 +708,7 @@ func (e *Editor) exactSpeaker(input string, phonetic bool) string {
 	if phonetic && !e.phoneticsDisabled && input != "" {
 		reading := strings.ToLower(input)
 		var alternate string
-		for _, speaker := range e.Script.Speakers {
+		for _, speaker := range speakers {
 			for _, name := range speaker.Names {
 				switch speakerReadingRank(strings.ToLower(name), reading, true) {
 				case speakerReadingMatch:

@@ -511,14 +511,14 @@ func (msgs Messages) ChromeSettings() string {
 	return Catalog.Format(msgs.locale, "chromeSettings", nil)
 }
 
-// CliSingleScript says "只能打开一个剧本"
+// CliSingleSource says "一次可打开一个剧本或项目文件夹"
 // in the language the app shows.
-func CliSingleScript() string { return In(i18n.Locale()).CliSingleScript() }
+func CliSingleSource() string { return In(i18n.Locale()).CliSingleSource() }
 
-// CliSingleScript says "只能打开一个剧本"
+// CliSingleSource says "一次可打开一个剧本或项目文件夹"
 // in the language of msgs.
-func (msgs Messages) CliSingleScript() string {
-	return Catalog.Format(msgs.locale, "cliSingleScript", nil)
+func (msgs Messages) CliSingleSource() string {
+	return Catalog.Format(msgs.locale, "cliSingleSource", nil)
 }
 
 // CliThemeChoices says "--theme 参数只接受 light 或 dark"
@@ -531,11 +531,11 @@ func (msgs Messages) CliThemeChoices() string {
 	return Catalog.Format(msgs.locale, "cliThemeChoices", nil)
 }
 
-// CliUsage says "用法：ktorium [--theme=light|dark] [--snapshot] [剧本.ktr]"
+// CliUsage says "用法：ktorium [--theme=light|dark] [--snapshot] [剧本.ktr 或项目文件夹]"
 // in the language the app shows.
 func CliUsage() string { return In(i18n.Locale()).CliUsage() }
 
-// CliUsage says "用法：ktorium [--theme=light|dark] [--snapshot] [剧本.ktr]"
+// CliUsage says "用法：ktorium [--theme=light|dark] [--snapshot] [剧本.ktr 或项目文件夹]"
 // in the language of msgs.
 func (msgs Messages) CliUsage() string {
 	return Catalog.Format(msgs.locale, "cliUsage", nil)
@@ -1205,6 +1205,16 @@ func (msgs Messages) CommandFileClearRecentKeywords() string {
 	return Catalog.Format(msgs.locale, "commandFileClearRecentKeywords", nil)
 }
 
+// CommandFileCloseProject says "关闭项目"
+// in the language the app shows.
+func CommandFileCloseProject() string { return In(i18n.Locale()).CommandFileCloseProject() }
+
+// CommandFileCloseProject says "关闭项目"
+// in the language of msgs.
+func (msgs Messages) CommandFileCloseProject() string {
+	return Catalog.Format(msgs.locale, "commandFileCloseProject", nil)
+}
+
 // CommandFileExportTranslations says "导出译文表…"
 // in the language the app shows.
 func CommandFileExportTranslations() string { return In(i18n.Locale()).CommandFileExportTranslations() }
@@ -1309,6 +1319,50 @@ func (msgs Messages) CommandFileOpenKeywords() string {
 	return Catalog.Format(msgs.locale, "commandFileOpenKeywords", nil)
 }
 
+// CommandFileOpenProject says "打开项目文件夹…"
+// in the language the app shows.
+func CommandFileOpenProject() string { return In(i18n.Locale()).CommandFileOpenProject() }
+
+// CommandFileOpenProject says "打开项目文件夹…"
+// in the language of msgs.
+func (msgs Messages) CommandFileOpenProject() string {
+	return Catalog.Format(msgs.locale, "commandFileOpenProject", nil)
+}
+
+// CommandFileOpenProjectKeywords says "打开 工作区 目录"
+// in the language the app shows.
+func CommandFileOpenProjectKeywords() string {
+	return In(i18n.Locale()).CommandFileOpenProjectKeywords()
+}
+
+// CommandFileOpenProjectKeywords says "打开 工作区 目录"
+// in the language of msgs.
+func (msgs Messages) CommandFileOpenProjectKeywords() string {
+	return Catalog.Format(msgs.locale, "commandFileOpenProjectKeywords", nil)
+}
+
+// CommandFileProjectFiles says "项目文件侧栏"
+// in the language the app shows.
+func CommandFileProjectFiles() string { return In(i18n.Locale()).CommandFileProjectFiles() }
+
+// CommandFileProjectFiles says "项目文件侧栏"
+// in the language of msgs.
+func (msgs Messages) CommandFileProjectFiles() string {
+	return Catalog.Format(msgs.locale, "commandFileProjectFiles", nil)
+}
+
+// CommandFileProjectFilesKeywords says "项目 切换 剧本 章节"
+// in the language the app shows.
+func CommandFileProjectFilesKeywords() string {
+	return In(i18n.Locale()).CommandFileProjectFilesKeywords()
+}
+
+// CommandFileProjectFilesKeywords says "项目 切换 剧本 章节"
+// in the language of msgs.
+func (msgs Messages) CommandFileProjectFilesKeywords() string {
+	return Catalog.Format(msgs.locale, "commandFileProjectFilesKeywords", nil)
+}
+
 // CommandFileReveal says "在文件夹中显示"
 // in the language the app shows.
 func CommandFileReveal() string { return In(i18n.Locale()).CommandFileReveal() }
@@ -1387,6 +1441,84 @@ func CommandFileSnapshotKeywords() string { return In(i18n.Locale()).CommandFile
 // in the language of msgs.
 func (msgs Messages) CommandFileSnapshotKeywords() string {
 	return Catalog.Format(msgs.locale, "commandFileSnapshotKeywords", nil)
+}
+
+// ProjectRefresh says "刷新"
+// in the language the app shows.
+func ProjectRefresh() string { return In(i18n.Locale()).ProjectRefresh() }
+
+// ProjectRefresh says "刷新"
+// in the language of msgs.
+func (msgs Messages) ProjectRefresh() string {
+	return Catalog.Format(msgs.locale, "projectRefresh", nil)
+}
+
+// ProjectNoScripts says "此项目尚无剧本"
+// in the language the app shows.
+func ProjectNoScripts() string { return In(i18n.Locale()).ProjectNoScripts() }
+
+// ProjectNoScripts says "此项目尚无剧本"
+// in the language of msgs.
+func (msgs Messages) ProjectNoScripts() string {
+	return Catalog.Format(msgs.locale, "projectNoScripts", nil)
+}
+
+// ProjectSharedSpeakers says "项目共享说话人"
+// in the language the app shows.
+func ProjectSharedSpeakers() string { return In(i18n.Locale()).ProjectSharedSpeakers() }
+
+// ProjectSharedSpeakers says "项目共享说话人"
+// in the language of msgs.
+func (msgs Messages) ProjectSharedSpeakers() string {
+	return Catalog.Format(msgs.locale, "projectSharedSpeakers", nil)
+}
+
+// ProjectStructureDetached says "当前剧本内未连通（{count}）"
+// in the language the app shows.
+func ProjectStructureDetached(count string) string {
+	return In(i18n.Locale()).ProjectStructureDetached(count)
+}
+
+// ProjectStructureDetached says "当前剧本内未连通（{count}）"
+// in the language of msgs.
+func (msgs Messages) ProjectStructureDetached(count string) string {
+	return Catalog.Format(msgs.locale, "projectStructureDetached", map[string]any{"count": count})
+}
+
+// ProjectAmbiguousSection says "有多个名为“{name}”的目标节，请使用唯一的节名。"
+// in the language the app shows.
+func ProjectAmbiguousSection(name string) string {
+	return In(i18n.Locale()).ProjectAmbiguousSection(name)
+}
+
+// ProjectAmbiguousSection says "有多个名为“{name}”的目标节，请使用唯一的节名。"
+// in the language of msgs.
+func (msgs Messages) ProjectAmbiguousSection(name string) string {
+	return Catalog.Format(msgs.locale, "projectAmbiguousSection", map[string]any{"name": name})
+}
+
+// ProjectAmbiguousSpeaker says "项目中有多个说话人声明与“{name}”冲突。"
+// in the language the app shows.
+func ProjectAmbiguousSpeaker(name string) string {
+	return In(i18n.Locale()).ProjectAmbiguousSpeaker(name)
+}
+
+// ProjectAmbiguousSpeaker says "项目中有多个说话人声明与“{name}”冲突。"
+// in the language of msgs.
+func (msgs Messages) ProjectAmbiguousSpeaker(name string) string {
+	return Catalog.Format(msgs.locale, "projectAmbiguousSpeaker", map[string]any{"name": name})
+}
+
+// ProjectPreviewExternalSection says "目标节位于 {file}。可在项目中打开该剧本试读。"
+// in the language the app shows.
+func ProjectPreviewExternalSection(file string) string {
+	return In(i18n.Locale()).ProjectPreviewExternalSection(file)
+}
+
+// ProjectPreviewExternalSection says "目标节位于 {file}。可在项目中打开该剧本试读。"
+// in the language of msgs.
+func (msgs Messages) ProjectPreviewExternalSection(file string) string {
+	return Catalog.Format(msgs.locale, "projectPreviewExternalSection", map[string]any{"file": file})
 }
 
 // CommandNavPreview says "跳转至试读位置"

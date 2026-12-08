@@ -127,7 +127,7 @@ func (a *lab) renderToastAt(c *ui.Context, width, height float32, pal palette) {
 		return
 	}
 
-	ui.Row(c).Absolute().Top(height - statusHeight - 12 - 30 + float32(slide)).Left(0).Width(width).
+	ui.Row(c).Absolute().Top(height - statusHeight - 12 - 30 + float32(slide)).Left(a.projectSidebarWidth()).Width(width).
 		Height(30).Justify(ui.Center).PassThrough().Role(ui.RoleNone).Children(func() {
 		ui.Row(c).Height(30).MaxWidth(max(0, width-32)).Padding(0, 12).Gap(6).Radius(8).AlignItems(ui.Center).
 			Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).Opacity(float32(opacity)).Children(func() {
@@ -159,7 +159,14 @@ func (a *lab) renderFileConfirmation(c *ui.Context, width, height float32, pal p
 	ui.Overlay(c, func() {
 		applicationBackdrop(c, width, height, ui.RGBA(0, 0, 0, veil*alpha), n != nil, func() {}).Children(func() {
 			w := min(float32(360), width-20)
-			h := float32(138)
+			inner := max(1, w-32)
+			titleText := newPreviewText(model.Title, interfaceFont(15, 21, 400), inner, 0, 0)
+			bodyHeight := titleText.box.H
+			if model.Detail != "" {
+				detailText := newPreviewText(model.Detail, interfaceFont(13, 18, 400), inner, 0, 0)
+				bodyHeight += 8 + detailText.box.H
+			}
+			h := min(height-24, max(float32(138), 16+bodyHeight+20+30+16))
 			ui.Column(c).Key("file-confirmation").Absolute().Left((width-w)/2).Top((height-h)/2).Size(w, h).
 				Translate(0, offset).Opacity(alpha).IgnoreInput(n == nil).AccessHidden(n == nil).Radius(12).Background(popupFill(pal)).
 				Shadow(0, 2, 24, 0, ui.RGBA(0, 0, 0, .14)).Padding(16).Gap(8).

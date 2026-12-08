@@ -399,7 +399,7 @@ func (e *Editor) project() {
 			}
 			speaker := e.cell(SpeakerField, line.ContentStart, line.ContentStart+len(line.Speaker))
 			if !e.SpeakerTyping || e.Cursor.Block != block.ID || e.Cursor.Field != SpeakerField {
-				speaker.Text = e.Script.displayName(line.Speaker, line.OriginalLocale)
+				speaker.Text = e.speakerDisplayName(line.Speaker, line.OriginalLocale)
 			}
 			start, end := e.bodyBounds(i)
 			block.Fields = []Cell{speaker, e.cell(BodyField, start, end)}

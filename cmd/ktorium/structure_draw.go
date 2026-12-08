@@ -55,7 +55,11 @@ func (a *lab) renderStructureView(c *ui.Context, width, height float32, pal pale
 		}).Children(func() {
 			for i, node := range s.graph.Nodes {
 				if box := s.card(i); structureVisible(box, s.size) {
-					s.renderCard(c, i, node, box, pal, matches[i])
+					file := ""
+					if node.External.Path != "" {
+						file = a.relativeProjectPath(node.External.Path)
+					}
+					s.renderCard(c, i, node, box, pal, matches[i], file)
 				}
 			}
 			toolOver := x >= width-structureToolWidth-14 && y >= structureToolTop(height)-1
@@ -148,7 +152,7 @@ func (s *structureViewState) renderTools(c *ui.Context, pal palette, width, heig
 	})
 }
 
-func (s *structureViewState) renderCard(c *ui.Context, i int, node structureNode, box ui.Rect, pal palette, match bool) {
+func (s *structureViewState) renderCard(c *ui.Context, i int, node structureNode, box ui.Rect, pal palette, match bool, file string) {
 	pose := &s.poses[i]
 	title := structureNodeTitle(node)
 	z := float32(s.zoom.Value)
@@ -157,7 +161,11 @@ func (s *structureViewState) renderCard(c *ui.Context, i int, node structureNode
 	if node.Missing {
 		border, ink = errorInk(pal.dark).Alpha(.64), errorInk(pal.dark)
 	}
-	card := ui.Box(c).Key(strconv.Itoa(i)).Role(ui.RoleGroup).Label(title).IgnoreInput(true).Absolute().
+	label := title
+	if file != "" {
+		label += " · " + file
+	}
+	card := ui.Box(c).Key(strconv.Itoa(i)).Role(ui.RoleGroup).Label(label).IgnoreInput(true).Absolute().
 		Left(box.X).Top(box.Y).Size(box.W, box.H).Radius(10 * z).Background(popupFill(pal)).
 		Opacity(float32(pose.alpha.Value)).Clip().
 		Draw(func(out *ui.Painter, frame ui.Rect) {
@@ -196,8 +204,16 @@ func (s *structureViewState) renderCard(c *ui.Context, i int, node structureNode
 			titleWidth -= 34 * z
 			structureText(c, messages().StructureStart(), pad+titleWidth+3*z, 10*z, 31*z, 10*z, pal.speaker)
 		}
+		if file != "" {
+			titleWidth -= 17 * z
+			structureText(c, "↗", pad+titleWidth+3*z, 8*z, 14*z, 13*z, pal.speaker)
+		}
 		structureText(c, title, pad, 8*z, titleWidth, 13*z, ink).FontWeight(600)
 		if !s.detailed() || node.Missing {
+			return
+		}
+		if file != "" {
+			structureText(c, file, pad, 27*z, box.W-2*pad, 11*z, pal.speaker)
 			return
 		}
 		structureText(c, messages().StructureBeatCount(strconv.Itoa(node.Beats)), pad, 27*z, box.W-2*pad, 11*z, pal.speaker)
@@ -494,7 +510,12 @@ func (s *structureViewState) drawUnreachable(out *ui.Painter, frame ui.Rect, pal
 	if structureVisible(bounds, s.size) {
 		bounds = offsetRect(bounds, frame.X, frame.Y)
 		drawStructureOutline(out, bounds, 10*z, z, pal.text.Alpha(.20))
-		out.Text(bounds.X+14*z, bounds.Y+8*z, messages().StructureUnreachable(strconv.Itoa(len(ids))), 11*z, pal.speaker)
+		count := strconv.Itoa(len(ids))
+		label := messages().StructureUnreachable(count)
+		if s.graph.project {
+			label = messages().ProjectStructureDetached(count)
+		}
+		out.Text(bounds.X+14*z, bounds.Y+8*z, label, 11*z, pal.speaker)
 	}
 }
 

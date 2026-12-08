@@ -344,7 +344,7 @@ func (a *lab) previewLocaleMenu(kind previewMenu) {
 		if kind == previewSecondaryMenu {
 			control = a.preview.toolbar.secondary.hit
 		}
-		return offsetRect(control, a.editorWidth+dividerWidth, 0)
+		return offsetRect(control, a.previewOrigin(), 0)
 	}
 	anchor := controlRect()
 	var selectLocale func(string)
