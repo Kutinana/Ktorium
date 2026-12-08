@@ -66,7 +66,14 @@ CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkEditorIdleFrame$/^(5000Lines|1
 go test -count=1 -v -run '^Test(EditorIdleFrameAllocations|IdleCaretRepaintsWithoutRebuildingTheView|PaperPlaceRowsMatchesFullPass)$' ./cmd/ktorium
 ```
 
-`TestPaperPlaceRowsMatchesFullPass` 对照每帧的行坐标、弹簧值、命中列表与滚动上限。光标测试还比较实际像素，确认呼吸时只有光标区域发生变化。Windows 发布版在万行稿件和《磷光》上静置 10 秒的进程 CPU 占用待真机测量。
+`TestPaperPlaceRowsMatchesFullPass` 对照每帧的行坐标、弹簧值、命中列表与滚动上限。光标测试还比较实际像素，确认呼吸时只有光标区域发生变化。Windows 真机核对：2026-12-08 在 AMD Ryzen 9 7900X、Windows 10 22H2、Go 1.27.4 上，用 `CGO_ENABLED=0 go build -ldflags "-H=windowsgui"` 构建，打开稿件、光标留在稿纸里，先等 12 秒，再取 10 秒内的进程 CPU 时间。
+
+| 稿件 | 改动前 | 改动后，窗口在前台 | 改动后，窗口在后台 |
+| --- | ---: | ---: | ---: |
+| `testdata/benchmarks/10000.ktr` | 11.2%–15.5% | 0.8%–1.4% | 0% |
+| 《磷光》 | 3.3% | 0.9%–1.7% | 0%–0.5% |
+
+数字为单核占比。窗口在后台时光标不显示，占用为零。所以前台剩下的约 1% 来自光标呼吸时 MyGo 整窗重绘，与稿件行数无关。同机 `BenchmarkEditorIdleFrame` 两种行数均约 9.9 µs/帧，`BenchmarkEditorMoveCursor` 两种行数均约 0.83 ms，键入为 0.43 ms（5,000 行）和 0.52 ms（万行）。
 
 ## 单行增量解析与光标移动
 
