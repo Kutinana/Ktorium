@@ -95,7 +95,7 @@ func (e *Editor) translationRemoval(locale string, excludedLine int) (edits []so
 	if strings.EqualFold(locale, e.Script.Language) {
 		return edits, count
 	}
-	speakers, _ := e.speakerSources()
+	speakers, _ := e.speakerSources(false)
 	for _, speaker := range speakers {
 		if speaker.Error != "" || speaker.Line+1 == excludedLine {
 			continue

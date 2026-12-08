@@ -72,6 +72,7 @@ type paper struct {
 	sectionRules                               map[int]*sectionRule
 	previewMarker                              paperPreviewMarker
 	errorLine                                  int
+	invalidSections                            map[int]struct{}
 	lineNumberWidth                            float32
 	flowEditor                                 *ktory.Editor
 	flowRejected                               uint64

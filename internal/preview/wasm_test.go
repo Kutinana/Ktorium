@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	ktory "ktorium"
 	"ktorium/internal/project"
 )
 
@@ -21,16 +20,16 @@ func loadTestWASM(t testing.TB) []byte {
 }
 
 func TestWASMSharedSpeakerPreservesActiveSourceLine(t *testing.T) {
-	declarations := ktory.NewEditor("@speaker yue: zh=月岛 | en=Moon")
-	workspace := project.NewSymbols([]project.FileSymbols{project.CollectSymbols("cast.ktr", declarations)})
-	const active = "=== Hall ===\r\n  yue: Hello"
+	const active = "\ufeff@defaultLang: zh\r\n=== Hall ===\r\n  yue: Hello"
 	data := loadTestWASM(t)
 	client := openTestClient(t, func(ctx context.Context) (Transport, error) {
 		return OpenWASM(ctx, data, false, nil)
 	})
-	const line = 2
-	client.Submit(Request{Text: workspace.WithSharedSpeakerDeclarations("scene.ktr", active),
-		EntryBlock: new("Hall"), TargetLine: line, Locale: new("en")})
+	const line = 3
+	client.Submit(Request{
+		Text: active, EntryBlock: new("Hall"), TargetLine: line, Locale: new("en"),
+		SharedSpeakers: []project.SharedSpeakerSource{{Source: "@speaker yue: zh=月岛 | en=Moon", Path: "cast.ktr", Line: 1}},
+	})
 	reply := waitCoreReply(t, client)
 	if !reply.OK || reply.CurrentIndex != 0 || len(reply.Items) != 1 {
 		t.Fatalf("shared declaration prevented preview: %+v", reply)

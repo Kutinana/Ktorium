@@ -6,7 +6,7 @@ Ktorium embeds this crate as WebAssembly (`cmd/ktorium/ktory_core.wasm`). The sa
 
 ## Ktory core version
 
-`Cargo.toml` pins the Ktory core to a commit of the Ktory repository. To move to a newer core, change `rev`, run `cargo update -p ktory-core` in `core`, then rebuild and test as below. The Rust toolchain version and the WebAssembly target come from `rust-toolchain.toml`.
+`Cargo.toml` pins the Ktory core to a commit of the Ktory repository. Follow the [core upgrade procedure](../docs/core-upgrade.md) to update the pin, rebuild both hosts, and run parity checks. The Rust toolchain version and the WebAssembly target come from `rust-toolchain.toml`.
 
 ## Rebuild the embedded core
 
@@ -33,4 +33,4 @@ cargo test
 cargo build --release
 ```
 
-`cargo build --release` produces the native host. With it in place, `go test ./internal/preview` runs `TestWASMMatchesNativeCore`, which sends every sample script to both builds and compares the replies byte by byte. Without it, that test is skipped.
+`cargo build --release` produces the native host. Run `go test ./...` from the repository root to compare the native and embedded WASM replies and compare Go's source projection with the output of `ktory-core-host analyze`. The projection test walks the samples, performance fixtures, and edge cases in `testdata/analysis`. CI sets `REQUIRE_KTORY_CORE=1` so a missing host fails the projection test.

@@ -19,8 +19,7 @@ type structureNode struct {
 	Name, Summary                         string
 	Line, EndLine, Beats, Layer           int
 	Start, Opening, Continuation, Missing bool
-	Unreachable, Duplicate, Nested        bool
-	Ambiguous                             bool
+	Unreachable, Nested                   bool
 	External                              project.Location
 	X, Y                                  float64
 	Options                               []structureOption
@@ -50,9 +49,9 @@ type structureGraph struct {
 	Edges                 []structureEdge
 	Unreachable           []int
 	lineNodes             []int
+	referenceNodes        map[int]int // Transfer line to card for a reference without a local destination.
 	layerTop, layerBottom []float32
 	reachableWidth        float32
-	project               bool
 }
 
 func (g structureGraph) nodeAtLine(line int) int {
@@ -81,7 +80,7 @@ func buildStructureGraphForEditor(editor *ktory.Editor) structureGraph {
 // cards and locations without contributing their control flow.
 func buildStructureGraphInProject(editor *ktory.Editor, path string, symbols *project.Symbols) structureGraph {
 	source, lines := editor.Text, editor.Script.Lines
-	g := structureGraph{project: symbols != nil}
+	var g structureGraph
 	g.lineNodes = make([]int, len(lines))
 	section := -1
 	for i, line := range lines {
@@ -148,9 +147,7 @@ func buildStructureGraphInProject(editor *ktory.Editor, path string, symbols *pr
 		if name == "ROOT" {
 			continue // This reserved name always resolves to Core's root block.
 		}
-		if _, ok := names[name]; ok {
-			n.Duplicate = true
-		} else {
+		if _, exists := names[name]; !exists {
 			names[name] = i
 		}
 	}
@@ -187,8 +184,13 @@ func buildStructureGraphInProject(editor *ktory.Editor, path string, symbols *pr
 				if status == project.Resolved && location.Path != "" && location.Path != path {
 					node.External, node.Missing = location, false
 				}
-				node.Ambiguous = status == project.Ambiguous
 				g.Nodes = append(g.Nodes, node)
+			}
+			if to >= nodeCount && g.Nodes[to].Missing {
+				if g.referenceNodes == nil {
+					g.referenceNodes = make(map[int]int)
+				}
+				g.referenceNodes[i] = to
 			}
 			if transfer.Kind == ktory.Call && to >= 0 && to < nodeCount {
 				callers[to] = append(callers[to], from)

@@ -22,6 +22,11 @@ type projectSession struct {
 	activeSymbols project.FileSymbols
 	editor        *ktory.Editor
 	path, text    string
+
+	contextSymbols  *project.Symbols
+	contextPath     string
+	contextSections []project.ExternalSection
+	contextSpeakers []project.SharedSpeakerSource
 }
 
 func isProjectFolder(path string) bool {
@@ -197,6 +202,21 @@ func (a *lab) syncProjectSymbols() {
 	if (changed || replaced) && e.SetSharedSpeakers(p.symbols.SharedSpeakers(a.doc.Path)) {
 		a.paper.ready = false
 	}
+}
+
+func (a *lab) withCoreProject(request coreRequest) coreRequest {
+	p := &a.project
+	request.Project = p.workspace != nil
+	if !request.Project {
+		request.ExternalSections, request.SharedSpeakers = nil, nil
+		return request
+	}
+	if p.contextSymbols != p.symbols || p.contextPath != a.doc.Path {
+		p.contextSymbols, p.contextPath = p.symbols, a.doc.Path
+		p.contextSections, p.contextSpeakers = p.symbols.CoreContext(p.workspace.Root(), a.doc.Path)
+	}
+	request.ExternalSections, request.SharedSpeakers = p.contextSections, p.contextSpeakers
+	return request
 }
 
 func (a *lab) resetProject(editor *ktory.Editor) {

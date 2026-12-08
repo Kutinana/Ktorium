@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"ktorium/internal/preview"
 	"ktorium/motion"
 )
 
@@ -17,7 +18,6 @@ const (
 
 type previewErrorBar struct {
 	issue                         coreError
-	displayMessage                string
 	active, expanded              bool
 	copiedUntil                   time.Time
 	height, opacity, expandedFade motion.Spring
@@ -40,7 +40,7 @@ func (b *previewErrorBar) set(issue coreError) {
 		b.scroll.reset()
 		b.copiedUntil = time.Time{}
 	}
-	b.issue, b.active, b.displayMessage = issue, true, ""
+	b.issue, b.active = issue, true
 }
 
 func (b *previewErrorBar) dismiss() {
@@ -51,16 +51,57 @@ func (b *previewErrorBar) dismiss() {
 func (b *previewErrorBar) fullMessage() string {
 	message := b.message()
 	if b.issue.Line > 0 {
-		return messages().PreviewErrorLineColumn(strconv.Itoa(b.issue.Line), strconv.Itoa(b.issue.Column), message)
+		message = messages().PreviewErrorLineColumn(strconv.Itoa(b.issue.Line), strconv.Itoa(b.issue.Column), message)
+	}
+	if b.issue.Code == preview.SyntaxError && b.issue.Message != "" {
+		message += "\n" + b.issue.Message
 	}
 	return message
 }
 
 func (b *previewErrorBar) message() string {
-	if b.displayMessage != "" {
-		return b.displayMessage
+	return coreDiagnosticMessage(b.issue)
+}
+
+func coreDiagnosticMessage(issue coreError) string {
+	m := messages()
+	target := issue.Params.Target
+	switch issue.Code {
+	case preview.MissingSection:
+		switch issue.Params.Action {
+		case "jump":
+			return m.ProblemMissingJump(target)
+		case "call":
+			return m.ProblemMissingCall(target)
+		case "track":
+			return m.ProblemMissingTrackSection(target)
+		case "entry":
+			return m.ProblemMissingEntrySection(target)
+		}
+	case preview.DuplicateSection:
+		return m.StructureDuplicateProblem(target)
+	case preview.ExternalSection:
+		return m.ProjectPreviewExternalSection(issue.Params.Path)
+	case preview.AmbiguousSection:
+		return m.ProjectAmbiguousSection(target)
+	case preview.AmbiguousSpeaker:
+		return m.ProjectAmbiguousSpeaker(target)
+	case preview.UndeclaredSpeaker:
+		return m.ProblemSpeaker(target, issue.Params.Count)
+	case preview.UnreachableSection:
+		return m.StructureUnreachableProblem(target)
+	case preview.InvalidSectionName:
+		if issue.Params.Action == "reserved" {
+			return m.ProblemReservedSectionName(target)
+		}
+		return m.ProblemInvalidSectionName(target)
+	case preview.SyntaxError:
+		return m.ProblemSyntaxError()
 	}
-	return b.issue.Message
+	if issue.Message != "" {
+		return issue.Message
+	}
+	return m.PreviewFailed()
 }
 
 func (b *previewErrorBar) layout(left, width float32) {
@@ -124,6 +165,9 @@ func (b *previewErrorBar) draw(out *ui.Painter, viewport ui.Rect, dark bool) {
 		return
 	}
 	color := errorInk(dark)
+	if b.issue.Code == preview.ExternalSection {
+		color = colors(dark).speaker
+	}
 	out.Clip(bar, 0, func() {
 		out.Fill(bar, color.Alpha(.08*alpha), 0)
 		out.Fill(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W, H: 1}, color.Alpha(.25*alpha), 0)

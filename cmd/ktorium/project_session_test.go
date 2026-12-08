@@ -5,9 +5,13 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/preview"
+	"ktorium/internal/project"
+	"ktorium/locales"
 )
 
 func TestProjectFolderDialogSwitchSaveAndStartup(t *testing.T) {
@@ -70,6 +74,9 @@ func TestProjectSharedSymbolsDiagnosticsAndNavigation(t *testing.T) {
 	writeOverviewFile(t, folder, "scenes/final.ktr", "// here\n=== Ending ===\n  : 终")
 	a, tt := openTestLab(t, ": standalone", 940)
 	t.Cleanup(a.closePreview)
+	a.previewSession = previewSession{started: true, client: newPreviewTestClient()}
+	diagnostics := newPreviewTestClient()
+	a.diagnostics.client = diagnostics
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.requestProjectPath(folder)
 	a.requestProjectFile(filepath.Join(a.project.workspace.Root(), "opening.ktr"))
@@ -77,12 +84,22 @@ func TestProjectSharedSymbolsDiagnosticsAndNavigation(t *testing.T) {
 	if a.doc.Editor.SpeakerDisplayName("yue") != "月岛" || len(a.doc.Editor.UndeclaredSpeakers()) != 0 || a.doc.Dirty() {
 		t.Fatal("project speaker did not resolve without changing the active manuscript")
 	}
-	a.preview.errorSource = source
-	a.preview.errorBar.set(coreError{Line: 2, Column: 1, Message: "Target section '=== Ending ===' not found in file (referenced by jump at line 2). (Line: 2, Column: 1)"})
-	tt.Frame()
+	engine := realCoreClient(t)
+	analyze := func() {
+		t.Helper()
+		tt.Advance(coreDiagnosticDelay + time.Millisecond)
+		request := diagnostics.latest()
+		if request == nil || request.Mode != preview.AnalyzeMode || !request.Project || request.Text != a.doc.Editor.Text || !engine.submit(*request) {
+			t.Fatalf("project analysis did not send the current source and context: %+v", request)
+		}
+		deliverStage(t, tt, diagnostics, waitCoreReply(t, engine))
+	}
+	analyze()
 	if errors, _, _ := a.problems.counts(); errors != 1 ||
 		!slices.ContainsFunc(a.problems.visible, func(p scriptProblem) bool { return p.reason == messages().ProblemMissingCall("Missing") }) ||
-		a.preview.errorBar.displayMessage != messages().ProjectPreviewExternalSection("scenes/final.ktr") {
+		!slices.ContainsFunc(a.problems.visible, func(p scriptProblem) bool {
+			return p.reason == messages().ProjectPreviewExternalSection("scenes/final.ktr")
+		}) {
 		t.Fatalf("workspace validation did not distinguish the foreign destination from a missing one: %+v", a.problems.visible)
 	}
 	row := a.paper.byID[a.doc.Editor.SourceLineID(1)]
@@ -99,8 +116,122 @@ func TestProjectSharedSymbolsDiagnosticsAndNavigation(t *testing.T) {
 	writeOverviewFile(t, folder, "scenes/other.ktr", "=== ENDING ===\n  : 另一处")
 	a.refreshProjectFiles(true)
 	tt.Frame()
+	analyze()
 	if !slices.ContainsFunc(a.problems.visible, func(p scriptProblem) bool { return p.reason == messages().ProjectAmbiguousSection("Ending") }) {
 		t.Fatalf("duplicate external targets were not reported as ambiguous: %+v", a.problems.visible)
+	}
+}
+
+func TestProjectPreviewUsesTheExactEditorText(t *testing.T) {
+	const source = "\ufeff@defaultLang: zh\r\nyue: 原文\r\n=> Ending"
+	folder := t.TempDir()
+	writeOverviewFile(t, folder, "opening.ktr", source)
+	writeOverviewFile(t, folder, "scenes/final.ktr", "// here\r\n=== Ending ===\r\n  : 终")
+	writeOverviewFile(t, folder, "scenes/cast.ktr", "@speaker yue: zh=月岛\r\n  .portrait(yue)")
+
+	a, tt := openTestLab(t, "", 1200)
+	client := newPreviewTestClient()
+	a.previewSession = previewSession{started: true, client: client}
+	t.Cleanup(a.closePreview)
+	a.requestProjectPath(folder)
+	tt.Frame()
+	check := func(want string) {
+		t.Helper()
+		req := client.latest()
+		if req == nil || !req.Project || req.Text != want || req.Text != a.doc.Editor.Text || req.TargetLine != 2 {
+			t.Fatalf("preview did not preserve the exact buffer and source line: %+v", req)
+		}
+		if !slices.Equal(req.ExternalSections, []project.ExternalSection{{Name: "Ending", Path: "scenes/final.ktr", Line: 2}}) ||
+			!slices.Equal(req.SharedSpeakers, []project.SharedSpeakerSource{{Source: "@speaker yue: zh=月岛\r\n  .portrait(yue)", Path: "scenes/cast.ktr", Line: 1}}) {
+			t.Fatalf("project context was missing from the preview request: %+v", req)
+		}
+	}
+	check(source)
+	place(t, a, tt, 1, ktory.BodyField, -1)
+	tt.Type("!")
+	tt.Advance(previewEditDelay + time.Millisecond)
+	check("\ufeff@defaultLang: zh\r\nyue: 原文!\r\n=> Ending")
+}
+
+func TestProjectCoreDiagnosticsRenderInAllInterfaceLanguages(t *testing.T) {
+	engine := realCoreClient(t)
+	for _, test := range []struct {
+		name    string
+		request coreRequest
+		code    preview.DiagnosticCode
+		labels  [3]string
+	}{
+		{
+			name: "external section",
+			request: coreRequest{Text: "-> Ending\n: After", TargetLine: 2, Project: true,
+				ExternalSections: []project.ExternalSection{{Name: "Ending", Path: "scenes/final.ktr", Line: 3}}},
+			code: preview.ExternalSection,
+			labels: [3]string{
+				"目标节位于 scenes/final.ktr。可在项目中打开该剧本试读。",
+				"The target section is in scenes/final.ktr. Open that script in the project to preview it.",
+				"対象のセクションは scenes/final.ktr にあります。プロジェクトでその脚本を開くとプレビューできます。",
+			},
+		},
+		{
+			name: "ambiguous section",
+			request: coreRequest{Text: "=> Ending\n: After", TargetLine: 2, Project: true,
+				ExternalSections: []project.ExternalSection{{Name: "Ending", Path: "a.ktr", Line: 2}, {Name: "ENDING", Path: "b.ktr", Line: 3}}},
+			code: preview.AmbiguousSection,
+			labels: [3]string{
+				"有多个名为“Ending”的目标节，请使用唯一的节名。",
+				"More than one target section is named “Ending”. Use a unique section name.",
+				"「Ending」という名前のセクションが複数あります。一意のセクション名を指定してください。",
+			},
+		},
+		{
+			name: "ambiguous speaker",
+			request: coreRequest{Text: "Moon: Hello", TargetLine: 1, Project: true,
+				SharedSpeakers: []project.SharedSpeakerSource{
+					{Source: "@speaker a: en=Moon", Path: "a.ktr", Line: 1},
+					{Source: "@speaker b: en=Moon", Path: "b.ktr", Line: 1},
+				}},
+			code: preview.AmbiguousSpeaker,
+			labels: [3]string{
+				"项目中有多个说话人声明与“Moon”冲突。",
+				"Multiple speaker declarations in the project match “Moon”.",
+				"プロジェクト内の複数の話者宣言が「Moon」に一致します。",
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if !engine.submit(test.request) {
+				t.Fatal("preview request did not start")
+			}
+			stage := waitCoreReply(t, engine)
+			if stage.Error == nil || stage.Error.Code != test.code {
+				t.Fatalf("wrong preview project diagnostic: %+v", stage)
+			}
+			request := test.request
+			request.Mode = preview.AnalyzeMode
+			if !engine.submit(request) {
+				t.Fatal("analysis request did not start")
+			}
+			analysis := waitCoreReply(t, engine)
+			if !analysis.OK || analysis.Complete == nil || !*analysis.Complete {
+				t.Fatalf("incomplete project analysis: %+v", analysis)
+			}
+			a, tt := openTestLab(t, request.Text, 940)
+			a.preview.request = test.request
+			a.preview.apply(stage)
+			showTestAnalysis(t, a, tt, *analysis.Complete, analysis.Diagnostics)
+			a.openProblems()
+			before := locales.InterfaceChoice()
+			t.Cleanup(func() { locales.SetInterfaceChoice(before) })
+			for i, language := range []string{"zh-Hans", "en", "ja"} {
+				a.files.state.Settings.Language = language
+				a.refreshLanguage()
+				tt.Frame()
+				label := test.labels[i]
+				if !tt.HasText(label) || a.preview.errorBar.message() != label {
+					t.Fatalf("%s: project diagnostic not localized in Problems and stage: %+v", language, a.problems.visible)
+				}
+			}
+		})
 	}
 }
 

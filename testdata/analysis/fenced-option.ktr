@@ -1,0 +1,13 @@
+@defaultLang: en
+#choice
+  * [@en: '''one ] // two'''] -> Continue // The bracket and slashes inside the fence are literal.
+  + [@en: An escaped \] bracket] -> Continue
+  +
+    [@en: Another option]
+    : Text with a \''' literal quotation mark run.
+    -> Continue
+
+=== Continue ===
+  : The section ends with a fence.'''
+line of literal text
+'''

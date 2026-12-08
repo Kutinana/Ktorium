@@ -12,7 +12,7 @@ use ktory_core::runtime::{
     StoryOutputKind, TextPayload, TraceKind, TurnDelivery, TurnDeliveryKind, TurnResult,
     UnknownConditionMode,
 };
-use ktory_core::{Sequencer, parse};
+use ktory_core::{DiagnosticAction, DiagnosticCode, ProjectContext, Sequencer, parse};
 
 use crate::models::{
     PreviewError, PreviewItem, PreviewOption, PreviewRequest, PreviewResult, PreviewStage,
@@ -28,11 +28,10 @@ pub fn run(request: &PreviewRequest) -> PreviewResult {
 }
 
 fn run_preview(request: &PreviewRequest) -> Result<PreviewResult, PreviewError> {
-    let file = parse(&request.text).map_err(|error| PreviewError {
-        line: error.line,
-        column: error.column,
-        message: error.full_message(),
-    })?;
+    let file = request
+        .project
+        .parse(&request.text)
+        .map_err(PreviewError::from)?;
     let index = ScriptIndex::new(&file);
     let target = index.target_line(&file, request);
     let mut sequencer = Sequencer::new(file);
@@ -104,6 +103,7 @@ struct ScriptIndex {
     owners: HashMap<u32, BlockId>,
     options: HashMap<u32, ItemId>,
     directive_lines: HashSet<u32>,
+    conditional_tag_lines: HashSet<u32>,
     loop_limits: HashMap<u32, i32>,
     tracks: HashMap<u32, Vec<TrackDeclaration>>,
     entry_sites: Vec<EntrySite>,
@@ -223,7 +223,9 @@ impl ScriptIndex {
                         .or_insert(previous.unwrap_or(line as i32));
                     self.collect_entry(file, block, id, path);
                 }
-                StepKind::Container { items, .. } => {
+                StepKind::Container {
+                    conditions, items, ..
+                } => {
                     let limit = step
                         .tags
                         .iter()
@@ -235,6 +237,7 @@ impl ScriptIndex {
                     if let Some(limit) = limit.filter(|&count| count > 1) {
                         self.loop_limits.insert(line, limit);
                     }
+                    self.collect(file, block, conditions, Some(line as i32), path, locales);
                     for &item_id in items {
                         let item = &file[item_id];
                         self.options.insert(item.line_number, item_id);
@@ -258,6 +261,18 @@ impl ScriptIndex {
                         path.pop();
                     }
                     previous = Some(line as i32);
+                }
+                StepKind::Conditional { branches } => {
+                    for branch in branches {
+                        self.lines_by_block
+                            .entry(block)
+                            .or_default()
+                            .insert(branch.line_number as i32);
+                        if !branch.tags.is_empty() {
+                            self.conditional_tag_lines.insert(branch.line_number);
+                        }
+                        self.collect(file, block, &branch.steps, previous, path, locales);
+                    }
                 }
             }
         }
@@ -526,6 +541,12 @@ impl<'a> Execution<'a> {
         if let Err(error) = outcome {
             if error.kind == RuntimeErrorKind::InstructionBudget {
                 self.limit_hit |= !self.stopped;
+            } else if let Some(handoff) = external_transfer(&self.request.project, &error) {
+                if self.recording_main || self.track_id.is_some() {
+                    return Err(handoff);
+                }
+                // This route left the active file before reaching the requested
+                // local entry. Try other routes and the direct entry as usual.
             } else if !(retry_main && !self.recording_main && core_exception(&error)) {
                 return Err(preview_error(error));
             }
@@ -673,6 +694,8 @@ impl<'a> Execution<'a> {
                     line: None,
                     column: None,
                     argument: None,
+                    code: DiagnosticCode::RuntimeError,
+                    params: Box::default(),
                 });
             }
         };
@@ -1062,18 +1085,21 @@ impl<'a> Execution<'a> {
             TurnDeliveryKind::LaneTags => {
                 let dispatch = &turn.lane_tag_dispatches[delivery.index];
                 let line = dispatch.line_number;
-                if !self.index.directive_lines.contains(&line) {
-                    return;
-                }
-                // Await tags can interrupt a directive's dispatch. Its beat number stays the same.
-                let beat = match self.directive_beats.get(&dispatch.lane_id) {
-                    Some(&(previous, beat)) if previous == line => beat,
-                    _ => {
-                        let beat = self.next_beat();
-                        self.directive_beats
-                            .insert(dispatch.lane_id.clone(), (line, beat));
-                        beat
+                let beat = if self.index.conditional_tag_lines.contains(&line) {
+                    self.next_beat()
+                } else if self.index.directive_lines.contains(&line) {
+                    // Await tags can interrupt a directive's dispatch. Keep its beat number.
+                    match self.directive_beats.get(&dispatch.lane_id) {
+                        Some(&(previous, beat)) if previous == line => beat,
+                        _ => {
+                            let beat = self.next_beat();
+                            self.directive_beats
+                                .insert(dispatch.lane_id.clone(), (line, beat));
+                            beat
+                        }
                     }
+                } else {
+                    return;
                 };
                 self.add_tags(
                     &dispatch.tags,
@@ -1272,11 +1298,30 @@ fn core_exception(error: &RuntimeError) -> bool {
     error.kind != RuntimeErrorKind::Argument
 }
 
+fn external_transfer(project: &ProjectContext, error: &RuntimeError) -> Option<PreviewError> {
+    if error.code != DiagnosticCode::MissingSection {
+        return None;
+    }
+    let action @ (DiagnosticAction::Jump | DiagnosticAction::Call) = error.params.action? else {
+        return None;
+    };
+    project
+        .reference_diagnostic(
+            error.params.target.as_deref()?,
+            action,
+            error.line.unwrap_or(0),
+        )
+        .filter(|diagnostic| diagnostic.code == DiagnosticCode::ExternalSection)
+        .map(PreviewError::from)
+}
+
 fn preview_error(error: RuntimeError) -> PreviewError {
     PreviewError {
         line: error.line.unwrap_or(0),
         column: error.column.unwrap_or(0),
         message: error.message,
+        code: error.code,
+        params: *error.params,
     }
 }
 

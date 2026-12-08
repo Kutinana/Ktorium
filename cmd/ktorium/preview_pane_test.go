@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/preview"
 )
 
 func previewTester(pane *previewPane) *ui.Tester {
@@ -123,7 +124,10 @@ func TestPreviewPanePreservesHistoryOnEditsAndErrors(t *testing.T) {
 	apply("#.wait(seconds=bad)")
 	tt.Frame()
 	tt.Advance(time.Second)
-	if !strings.HasPrefix(pane.errorBar.fullMessage(), "第 9 行，第 1 列：.wait requires") || pane.errorBar.summary.layout == nil || pane.historyDim.Value != .4 {
+	issue := pane.errorBar.issue
+	wantSummary := messages().PreviewErrorLineColumn("9", "1", messages().ProblemSyntaxError())
+	if issue.Code != preview.SyntaxError || issue.Message == "" || pane.errorBar.fullMessage() != wantSummary+"\n"+issue.Message ||
+		pane.errorBar.summary.layout == nil || pane.historyDim.Value != .4 {
 		t.Fatalf("error state = %q, dim = %g", pane.errorBar.fullMessage(), pane.historyDim.Value)
 	}
 	if pane.rows[0] != stable || pane.rows[1] != current || pane.hint.layout != nil {
@@ -481,7 +485,9 @@ func TestPreviewMisplacedParagraphLanguageShowsCoreLineInBottomErrorBar(t *testi
 	}
 	errorBar := &pane.errorBar
 	bar := errorBar.rect(pane.width, pane.height)
-	if !errorBar.active || errorBar.issue.Line != 4 || !strings.HasPrefix(errorBar.fullMessage(), "第 4 行，第 3 列：@primaryLang may only appear") ||
+	wantSummary := messages().PreviewErrorLineColumn("4", "3", messages().ProblemSyntaxError())
+	if !errorBar.active || errorBar.issue.Line != 4 || errorBar.issue.Code != preview.SyntaxError ||
+		errorBar.fullMessage() != wantSummary+"\n"+errorBar.issue.Message ||
 		errorBar.summary.layout == nil || bar.Y+bar.H != pane.height || pane.historyBottom != bar.Y || len(pane.rows) != 1 {
 		t.Fatalf("preview did not preserve history and show the Core diagnostic at the bottom: %+v", errorBar)
 	}

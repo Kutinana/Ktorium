@@ -1,0 +1,10 @@
+#choice
+  * [first]
+    : before
+    #else
+    => MissingInside
+  + [good]
+    -> Included
+=== Included ===
+  : reached
+-> MissingOutside

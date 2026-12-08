@@ -196,13 +196,17 @@ func TestStatisticsSectionsSpeakersAndStatusEntry(t *testing.T) {
 	stats := a.doc.Editor.Statistics()
 	if stats.Words != 12 || stats.Dialogue != 3 || stats.Narration != 1 || stats.Options != 1 ||
 		len(stats.Sections) != 1 || stats.Sections[0].Words != 8 || len(stats.Speakers) != 2 ||
-		stats.Speakers[0].Name != "磷光" || stats.Speakers[0].Words != 5 || stats.Speakers[0].Undeclared ||
-		!stats.Speakers[1].Undeclared {
+		stats.Speakers[0].Name != "磷光" || stats.Speakers[0].Words != 5 || stats.Speakers[1].Name != "Visitor" {
 		t.Fatalf("stats = %+v", stats)
 	}
 	clickOverview(t, tt, messages().StatusWordCount(12))
-	if a.settingsPage.category != "statistics" || !tt.HasText(tr("statsUndeclared")) {
+	if a.settingsPage.category != "statistics" || slices.Contains(tt.Texts(), tr("statsUndeclared")) {
 		t.Fatalf("status did not open statistics: %v", tt.Texts())
+	}
+	a.diagnostics.undeclaredSpeakerLines = map[int]struct{}{7: {}}
+	tt.Frame()
+	if !slices.Contains(tt.Texts(), tr("statsUndeclared")) {
+		t.Fatal("statistics did not show the Core diagnosis for Visitor")
 	}
 	for _, i := range []int{4, 6, 4} {
 		clickOverview(t, tt, "磷光")

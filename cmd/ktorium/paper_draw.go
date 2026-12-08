@@ -555,8 +555,8 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 		out.Fill(ui.Rect{X: left, Y: linesY, W: p.s(28), H: p.s(1)}, p.palette.rule.Alpha(alpha), 0)
 		out.Fill(ui.Rect{X: right, Y: linesY, W: p.s(28), H: p.s(1)}, p.palette.rule.Alpha(alpha), 0)
 	}
-	if r.invalidSectionName != nil && len(r.texts) > 0 {
-		p.drawSectionNameError(out, r.texts[0], *r.invalidSectionName, x, y, alpha)
+	if name, marked := p.invalidSectionName(r); marked && len(r.texts) > 0 {
+		p.drawSectionNameError(out, r.texts[0], name, x, y, alpha)
 	}
 	for _, text := range r.texts {
 		if text.x < r.body {
@@ -600,6 +600,14 @@ func (p *paper) drawLayer(out *ui.Painter, r paperRowLayout, x, y, alpha, animat
 	} else {
 		body()
 	}
+}
+
+func (p *paper) invalidSectionName(row paperRowLayout) (ktory.TextRange, bool) {
+	if row.kind == ktory.Section {
+		_, marked := p.invalidSections[row.lineIndex]
+		return row.sectionNameRange, marked
+	}
+	return ktory.TextRange{}, false
 }
 
 func (p *paper) drawSectionNameError(out *ui.Painter, label paperText, name ktory.TextRange, x, y, alpha float32) {

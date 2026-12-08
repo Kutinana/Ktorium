@@ -14,12 +14,12 @@ import (
 	ktory "ktorium"
 )
 
-func TestProblemsMatchFullParseAfterEditing(t *testing.T) {
-	const source = ": Opening\nUnknown: Dialogue .wait(no)\n-> Missing\n=== Unreachable ===\n  : A beat"
+func TestLocalProblemsMatchFullProjectionAfterEditing(t *testing.T) {
+	const source = ": Opening\nUnknown: Dialogue .flash(slow)\n-> Missing\n=== Unreachable ===\n  : A beat"
 	e := ktory.NewEditor(source)
 	e.UseLiveProjection()
 	e.Type("先", time.Unix(1, 0))
-	if compareManuscriptProblems(t, "type before a tag and a missing target", e) == 0 {
+	if compareManuscriptProblems(t, "type before a host stage tag", e) == 0 {
 		t.Fatal("fixture did not produce diagnostics")
 	}
 	e.Paste(": More\n: lines")
@@ -37,8 +37,7 @@ func TestProblemsMatchFullParseAfterEditing(t *testing.T) {
 func compareManuscriptProblems(t *testing.T, label string, e *ktory.Editor) int {
 	t.Helper()
 	problems := func(editor *ktory.Editor) []scriptProblem {
-		issues := scanScriptProblemsWithAssets(editor, projectContext{}, nil, nil)
-		return appendStructureProblems(editor, buildStructureGraphForEditor(editor), issues)
+		return scanScriptProblemsWithAssets(editor, projectContext{}, nil)
 	}
 	full := ktory.NewEditor(e.Text)
 	got, want := problems(e), problems(full)
@@ -50,12 +49,12 @@ func compareManuscriptProblems(t *testing.T, label string, e *ktory.Editor) int 
 		got[i].lineID = full.SourceLineID(got[i].line)
 	}
 	if !slices.Equal(got, want) {
-		t.Fatalf("%s: diagnostics differ after full parse\ngot  %+v\nwant %+v", label, got, want)
+		t.Fatalf("%s: local diagnostics differ after full projection\ngot  %+v\nwant %+v", label, got, want)
 	}
 	return len(want)
 }
 
-func TestRandomManuscriptProblemsMatchFullParse(t *testing.T) {
+func TestRandomManuscriptLocalProblemsMatchFullProjection(t *testing.T) {
 	root := filepath.Join("..", "..")
 	fixtures := []string{"testdata/benchmarks/5000.ktr", "testdata/benchmarks/10000.ktr"}
 	if err := fs.WalkDir(os.DirFS(root), "samples", func(path string, entry fs.DirEntry, err error) error {

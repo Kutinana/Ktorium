@@ -294,8 +294,7 @@ func (e *Editor) validOptionPairEdit(block Block, source Cell, value string, out
 		return ok && label.language == "" && label.start == start && label.end == end
 	}
 	probe := classifyLine(raw, 0, len(raw), len(raw))
-	// Core closes inline option labels at the first closing bracket. Keep
-	// writes within the existing label as projected after the edit.
+	// Keep writes within the label range returned by the classifier after the edit.
 	if probe.Kind != line.Kind {
 		return false
 	}

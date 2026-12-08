@@ -45,6 +45,7 @@ jobs:
         os: [windows-latest, macos-latest]
     env:
       CGO_ENABLED: '0'
+      REQUIRE_KTORY_CORE: '1'
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
@@ -62,8 +63,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
-      # The native host lets TestWASMMatchesNativeCore compare it with the embedded core.
-      - run: cargo build --release
+      - name: Build native Core for transport and parser parity
+        run: cargo build --locked --release --bin ktory-core-host
         working-directory: core
       - run: go vet ./...
-      - run: go test ./...
+      - name: Test editor and require Go/Rust parser parity
+        run: go test -count=1 ./...

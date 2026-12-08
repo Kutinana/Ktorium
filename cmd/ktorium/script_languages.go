@@ -70,15 +70,8 @@ func (a *lab) scriptSettingsLanguages() (original string, codes []string) {
 	for _, code := range e.Script.Languages {
 		add(code)
 	}
-	if a.preview.appliedRequest.Text == e.Text {
-		for _, code := range a.preview.languages {
-			// Core includes its compatibility baseline and fallback speaker
-			// names in the reply. Show these codes when they have a source use.
-			if strings.EqualFold(code, "und") && !seen["und"] || original == "" && strings.EqualFold(code, "zh") && !seen["zh"] {
-				continue
-			}
-			add(code)
-		}
+	for _, declaration := range a.diagnostics.languages {
+		add(declaration.Value)
 	}
 	return original, codes
 }

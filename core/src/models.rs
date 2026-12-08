@@ -1,9 +1,12 @@
-use ktory_core::{dotnet::format_f64, json::Json};
+use ktory_core::{
+    DiagnosticCode, DiagnosticParams, ProjectContext, SyntaxError, dotnet::format_f64, json::Json,
+};
 
 #[derive(Clone, Debug)]
 pub struct PreviewRequest {
     pub id: Option<i64>,
     pub text: String,
+    pub project: ProjectContext,
     pub entry_block: Option<String>,
     pub target_line: i32,
     pub choice_path: Vec<i32>,
@@ -17,6 +20,7 @@ impl Default for PreviewRequest {
         Self {
             id: None,
             text: String::new(),
+            project: ProjectContext::default(),
             entry_block: None,
             target_line: 1,
             choice_path: Vec::new(),
@@ -77,6 +81,8 @@ pub struct PreviewError {
     pub line: u32,
     pub column: u32,
     pub message: String,
+    pub code: DiagnosticCode,
+    pub params: DiagnosticParams,
 }
 
 impl PreviewError {
@@ -85,6 +91,20 @@ impl PreviewError {
             line: 0,
             column: 0,
             message: message.into(),
+            code: DiagnosticCode::RequestError,
+            params: DiagnosticParams::default(),
+        }
+    }
+}
+
+impl From<SyntaxError> for PreviewError {
+    fn from(error: SyntaxError) -> Self {
+        Self {
+            line: error.line,
+            column: error.column,
+            message: error.full_message(),
+            code: error.code,
+            params: error.params,
         }
     }
 }
@@ -232,6 +252,8 @@ impl PreviewError {
             ("line", self.line.into()),
             ("column", self.column.into()),
             ("message", self.message.into()),
+            ("code", self.code.as_str().into()),
+            ("params", self.params.dump()),
         ])
     }
 }

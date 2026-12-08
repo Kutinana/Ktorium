@@ -55,8 +55,8 @@ func (a *lab) revealScriptLineWithFocus(index int, focus bool) {
 }
 
 func (a *lab) scriptSettingsDiagnostic(line int) string {
-	if a.preview.errorBar.active && a.preview.errorSource == a.doc.Editor.Text && a.preview.errorBar.issue.Line == line {
-		return a.preview.errorBar.issue.Message
+	if issue, found := a.diagnostics.errorsByLine[line]; found {
+		return coreDiagnosticMessage(issue)
 	}
 	return ""
 }

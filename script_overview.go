@@ -15,10 +15,9 @@ type ScriptStatistics struct {
 }
 
 type SpeakerStatistics struct {
-	Name       string
-	Undeclared bool
-	Words      int
-	Lines      []int
+	Name  string
+	Words int
+	Lines []int
 }
 
 type SectionStatistics struct {
@@ -31,7 +30,7 @@ func (e *Editor) Statistics() ScriptStatistics {
 	sections := make(map[int]int)
 	speakers := make(map[string]int)
 	declared := make(map[int]ScriptSpeaker)
-	declarations, _ := e.speakerSources()
+	declarations, _ := e.speakerSources(false)
 	for _, entry := range declarations {
 		for _, occurrence := range entry.usage {
 			declared[occurrence.line] = entry.ScriptSpeaker
@@ -64,7 +63,7 @@ func (e *Editor) Statistics() ScriptStatistics {
 			if !ok {
 				index = len(stats.Speakers)
 				speakers[key] = index
-				stats.Speakers = append(stats.Speakers, SpeakerStatistics{Name: name, Undeclared: !found})
+				stats.Speakers = append(stats.Speakers, SpeakerStatistics{Name: name})
 			}
 			speaker := &stats.Speakers[index]
 			speaker.Words += words

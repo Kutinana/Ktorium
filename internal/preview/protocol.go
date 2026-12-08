@@ -3,36 +3,74 @@ package preview
 import (
 	"encoding/json"
 	"slices"
+
+	"ktorium/internal/project"
 )
 
 // Request locates the current beat and playback path in an immutable script.
 type Request struct {
-	ID              uint64  `json:"id"`
-	Text            string  `json:"text"`
-	EntryBlock      *string `json:"entryBlock"`
-	TargetLine      int     `json:"targetLine"`
-	ChoicePath      []int   `json:"choicePath"`
-	Locale          *string `json:"locale"`
-	SecondaryLocale *string `json:"secondaryLocale"`
-	ExtraSteps      int     `json:"extraSteps"`
+	ID               uint64                        `json:"id"`
+	Text             string                        `json:"text"`
+	Mode             string                        `json:"mode,omitempty"`
+	EntryBlock       *string                       `json:"entryBlock"`
+	TargetLine       int                           `json:"targetLine"`
+	ChoicePath       []int                         `json:"choicePath"`
+	Locale           *string                       `json:"locale"`
+	SecondaryLocale  *string                       `json:"secondaryLocale"`
+	ExtraSteps       int                           `json:"extraSteps"`
+	Project          bool                          `json:"project,omitempty"`
+	ExternalSections []project.ExternalSection     `json:"externalSections,omitempty"`
+	SharedSpeakers   []project.SharedSpeakerSource `json:"sharedSpeakers,omitempty"`
 }
+
+const AnalyzeMode = "analyze"
 
 // Reply contains the rendered history, current beat and any script diagnostic.
 type Reply struct {
-	Disconnected    bool     `json:"-"`
-	Stage           *Stage   `json:"stage"`
-	ID              *uint64  `json:"id"`
-	OK              bool     `json:"ok"`
-	Items           []Item   `json:"items"`
-	CurrentIndex    int      `json:"currentIndex"`
-	StopLine        *int     `json:"stopLine"`
-	Timing          *Timing  `json:"timing"`
-	Ended           bool     `json:"ended"`
-	StepLimitHit    bool     `json:"stepLimitHit"`
-	Languages       []string `json:"languages"`
-	Locale          string   `json:"locale"`
-	SecondaryLocale *string  `json:"secondaryLocale"`
-	Error           *Error   `json:"error"`
+	Disconnected         bool                    `json:"-"`
+	Stage                *Stage                  `json:"stage"`
+	ID                   *uint64                 `json:"id"`
+	OK                   bool                    `json:"ok"`
+	Items                []Item                  `json:"items"`
+	CurrentIndex         int                     `json:"currentIndex"`
+	StopLine             *int                    `json:"stopLine"`
+	Timing               *Timing                 `json:"timing"`
+	Ended                bool                    `json:"ended"`
+	StepLimitHit         bool                    `json:"stepLimitHit"`
+	Languages            []string                `json:"languages"`
+	Locale               string                  `json:"locale"`
+	SecondaryLocale      *string                 `json:"secondaryLocale"`
+	Error                *Error                  `json:"error"`
+	Diagnostics          []Error                 `json:"diagnostics,omitempty"`
+	Complete             *bool                   `json:"complete,omitempty"`
+	Sections             []AnalysisSection       `json:"sections,omitempty"`
+	Speakers             []AnalysisSpeaker       `json:"speakers,omitempty"`
+	SharedSpeakers       []AnalysisSharedSpeaker `json:"sharedSpeakers,omitempty"`
+	LanguageDeclarations []AnalysisLanguage      `json:"languageDeclarations,omitempty"`
+}
+
+type AnalysisSection struct {
+	Name      string `json:"name"`
+	StartLine int    `json:"startLine"`
+	EndLine   int    `json:"endLine"`
+}
+
+type AnalysisSpeaker struct {
+	Line  int               `json:"line"`
+	ID    string            `json:"id"`
+	Names map[string]string `json:"names"`
+}
+
+type AnalysisSharedSpeaker struct {
+	AnalysisSpeaker
+	Path    string   `json:"path"`
+	Aliases []string `json:"aliases"`
+}
+
+type AnalysisLanguage struct {
+	Line  int    `json:"line"`
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type Timing struct {
@@ -69,10 +107,46 @@ type Option struct {
 	CanSelect       bool    `json:"canSelect"`
 }
 
+type DiagnosticCode string
+
+const (
+	MissingSection     DiagnosticCode = "missing_section"
+	DuplicateSection   DiagnosticCode = "duplicate_section"
+	InvalidSectionName DiagnosticCode = "invalid_section_name"
+	SyntaxError        DiagnosticCode = "syntax_error"
+	RuntimeError       DiagnosticCode = "runtime_error"
+	ExternalSection    DiagnosticCode = "external_section"
+	AmbiguousSection   DiagnosticCode = "ambiguous_section"
+	AmbiguousSpeaker   DiagnosticCode = "ambiguous_speaker"
+	UndeclaredSpeaker  DiagnosticCode = "undeclared_speaker"
+	UnreachableSection DiagnosticCode = "unreachable_section"
+)
+
+type DiagnosticSeverity uint8
+
+const (
+	SeverityError DiagnosticSeverity = iota + 1
+	SeverityWarning
+	SeverityInformation
+	SeverityHint
+)
+
+type ErrorParams struct {
+	Target      string `json:"target"`
+	Action      string `json:"action"`
+	Path        string `json:"path,omitempty"`
+	Count       int    `json:"count,omitempty"`
+	Line        int    `json:"line"`
+	RelatedLine int    `json:"relatedLine"`
+}
+
 type Error struct {
-	Line    int    `json:"line"`
-	Column  int    `json:"column"`
-	Message string `json:"message"`
+	Line     int                `json:"line"`
+	Column   int                `json:"column"`
+	Message  string             `json:"message"`
+	Code     DiagnosticCode     `json:"code"`
+	Params   ErrorParams        `json:"params"`
+	Severity DiagnosticSeverity `json:"severity,omitempty"`
 }
 
 func SameOptionalString(a, b *string) bool {
@@ -80,10 +154,11 @@ func SameOptionalString(a, b *string) bool {
 }
 
 func SameRequest(a, b Request) bool {
-	return a.TargetLine == b.TargetLine && a.ExtraSteps == b.ExtraSteps &&
+	return a.Mode == b.Mode && a.Project == b.Project && a.TargetLine == b.TargetLine && a.ExtraSteps == b.ExtraSteps &&
 		SameOptionalString(a.EntryBlock, b.EntryBlock) && SameOptionalString(a.Locale, b.Locale) &&
 		SameOptionalString(a.SecondaryLocale, b.SecondaryLocale) &&
-		a.Text == b.Text && slices.Equal(a.ChoicePath, b.ChoicePath)
+		a.Text == b.Text && slices.Equal(a.ChoicePath, b.ChoicePath) &&
+		slices.Equal(a.ExternalSections, b.ExternalSections) && slices.Equal(a.SharedSpeakers, b.SharedSpeakers)
 }
 
 func SameItem(a, b Item) bool {

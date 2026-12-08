@@ -132,3 +132,19 @@ CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkCorePreview$/^WASM$' -benchmem
 (cd core && cargo build --locked --release --bin ktory-core-host)
 CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkCorePreview$/^Subprocess$' -benchmem -benchtime=5x -count=3 ./cmd/ktorium
 ```
+
+## 静态分析与键入
+
+在 Apple M4 Pro 上用 `testdata/benchmarks/10000.ktr` 复测。`BenchmarkCoreAnalyze` 先用完整原文预热，再交替发送两份只差一个字符的稿件。计时包括 Go 编码、传输、Rust 解析与诊断以及 Go 解码。250 ms 编辑防抖在计时区外。每个后端跑三轮，每轮 20 个热请求。
+
+| 万行热请求 | 三轮均值的中位数 | 三轮均值范围 |
+| --- | ---: | ---: |
+| 原生子进程 | 9.09 ms | 8.17–9.92 ms |
+| WASM 编译模式 | 23.34 ms | 19.62–31.32 ms |
+
+用同一稿件启用实际后台分析，待首个结果交付后再开始编辑计时。键入三轮中位数为 0.227 ms。空闲帧三轮均为 0 B/op、0 allocs/op，中位数为 3.51 µs/op。
+
+```sh
+CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkCoreAnalyze$/^(WASM|Subprocess)$/^10000Lines$' -benchmem -benchtime=20x -count=3 ./cmd/ktorium
+CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkEditor(Type|IdleFrame)$/^10000Lines$' -benchmem -count=3 ./cmd/ktorium
+```

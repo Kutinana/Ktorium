@@ -11,6 +11,7 @@ import (
 	"time"
 
 	ktory "ktorium"
+	"ktorium/internal/preview"
 )
 
 func nativePreviewPath(t testing.TB) string {
@@ -42,28 +43,73 @@ func BenchmarkCorePreview(b *testing.B) {
 
 func benchmarkCorePreviewTransport(b *testing.B, open coreTransportFactory) {
 	benchmarkCorePreviewScripts(b, func(b *testing.B) (previewRoundTrip, func()) {
-		transport, err := open(b.Context())
-		if err != nil {
-			b.Fatal(err)
-		}
-		return func(req coreRequest) (coreReply, error) {
-			if err := transport.Send(req); err != nil {
-				return coreReply{}, err
-			}
-			select {
-			case response, ok := <-transport.Replies():
-				if !ok {
-					return coreReply{}, io.EOF
-				}
-				return response.Reply, response.Err
-			case <-b.Context().Done():
-				return coreReply{}, b.Context().Err()
-			}
-		}, transport.Close
+		return benchmarkCoreRoundTrip(b, open)
 	})
 }
 
 type previewRoundTrip func(coreRequest) (coreReply, error)
+
+func benchmarkCoreRoundTrip(b *testing.B, open coreTransportFactory) (previewRoundTrip, func()) {
+	b.Helper()
+	transport, err := open(b.Context())
+	if err != nil {
+		b.Fatal(err)
+	}
+	return func(req coreRequest) (coreReply, error) {
+		if err := transport.Send(req); err != nil {
+			return coreReply{}, err
+		}
+		select {
+		case response, ok := <-transport.Replies():
+			if !ok {
+				return coreReply{}, io.EOF
+			}
+			return response.Reply, response.Err
+		case <-b.Context().Done():
+			return coreReply{}, b.Context().Err()
+		}
+	}, transport.Close
+}
+
+func BenchmarkCoreAnalyze(b *testing.B) {
+	b.Run("WASM", func(b *testing.B) {
+		benchmarkCoreAnalyze(b, coreWASM)
+	})
+	b.Run("Subprocess", func(b *testing.B) {
+		host := nativePreviewPath(b)
+		benchmarkCoreAnalyze(b, func(ctx context.Context) (coreTransport, error) {
+			return (*draftRecovery)(nil).openNativeCore(ctx, host)
+		})
+	})
+}
+
+func benchmarkCoreAnalyze(b *testing.B, open coreTransportFactory) {
+	benchmarkScripts(b, func(b *testing.B, source string) {
+		run, closeTransport := benchmarkCoreRoundTrip(b, open)
+		defer closeTransport()
+		request := coreRequest{Mode: preview.AnalyzeMode, Text: source, ID: 1}
+		check := func(reply coreReply, err error) {
+			b.Helper()
+			if err != nil {
+				b.Fatal(err)
+			}
+			if reply.ID == nil || *reply.ID != request.ID || !reply.OK || reply.Complete == nil || !*reply.Complete ||
+				len(reply.Sections) == 0 || reply.Stage != nil {
+				b.Fatalf("incomplete analysis for request %d: %+v", request.ID, reply.Error)
+			}
+		}
+		check(run(request))
+		// Alternate two valid manuscripts to measure edits,
+		// including host encoding, transport, and decoding.
+		version := [2]string{source, source + " "}
+		b.SetBytes(int64(len(source)))
+		for b.Loop() {
+			request.ID++
+			request.Text = version[request.ID%2]
+			check(run(request))
+		}
+	})
+}
 
 func benchmarkCorePreviewScripts(b *testing.B, open func(*testing.B) (previewRoundTrip, func())) {
 	b.Run("Phosphorescence", func(b *testing.B) {

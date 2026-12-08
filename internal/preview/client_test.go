@@ -2,6 +2,7 @@ package preview
 
 import (
 	"context"
+	"ktorium/internal/project"
 	"testing"
 	"time"
 )
@@ -33,6 +34,25 @@ func TestCoreKeepsLatestRequestAndIgnoresStaleReply(t *testing.T) {
 	client.Submit(Request{TargetLine: 13})
 	transport.reply(transport.request(t, 13))
 	waitCoreReply(t, client)
+}
+
+func TestCoreRequestIncludesAnImmutableProjectSnapshot(t *testing.T) {
+	client := new(Client)
+	request := Request{
+		Mode: AnalyzeMode, Text: "\ufeff: 原文\r\n=> Ending",
+		ExternalSections: []project.ExternalSection{{Name: "Ending", Path: "scenes/final.ktr", Line: 4}},
+		SharedSpeakers:   []project.SharedSpeakerSource{{Source: "@speaker yue: zh=月岛", Path: "cast.ktr", Line: 2}},
+	}
+	if !client.Submit(request) {
+		t.Fatal("initial request was not scheduled")
+	}
+	snapshot := client.Latest()
+	request.ExternalSections[0].Line = 5
+	request.SharedSpeakers[0].Source = "@speaker yue: zh=月"
+	if snapshot.Text != request.Text || snapshot.ExternalSections[0].Line != 4 ||
+		snapshot.SharedSpeakers[0].Source != "@speaker yue: zh=月岛" || !client.Submit(request) {
+		t.Fatalf("the project snapshot was mutated or project-only changes failed to resubmit: %+v", snapshot)
+	}
 }
 
 func TestCoreInvalidatesHeldReplyAndResubmitsSameRequest(t *testing.T) {

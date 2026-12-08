@@ -3,6 +3,7 @@ mod diagnostics;
 use std::fmt::Write as _;
 
 use ktory_core::json::Json;
+use ktory_core::{ExternalSection, SharedSpeaker, analyze_with_project};
 
 use crate::{PreviewError, PreviewRequest, PreviewResult, run};
 
@@ -39,9 +40,17 @@ pub fn handle_line(line: &str) -> String {
             })
             .map_or_else(|| diagnostics::decode(line), Ok)
     };
+    let mut compact = false;
     let reply = decoded
         .and_then(|request| {
             let result = if let Some(text) = request.text {
+                match request.mode {
+                    RequestMode::Preview => {}
+                    RequestMode::Analyze => {
+                        compact = true;
+                        return Ok(analysis_reply(&text, &request.request));
+                    }
+                }
                 run(&PreviewRequest {
                     text,
                     ..request.request
@@ -60,13 +69,40 @@ pub fn handle_line(line: &str) -> String {
                 ("timing", Json::Null),
             ])
         });
-    encode(reply)
+    if compact {
+        reply.stringify()
+    } else {
+        encode(reply)
+    }
+}
+
+fn analysis_reply(text: &str, request: &PreviewRequest) -> Json {
+    let Json::Object(mut analysis) = analyze_with_project(text, &request.project, false) else {
+        unreachable!("analyze returns an object");
+    };
+    for (name, _) in &mut analysis {
+        if name == "languages" {
+            *name = "languageDeclarations".into();
+            break;
+        }
+    }
+    analysis.push(("id".into(), request.id.map_or(Json::Null, Json::from)));
+    analysis.push(("ok".into(), true.into()));
+    Json::Object(analysis)
+}
+
+#[derive(Default)]
+enum RequestMode {
+    #[default]
+    Preview,
+    Analyze,
 }
 
 #[derive(Default)]
 struct WireRequest {
     request: PreviewRequest,
     text: Option<String>,
+    mode: RequestMode,
 }
 
 fn decode_fields(fields: Vec<(String, Json)>) -> Result<WireRequest, ()> {
@@ -87,6 +123,7 @@ impl WireRequest {
                 ..PreviewRequest::default()
             },
             text: None,
+            mode: RequestMode::Preview,
         }
     }
 
@@ -100,6 +137,39 @@ impl WireRequest {
                 }
             }
             "text" => self.text = optional_string(value)?,
+            "mode" => {
+                self.mode = match optional_string(value)?.as_deref() {
+                    Some("analyze") => RequestMode::Analyze,
+                    _ => RequestMode::Preview,
+                };
+            }
+            "project" => self.request.project.set_active(match value {
+                Json::Bool(active) => active,
+                Json::Null => false,
+                _ => return Err(()),
+            }),
+            "externalSections" => {
+                self.request
+                    .project
+                    .set_external_sections(project_array(value, |item| {
+                        Ok(ExternalSection {
+                            name: required_string(item, "name")?,
+                            path: required_string(item, "path")?,
+                            line: integer(item.get("line").ok_or(())?)?,
+                        })
+                    })?)
+            }
+            "sharedSpeakers" => {
+                self.request
+                    .project
+                    .set_shared_speakers(project_array(value, |item| {
+                        Ok(SharedSpeaker {
+                            source: required_string(item, "source")?,
+                            path: required_string(item, "path")?,
+                            line: integer(item.get("line").ok_or(())?)?,
+                        })
+                    })?)
+            }
             "entryBlock" => self.request.entry_block = optional_string(value)?,
             "targetLine" => self.request.target_line = integer(&value)?,
             "choicePath" => {
@@ -116,6 +186,21 @@ impl WireRequest {
         }
         Ok(())
     }
+}
+
+fn project_array<T>(value: Json, decode: impl Fn(&Json) -> Result<T, ()>) -> Result<Vec<T>, ()> {
+    if value == Json::Null {
+        return Ok(Vec::new());
+    }
+    value.as_array().ok_or(())?.iter().map(decode).collect()
+}
+
+fn required_string(object: &Json, name: &str) -> Result<String, ()> {
+    object
+        .get(name)
+        .and_then(Json::as_str)
+        .map(str::to_owned)
+        .ok_or(())
 }
 
 fn integer<T: std::str::FromStr>(value: &Json) -> Result<T, ()> {
@@ -170,4 +255,34 @@ fn encode(value: Json) -> String {
         }
     }
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn analyze_request_does_not_execute_the_stage() {
+        let source = "-> return";
+        let preview = Json::object([("text", source.into()), ("targetLine", 2.into())]);
+        let preview_reply = Json::parse(&handle_line(&preview.stringify())).unwrap();
+        assert_eq!(preview_reply.get("ok"), Some(&false.into()));
+        assert_eq!(
+            preview_reply
+                .get("error")
+                .and_then(|error| error.get("code")),
+            Some(&"runtime_error".into()),
+        );
+        let request = Json::object([
+            ("id", 8.into()),
+            ("mode", "analyze".into()),
+            ("text", source.into()),
+        ]);
+        let reply = Json::parse(&handle_line(&request.stringify())).unwrap();
+        assert_eq!(reply.get("id"), Some(&8.into()));
+        assert_eq!(reply.get("ok"), Some(&true.into()));
+        assert_eq!(reply.get("complete"), Some(&true.into()));
+        assert_eq!(reply.get("diagnostics"), Some(&Json::Array(vec![])));
+        assert!(reply.get("stage").is_none());
+    }
 }

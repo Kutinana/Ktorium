@@ -2,6 +2,7 @@ package project
 
 import (
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -27,28 +28,45 @@ type namedSection struct {
 	line int
 }
 
+type speakerSource struct {
+	line   int
+	source string
+}
+
+type ExternalSection struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Line int    `json:"line"`
+}
+
+type SharedSpeakerSource struct {
+	Source string `json:"source"`
+	Path   string `json:"path"`
+	Line   int    `json:"line"`
+}
+
 type SpeakerDeclaration struct {
 	Location
 	Speaker ktory.Speaker
 	// reference is a writable speaker prefix for suggestions when the
 	// declaration has no explicit ID.
 	reference string
-	raw       string
 }
 
 // FileSymbols is the compact index of one manuscript, independent of its
 // editor and unsaved source buffer.
 type FileSymbols struct {
-	path     string
-	sections []namedSection
-	speakers []SpeakerDeclaration
+	path           string
+	sections       []namedSection
+	speakers       []SpeakerDeclaration
+	speakerSources []speakerSource
 }
 
 // Equal reports whether replacing this file's index would change resolution.
 func (f FileSymbols) Equal(other FileSymbols) bool {
-	return f.path == other.path && slices.Equal(f.sections, other.sections) &&
+	return f.path == other.path && slices.Equal(f.sections, other.sections) && slices.Equal(f.speakerSources, other.speakerSources) &&
 		slices.EqualFunc(f.speakers, other.speakers, func(a, b SpeakerDeclaration) bool {
-			return a.Location == b.Location && a.Speaker.ID == b.Speaker.ID && a.raw == b.raw &&
+			return a.Location == b.Location && a.Speaker.ID == b.Speaker.ID &&
 				slices.Equal(a.Speaker.Aliases, b.Speaker.Aliases) && maps.Equal(a.Speaker.Names, b.Speaker.Names)
 		})
 }
@@ -61,13 +79,15 @@ func CollectSymbols(path string, e *ktory.Editor) FileSymbols {
 func collectSymbols(path, text string, parsed ktory.Script, speakers []ktory.ScriptSpeaker) FileSymbols {
 	file := FileSymbols{path: path}
 	for i, line := range parsed.Lines {
-		if line.Kind == ktory.Section && ktory.ValidSectionName(line.Section) {
-			if name := SectionKey(line.Section); name != "ROOT" {
-				file.sections = append(file.sections, namedSection{strings.Clone(name), i})
-			}
+		if line.Kind == ktory.Section {
+			file.sections = append(file.sections, namedSection{strings.Clone(line.Section), i})
 		}
 	}
 	for _, entry := range speakers {
+		// A declaration can appear in an indented section. Treat its head as
+		// the root of this fragment and retain indentation within the block.
+		start, end := parsed.Lines[entry.Line].ContentStart, parsed.Lines[entry.LastLine].End
+		file.speakerSources = append(file.speakerSources, speakerSource{entry.Line, strings.Clone(text[start:end])})
 		if entry.Problem != nil {
 			continue
 		}
@@ -79,13 +99,9 @@ func collectSymbols(path, text string, parsed ktory.Script, speakers []ktory.Scr
 		for language, value := range entry.Names {
 			names[strings.Clone(language)] = strings.Clone(value)
 		}
-		// A declaration can appear in an indented section. Its first line
-		// opens the imported declaration at root depth; decorators retain
-		// their original indentation.
-		start, end := parsed.Lines[entry.Line].ContentStart, parsed.Lines[entry.LastLine].End
 		file.speakers = append(file.speakers, SpeakerDeclaration{
 			Location: Location{path, entry.Line}, Speaker: ktory.Speaker{ID: strings.Clone(entry.ID), Names: names, Aliases: aliases},
-			reference: speakerReference(entry.ID, aliases), raw: strings.Clone(text[start:end]),
+			reference: speakerReference(entry.ID, aliases),
 		})
 	}
 	return file
@@ -118,6 +134,7 @@ func SectionKey(name string) string {
 // Symbols combines per-file indexes. Callers can retain the sibling file
 // indexes and replace only the snapshots of edited documents.
 type Symbols struct {
+	files    []FileSymbols
 	sections map[string][]Location
 	speakers []SpeakerDeclaration
 	aliases  map[string][]int
@@ -133,8 +150,11 @@ func NewSymbols(files []FileSymbols) *Symbols {
 	s := &Symbols{sections: make(map[string][]Location), aliases: make(map[string][]int)}
 	for _, path := range slices.Sorted(maps.Keys(latest)) {
 		file := latest[path]
+		s.files = append(s.files, file)
 		for _, section := range file.sections {
-			s.sections[section.name] = append(s.sections[section.name], Location{path, section.line})
+			if name := SectionKey(section.name); name != "ROOT" && ktory.ValidSectionName(section.name) {
+				s.sections[name] = append(s.sections[name], Location{path, section.line})
+			}
 		}
 		for _, speaker := range file.speakers {
 			for _, alias := range speaker.Speaker.Aliases {
@@ -236,30 +256,30 @@ func (s *Symbols) SharedSpeakers(fromPath string) []ktory.Speaker {
 	return speakers
 }
 
-// WithSharedSpeakerDeclarations appends external declarations for the preview
-// Core, which reads one source string. The active source stays byte for byte
-// at the beginning, so its original line numbers still address editor rows.
-func (s *Symbols) WithSharedSpeakerDeclarations(fromPath, source string) string {
+// CoreContext supplies candidates in project path and source order. Core
+// validates names, resolves aliases, and reports collisions. The active
+// file is represented by its editor buffer instead of this index.
+func (s *Symbols) CoreContext(root, fromPath string) ([]ExternalSection, []SharedSpeakerSource) {
 	if s == nil {
-		return source
+		return nil, nil
 	}
-	var text strings.Builder
-	for _, item := range s.speakers {
-		if item.Path == fromPath || !s.canShare(item) {
+	var sections []ExternalSection
+	var speakers []SharedSpeakerSource
+	for _, file := range s.files {
+		if file.path == "" || file.path == fromPath {
 			continue
 		}
-		if text.Len() == 0 {
-			text.Grow(len(source) + len(item.raw) + 2)
-			text.WriteString(source)
-			if source != "" && !strings.HasSuffix(source, "\n") {
-				text.WriteByte('\n')
-			}
+		path, err := filepath.Rel(root, file.path)
+		if err != nil || !filepath.IsLocal(path) {
+			continue
 		}
-		text.WriteString(item.raw)
-		text.WriteByte('\n')
+		path = filepath.ToSlash(path)
+		for _, item := range file.sections {
+			sections = append(sections, ExternalSection{Name: item.name, Path: path, Line: item.line + 1})
+		}
+		for _, item := range file.speakerSources {
+			speakers = append(speakers, SharedSpeakerSource{Source: item.source, Path: path, Line: item.line + 1})
+		}
 	}
-	if text.Len() == 0 {
-		return source
-	}
-	return text.String()
+	return sections, speakers
 }

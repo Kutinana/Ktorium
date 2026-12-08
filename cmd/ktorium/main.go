@@ -69,6 +69,7 @@ func main() {
 		editor = newLab(doc)
 		editor.project = workspace
 		editor.recovery = recovery
+		editor.diagnostics.open = recovery.openPreviewCore
 		recovery.watch(doc)
 		editor.applyFileState(state, location, options.theme)
 		editor.refreshLanguage()

@@ -13,8 +13,7 @@ import (
 type scriptLanguagePage struct {
 	editor         *ktory.Editor
 	text, language string
-	coreLine       int
-	coreReason     string
+	coreRevision   uint64
 	codes          []string
 	model          scriptLanguageModel
 	translations   []scriptTranslationSummary
@@ -38,26 +37,27 @@ func scriptLanguageMessage(key string, args map[string]any) string {
 	return locales.Catalog.Format(currentInterfaceLanguage(), key, args)
 }
 
-func (a *lab) scriptLanguageCoreIssue() (int, string) {
-	if line := a.preview.errorBar.issue.Line; line > 0 {
-		if reason := a.scriptSettingsDiagnostic(line); reason != "" {
-			return line, reason
+func (a *lab) scriptLanguageCoreIssueLine() int {
+	line := 0
+	for candidate := range a.diagnostics.errorsByLine {
+		if line == 0 || candidate < line {
+			line = candidate
 		}
 	}
-	return 0, ""
+	return line
 }
 
 func (a *lab) refreshScriptLanguagePage() {
 	s := &a.settingsPage.languages
 	e := a.doc.Editor
 	original, codes := a.scriptSettingsLanguages()
-	line, reason := a.scriptLanguageCoreIssue()
 	if s.editor == e && s.text == e.Text && s.language == currentInterfaceLanguage() &&
-		s.coreLine == line && s.coreReason == reason && slices.Equal(codes, s.codes) {
+		s.coreRevision == a.diagnostics.revision && slices.Equal(codes, s.codes) {
 		return
 	}
+	line := a.scriptLanguageCoreIssueLine()
 	s.editor, s.text, s.language = e, e.Text, currentInterfaceLanguage()
-	s.coreLine, s.coreReason, s.codes = line, reason, codes
+	s.coreRevision, s.codes = a.diagnostics.revision, codes
 	s.model = readScriptLanguageModel(e, a.scriptSettingsDiagnostic)
 	s.translations = s.translations[:0]
 	for _, code := range codes {
@@ -358,7 +358,7 @@ func (a *lab) goToScriptTranslation(code string) {
 
 func (a *lab) confirmScriptTranslationRemoval(code string) {
 	e := a.doc.Editor
-	line, _ := a.scriptLanguageCoreIssue()
+	line := a.scriptLanguageCoreIssueLine()
 	count := e.TranslationRemovalCount(code, line)
 	if count == 0 || a.files.confirm != nil {
 		return
@@ -371,7 +371,7 @@ func (a *lab) confirmScriptTranslationRemoval(code string) {
 		Detail:  scriptLanguageMessage("scriptLanguageDeleteDetail", detailArgs),
 		Primary: tr("scriptLanguageDelete"), run: func() {
 			if a.doc.Editor == e && e.Text == original {
-				line, _ := a.scriptLanguageCoreIssue()
+				line := a.scriptLanguageCoreIssueLine()
 				if e.DeleteTranslationLanguage(code, line) {
 					a.ui.Invalidate()
 				}

@@ -113,25 +113,74 @@ type optionLabel struct {
 	bracketStart, bracketEnd int
 }
 
-// Inline labels end at the first closing bracket. In contrast, a label on its
-// own line takes everything between the opening and final closing brackets.
+// A bracket inside a raw text span, or following an escape, is literal.
 func inlineOptionLabels(text string, line Line) (labels []optionLabel, remainder string) {
 	at := line.ContentStart + 1
-	end := scriptSyntaxEnd(text, at, line.End)
+	end := optionSyntaxEnd(text, at, line.End)
 	if len(line.Tags) > 0 {
 		end = line.Tags[0].Start
 	}
 	for at < end {
-		left := strings.IndexByte(text[at:end], '[')
-		right := strings.IndexByte(text[at:end], ']')
-		if left < 0 || right <= left {
+		left, right := inlineLabelBrackets(text, at, end)
+		if right < 0 {
 			return labels, strings.TrimSpace(text[at:end])
 		}
-		label, _ := bracketLabel(text, at+left, at+right+1)
+		label, _ := bracketLabel(text, left, right+1)
 		labels = append(labels, label)
-		at += right + 1
+		at = right + 1
 	}
 	return labels, ""
+}
+
+func inlineLabelBrackets(text string, start, end int) (int, int) {
+	opening, escapedClose, fence := -1, -1, 0
+	for at := start; at < end; {
+		next := strings.IndexAny(text[at:end], "[]'\\")
+		if next < 0 {
+			break
+		}
+		at += next
+		if text[at] == '\'' {
+			after := singleQuoteRunEnd(text, at, end)
+			if width := after - at; width == fence {
+				fence = 0
+			} else if fence == 0 && width >= 3 {
+				fence = width
+			}
+			at = after
+			continue
+		}
+		if fence == 0 {
+			switch text[at] {
+			case '\\':
+				if opening >= 0 && escapedClose < 0 && at+1 < end && text[at+1] == ']' {
+					escapedClose = at + 1
+				}
+				at++
+			case '[':
+				if opening < 0 {
+					opening = at
+				}
+			case ']':
+				if opening >= 0 {
+					return opening, at
+				}
+				return -1, -1
+			}
+		}
+		at++
+	}
+	// Keep the existing label editable if typing a backslash temporarily
+	// escapes its only closing bracket.
+	if escapedClose >= 0 && fence == 0 {
+		return opening, escapedClose
+	}
+	return -1, -1
+}
+
+func optionSyntaxEnd(text string, start, end int) int {
+	comment, _ := scanScriptComment(text, start, end, true, 0)
+	return comment
 }
 
 func optionText(text string, start, end int) (lang string, bodyStart, bodyEnd int, ok bool) {

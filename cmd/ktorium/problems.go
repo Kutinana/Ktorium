@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/preview"
 	"ktorium/internal/project"
 	"ktorium/internal/stage"
 )
@@ -31,10 +31,12 @@ const (
 )
 
 type scriptProblem struct {
-	level                                       problemLevel
-	line, lineID                                int
-	reason, speaker, stageCategory, stageDetail string
-	core, structure, invalidSection             bool
+	level                                               problemLevel
+	line, lineID, column                                int
+	reason, detail, speaker, stageCategory, stageDetail string
+	code                                                preview.DiagnosticCode
+	target                                              string
+	core, structure                                     bool
 }
 
 type problemState struct {
@@ -62,32 +64,40 @@ func (s *problemState) counts() (errors, warnings, hints int) {
 }
 
 func (a *lab) syncProblems(c *ui.Context) {
-	e, s := a.doc.Editor, &a.problems
+	e, s, diagnostics := a.doc.Editor, &a.problems, &a.diagnostics
 	line, _ := e.CursorBlock()
 	now := c.Now()
+	sourceChanged := s.editor != e || s.text != e.Text
 	switch {
 	case s.editor != e:
 		*s = problemState{editor: e, text: e.Text, editedLine: -1, hiddenLine: -1, scanPending: true}
-	case s.text != e.Text:
+	case sourceChanged:
 		s.text, s.editedAt, s.editedLine = e.Text, now, line.LineIndex
 		s.scanPending = true
-		// Old entries may point to lines changed or removed by the edit.
+		// Source line IDs from the previous text no longer describe this revision.
 		s.scan, s.visible = nil, nil
 		s.totals, s.stageIssues = [3]int{}, s.stageIssues[:0]
 		s.core = coreError{}
 	}
-	if s.forceScan || line.LineIndex != s.editedLine || !now.Before(s.editedAt.Add(problemLineDelay)) {
+	workspace, language := a.projectContext(), currentInterfaceLanguage()
+	languageChanged := s.language != language
+	if sourceChanged || s.project != workspace || s.symbols != a.project.symbols {
+		diagnostics.schedule(now)
+		s.symbols = a.project.symbols
+	}
+	diagnostics.sync(c, a)
+	showAll := a.settingsPage.open && a.settingsPage.category == "problems"
+	if showAll || s.forceScan || line.LineIndex != s.editedLine || !now.Before(s.editedAt.Add(problemLineDelay)) {
 		s.editedLine = -1
 	}
 	if s.editedLine >= 0 {
 		c.After(s.editedAt.Add(problemLineDelay).Sub(now))
 	}
-	workspace, language := a.projectContext(), currentInterfaceLanguage()
-	if s.project != workspace || s.symbols != a.project.symbols || s.folders != a.stageConfig.folderText || s.language != language {
-		s.project, s.symbols, s.folders, s.language = workspace, a.project.symbols, a.stageConfig.folderText, language
+	if s.project != workspace || s.folders != a.stageConfig.folderText || languageChanged {
+		s.project, s.folders, s.language = workspace, a.stageConfig.folderText, language
 		s.scanPending = true
 	}
-	// The stage already polls for file changes. Refresh diagnostics on that
+	// The stage already polls for file changes. Refresh local assets on the
 	// same cadence while it is showing a saved script.
 	if stage := a.preview.stage; stage != nil && workspace.root() != "" && !now.Before(stage.check) {
 		s.scanPending = true
@@ -96,64 +106,29 @@ func (a *lab) syncProblems(c *ui.Context) {
 	if s.scanPending {
 		if wait := s.editedAt.Add(problemEditDelay).Sub(now); wait > 0 && !s.editedAt.IsZero() && !s.forceScan {
 			c.After(wait)
-			return
+		} else {
+			a.assetBrowser.checkReferences(e, workspace.root(), a.stageConfig, now, false)
+			s.scan = scanScriptProblemsWithAssets(e, workspace, a.assetBrowser.references.assets)
+			s.scanPending, s.forceScan, scanned = false, false, true
 		}
-		a.assetBrowser.checkReferences(e, workspace.root(), a.stageConfig, now, false)
-		graph := a.structure.graph
-		if a.structure.editor != e || a.structure.source != e.Text || a.structure.symbols != s.symbols || a.structure.path != a.doc.Path {
-			graph = buildStructureGraphInProject(e, a.doc.Path, s.symbols)
-		}
-		s.scan = appendStructureProblems(e, graph, scanScriptProblemsWithAssets(e, workspace, a.assetBrowser.references.assets, s.symbols))
-		s.scanPending, s.forceScan, scanned = false, false, true
 	}
-	issue := coreError{}
+	runtimeIssue := coreError{}
 	bar := &a.preview.errorBar
-	bar.displayMessage = ""
-	if bar.active && a.preview.errorSource == e.Text &&
-		bar.issue.Line > 0 && bar.issue.Line <= len(e.Script.Lines) {
-		issue = bar.issue
+	if bar.active && a.preview.errorSource == e.Text && bar.issue.Code == preview.RuntimeError {
+		runtimeIssue = bar.issue
 	}
-	transfer, missingCoreTarget := missingCoreTransfer(e, issue)
-	location, resolution := project.Location{}, project.Missing
-	if missingCoreTarget {
-		location, resolution = s.symbols.ResolveSection(a.doc.Path, transfer.Target)
-		if resolution == project.Resolved && location.Path != a.doc.Path {
-			bar.displayMessage = messages().ProjectPreviewExternalSection(a.relativeProjectPath(location.Path))
-		}
-	}
-	if !scanned && s.core == issue && s.hiddenLine == s.editedLine {
+	if !scanned && !languageChanged && !diagnostics.changed && s.core == runtimeIssue && s.hiddenLine == s.editedLine {
 		return
 	}
-	s.core, s.hiddenLine = issue, s.editedLine
+	s.core, s.hiddenLine = runtimeIssue, s.editedLine
+	diagnostics.changed = false
 	s.visible = s.visible[:0]
-	if issue.Line > 0 && issue.Line-1 != s.hiddenLine {
-		index := issue.Line - 1
-		reason := issue.Message
-		// Core and the local scan can diagnose the same missing section.
-		showCore := true
-		if missingCoreTarget {
-			target := structureSectionKey(transfer.Target)
-			showCore = bar.displayMessage == "" && resolution != project.Ambiguous && !slices.ContainsFunc(s.scan, func(p scriptProblem) bool {
-				return p.invalidSection && structureSectionKey(e.Script.Lines[p.line].Section) == target
-			})
-			if showCore {
-				reason = missingTransferReason(transfer)
-			}
-		}
-		structure := false
-		if strings.HasPrefix(reason, "Duplicate section '") {
-			for _, p := range s.scan {
-				if p.structure && p.level == problemError && p.line == index {
-					reason, structure = p.reason, true
-					break
-				}
-			}
-		}
-		if showCore {
-			s.visible = append(s.visible, scriptProblem{level: problemError, line: index,
-				lineID: e.SourceLineID(index), reason: reason, core: true, structure: structure})
-		}
+	// Static diagnostics come from this source's analysis response. Preview
+	// errors enter this list only when they were produced during execution.
+	for _, diagnostic := range diagnostics.issues {
+		s.appendCoreProblem(diagnostic)
 	}
+	s.appendCoreProblem(runtimeIssue)
 	for _, p := range s.scan {
 		if p.level != problemError || p.line != s.hiddenLine {
 			s.visible = append(s.visible, p)
@@ -165,25 +140,6 @@ func (a *lab) syncProblems(c *ui.Context) {
 		}
 		return cmp.Compare(a.line, b.line)
 	})
-	type identity struct {
-		line   int
-		reason string
-	}
-	seen := make(map[identity]int)
-	out := s.visible[:0]
-	for _, p := range s.visible {
-		key := identity{p.line, p.reason}
-		if index, exists := seen[key]; exists {
-			out[index].structure = out[index].structure || p.structure
-			if p.stageCategory != "" {
-				out[index].stageCategory, out[index].stageDetail = p.stageCategory, p.stageDetail
-			}
-			continue
-		}
-		seen[key] = len(out)
-		out = append(out, p)
-	}
-	s.visible = out
 	s.totals, s.stageIssues = [3]int{}, s.stageIssues[:0]
 	for _, p := range s.visible {
 		s.totals[p.level]++
@@ -193,96 +149,60 @@ func (a *lab) syncProblems(c *ui.Context) {
 	}
 }
 
-func missingCoreTransfer(e *ktory.Editor, issue coreError) (ktory.OptionTransfer, bool) {
-	if issue.Line <= 0 || issue.Line > len(e.Script.Lines) {
-		return ktory.OptionTransfer{}, false
+func (s *problemState) appendCoreProblem(issue coreError) {
+	index := issue.Line - 1
+	if index < 0 || index >= len(s.editor.Script.Lines) {
+		return
 	}
-	transfer := ktory.TransferTarget(e.Text, e.Script.Lines[issue.Line-1])
-	var action string
-	switch transfer.Kind {
-	case ktory.Jump:
-		action = "jump"
-	case ktory.Call:
-		action = "call"
-	default:
-		return transfer, false
+	level := problemError
+	switch issue.Severity {
+	case preview.SeverityWarning:
+		level = problemWarning
+	case preview.SeverityInformation, preview.SeverityHint:
+		level = problemHint
 	}
-	message := strings.TrimSuffix(issue.Message, fmt.Sprintf(" (Line: %d, Column: %d)", issue.Line, issue.Column))
-	return transfer, message == fmt.Sprintf("Target section '=== %s ===' not found in file (referenced by %s at line %d).", transfer.Target, action, issue.Line)
+	if level == problemError && index == s.hiddenLine {
+		return
+	}
+	problem := scriptProblem{level: level, line: index, lineID: s.editor.SourceLineID(index), column: issue.Column,
+		reason: coreDiagnosticMessage(issue), core: true, code: issue.Code, target: issue.Params.Target}
+	switch issue.Code {
+	case preview.UndeclaredSpeaker:
+		problem.speaker = issue.Params.Target
+	case preview.DuplicateSection, preview.UnreachableSection:
+		problem.structure = true
+	case preview.SyntaxError:
+		problem.detail = issue.Message
+	}
+	s.visible = append(s.visible, problem)
 }
 
 func scanScriptProblems(e *ktory.Editor, path string, config *stageConfig) []scriptProblem {
 	project := projectContext{documentPath: path}
-	return appendStructureProblems(e, buildStructureGraphForEditor(e),
-		scanScriptProblemsWithAssets(e, project, collectScriptReferences(e, project.root(), config).assets, nil))
+	return scanScriptProblemsWithAssets(e, project, collectScriptReferences(e, project.root(), config).assets)
 }
 
-func appendStructureProblems(e *ktory.Editor, graph structureGraph, problems []scriptProblem) []scriptProblem {
-	for _, node := range graph.Nodes {
-		if node.Missing || node.Opening || node.Continuation || node.External.Path != "" {
-			continue
-		}
-		if node.Unreachable && !graph.project {
-			problems = append(problems, scriptProblem{level: problemWarning, line: node.Line, lineID: e.SourceLineID(node.Line),
-				reason: messages().StructureUnreachableProblem(node.Name), structure: true})
-		}
-		if node.Duplicate {
-			problems = append(problems, scriptProblem{level: problemError, line: node.Line, lineID: e.SourceLineID(node.Line),
-				reason: messages().StructureDuplicateProblem(node.Name), structure: true})
-		}
-	}
-	return problems
-}
-
-func scanScriptProblemsWithAssets(e *ktory.Editor, workspace projectContext, assets []scriptAssetReference, symbols *project.Symbols) []scriptProblem {
+func scanScriptProblemsWithAssets(e *ktory.Editor, workspace projectContext, assets []scriptAssetReference) []scriptProblem {
 	var problems []scriptProblem
 	lines := e.Script.Lines
-	sections := make(map[string]bool)
-	for i, line := range lines {
-		if line.Kind == ktory.Section {
-			sections[structureSectionKey(line.Section)] = true
-			if !ktory.ValidSectionName(line.Section) {
-				problems = append(problems, scriptProblem{level: problemError, line: i,
-					reason: messages().ProblemInvalidSectionName(line.Section), invalidSection: true})
-			}
-		}
-	}
 	manifest, hasManifest := readProblemTagManifest(workspace.tagManifestPath())
 	checkManifest := hasManifest && !tagCheckOff(e)
 
-	for i, line := range lines {
-		transfer := ktory.TransferTarget(e.Text, line)
-		name := transfer.Target
-		switch strings.ToLower(name) {
-		case "", "return", "end", "break", "root":
-		default:
-			if !sections[structureSectionKey(name)] {
-				reason := missingTransferReason(transfer)
-				if reason != "" {
-					_, resolution := symbols.ResolveSection(workspace.documentPath, name)
-					switch resolution {
-					case project.Resolved:
-						reason = ""
-					case project.Ambiguous:
-						reason = messages().ProjectAmbiguousSection(name)
-					}
-				}
-				if reason != "" {
-					problems = append(problems, scriptProblem{level: problemError, line: i, reason: reason})
-				}
-			}
-		}
+	for i := range lines {
 		for _, tag := range ktory.SourceLineTags(e.Text, lines, i) {
-			args := tag.Arguments(e.Text)
-			event := stageEvent{Name: tag.Name, Positional: args.Positional, Named: args.Named}
-			params, builtin := stage.Parameters(tag.Name)
 			var reason string
 			switch {
 			case checkManifest:
 				if decl, exists := manifest[strings.ToLower(tag.Name)]; exists {
-					reason = decl.validate(args)
+					reason = decl.validate(tag.Arguments(e.Text))
 				}
-			case !hasManifest && builtin:
+			case !hasManifest:
+				params, builtin := stage.Parameters(tag.Name)
+				if !builtin {
+					continue
+				}
+				args := tag.Arguments(e.Text)
+				event := stageEvent{Name: tag.Name, Positional: args.Positional, Named: args.Named}
 				if args.Duplicate != "" {
 					reason = messages().StageDuplicateArgument(args.Duplicate)
 				} else if _, err := stage.NormalizeEvent(params, event); err != nil {
@@ -317,32 +237,10 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, workspace projectContext, ass
 		problems = append(problems, scriptProblem{level: problemWarning, line: item.lines[0], reason: reason,
 			stageCategory: "missing", stageDetail: item.detail})
 	}
-	for _, use := range e.UndeclaredSpeakers() {
-		item := scriptProblem{level: problemHint, line: use.FirstLine, speaker: use.Name,
-			reason: messages().ProblemSpeaker(use.Name, use.Count)}
-		_, resolution := symbols.ResolveSpeaker(workspace.documentPath, use.Name)
-		switch resolution {
-		case project.Resolved:
-			continue
-		case project.Ambiguous:
-			item.level, item.reason = problemError, messages().ProjectAmbiguousSpeaker(use.Name)
-		}
-		problems = append(problems, item)
-	}
 	for i := range problems {
 		problems[i].lineID = e.SourceLineID(problems[i].line)
 	}
 	return problems
-}
-
-func missingTransferReason(transfer ktory.OptionTransfer) string {
-	switch transfer.Kind {
-	case ktory.Jump:
-		return messages().ProblemMissingJump(transfer.Target)
-	case ktory.Call:
-		return messages().ProblemMissingCall(transfer.Target)
-	}
-	return ""
 }
 
 func problemStageResource(event stageEvent) (stageResource, bool) {

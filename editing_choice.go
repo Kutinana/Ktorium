@@ -180,8 +180,8 @@ func (e *Editor) commitChoiceInput(enterBranch bool) bool {
 	}
 	optionSource := marker + " " + label
 	if strings.ContainsRune(text, ']') {
-		// Core reads inline labels through the first closing bracket. A
-		// separate label line can contain literal brackets, including pairs.
+		// Put newly typed literal brackets on a separate label line so they
+		// do not need escaping.
 		optionSource = marker + eol + optionIndent + "  " + label
 	}
 	optionPrefix := prefix

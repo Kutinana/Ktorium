@@ -3580,21 +3580,21 @@ func (msgs Messages) ProblemArgumentText(name string) string {
 	return Catalog.Format(msgs.locale, "problemArgumentText", map[string]any{"name": name})
 }
 
-// ProblemCoreNext says "修复此处后可能还会发现后续问题"
+// ProblemCoreIncomplete says "剧本分析未完成。修复中断分析的问题后可继续检查。"
 // in the language the app shows.
-func ProblemCoreNext() string { return In(i18n.Locale()).ProblemCoreNext() }
+func ProblemCoreIncomplete() string { return In(i18n.Locale()).ProblemCoreIncomplete() }
 
-// ProblemCoreNext says "修复此处后可能还会发现后续问题"
+// ProblemCoreIncomplete says "剧本分析未完成。修复中断分析的问题后可继续检查。"
 // in the language of msgs.
-func (msgs Messages) ProblemCoreNext() string {
-	return Catalog.Format(msgs.locale, "problemCoreNext", nil)
+func (msgs Messages) ProblemCoreIncomplete() string {
+	return Catalog.Format(msgs.locale, "problemCoreIncomplete", nil)
 }
 
-// ProblemCoreOffline says "试读引擎未运行，暂无法检查剧本语法错误。"
+// ProblemCoreOffline says "Core 分析暂不可用，当前仅显示本地检查结果。"
 // in the language the app shows.
 func ProblemCoreOffline() string { return In(i18n.Locale()).ProblemCoreOffline() }
 
-// ProblemCoreOffline says "试读引擎未运行，暂无法检查剧本语法错误。"
+// ProblemCoreOffline says "Core 分析暂不可用，当前仅显示本地检查结果。"
 // in the language of msgs.
 func (msgs Messages) ProblemCoreOffline() string {
 	return Catalog.Format(msgs.locale, "problemCoreOffline", nil)
@@ -3674,6 +3674,18 @@ func (msgs Messages) ProblemMissingCall(name string) string {
 	return Catalog.Format(msgs.locale, "problemMissingCall", map[string]any{"name": name})
 }
 
+// ProblemMissingEntrySection says "未找到入口节“{name}”"
+// in the language the app shows.
+func ProblemMissingEntrySection(name string) string {
+	return In(i18n.Locale()).ProblemMissingEntrySection(name)
+}
+
+// ProblemMissingEntrySection says "未找到入口节“{name}”"
+// in the language of msgs.
+func (msgs Messages) ProblemMissingEntrySection(name string) string {
+	return Catalog.Format(msgs.locale, "problemMissingEntrySection", map[string]any{"name": name})
+}
+
 // ProblemInvalidSectionName says "节名“{name}”无效：只能包含文字、数字、_ 和 -"
 // in the language the app shows.
 func ProblemInvalidSectionName(name string) string {
@@ -3724,6 +3736,18 @@ func ProblemMissingSound(id string) string { return In(i18n.Locale()).ProblemMis
 // in the language of msgs.
 func (msgs Messages) ProblemMissingSound(id string) string {
 	return Catalog.Format(msgs.locale, "problemMissingSound", map[string]any{"id": id})
+}
+
+// ProblemMissingTrackSection says "未找到轨道引用的节“{name}”"
+// in the language the app shows.
+func ProblemMissingTrackSection(name string) string {
+	return In(i18n.Locale()).ProblemMissingTrackSection(name)
+}
+
+// ProblemMissingTrackSection says "未找到轨道引用的节“{name}”"
+// in the language of msgs.
+func (msgs Messages) ProblemMissingTrackSection(name string) string {
+	return Catalog.Format(msgs.locale, "problemMissingTrackSection", map[string]any{"name": name})
 }
 
 // ProblemNext says "下一个"
@@ -3800,6 +3824,18 @@ func (msgs Messages) ProblemProgress(index string, total string) string {
 	return Catalog.Format(msgs.locale, "problemProgress", map[string]any{"index": index, "total": total})
 }
 
+// ProblemReservedSectionName says "节名“{name}”是保留名称"
+// in the language the app shows.
+func ProblemReservedSectionName(name string) string {
+	return In(i18n.Locale()).ProblemReservedSectionName(name)
+}
+
+// ProblemReservedSectionName says "节名“{name}”是保留名称"
+// in the language of msgs.
+func (msgs Messages) ProblemReservedSectionName(name string) string {
+	return Catalog.Format(msgs.locale, "problemReservedSectionName", map[string]any{"name": name})
+}
+
 // ProblemSaveFirst says "保存剧本后方可检查素材文件。"
 // in the language the app shows.
 func ProblemSaveFirst() string { return In(i18n.Locale()).ProblemSaveFirst() }
@@ -3830,6 +3866,16 @@ func ProblemStatus(count int) string { return In(i18n.Locale()).ProblemStatus(co
 // in the language of msgs.
 func (msgs Messages) ProblemStatus(count int) string {
 	return Catalog.Format(msgs.locale, "problemStatus", map[string]any{"count": count})
+}
+
+// ProblemSyntaxError says "剧本语法错误"
+// in the language the app shows.
+func ProblemSyntaxError() string { return In(i18n.Locale()).ProblemSyntaxError() }
+
+// ProblemSyntaxError says "剧本语法错误"
+// in the language of msgs.
+func (msgs Messages) ProblemSyntaxError() string {
+	return Catalog.Format(msgs.locale, "problemSyntaxError", nil)
 }
 
 // ProblemSummary says "{count, number} 个"

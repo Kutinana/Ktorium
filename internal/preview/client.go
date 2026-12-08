@@ -3,6 +3,7 @@ package preview
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 
 	"ktorium/locales"
@@ -59,6 +60,8 @@ func (c *Client) Submit(req Request) bool {
 	c.nextID++
 	req.ID = c.nextID
 	req.ChoicePath = append([]int{}, req.ChoicePath...)
+	req.ExternalSections = slices.Clone(req.ExternalSections)
+	req.SharedSpeakers = slices.Clone(req.SharedSpeakers)
 	if req.EntryBlock != nil {
 		entry := *req.EntryBlock
 		req.EntryBlock = &entry

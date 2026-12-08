@@ -38,6 +38,7 @@ type lab struct {
 	menu                 popupMenu
 	search               searchState
 	problems             problemState
+	diagnostics          coreDiagnosticSession
 	structure            structureViewState
 	statistics           scriptStatisticsState
 	assetBrowser         assetBrowser
@@ -150,8 +151,7 @@ func (a *lab) view(c *ui.Context) {
 	a.syncStageVisibility()
 	a.preview.settings = &a.files.state.Settings
 	a.preview.scriptLanguage = a.doc.Editor.Script.Language
-	a.syncPreview(c, a.splitShown || a.previewSession.client != nil ||
-		a.settingsPage.open && isScriptSettingsCategory(a.settingsPage.category))
+	a.syncPreview(c, a.splitShown || a.previewSession.client != nil)
 	a.syncScriptOverview(c)
 	a.syncProblems(c)
 	if stage := a.preview.stage; stage != nil {
@@ -333,6 +333,7 @@ func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32
 	}
 	a.paper.zoom, a.paper.search = float32(a.zoomPercent)/100, &a.search
 	a.paper.projectSymbols, a.paper.projectPath = a.project.symbols, a.doc.Path
+	a.paper.invalidSections = a.diagnostics.invalidSections
 	a.paper.errorLine = -1
 	if a.doc.Editor.Mode == ktory.ScriptMode && a.preview.errorBar.active {
 		a.paper.errorLine = a.preview.errorBar.issue.Line - 1

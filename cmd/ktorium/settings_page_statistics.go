@@ -104,6 +104,10 @@ func (a *lab) overviewEmpty(c *ui.Context, pal palette, width float32, content *
 
 func (a *lab) statisticsSettings(c *ui.Context, pal palette, width float32, content *settingsContent) {
 	stats := a.statistics.value
+	var undeclaredSpeakers map[int]struct{}
+	if a.statistics.due.IsZero() {
+		undeclaredSpeakers = a.diagnostics.undeclaredSpeakerLines
+	}
 	content.heading(c, pal, tr("statsEntire"))
 	for _, row := range []struct{ label, value string }{
 		{tr("statsWords"), counted("statusWordCount", stats.Words)},
@@ -137,7 +141,7 @@ func (a *lab) statisticsSettings(c *ui.Context, pal palette, width float32, cont
 			b.Column().AlignItems(ui.Stretch).Children(func() {
 				ui.Row(c).Width(width).Height(24).Gap(5).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, speaker.Name).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Tooltip(speaker.Name)
-					if speaker.Undeclared {
+					if _, undeclared := undeclaredSpeakers[speaker.Lines[0]]; undeclared {
 						ui.Text(c, tr("statsUndeclared")).FontSize(11).TextColor(pal.speaker).Shrink(0)
 					}
 					ui.Box(c).Grow(1)

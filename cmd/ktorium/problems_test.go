@@ -1,15 +1,17 @@
 package main
 
 import (
-	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/preview"
+	"ktorium/locales"
 )
 
 func TestProblemSourcesCountsAndFilters(t *testing.T) {
@@ -19,8 +21,12 @@ func TestProblemSourcesCountsAndFilters(t *testing.T) {
 	a.doc.Path = filepath.Join(t.TempDir(), "script.ktr")
 	a.setStageMode(true)
 	a.preview.errorSource = source
-	a.preview.errorBar.set(coreError{Line: 8, Message: "Core diagnostic"})
-	tt.Frame()
+	a.preview.errorBar.set(coreError{Line: 8, Code: preview.RuntimeError, Message: "Runtime problem"})
+	showTestAnalysis(t, a, tt, true, []coreError{
+		{Line: 2, Code: preview.MissingSection, Params: preview.ErrorParams{Target: "gone", Action: "jump"}},
+		{Line: 3, Code: preview.MissingSection, Params: preview.ErrorParams{Target: "missing", Action: "call"}},
+		{Line: 6, Code: preview.UndeclaredSpeaker, Severity: preview.SeverityHint, Params: preview.ErrorParams{Target: "shop", Count: 2}},
+	}, preview.AnalysisSection{Name: "Here", StartLine: 1, EndLine: 8})
 	errors, warnings, hints := a.problems.counts()
 	if errors != 4 || warnings != 1 || hints != 1 {
 		t.Fatalf("errors=%d warnings=%d hints=%d, issues=%+v", errors, warnings, hints, a.problems.visible)
@@ -29,7 +35,7 @@ func TestProblemSourcesCountsAndFilters(t *testing.T) {
 		messages().ProblemMissingJump("gone"),
 		messages().ProblemMissingCall("missing"),
 		messages().ProblemTag("bg", messages().StageArgumentNumber("seconds")),
-		"Core diagnostic",
+		"Runtime problem",
 		messages().ProblemOccurrences(messages().ProblemMissingBackground("sea"), 2),
 		messages().ProblemSpeaker("shop", 2),
 	}
@@ -48,7 +54,7 @@ func TestProblemSourcesCountsAndFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a.settingsPage.category != "problems" || a.settingsPage.width.Value != 520 ||
-		!tt.Focused(want[0]) || !tt.HasText("全部 6") || !tt.HasText(messages().ProblemLine("8")+" · Here · "+messages().ProblemCoreNext()) {
+		!tt.Focused(want[0]) || !tt.HasText("全部 6") || !tt.HasText(messages().ProblemLine("8")+" · Here") {
 		t.Fatalf("problem page opened with wrong focus or totals: %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyTab)
@@ -80,13 +86,13 @@ func TestProblemDebounceAndLeavingTheEditedLine(t *testing.T) {
 		a.goToSourceLine(line)
 		tt.Frame()
 	}
-	set("-> absent\n#.flash(slow)\nshop: Hello", 0)
+	set("#.flash(slow)\n#.flash(slower)\n: Text", 0)
 	tt.Advance(problemEditDelay - time.Millisecond)
 	if len(a.problems.visible) != 0 {
 		t.Fatal("scan ran before the debounce")
 	}
 	tt.Advance(2 * time.Millisecond)
-	if e, w, h := a.problems.counts(); e != 1 || w != 0 || h != 1 || a.problems.visible[0].line != 1 {
+	if e, w, h := a.problems.counts(); e != 1 || w != 0 || h != 0 || a.problems.visible[0].line != 1 {
 		t.Fatalf("the edited line was not delayed: %+v", a.problems.visible)
 	}
 	a.goToSourceLine(1)
@@ -94,7 +100,7 @@ func TestProblemDebounceAndLeavingTheEditedLine(t *testing.T) {
 	if e, _, _ := a.problems.counts(); e != 2 {
 		t.Fatalf("leaving the edited line did not show its error: %+v", a.problems.visible)
 	}
-	set("-> absent\n#.flash(slow)", 1)
+	set("#.flash(slower)\n#.flash(slow)", 1)
 	tt.Advance(problemLineDelay - time.Millisecond)
 	if e, _, _ := a.problems.counts(); e != 1 {
 		t.Fatalf("current-line error reported before 1.5 s: %+v", a.problems.visible)
@@ -109,6 +115,9 @@ func TestProblemJumpCycleAndDeclareReturn(t *testing.T) {
 	const source = ": Hello\n  .flash(slow)\nshop: Hi\nshop: Again"
 	a, tt := openTestLab(t, source, 940)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	showTestAnalysis(t, a, tt, true, []coreError{
+		{Line: 3, Code: preview.UndeclaredSpeaker, Severity: preview.SeverityHint, Params: preview.ErrorParams{Target: "shop", Count: 2}},
+	})
 	a.openProblems()
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
@@ -175,7 +184,7 @@ func TestProblemManifestAndUnsavedScript(t *testing.T) {
 }
 
 func TestProblemHintsAloneDoNotCountAndEmptyNotes(t *testing.T) {
-	a, tt := openTestLab(t, "shop: Hello", 940)
+	a, tt := openTestLab(t, "-> Missing\nshop: Hello", 940)
 	a.doc.Path = ""
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
@@ -184,7 +193,7 @@ func TestProblemHintsAloneDoNotCountAndEmptyNotes(t *testing.T) {
 	}
 	a.openProblems()
 	tt.Frame()
-	for _, label := range []string{"全部 1", "提醒 1", "试读引擎未运行，暂无法检查剧本语法错误。", "保存剧本后方可检查素材文件。"} {
+	for _, label := range []string{"全部 0", "提醒 0", messages().ProblemCoreOffline(), messages().ProblemSaveFirst()} {
 		if !tt.HasText(label) {
 			t.Errorf("missing %q", label)
 		}
@@ -192,61 +201,112 @@ func TestProblemHintsAloneDoNotCountAndEmptyNotes(t *testing.T) {
 	if err := tt.Click("错误 0"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("暂未发现其他问题") {
+	if !tt.HasText(messages().ProblemNoneOffline()) {
 		t.Fatal("offline empty state was not shown")
+	}
+	showTestAnalysis(t, a, tt, true, []coreError{
+		{Line: 2, Code: preview.UndeclaredSpeaker, Severity: preview.SeverityHint, Params: preview.ErrorParams{Target: "shop", Count: 1}},
+	})
+	if tt.HasText(messages().ProblemCoreOffline()) || !tt.HasText("全部 1") || !tt.HasText("提醒 1") ||
+		a.settingsCategorySummary("problems") != messages().ProblemNone() {
+		t.Fatalf("Core hint changed the count or offline state: %v", tt.Texts())
 	}
 }
 
 func TestCoreDiagnosticDedupContract(t *testing.T) {
 	client := realCoreClient(t)
 	for _, test := range []struct {
-		name, source, message string
-		line                  int
-		localReason           func() string
-		structure             bool
+		name, source string
+		code         preview.DiagnosticCode
+		params       preview.ErrorParams
+		column       int
+		localized    [3]string
+		structure    bool
 	}{
 		{
-			name:        "missing jump",
-			source:      "-> missing\n=> There\n=== There === // valid section\n  : Hello",
-			message:     "Target section '=== missing ===' not found in file (referenced by jump at line 1). (Line: 1, Column: 1)",
-			line:        1,
-			localReason: func() string { return messages().ProblemMissingJump("missing") },
+			name:      "missing jump",
+			source:    "-> missing\n=> There\n=== There === // valid section\n  : Hello",
+			code:      preview.MissingSection,
+			params:    preview.ErrorParams{Target: "missing", Action: "jump", Line: 1},
+			column:    1,
+			localized: [3]string{"未找到目标跳转节“missing”", "Jump target “missing” not found", "ジャンプ先のセクション「missing」が見つかりません"},
 		},
 		{
-			name:        "missing call",
-			source:      ": Opening\n=> missing",
-			message:     "Target section '=== missing ===' not found in file (referenced by call at line 2). (Line: 2, Column: 1)",
-			line:        2,
-			localReason: func() string { return messages().ProblemMissingCall("missing") },
+			name:      "missing call",
+			source:    ": Opening\n=> missing",
+			code:      preview.MissingSection,
+			params:    preview.ErrorParams{Target: "missing", Action: "call", Line: 2},
+			column:    1,
+			localized: [3]string{"未找到目标调用节“missing”", "Called section “missing” not found", "呼び出し先のセクション「missing」が見つかりません"},
 		},
 		{
-			name:        "duplicate section",
-			source:      "=== Repeat ===\n  : First\n=== repeat ===\n  : Second",
-			message:     "Duplicate section '=== repeat ===' at line 3. A section with this name is already defined at line 1. (Line: 3, Column: 1)",
-			line:        3,
-			localReason: func() string { return messages().StructureDuplicateProblem("repeat") },
-			structure:   true,
+			name:      "duplicate section",
+			source:    "=== Repeat ===\n  : First\n=== repeat ===\n  : Second",
+			code:      preview.DuplicateSection,
+			params:    preview.ErrorParams{Target: "repeat", Line: 3, RelatedLine: 1},
+			column:    1,
+			structure: true,
+			localized: [3]string{"存在重名节“repeat”", "Duplicate section name “repeat”", "「repeat」というセクション名が重複しています"},
+		},
+		{
+			name:      "invalid section name",
+			source:    "=== Bad name ===\n  : First",
+			code:      preview.InvalidSectionName,
+			params:    preview.ErrorParams{Target: "Bad name", Line: 1},
+			column:    1,
+			localized: [3]string{"节名“Bad name”无效：只能包含文字、数字、_ 和 -", "Invalid section name “Bad name”. Use letters, numbers, underscores, or hyphens.", "「Bad name」は無効なセクション名です。文字、数字、_、- のみ使用できます"},
+		},
+		{
+			name:      "syntax error",
+			source:    misplacedParagraphLanguage,
+			code:      preview.SyntaxError,
+			params:    preview.ErrorParams{Line: 4},
+			column:    3,
+			localized: [3]string{"剧本语法错误", "Script syntax error", "脚本の構文エラー"},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			request := coreRequest{Text: test.source, TargetLine: test.line}
+			request := coreRequest{Text: test.source, TargetLine: test.params.Line}
 			client.submit(request)
 			reply := waitCoreReply(t, client)
-			if reply.OK || reply.Error == nil || reply.Error.Message != test.message || reply.Error.Line != test.line || reply.Error.Column != 1 {
-				t.Fatalf("Core diagnostic contract changed: got %+v, want %q at line %d, column 1. Review Problems deduplication when upgrading ktory-core.", reply.Error, test.message, test.line)
+			if reply.OK || reply.Error == nil || reply.Error.Code != test.code || reply.Error.Params != test.params ||
+				reply.Error.Line != test.params.Line || reply.Error.Column != test.column || reply.Error.Message == "" {
+				t.Fatalf("Core diagnostic contract changed: got %+v, want %q, %+v, column %d", reply.Error, test.code, test.params, test.column)
+			}
+			analysis := analyzeTestSource(t, client, test.source)
+			index := slices.IndexFunc(analysis.Diagnostics, func(issue coreError) bool {
+				return issue.Code == test.code && issue.Params == test.params && issue.Line == test.params.Line && issue.Column == test.column
+			})
+			if index < 0 {
+				t.Fatalf("analysis lost the structured diagnostic: %+v", analysis.Diagnostics)
 			}
 
 			a, tt := openTestLab(t, test.source, 940)
 			a.preview.request = request
+			reply.Error.Message = "Unrelated fallback text"
 			a.preview.apply(reply)
 			tt.Frame()
-			errors, _, _ := a.problems.counts()
-			if errors != 1 {
-				t.Fatalf("Core and the local scan must produce one error, got %+v", a.problems.visible)
+			if errors, _, _ := a.problems.counts(); errors != 0 {
+				t.Fatalf("stage parsing inserted a semantic problem into the list: %+v", a.problems.visible)
 			}
-			problem := a.problems.visible[0]
-			if problem.line != test.line-1 || problem.reason != test.localReason() || !problem.core || problem.structure != test.structure {
-				t.Fatalf("unexpected deduplicated problem: %+v", problem)
+			analysis.Diagnostics[index].Message = "Unrelated fallback text"
+			showTestAnalysis(t, a, tt, *analysis.Complete, analysis.Diagnostics)
+			a.openProblems()
+			previous := locales.InterfaceChoice()
+			t.Cleanup(func() { locales.SetInterfaceChoice(previous) })
+			for i, language := range []string{"zh-Hans", "en", "ja"} {
+				a.files.state.Settings.Language = language
+				a.refreshLanguage()
+				tt.Frame()
+				errors, _, _ := a.problems.counts()
+				if errors != 1 {
+					t.Fatalf("%s: expected one error, got %+v", language, a.problems.visible)
+				}
+				problem := a.problems.visible[0]
+				if problem.line != test.params.Line-1 || problem.reason != test.localized[i] || !problem.core || problem.structure != test.structure ||
+					!tt.HasText(test.localized[i]) || a.preview.errorBar.message() != test.localized[i] {
+					t.Fatalf("%s: unexpected localized problem: %+v", language, problem)
+				}
 			}
 		})
 	}
@@ -256,59 +316,57 @@ func TestSectionNameProblems(t *testing.T) {
 	const source = "=== 第一章 ===\n=== ストーリー ===\n=== 프롤로그 ===\n=== Café ===\n=== Cafe\u0301_Ⅳ-２ ===\n" +
 		"=== 第 二 章 ===\n=== 序章！ ===\n=== chapter.2 ===\n===   ==="
 	e := ktory.NewEditor(source)
-	problems := scanScriptProblemsWithAssets(e, projectContext{}, nil, nil)
+	analysis := analyzeTestSource(t, realCoreClient(t), source)
+	var problems []coreError
+	for _, issue := range analysis.Diagnostics {
+		if issue.Code == preview.InvalidSectionName {
+			problems = append(problems, issue)
+		}
+	}
 	want := []string{"第 二 章", "序章！", "chapter.2", ""}
-	if len(problems) != len(want) {
-		t.Fatalf("section name problems: %+v", problems)
+	if !*analysis.Complete || len(problems) != len(want) {
+		t.Fatalf("incomplete or incorrect section name diagnostics: %+v", analysis.Diagnostics)
 	}
 	for i, name := range want {
 		p := problems[i]
 		line := e.Script.Lines[i+5]
 		if line.Kind != ktory.Section || source[line.BodyStart:line.BodyEnd] != name ||
-			p.line != i+5 || p.level != problemError || p.reason != messages().ProblemInvalidSectionName(name) {
+			p.Line != i+6 || p.Params.Target != name || p.Severity != preview.SeverityError {
 			t.Errorf("name %q: section %+v, problem %+v", name, line, p)
 		}
 	}
 }
 
 func TestInvalidSectionTargetHasOnlyNameProblem(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	transport, err := coreWASM(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer transport.Close()
-	for i, prefix := range []string{"->", "=>"} {
+	client := realCoreClient(t)
+	for _, prefix := range []string{"->", "=>"} {
 		t.Run(prefix, func(t *testing.T) {
 			const name = "序 章！"
 			const reason = "节名“序 章！”无效：只能包含文字、数字、_ 和 -"
 			source := prefix + " " + name + "\n=== " + name + " ===\n  : 正文"
-			if err := transport.Send(coreRequest{ID: uint64(i + 1), Text: source, TargetLine: 1, ChoicePath: []int{}}); err != nil {
-				t.Fatal(err)
-			}
-			var issue coreError
-			select {
-			case response := <-transport.Replies():
-				if response.Err != nil || response.Reply.Error == nil {
-					t.Fatalf("expected Core to reject target: reply %+v, error %v", response.Reply, response.Err)
-				}
-				issue = *response.Reply.Error
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+			client.submit(coreRequest{Text: source, TargetLine: 1, ChoicePath: []int{}})
+			stage := waitCoreReply(t, client)
+			if stage.Error == nil {
+				t.Fatalf("expected stage preview to reject invalid source: %+v", stage)
 			}
 			a, tt := openTestLab(t, source, 940)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			e := a.doc.Editor
 			a.preview.errorSource = source
-			a.preview.errorBar.set(issue)
+			a.preview.errorBar.set(*stage.Error)
 			tt.Frame()
-			problems := a.problems.visible
-			if len(problems) != 1 || problems[0].reason != reason || problems[0].lineID != e.SourceLineID(1) {
-				t.Fatalf("problems: %+v", problems)
+			if len(a.problems.visible) != 0 {
+				t.Fatalf("offline list inferred a problem before analysis: %+v", a.problems.visible)
+			}
+			analysis := analyzeTestSource(t, client, source)
+			showTestAnalysis(t, a, tt, *analysis.Complete, analysis.Diagnostics)
+			a.problems.filter = errorProblems
+			problems := a.problems.filtered()
+			if len(problems) != 1 || problems[0].code != preview.InvalidSectionName || problems[0].reason != reason || problems[0].lineID != e.SourceLineID(1) || !problems[0].core {
+				t.Fatalf("problems after Core diagnostics: %+v", problems)
 			}
 			row := a.paper.byID[e.SourceLineID(1)]
-			if row == nil || !row.section || row.invalidSectionName == nil || row.texts[0].value != name {
+			if row == nil || !row.section || row.texts[0].value != name {
 				t.Fatalf("invalid section heading was not marked: %+v", row)
 			}
 			label := row.texts[0]
@@ -331,4 +389,16 @@ func TestInvalidSectionTargetHasOnlyNameProblem(t *testing.T) {
 			}
 		})
 	}
+}
+
+func analyzeTestSource(t *testing.T, client *coreClient, source string) coreReply {
+	t.Helper()
+	if !client.submit(coreRequest{Mode: preview.AnalyzeMode, Text: source}) {
+		t.Fatal("analysis request was not queued")
+	}
+	reply := waitCoreReply(t, client)
+	if !reply.OK || reply.Complete == nil || reply.Diagnostics == nil {
+		t.Fatalf("missing analysis reply: %+v", reply)
+	}
+	return reply
 }

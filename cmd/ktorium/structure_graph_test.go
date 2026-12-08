@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	ktory "ktorium"
+	"ktorium/internal/preview"
 	"ktorium/internal/project"
 )
 
@@ -61,8 +62,28 @@ func TestStructureGraphResolvesExternalTargetsWithoutImportingFlow(t *testing.T)
 	if edge := assertStructureEdge(t, g, 0, 3, 2, -1, structureJump); edge.inactive {
 		t.Fatal("possible return from an external call hid the caller's next jump")
 	}
-	if !g.Nodes[4].Ambiguous || !g.Nodes[4].Missing || !g.Nodes[5].Missing || g.Nodes[5].Ambiguous {
-		t.Fatalf("ambiguous and missing targets were not distinguished: %+v", g.Nodes[4:])
+	if !g.Nodes[4].Missing || !g.Nodes[5].Missing || g.referenceNodes[3] != 4 || g.referenceNodes[4] != 5 {
+		t.Fatalf("unresolved reference cards = %+v / %+v", g.Nodes[4:], g.referenceNodes)
+	}
+}
+
+func TestStructureReferenceLabelsFollowCoreDiagnostics(t *testing.T) {
+	a, tt := openTestLab(t, ": Opening\n=> Ambiguous\n-> Gone", 940)
+	a.openStructureView()
+	tt.Frame()
+	missing := messages().StructureMissing("Gone")
+	ambiguous := messages().ProjectAmbiguousSection("Ambiguous")
+	if !tt.HasText("Gone") || !tt.HasText("Ambiguous") || tt.HasText(missing) || tt.HasText(ambiguous) {
+		t.Fatalf("projection assigned errors before analysis: %v", tt.Texts())
+	}
+	a.diagnostics.issues = []coreError{
+		{Line: 2, Code: preview.AmbiguousSection, Severity: 1, Params: preview.ErrorParams{Target: "Ambiguous", Action: "call"}},
+		{Line: 3, Code: preview.MissingSection, Severity: 1, Params: preview.ErrorParams{Target: "Gone", Action: "jump"}},
+	}
+	a.diagnostics.available, a.diagnostics.complete, a.diagnostics.changed = true, true, true
+	tt.Frame()
+	if !tt.HasText(missing) || !tt.HasText(ambiguous) {
+		t.Fatalf("Core errors did not label reference cards: %v", tt.Texts())
 	}
 }
 
@@ -146,7 +167,7 @@ func TestStructureGraphLayersDuplicatesAndCollapsedOptions(t *testing.T) {
 		t.Fatalf("cycle edge was not routed backwards: %+v", edge)
 	}
 	duplicate, detached := graph.Nodes[3], graph.Nodes[4]
-	if !duplicate.Duplicate || b.Duplicate || !slices.Equal(graph.Unreachable, []int{3, 4}) ||
+	if duplicate.Name != "b" || !slices.Equal(graph.Unreachable, []int{3, 4}) ||
 		duplicate.X <= max(a.X, b.X, c.X) || detached.X != duplicate.X || detached.Y <= duplicate.Y {
 		t.Fatalf("unreachable layout = %+v / %v", graph.Nodes, graph.Unreachable)
 	}

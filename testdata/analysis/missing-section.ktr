@@ -1,0 +1,6 @@
+@defaultLang: en
+#choice
+  * [@en: A valid option] -> Found
+  + [@en: An unresolved option] => Missing
+=== Found ===
+  : Present.

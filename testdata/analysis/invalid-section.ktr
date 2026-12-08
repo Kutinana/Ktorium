@@ -1,0 +1,8 @@
+@defaultLang: en
+@speaker ash: en="Ash"
+=> Good
+=== Good ===
+  ash: This section is valid.
+  -> return
+=== two words ===
+: The editor still projects this line while the heading is incomplete.

@@ -12,17 +12,16 @@ import (
 const previewEditDelay = 250 * time.Millisecond
 
 type previewSession struct {
-	client    *coreClient
-	started   bool
-	observed  bool
-	connected bool
-	base      coreRequest
-	replay    *coreRequest
-	lineID    int
-	anchor    previewAnchor
-	cursor    ktory.Position
-	due       time.Time
-	editing   bool
+	client   *coreClient
+	started  bool
+	observed bool
+	base     coreRequest
+	replay   *coreRequest
+	lineID   int
+	anchor   previewAnchor
+	cursor   ktory.Position
+	due      time.Time
+	editing  bool
 
 	locale, secondaryLocale  string
 	savedLocales             [2]string
@@ -135,7 +134,6 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	}
 	if s.client != nil {
 		if reply, ok := s.client.poll(); ok {
-			s.connected = !reply.Disconnected
 			a.preview.apply(reply)
 			if reply.OK {
 				a.preview.speakers = e.KnownSpeakers()
@@ -315,12 +313,16 @@ func autoPlayLineHold(t *coreTiming, preference string) float64 {
 
 func (a *lab) submitPreview() {
 	s := &a.previewSession
-	s.due = time.Time{}
-	s.resetTiming()
 	req := s.base
 	if s.replay != nil {
 		req = *s.replay
 	}
+	// The next view reconciles stale targets after a source edit.
+	if req.Text != a.doc.Editor.Text {
+		return
+	}
+	s.due = time.Time{}
+	s.resetTiming()
 	req.Locale = nil
 	if s.locale != "" {
 		req.Locale = new(s.locale)
@@ -336,9 +338,8 @@ func (a *lab) submitPreview() {
 	if s.client == nil {
 		return
 	}
-	wire := req
-	wire.Text = a.project.symbols.WithSharedSpeakerDeclarations(a.doc.Path, req.Text)
-	if s.client.submit(wire) {
+	req = a.withCoreProject(req)
+	if s.client.submit(req) {
 		a.preview.follow(req)
 	} else if s.editing || !sameCoreRequest(a.preview.request, req) {
 		// Returning to the request already on screen can cancel an intermediate
@@ -448,6 +449,10 @@ func (a *lab) resetPreview() {
 
 func (a *lab) closePreview() {
 	a.closeStage()
+	if client := a.diagnostics.client; client != nil {
+		client.close()
+		a.diagnostics.client = nil
+	}
 	if client := a.previewSession.client; client != nil {
 		client.close()
 		a.previewSession.client = nil

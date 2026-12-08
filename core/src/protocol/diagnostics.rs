@@ -42,12 +42,23 @@ impl<'a> Scanner<'a> {
                         let raw = self.property("$")?;
                         let name = string(raw).ok_or_else(|| self.conversion(REQUEST, "$"))?;
                         let path = property_path(&name);
+                        self.whitespace();
+                        let start = self.offset;
                         let value = self.token(&path, 1)?;
                         if name == "choicePath" && matches!(value, Token::Array) {
                             request.request.choice_path = self.choice_path(&path)?;
+                        } else if matches!(name.as_str(), "externalSections" | "sharedSpeakers") {
+                            self.skip(value, &path, 1)?;
+                            let value = Json::parse(&self.line[start..self.offset])
+                                .map_err(|_| self.conversion(REQUEST, &path))?;
+                            request
+                                .set(&name, value)
+                                .map_err(|_| self.conversion(REQUEST, &path))?;
                         } else if matches!(
                             name.as_str(),
                             "id" | "text"
+                                | "mode"
+                                | "project"
                                 | "entryBlock"
                                 | "targetLine"
                                 | "choicePath"

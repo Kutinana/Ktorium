@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	ktory "ktorium"
+	"ktorium/internal/project"
 )
 
 func TestWASMMatchesNativeCore(t *testing.T) {
@@ -32,7 +34,7 @@ func TestWASMMatchesNativeCore(t *testing.T) {
 	wasm := transport.(*wasmCoreTransport)
 
 	compared := 0
-	compare := func(label string, request []byte) {
+	compare := func(label string, request []byte) []byte {
 		t.Helper()
 		nativeReply, err := native.exchange(request)
 		if err != nil {
@@ -51,6 +53,7 @@ func TestWASMMatchesNativeCore(t *testing.T) {
 				label, offset, wasmReply[offset:], nativeReply[offset:])
 		}
 		compared++
+		return nativeReply
 	}
 
 	wireCases := []string{
@@ -71,6 +74,164 @@ func TestWASMMatchesNativeCore(t *testing.T) {
 	for _, wire := range wireCases {
 		compare(fmt.Sprintf("wire %q", wire), []byte(wire+"\n"))
 	}
+
+	diagnosticCases := []struct {
+		source string
+		code   DiagnosticCode
+		params ErrorParams
+	}{
+		{"-> Absent", MissingSection, ErrorParams{Target: "Absent", Action: "jump", Line: 1}},
+		{": Opening\n=> Absent", MissingSection, ErrorParams{Target: "Absent", Action: "call", Line: 2}},
+		{"=== Name ===\n  : first\n=== name ===\n  : second", DuplicateSection, ErrorParams{Target: "name", Line: 3, RelatedLine: 1}},
+		{"=== Name with spaces ===\n  : First", InvalidSectionName, ErrorParams{Target: "Name with spaces", Line: 1}},
+		{": '''\nunterminated", SyntaxError, ErrorParams{Line: 1}},
+	}
+	for _, test := range diagnosticCases {
+		for _, mode := range []string{"", AnalyzeMode} {
+			wire, err := marshalRequest(Request{ID: uint64(compared + 1), Text: test.source, Mode: mode, TargetLine: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := compare(fmt.Sprintf("%q mode %q", test.source, mode), wire)
+			var reply Reply
+			if err := json.Unmarshal(data, &reply); err != nil {
+				t.Fatal(err)
+			}
+			issue := reply.Error
+			if mode == AnalyzeMode {
+				if !reply.OK || reply.Complete == nil || reply.Error != nil || reply.Stage != nil {
+					t.Fatalf("%q: expected an analysis reply, got %s", test.source, data)
+				}
+				for i := range reply.Diagnostics {
+					if reply.Diagnostics[i].Severity == SeverityError {
+						if issue != nil {
+							t.Fatalf("%q: expected one analysis error, got %s", test.source, data)
+						}
+						issue = &reply.Diagnostics[i]
+					}
+				}
+			}
+			if issue == nil || issue.Code != test.code || issue.Params != test.params || issue.Line != test.params.Line || issue.Message == "" {
+				t.Fatalf("%q mode %q: want %s %+v, got %s", test.source, mode, test.code, test.params, data)
+			}
+		}
+	}
+	projectStart := compared
+	projectCases := []struct {
+		name    string
+		request Request
+		code    DiagnosticCode
+		target  string
+		action  string
+		line    int
+		path    string
+		related int
+		speaker string
+	}{
+		{
+			name: "shared speaker and defaults",
+			request: Request{
+				Text: "\ufeff@defaultLang: zh\r\nyue: Hello", TargetLine: 2, Locale: new("en"),
+				SharedSpeakers: []project.SharedSpeakerSource{{
+					Source: "@speaker yue: zh=月岛 | en=Moon\r\n  .portrait(yue)", Path: "cast.ktr", Line: 4,
+				}},
+			},
+			line: 2, speaker: "Moon",
+		},
+		{
+			name: "project jump",
+			request: Request{
+				Text: "\ufeff-> Finale\r\n: after", TargetLine: 2,
+				ExternalSections: []project.ExternalSection{{Name: "finale", Path: "scenes/终.ktr", Line: 7}},
+			},
+			code: ExternalSection, target: "Finale", action: "jump", line: 1, path: "scenes/终.ktr", related: 7,
+		},
+		{
+			name: "project call",
+			request: Request{
+				Text: "=> Finale\r\n: after", TargetLine: 2,
+				ExternalSections: []project.ExternalSection{{Name: "finale", Path: "scenes/终.ktr", Line: 7}},
+			},
+			code: ExternalSection, target: "Finale", action: "call", line: 1, path: "scenes/终.ktr", related: 7,
+		},
+		{
+			name: "ambiguous project section",
+			request: Request{Text: "=> Finale\n: after", TargetLine: 2, ExternalSections: []project.ExternalSection{
+				{Name: "Finale", Path: "scenes/a.ktr", Line: 2}, {Name: "FINALE", Path: "scenes/b.ktr", Line: 4},
+			}},
+			code: AmbiguousSection, target: "Finale", action: "call", line: 1,
+		},
+		{
+			name: "local section wins",
+			request: Request{Text: "=> Finale\n=== Finale ===\n  : Local", EntryBlock: new("Finale"), TargetLine: 3,
+				ExternalSections: []project.ExternalSection{
+					{Name: "Finale", Path: "scenes/a.ktr", Line: 2}, {Name: "FINALE", Path: "scenes/b.ktr", Line: 4},
+				},
+			},
+			line: 3,
+		},
+		{
+			name: "ambiguous shared speaker",
+			request: Request{Text: "Moon: Hello", TargetLine: 1, SharedSpeakers: []project.SharedSpeakerSource{
+				{Source: "@speaker a: en=Moon", Path: "a.ktr", Line: 2},
+				{Source: "@speaker b: en=Moon", Path: "b.ktr", Line: 4},
+			}},
+			code: AmbiguousSpeaker, target: "Moon", line: 1,
+		},
+	}
+	for _, test := range projectCases {
+		for _, mode := range []string{"", AnalyzeMode} {
+			req := test.request
+			req.Mode, req.ID, req.Project = mode, uint64(compared+1), true
+			wire, err := marshalRequest(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			label := fmt.Sprintf("%s mode %q", test.name, mode)
+			data := compare(label, wire)
+			var reply Reply
+			if err := json.Unmarshal(data, &reply); err != nil {
+				t.Fatal(err)
+			}
+			issue := reply.Error
+			if mode == AnalyzeMode {
+				if !reply.OK || reply.Complete == nil || !*reply.Complete || reply.Diagnostics == nil {
+					t.Fatalf("%s: incomplete analysis: %s", label, data)
+				}
+				for _, diagnostic := range reply.Diagnostics {
+					if diagnostic.Code == test.code || diagnostic.Severity == SeverityError ||
+						diagnostic.Code == UndeclaredSpeaker || diagnostic.Code == ExternalSection {
+						issue = &diagnostic
+						break
+					}
+				}
+			}
+			if test.code == "" {
+				if !reply.OK || issue != nil {
+					t.Fatalf("%s: project context did not resolve: %s", label, data)
+				}
+				if mode == "" {
+					if len(reply.Items) == 0 || reply.Items[0].LineNumber != test.line ||
+						test.speaker != "" && (reply.Items[0].SpeakerName == nil || *reply.Items[0].SpeakerName != test.speaker ||
+							reply.Stage == nil || len(reply.Stage.Events) != 1 || reply.Stage.Events[0].Name != "portrait") {
+						t.Fatalf("%s: active line or shared speaker default changed: %s", label, data)
+					}
+				} else if test.speaker != "" {
+					if len(reply.SharedSpeakers) != 1 || reply.SharedSpeakers[0].Path != "cast.ktr" ||
+						reply.SharedSpeakers[0].Line != 4 || reply.SharedSpeakers[0].ID != "yue" ||
+						reply.SharedSpeakers[0].Names["en"] != test.speaker {
+						t.Fatalf("%s: shared speaker symbol omitted its origin: %s", label, data)
+					}
+				}
+				continue
+			}
+			if issue == nil || issue.Code != test.code || issue.Line != test.line || issue.Params.Target != test.target ||
+				issue.Params.Action != test.action || issue.Params.Path != test.path || issue.Params.RelatedLine != test.related {
+				t.Fatalf("%s: wrong project diagnostic: %s", label, data)
+			}
+		}
+	}
+	previewStart := compared
 
 	lineCount := 0
 	compareScript := func(name, source string) {
@@ -145,8 +306,8 @@ func TestWASMMatchesNativeCore(t *testing.T) {
 		t.Fatal("no .ktr fixtures found")
 	}
 	compareScript("loop choice", loopPreviewScene)
-	t.Logf("%d .ktr files and one loop-choice fixture, %d source lines, %d preview requests and %d wire cases, %d replies, 0 byte differences",
-		files, lineCount, compared-len(wireCases), len(wireCases), compared)
+	t.Logf("%d .ktr files and one loop-choice fixture, %d source lines, %d preview requests, %d project requests, %d structured diagnostic requests and %d wire cases, %d replies, 0 byte differences",
+		files, lineCount, compared-previewStart, previewStart-projectStart, projectStart-len(wireCases), len(wireCases), compared)
 }
 
 func previewAtSourceLine(source string, script ktory.Script, index int) Request {
@@ -165,6 +326,9 @@ func nativePreviewPath(t testing.TB) string {
 	}
 	path := filepath.Join("..", "..", "core", "target", "release", name)
 	if _, err := os.Stat(path); os.IsNotExist(err) {
+		if os.Getenv("REQUIRE_KTORY_CORE") == "1" {
+			t.Fatalf("native Core host missing at %s. Run cargo build --release in core", path)
+		}
 		t.Skipf("native Core host missing at %s. Run cargo build --release in core", path)
 	} else if err != nil {
 		t.Fatal(err)

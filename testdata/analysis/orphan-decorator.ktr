@@ -1,0 +1,3 @@
+@primaryLang: ja
+.
+: The editor can keep projecting while the decorator has no preceding anchor.

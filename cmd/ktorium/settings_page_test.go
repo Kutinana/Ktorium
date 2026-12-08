@@ -68,9 +68,7 @@ func TestScriptSettingsUseDiagnosticsForTheCurrentSource(t *testing.T) {
 	if tt.HasText(issue.Message) || !tt.HasText(tr("scriptSpeakerDefaultPortrait")) {
 		t.Fatal("an error on an earlier source snapshot hid the speaker form")
 	}
-	a.preview.follow(coreRequest{Text: source})
-	a.preview.apply(coreReply{Error: &issue})
-	tt.Frame()
+	showTestAnalysis(t, a, tt, true, []coreError{issue})
 	if !tt.HasText(issue.Message) || tt.HasText(tr("scriptSpeakerDefaultPortrait")) {
 		t.Fatal("a Core error on a speaker's modifier should replace the form with its error card")
 	}

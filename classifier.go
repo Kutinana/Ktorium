@@ -6,7 +6,8 @@ import (
 	"unicode/utf8"
 )
 
-// 当前实现，后续由 Ktory Core 的编辑器分析入口替代。
+// Go classifies lines in real time and incrementally projects the editor.
+// Rust Core is the source of truth for script semantics and diagnostics.
 
 type Kind uint8
 
@@ -88,7 +89,9 @@ func (line Line) IsTransfer() bool {
 // CommentStart returns the start of the comment, or End when there is none.
 func (line Line) CommentStart(text string) int {
 	switch line.Kind {
-	case Header, LanguageDeclaration, SpeakerDeclaration, Translation, Option, OptionTranslation:
+	case Option, OptionTranslation:
+		return optionSyntaxEnd(text, line.ContentStart, line.End)
+	case Header, LanguageDeclaration, SpeakerDeclaration, Translation:
 		return scriptSyntaxEnd(text, line.ContentStart, line.End)
 	default:
 		return line.End
@@ -176,7 +179,7 @@ func parse(text string, provisionalStart int) Script {
 		if index > 0 && strings.HasPrefix(content, "[") {
 			previous := script.Lines[index-1]
 			if previous.Kind == Option && previous.BodyStart == previous.BodyEnd && line.Indent > previous.Indent {
-				label, ok := bracketLabel(text, line.ContentStart, scriptSyntaxEnd(text, line.ContentStart, line.End))
+				label, ok := bracketLabel(text, line.ContentStart, optionSyntaxEnd(text, line.ContentStart, line.End))
 				if ok {
 					// A standalone option label can be plain as well as localized.
 					line.Kind, line.Speaker, line.Language, line.Tags = OptionTranslation, "", label.language, nil
@@ -398,7 +401,8 @@ func classifyLine(text string, start, end, next int) Line {
 	case strings.HasPrefix(content, "->"):
 		line.BodyStart = skipSpace(text, line.ContentStart+2, end)
 		line.BodyEnd = trimSpaceEnd(text, line.BodyStart, end)
-		line.Kind = jumpKind(text[line.BodyStart:line.BodyEnd])
+		targetEnd := scriptSyntaxEnd(text, line.BodyStart, line.BodyEnd)
+		line.Kind = jumpKind(strings.TrimSpace(text[line.BodyStart:targetEnd]))
 	case strings.HasPrefix(content, "==="):
 		syntaxEnd := scriptSyntaxEnd(text, line.ContentStart, end)
 		trimmed := strings.TrimRightFunc(text[line.ContentStart:syntaxEnd], unicode.IsSpace)
@@ -411,7 +415,7 @@ func classifyLine(text string, start, end, next int) Line {
 	case strings.HasPrefix(content, "*"), strings.HasPrefix(content, "+"):
 		line.Kind = Option
 		afterMarker := line.ContentStart + 1
-		line.BodyEnd, line.Tags = trailingTags(text, afterMarker, scriptSyntaxEnd(text, afterMarker, end))
+		line.BodyEnd, line.Tags = trailingTags(text, afterMarker, optionSyntaxEnd(text, afterMarker, end))
 		line.BodyStart = skipSpace(text, afterMarker, line.BodyEnd)
 		labels, tail := inlineOptionLabels(text, line)
 		if len(labels) != 0 {
@@ -428,7 +432,7 @@ func classifyLine(text string, start, end, next int) Line {
 			line.BodyEnd = line.BodyStart
 		}
 	case strings.HasPrefix(content, "[@"):
-		if language, bodyStart, bodyEnd, ok := optionText(text, line.ContentStart, scriptSyntaxEnd(text, line.ContentStart, end)); ok {
+		if language, bodyStart, bodyEnd, ok := optionText(text, line.ContentStart, optionSyntaxEnd(text, line.ContentStart, end)); ok {
 			line.Kind = OptionTranslation
 			line.Language, line.BodyStart, line.BodyEnd = language, bodyStart, bodyEnd
 		}

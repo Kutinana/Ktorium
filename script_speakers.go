@@ -75,14 +75,14 @@ func IsSpeakerFallbackName(id, language, value string) bool {
 func speakerFallbackMapping(id string) string { return "und=" + id }
 
 func (e *Editor) ScriptSpeakers() []ScriptSpeaker {
-	speakers, _ := e.ScriptSpeakerManagement()
-	return speakers
+	declarations, _ := e.speakerSources(false)
+	return declarationEntries(declarations)
 }
 
 // ScriptSpeakerManagement reads declarations and unmatched dialogue prefixes
 // in one pass so both lists reflect the same source.
 func (e *Editor) ScriptSpeakerManagement() ([]ScriptSpeaker, []SpeakerUse) {
-	declarations, undeclared := e.speakerSources()
+	declarations, undeclared := e.speakerSources(true)
 	return declarationEntries(declarations), undeclared
 }
 
@@ -103,7 +103,7 @@ func declarationEntries(declarations []speakerSource) []ScriptSpeaker {
 }
 
 func (e *Editor) UndeclaredSpeakers() []SpeakerUse {
-	_, undeclared := e.speakerSources()
+	_, undeclared := e.speakerSources(true)
 	return undeclared
 }
 
@@ -198,7 +198,7 @@ func (e *Editor) speakerDeclarations() ([]speakerSource, map[string]int) {
 	return declarations, aliases
 }
 
-func (e *Editor) speakerSources() ([]speakerSource, []SpeakerUse) {
+func (e *Editor) speakerSources(includeCompletionCandidates bool) ([]speakerSource, []SpeakerUse) {
 	declarations, aliases := e.speakerDeclarations()
 	byName := make(map[string]int)
 	var undeclared []SpeakerUse
@@ -219,7 +219,7 @@ func (e *Editor) speakerSources() ([]speakerSource, []SpeakerUse) {
 			item.usage = append(item.usage, occurrence)
 			continue
 		}
-		if e.sharedSpeakerAlias(occurrence.name) {
+		if !includeCompletionCandidates || e.sharedSpeakerAlias(occurrence.name) {
 			continue
 		}
 		index, exists := byName[occurrence.name]
@@ -262,7 +262,7 @@ func findSpeakerOccurrence(text string, index int, line Line) (speakerOccurrence
 }
 
 func (e *Editor) speakerSource(key int) (speakerSource, []speakerSource, error) {
-	declarations, _ := e.speakerSources()
+	declarations, _ := e.speakerSources(false)
 	for _, item := range declarations {
 		if item.Key == key && item.Problem == nil {
 			return item, declarations, nil
@@ -461,7 +461,7 @@ func (e *Editor) removeSpeakerSyntaxLine(index int) sourceEdit {
 }
 
 func (e *Editor) SpeakerIDSuggestion(name string, reserved []string) string {
-	declarations, undeclared := e.speakerSources()
+	declarations, undeclared := e.speakerSources(true)
 	base := speakerIDBase(name)
 	for id, suffix := base, 2; ; id, suffix = base+strconv.Itoa(suffix), suffix+1 {
 		if validateSpeakerID(declarations, 0, id) == nil && !slices.Contains(reserved, id) &&
@@ -520,7 +520,7 @@ func (e *Editor) NewSpeaker() int {
 }
 
 func (e *Editor) DeclareSpeakers(additions []SpeakerAddition) error {
-	declarations, _ := e.speakerSources()
+	declarations, _ := e.speakerSources(false)
 	reserved := make(map[string]bool)
 	rows := make([]string, 0, len(additions))
 	for _, addition := range additions {
@@ -548,7 +548,7 @@ func (e *Editor) DeclareSpeakers(additions []SpeakerAddition) error {
 }
 
 func (e *Editor) insertScriptSpeakers(rows []string) int {
-	declarations, _ := e.speakerSources()
+	declarations, _ := e.speakerSources(false)
 	lines := e.Script.Lines
 	after := -1
 	indent := ""

@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/preview"
 	"ktorium/internal/project"
 	"ktorium/motion"
 )
@@ -36,6 +37,7 @@ type structureCardPose struct {
 	loops               []structureLoopRange
 	optionBottom        float32
 	problem             int
+	referenceIssue      preview.DiagnosticCode
 }
 
 type structureLoopRange struct {
@@ -207,10 +209,6 @@ func (pose *structureCardPose) layoutOptions(node structureNode) {
 
 func structureNodeTitle(node structureNode) string {
 	switch {
-	case node.Ambiguous:
-		return messages().ProjectAmbiguousSection(node.Name)
-	case node.Missing:
-		return messages().StructureMissing(node.Name)
 	case node.Opening:
 		return messages().StructureOpening()
 	case node.Continuation:

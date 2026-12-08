@@ -136,8 +136,8 @@ func (p *previewPane) apply(reply coreReply) {
 	p.waiting = false
 	p.transition = true
 	if !reply.OK {
-		issue := coreError{Message: messages().PreviewFailed()}
-		if reply.Error != nil && reply.Error.Message != "" {
+		issue := coreError{}
+		if reply.Error != nil {
 			issue = *reply.Error
 		}
 		p.errorSource = p.request.Text

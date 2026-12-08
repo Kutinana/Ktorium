@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/preview"
 )
 
 const structureViewExample = ": Opening summary\n-> Atrium\n=== Atrium ===\n  : Atrium summary\n  #choice\n    * [Find the gate] -> Gate\n=== Gate ===\n  : Final summary"
@@ -178,11 +179,16 @@ func TestStructureProblemsShareFilteringDedupAndNavigation(t *testing.T) {
 	a, tt := openTestLab(t, source, 940)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.preview.errorSource = source
-	a.preview.errorBar.set(coreError{Line: 7, Message: "Duplicate section '=== duplicate ===' at line 7. A section with this name is already defined at line 5."})
-	tt.Frame()
+	a.preview.errorBar.set(coreError{Line: 7, Code: preview.DuplicateSection,
+		Params: preview.ErrorParams{Target: "duplicate", Line: 7, RelatedLine: 5}})
+	showTestAnalysis(t, a, tt, true, []coreError{
+		{Line: 5, Code: preview.UnreachableSection, Severity: preview.SeverityWarning, Params: preview.ErrorParams{Target: "Duplicate", Line: 5}},
+		{Line: 7, Code: preview.UnreachableSection, Severity: preview.SeverityWarning, Params: preview.ErrorParams{Target: "duplicate", Line: 7}},
+		{Line: 7, Code: preview.DuplicateSection, Params: preview.ErrorParams{Target: "duplicate", Line: 7, RelatedLine: 5}},
+	})
 	errCount, reminderCount, hints := a.problems.counts()
 	if errCount != 1 || reminderCount != 2 || hints != 0 {
-		t.Fatalf("expected deduplicated error and two reminders, got %+v", a.problems.visible)
+		t.Fatalf("expected one Core error and two Core reminders, got %+v", a.problems.visible)
 	}
 	a.problems.filter = errorProblems
 	duplicate := a.problems.filtered()[0]

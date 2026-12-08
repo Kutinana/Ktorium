@@ -1,0 +1,46 @@
+// A line comment is visible to the editor but carries no executable syntax.
+@defaultLang: zh // file default
+@primaryLang: ja
+@secondaryLang: off
+@tagCheck: off
+@speaker alice: zh="爱丽丝" | en="Alice" | ja="アリス" // note
+  .portrait("https://example.com/a.png")
+@speaker: zh="白兔" | ja="白ウサギ"
+
+alice: 点这里 https://example.com/a // note
+  @en: She wrote \[hello\].
+  @ja: こんにちは。
+  .wait(0.25)
+=> 入り口 // call with a trailing comment
+-> 終点
+
+=== 入り口 === // a heading can carry a comment
+  @defaultLang: ja
+  #choice
+    * [@ja: 最初] [@en: First]
+      #if ready
+        #choice
+          + [@zh: 第二层] [@ja: 二段目]
+            #choice.loop(2)
+              * [@ja: 三段目] => Étage // inline call
+              + [@ja: 戻る]
+                :
+                -> break
+          * [@ja: スキップ] -> 終点
+      #else
+        :
+    + [@ja: ここで] -> return
+  -> return
+
+=== Étage ===
+  @primaryLang: en
+  : ''''
+=== section-inside-a-fence ===
+// literal comment
+@ja: literal language line '''
+'''' .wait(0.1)
+  -> return
+
+=== 終点 ===
+  : finished
+  -> END // built-in transfer with a comment

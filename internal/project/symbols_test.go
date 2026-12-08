@@ -97,13 +97,12 @@ func TestSharedSpeakerAliasesAndModifiers(t *testing.T) {
 	if len(declarations) != 2 || declarations[0].Path != "alias-only.ktr" || declarations[0].Speaker.ID != "" || declarations[1].Speaker.ID != "yue" {
 		t.Fatalf("shared list did not preserve the original declarations: %+v", declarations)
 	}
-	linked := symbols.WithSharedSpeakerDeclarations("chapter.ktr", source)
-	if !strings.HasPrefix(linked, source+"\n") || !strings.Contains(linked, "\n"+declaration+"\n") {
-		t.Fatalf("preview changed the active source or dropped the original declaration: %q", linked)
+	sections, sources := symbols.CoreContext(".", "chapter.ktr")
+	if !slices.Equal(sections, []ExternalSection{{Name: "Intro", Path: "characters.ktr", Line: 1}}) {
+		t.Fatalf("unexpected external sections: %+v", sections)
 	}
-	lines := ktory.Parse(linked).Lines
-	if lines[1].Kind != ktory.Dialogue || lines[1].Speaker != "yue" {
-		t.Fatalf("the active dialogue moved: %+v", lines[1])
+	if len(sources) != 3 || sources[2] != (SharedSpeakerSource{Source: declaration, Path: "characters.ktr", Line: 2}) {
+		t.Fatalf("preview context dropped a declaration, location or default modifier: %+v", sources)
 	}
 }
 
@@ -146,7 +145,8 @@ func TestSharedSpeakerCollisionsKeepLocalDeclaration(t *testing.T) {
 	if !slices.Equal(ids, []string{"free"}) {
 		t.Fatalf("shared IDs = %v", ids)
 	}
-	if got := symbols.WithSharedSpeakerDeclarations("chapter.ktr", active); got != active+"\n@speaker free: zh=自由\n" {
-		t.Fatalf("preview imported a conflicting declaration: %q", got)
+	_, candidates := symbols.CoreContext(".", "chapter.ktr")
+	if len(candidates) != 4 || candidates[1].Path != "actors.ktr" || candidates[2].Path != "other.ktr" {
+		t.Fatalf("Core needs both sides of the speaker collision: %+v", candidates)
 	}
 }

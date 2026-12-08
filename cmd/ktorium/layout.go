@@ -179,7 +179,7 @@ type paperRowLayout struct {
 	texts                     []paperText
 	chips                     []paperChip
 	rule, section, stop       bool
-	invalidSectionName        *ktory.TextRange
+	sectionNameRange          ktory.TextRange
 	raw                       bool
 	missing                   bool
 	sourceBadge               *paperSourceBadge
@@ -379,8 +379,8 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		owner = id
 	}
 	row := paperRowLayout{id: block.ID, owner: owner, kind: block.Kind, right: p.left + p.width, lineIndex: block.LineIndex}
-	if line.Kind == ktory.Section && !ktory.ValidSectionName(line.Section) {
-		row.invalidSectionName = &ktory.TextRange{Start: line.BodyStart - line.Start, End: line.BodyEnd - line.Start}
+	if line.Kind == ktory.Section {
+		row.sectionNameRange = ktory.TextRange{Start: line.BodyStart - line.Start, End: line.BodyEnd - line.Start}
 	}
 	if e.Mode == ktory.ScriptMode {
 		return p.scriptRow(e, block, row)

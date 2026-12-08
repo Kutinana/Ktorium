@@ -96,7 +96,12 @@ func TransferTarget(text string, line Line) OptionTransfer {
 	if line.Kind != Jump && line.Kind != Call && line.Kind != Option {
 		return OptionTransfer{}
 	}
-	end := scriptSyntaxEnd(text, line.ContentStart, line.End)
+	var end int
+	if line.Kind == Option {
+		end = optionSyntaxEnd(text, line.ContentStart, line.End)
+	} else {
+		end = scriptSyntaxEnd(text, line.ContentStart, line.End)
+	}
 	parsed := classifyLine(text, line.Start, end, line.Next)
 	if parsed.Kind == Option {
 		return parsed.OptionTransfer

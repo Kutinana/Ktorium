@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
+	"ktorium/internal/preview"
 	"ktorium/motion"
 )
 
@@ -102,7 +103,7 @@ func (s *structureViewState) advance(a *lab, c *ui.Context) {
 	}
 	for i, node := range s.graph.Nodes {
 		pose := &s.poses[i]
-		pose.problem = 0
+		pose.problem, pose.referenceIssue = 0, ""
 		alpha, border := 1., 0.
 		if s.selected >= 0 && !neighbor[i] {
 			alpha = .30
@@ -116,6 +117,13 @@ func (s *structureViewState) advance(a *lab, c *ui.Context) {
 		animate = step(&pose.border, border, dt, motion.Selection, true, reduced) || animate
 	}
 	if s.source == a.doc.Editor.Text {
+		for _, issue := range a.diagnostics.issues {
+			if issue.Code == preview.MissingSection || issue.Code == preview.AmbiguousSection {
+				if index, exists := s.graph.referenceNodes[issue.Line-1]; exists && s.keys[index].ghost == structureSectionKey(issue.Params.Target) {
+					s.poses[index].referenceIssue = issue.Code
+				}
+			}
+		}
 		for _, problem := range a.problems.visible {
 			index := s.graph.nodeAtLine(problem.line)
 			if index >= 0 {
@@ -158,7 +166,13 @@ func (s *structureViewState) renderCard(c *ui.Context, i int, node structureNode
 	z := float32(s.zoom.Value)
 	pad := 12 * z
 	border, ink := pal.text.Alpha(.12), pal.text
-	if node.Missing {
+	switch pose.referenceIssue {
+	case preview.MissingSection:
+		title = messages().StructureMissing(node.Name)
+	case preview.AmbiguousSection:
+		title = messages().ProjectAmbiguousSection(node.Name)
+	}
+	if pose.referenceIssue != "" {
 		border, ink = errorInk(pal.dark).Alpha(.64), errorInk(pal.dark)
 	}
 	label := title
@@ -511,11 +525,7 @@ func (s *structureViewState) drawUnreachable(out *ui.Painter, frame ui.Rect, pal
 		bounds = offsetRect(bounds, frame.X, frame.Y)
 		drawStructureOutline(out, bounds, 10*z, z, pal.text.Alpha(.20))
 		count := strconv.Itoa(len(ids))
-		label := messages().StructureUnreachable(count)
-		if s.graph.project {
-			label = messages().ProjectStructureDetached(count)
-		}
-		out.Text(bounds.X+14*z, bounds.Y+8*z, label, 11*z, pal.speaker)
+		out.Text(bounds.X+14*z, bounds.Y+8*z, messages().ProjectStructureDetached(count), 11*z, pal.speaker)
 	}
 }
 

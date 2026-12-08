@@ -152,6 +152,7 @@ func (a *lab) problemSettings(c *ui.Context, pal palette, width float32, content
 		text string
 	}{
 		{disconnected, messages().ProblemCoreOffline()},
+		{!disconnected && !a.diagnostics.complete, messages().ProblemCoreIncomplete()},
 		{a.projectContext().root() == "", messages().ProblemSaveFirst()},
 	} {
 		if caption.show {
@@ -193,7 +194,11 @@ func (a *lab) problemSettings(c *ui.Context, pal palette, width float32, content
 		}
 		reason := newPreviewText(p.reason, interfaceFont(13, 17, 400), textWidth, 0, 0)
 		detail := newPreviewText(location, interfaceFont(11, 15, 400), textWidth, 0, 0)
-		height := max(44, reason.box.H+detail.box.H+10)
+		var explanation previewText
+		if p.detail != "" {
+			explanation = newPreviewText(p.detail, interfaceFont(11, 15, 400), textWidth, 0, 0)
+		}
+		height := max(44, reason.box.H+explanation.box.H+detail.box.H+10)
 		content.add(key, height, func() {
 			rowFrame := ui.Row(c).Size(width, height).AlignItems(ui.Center).Radius(6)
 			selected := state.selected == i
@@ -217,6 +222,9 @@ func (a *lab) problemSettings(c *ui.Context, pal palette, width float32, content
 					})
 					ui.Column(c).Width(textWidth).Shrink(0).Children(func() {
 						settingsFormText(c, p.reason, reason, textWidth, pal.text)
+						if p.detail != "" {
+							settingsFormText(c, p.detail, explanation, textWidth, pal.speaker)
+						}
 						settingsFormText(c, location, detail, textWidth, pal.speaker)
 					})
 				})
@@ -261,11 +269,14 @@ func drawProblemIcon(out *ui.Painter, box ui.Rect, pal palette, level problemLev
 
 func (a *lab) problemLocation(p scriptProblem) string {
 	label := messages().ProblemLine(strconv.Itoa(p.line + 1))
-	if lines := a.doc.Editor.Script.Lines; p.line < len(lines) && lines[p.line].Section != "" {
-		label += " · " + lines[p.line].Section
+	section, known := a.diagnostics.sectionAt(p.line)
+	if !known {
+		if lines := a.doc.Editor.Script.Lines; p.line >= 0 && p.line < len(lines) {
+			section = lines[p.line].Section
+		}
 	}
-	if p.core {
-		label += " · " + messages().ProblemCoreNext()
+	if section != "" {
+		label += " · " + section
 	}
 	return label
 }
@@ -283,9 +294,7 @@ func (a *lab) cycleProblem(delta int) {
 	if len(hits) == 0 {
 		return
 	}
-	i := slices.IndexFunc(hits, func(p scriptProblem) bool {
-		return p.lineID == s.lastJump.lineID && p.reason == s.lastJump.reason
-	})
+	i := slices.Index(hits, s.lastJump)
 	if i < 0 && delta < 0 {
 		i = 0
 	}
@@ -354,6 +363,5 @@ func problemModeName(mode ktory.Mode) string {
 }
 
 func (a *lab) problemCoreAvailable() bool {
-	s := &a.previewSession
-	return s.client != nil && s.connected
+	return a.diagnostics.available
 }
