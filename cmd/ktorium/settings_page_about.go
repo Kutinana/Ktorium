@@ -1,12 +1,33 @@
 package main
 
 import (
+	"bytes"
+	_ "embed"
+	"image/png"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
+
+//go:embed about_logo.png
+var aboutLogoPNG []byte
+
+var (
+	aboutLogoOnce sync.Once
+	aboutLogoBmp  *ui.Bitmap
+)
+
+func aboutLogoBitmap() *ui.Bitmap {
+	aboutLogoOnce.Do(func() {
+		if img, err := png.Decode(bytes.NewReader(aboutLogoPNG)); err == nil {
+			aboutLogoBmp = ui.NewBitmap(img)
+		}
+	})
+	return aboutLogoBmp
+}
 
 func settingsBuildVersion() string {
 	if releaseVersion != "" {
@@ -49,17 +70,34 @@ func formatSettingsBuildVersion(settings []debug.BuildSetting) string {
 }
 
 func (a *lab) aboutSettings(c *ui.Context, pal palette, width float32, content *settingsContent, sections []settingsSection) {
-	content.add("", 22, func() {
-		ui.Text(c, messages().SettingsEditor()).FontSize(17).FontWeight(600).TextColor(pal.text)
+	content.space(12)
+	content.add("about-logo", 64, func() {
+		ui.Row(c).Width(width).Height(64).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			if bmp := aboutLogoBitmap(); bmp != nil {
+				ui.Box(c).Size(64, 64).Radius(14).Clip().Children(func() {
+					ui.Image(c, bmp).Size(64, 64).Fit(ui.Contain)
+				})
+			} else {
+				ui.Box(c).Size(64, 64).Radius(14).Background(pal.text.Alpha(.06)).Border(1, pal.text.Alpha(.10))
+			}
+		})
 	})
-	content.add("", 18, func() {
-		ui.Text(c, settingsBuildVersion()).FontSize(13).TextColor(pal.speaker)
+	content.space(12)
+	content.add("about-title", 24, func() {
+		ui.Text(c, messages().SettingsEditor()).Width(width).FontSize(18).FontWeight(600).
+			TextAlign(ui.Center).TextColor(pal.text)
 	})
+	content.space(4)
+	content.add("about-version", 18, func() {
+		ui.Text(c, settingsBuildVersion()).Width(width).FontSize(12.5).
+			TextAlign(ui.Center).TextColor(pal.speaker)
+	})
+	content.space(20)
 	for _, section := range sections {
 		for _, row := range section.rows {
 			if row.id == "Update" {
 				a.aboutUpdateRow(c, pal, width, content)
-				content.space(24)
+				content.space(16)
 			} else {
 				content.add(row.id, 36, func() {
 					a.settingButton(c, pal, row.id+".button.0", row.buttons[0])
@@ -128,7 +166,7 @@ func (a *lab) aboutUpdateRow(c *ui.Context, pal palette, width float32, content 
 	}
 	textWidth = min(textWidth, max(1, width-settingLabelWidth(c, row.name, 14)-16-buttonWidth-gap))
 	controlWidth := buttonWidth + gap + textWidth
-	a.settingsFormRow(c, pal, width, content, row, controlWidth, max(controlHeight, textHeight), false, func() {
+	a.settingsFormRow(c, pal, width, content, row, controlWidth, max(controlHeight, textHeight), true, func() {
 		ui.Row(c).Size(controlWidth, max(controlHeight, textHeight)).AlignItems(ui.Center).Gap(gap).Children(func() {
 			if status != "" {
 				ui.Column(c).Size(textWidth, textHeight).Shrink(0).Children(func() {
