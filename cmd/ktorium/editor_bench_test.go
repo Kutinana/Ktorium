@@ -1,0 +1,141 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	ktory "ktorium"
+)
+
+const benchmarkViewport = 960
+
+func benchmarkScript(tb testing.TB, lines int) string {
+	tb.Helper()
+	path := filepath.Join("..", "..", "testdata", "benchmarks", strconv.Itoa(lines)+".ktr")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	source := string(raw)
+	if got := strings.Count(source, "\n") + 1; got != lines {
+		tb.Fatalf("%s has %d lines, want %d", path, got, lines)
+	}
+	return source
+}
+
+func benchmarkScripts(b *testing.B, run func(b *testing.B, source string)) {
+	for _, lines := range []int{5000, 10000} {
+		b.Run(fmt.Sprintf("%dLines", lines), func(b *testing.B) {
+			b.ReportAllocs()
+			run(b, benchmarkScript(b, lines))
+		})
+	}
+}
+
+func BenchmarkEditorType(b *testing.B) {
+	benchmarkScripts(b, func(b *testing.B, source string) {
+		a, tester := openTestLab(b, source, benchmarkViewport)
+		tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+		// Undo one merged typing run outside the measurement to keep the
+		// edited line and the undo history from growing with b.N.
+		typed := 0
+		for b.Loop() {
+			if typed == 32 {
+				b.StopTimer()
+				if !a.doc.Editor.Undo() || a.doc.Editor.Text != source {
+					b.Fatal("typing run did not undo to the initial manuscript")
+				}
+				tester.Frame()
+				typed = 0
+				b.StartTimer()
+			}
+			tester.Type("x")
+			typed++
+		}
+		if len(a.doc.Editor.Text) != len(source)+typed {
+			b.Fatal("keyboard input did not reach the manuscript")
+		}
+	})
+}
+
+func BenchmarkParse(b *testing.B) {
+	benchmarkScripts(b, func(b *testing.B, source string) {
+		for b.Loop() {
+			ktory.Parse(source)
+		}
+	})
+}
+
+func BenchmarkPaperReconcile(b *testing.B) {
+	benchmarkScripts(b, func(b *testing.B, source string) {
+		editor := ktory.NewEditor(source)
+		edited := ktory.NewEditor(source)
+		edited.Type("x", time.Unix(1, 0))
+		if edited.Text == source {
+			b.Fatal("fixture cursor does not accept input")
+		}
+		width := manuscriptWidth(benchmarkViewport)
+		p := paper{width: width, left: manuscriptLeft(benchmarkViewport, width), reduced: true}
+		p.updateLayout(editor, p.makeLayoutKey(editor, false))
+		p.ready = true
+		for b.Loop() {
+			p.updateLayout(edited, p.makeLayoutKey(edited, false))
+			editor, edited = edited, editor
+		}
+	})
+}
+
+func TestLongManuscriptReusesLayoutsWhileTypingAndScrolling(t *testing.T) {
+	source := benchmarkScript(t, 5000)
+	a, tester := openTestLab(t, source, benchmarkViewport)
+	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+	p := &a.paper
+	edited := a.doc.Editor.Cursor.Block
+	bodyLayout := func(row *paperRow) *ui.TextLayout {
+		if row != nil {
+			for _, item := range row.texts {
+				if item.field == ktory.BodyField {
+					return item.layout
+				}
+			}
+		}
+		return nil
+	}
+	unchanged := make(map[int]*ui.TextLayout)
+	unique := make(map[*ui.TextLayout]bool)
+	for _, row := range p.rows {
+		if row.id == edited {
+			continue
+		}
+		if layout := bodyLayout(row); layout != nil {
+			unchanged[row.id] = layout
+			unique[layout] = true
+		}
+	}
+	if len(unique) <= 2500 {
+		t.Fatalf("fixture must exceed the old cache capacity, got %d distinct body layouts", len(unique))
+	}
+
+	for i := range 6 {
+		tester.Type("x")
+		if len(a.doc.Editor.Text) != len(source)+i+1 {
+			t.Fatalf("input %d did not edit the manuscript", i+1)
+		}
+		before := p.scrollY()
+		tester.Scroll(benchmarkViewport/2, toolbarHeight+120, 0, 720)
+		if p.scrollY() <= before {
+			t.Fatalf("scroll %d did not move the viewport", i+1)
+		}
+		for id, want := range unchanged {
+			if bodyLayout(p.byID[id]) != want {
+				t.Fatalf("unchanged row %d lost its layout after input %d", id, i+1)
+			}
+		}
+	}
+}

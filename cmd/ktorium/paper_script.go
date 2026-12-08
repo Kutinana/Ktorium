@@ -55,7 +55,7 @@ func (p *paper) scriptRow(e *ktory.Editor, block ktory.Block, row paperRowLayout
 		}
 	}
 	if run.script == nil {
-		p.shapeScript(&run, spans)
+		shapeScript(&run, spans)
 	}
 	row.texts = []paperText{run}
 	row.height = max(font.Size*font.LineHeight, run.height)
@@ -111,7 +111,7 @@ type scriptTextLayout struct {
 	faded          *ui.TextLayout
 }
 
-func (p *paper) shapeScript(run *paperText, spans []ui.Span) {
+func shapeScript(run *paperText, spans []ui.Span) {
 	value, font, room := run.value, run.font, run.room
 	content := strings.TrimPrefix(value, "\ufeff")
 	body := strings.TrimLeft(content, " \t")
@@ -122,12 +122,14 @@ func (p *paper) shapeScript(run *paperText, spans []ui.Span) {
 	}
 	run.wraps = nil
 	if len(indent) > 0 && body != "" {
-		indentWidth := p.shape(indent, font, 0, ui.Start).width
-		wrapped := p.shape(body, font, max(1, room-indentWidth), ui.Start)
-		if len(wrapped.lines) > 1 {
+		// A wrap probe is needed only while building this script layout.
+		// Preedit text can change on frames between reconciliations.
+		indentWidth, _ := ui.ShapeText(indent, font, 0).Size()
+		wrapped := ui.ShapeText(body, font, max(1, room-indentWidth)).Lines()
+		if len(wrapped) > 1 {
 			prefix := len(value) - len(body)
 			prefixUnits, indentUnits := ui.UTF16Len(value[:prefix]), ui.UTF16Len(indent)
-			for _, line := range wrapped.lines[1:] {
+			for _, line := range wrapped[1:] {
 				at := prefix + ui.UTF16ByteOffset(body, line.Start)
 				run.wraps = append(run.wraps, scriptWrap{at: at, index: prefixUnits + line.Start, units: indentUnits + 1})
 			}

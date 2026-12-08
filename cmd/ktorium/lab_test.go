@@ -12,7 +12,7 @@ import (
 	ktory "ktorium"
 )
 
-func openTestLab(t *testing.T, source string, width int) (*lab, *ui.Tester) {
+func openTestLab(t testing.TB, source string, width int) (*lab, *ui.Tester) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "script.ktr")
 	if err := os.WriteFile(path, []byte(source), 0600); err != nil {

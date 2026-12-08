@@ -123,6 +123,11 @@ func TestWASMMatchesNativeCore(t *testing.T) {
 			if err != nil {
 				return err
 			}
+			// The large synthetic fixtures measure editor performance. Checking every
+			// line against both cores would turn those fixtures into quadratic tests.
+			if entry.IsDir() && dir == "testdata" && path == filepath.Join("..", "..", dir, "benchmarks") {
+				return filepath.SkipDir
+			}
 			if !entry.IsDir() && filepath.Ext(path) == ".ktr" {
 				source, err := os.ReadFile(path)
 				if err != nil {

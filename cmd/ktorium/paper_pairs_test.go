@@ -150,7 +150,7 @@ func TestPaperPairTabHintSkipsEmptyPairs(t *testing.T) {
 func TestPaperPairTabHintUsesVisualLine(t *testing.T) {
 	const prefix, suffix = "(a ", "b)"
 	const value = prefix + suffix
-	p := paper{layouts: make(map[textSpec]shapedText)}
+	p := paper{}
 	font := ui.Font{Size: 20}
 	room := max(p.shape(prefix, font, 0, ui.Start).width, p.shape(suffix, font, 0, ui.Start).width) + 1
 	item := p.text(value, font, room, 0, 0, ui.Start, ui.Color{}, ktory.BodyField)

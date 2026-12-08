@@ -92,7 +92,7 @@ func TestAutospaceWritingCaretAndKeys(t *testing.T) {
 }
 
 func TestAutospaceSelectionAndSoftWrap(t *testing.T) {
-	p := paper{layouts: make(map[textSpec]shapedText)}
+	p := paper{}
 	font := scriptFont("zh")
 	const value = "用K"
 	base := ui.ShapeText(value, font, 0)
@@ -143,7 +143,7 @@ func TestAutospaceSelectionAndSoftWrap(t *testing.T) {
 }
 
 func TestAutospaceSupplementaryCharacterHit(t *testing.T) {
-	p := paper{layouts: make(map[textSpec]shapedText)}
+	p := paper{}
 	font := scriptFont("zh")
 	const value = "𠀀K"
 	item := p.manuscript(value, font, 0, 0, 0, ui.Color{}, ktory.BodyField)
@@ -155,7 +155,7 @@ func TestAutospaceSupplementaryCharacterHit(t *testing.T) {
 }
 
 func TestAutospaceAcrossSeveralWrappedLines(t *testing.T) {
-	p := paper{layouts: make(map[textSpec]shapedText)}
+	p := paper{}
 	font := scriptFont("zh")
 	const word = "用K"
 	value := strings.Repeat(word, 12)

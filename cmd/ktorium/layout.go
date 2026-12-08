@@ -135,6 +135,11 @@ type shapedText struct {
 	width, height float32
 }
 
+type cachedText struct {
+	text  string
+	shape shapedText
+}
+
 type paperText struct {
 	shapedText
 	value      string
@@ -244,17 +249,24 @@ func shapeProse(spans []ui.Span, font ui.Font, width float32, align ui.Align, ga
 
 func (p *paper) shapeThrough(value string, font ui.Font, width float32, align ui.Align, spacingEnd int) shapedText {
 	spec := textSpec{value, font, width, align, spacingEnd}
-	if layout, ok := p.layouts[spec]; ok {
-		return layout
+	if cached, ok := p.layouts[spec]; ok {
+		return cached.shape
 	}
-	layout := shapeProse([]ui.Span{{Text: value}}, font, width, align, autospaceOffsets(nil, value[:spacingEnd], 0))
-	w, h := layout.Size()
-	shape := shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
-	if len(p.layouts) > 2500 {
-		clear(p.layouts)
+	cached, ok := p.previousLayouts[spec]
+	if !ok {
+		// A layout can survive many edits. Give its span and cache key
+		// an owned copy of just the shaped text.
+		value = strings.Clone(value)
+		layout := shapeProse([]ui.Span{{Text: value}}, font, width, align, autospaceOffsets(nil, value[:spacingEnd], 0))
+		w, h := layout.Size()
+		cached = cachedText{value, shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}}
 	}
-	p.layouts[spec] = shape
-	return shape
+	if p.layouts == nil {
+		p.layouts = make(map[textSpec]cachedText)
+	}
+	spec.text = cached.text
+	p.layouts[spec] = cached
+	return cached.shape
 }
 
 func (p *paper) text(value string, font ui.Font, width, x, y float32, align ui.Align, color ui.Color, field ktory.Field) paperText {

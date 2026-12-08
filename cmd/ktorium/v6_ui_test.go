@@ -199,6 +199,25 @@ func TestV6ScriptPaperWrapSyntaxLineNumbersAndFind(t *testing.T) {
 	}
 }
 
+func TestScriptWrapProbesDoNotRetainPreeditText(t *testing.T) {
+	source := "=== Watch ===\n  : " + strings.Repeat("走出门后又回头看了一眼。", 22)
+	a, tt := openTestLab(t, source, 520)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.Key4)
+	place(t, a, tt, 1, ktory.RawField, -1)
+	before := len(a.paper.layouts)
+	for i := 1; i <= 8; i++ {
+		tt.Compose(strings.Repeat("潮", i), i)
+		if a.paper.composed == nil || len(a.paper.composed.wraps) == 0 {
+			t.Fatal("expected a wrapped script preedit")
+		}
+	}
+	if after := len(a.paper.layouts); after != before {
+		t.Fatalf("wrap probes added %d temporary layouts to the manuscript cache", after-before)
+	}
+	requireSource(t, a, source)
+}
+
 func TestScriptSpanColors(t *testing.T) {
 	const source = "// comment\n=== Watch ===\n  yue: 原文\n    @en: translation\n" +
 		"  #.bg(cliff).bgPan(down, seconds=40).playBgm(b).wait(1).choice.other\n  -> return"

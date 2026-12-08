@@ -59,7 +59,8 @@ type paper struct {
 	problemLine                                int
 	problemUntil                               time.Time
 	problemAlpha                               motion.Spring
-	layouts                                    map[textSpec]shapedText
+	layouts                                    map[textSpec]cachedText
+	previousLayouts                            map[textSpec]cachedText
 	font                                       ui.Font
 	palette                                    palette
 	rows                                       []*paperRow
@@ -74,6 +75,8 @@ type paper struct {
 	flowFeedback                               motion.Spring
 	flowFeedbackRow                            int
 	layoutKey                                  paperLayoutKey
+	writingBeat                                ktory.Line
+	writingLayouts                             map[textSpec]cachedText
 	zoom                                       float32
 	settings                                   programSettings
 	search                                     *searchState
@@ -210,25 +213,7 @@ func (p *paper) scrollY() float32 {
 	return float32(p.viewport.Value + p.edge.Value)
 }
 
-func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, focus, typewriter, focused bool, preedit paperPreedit, preview paperPreviewTarget) {
-	now := c.Now()
-	dt := animationDelta(now, p.lastFrame)
-	lastFrame := p.lastFrame
-	if p.lastFrame.IsZero() {
-		dt = 0
-		p.lastAction = now
-	}
-	p.lastFrame = now
-	p.reduced = reduceMotion(c, p.settings.ReduceMotion)
-	focusChanged := p.focused != focused
-	p.focused = focused
-	p.viewportWidth, p.viewportHeight = width, height
-	p.width = manuscriptWidthFor(width, e.Mode, p.settings.PaperWidth)
-	p.left = manuscriptLeft(width, p.width)
-	if p.layouts == nil {
-		p.layouts = make(map[textSpec]shapedText)
-	}
-	dark := c.Theme().Dark
+func (p *paper) makeLayoutKey(e *ktory.Editor, dark bool) paperLayoutKey {
 	from, to := e.TranslationLanguages()
 	key := paperLayoutKey{source: e.Text, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
 		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left, zoom: p.zoom,
@@ -255,6 +240,25 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		}
 		key.flowError = e.FlowError()
 	}
+	return key
+}
+
+func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, focus, typewriter, focused bool, preedit paperPreedit, preview paperPreviewTarget) {
+	now := c.Now()
+	dt := animationDelta(now, p.lastFrame)
+	lastFrame := p.lastFrame
+	if p.lastFrame.IsZero() {
+		dt = 0
+		p.lastAction = now
+	}
+	p.lastFrame = now
+	p.reduced = reduceMotion(c, p.settings.ReduceMotion)
+	focusChanged := p.focused != focused
+	p.focused = focused
+	p.viewportWidth, p.viewportHeight = width, height
+	p.width = manuscriptWidthFor(width, e.Mode, p.settings.PaperWidth)
+	p.left = manuscriptLeft(width, p.width)
+	key := p.makeLayoutKey(e, c.Theme().Dark)
 	modeChanged := p.ready && key.mode != p.layoutKey.mode
 	zoomChanged := p.ready && key.zoom != p.layoutKey.zoom
 	cursorChanged := e.Cursor != p.lastCursor
@@ -271,10 +275,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		}
 	}
 	if !p.ready || p.layoutKey != key {
-		p.palette = colors(dark)
-		p.font = scriptFont(e.Script.Language)
-		p.reconcile(e, modeChanged)
-		p.layoutKey = key
+		p.updateLayout(e, key)
 		dt = min(dt, time.Second/60)
 	}
 	if p.lastAction.After(lastFrame) || p.manual.After(lastFrame) || focus != p.focusMode || typewriter != p.typewriter {
@@ -363,6 +364,21 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	}
 }
 
+func (p *paper) updateLayout(e *ktory.Editor, key paperLayoutKey) {
+	if !p.reconcileWritingBeat(e, key) {
+		p.palette = colors(key.dark)
+		p.font = scriptFont(e.Script.Language)
+		p.reconcile(e, p.ready && key.mode != p.layoutKey.mode)
+	}
+	p.layoutKey = key
+	p.writingBeat = ktory.Line{}
+	if key.mode == ktory.Writing && key.cell == ktory.BodyField {
+		if block, ok := e.CursorBlock(); ok && !block.Draft && block.Line.IsBeat() {
+			p.writingBeat = block.Line
+		}
+	}
+}
+
 func (p *paper) slideTo(geom ui.Rect, lineMid float32, center bool) {
 	height := p.viewportHeight
 	target := p.viewport.Value
@@ -382,6 +398,12 @@ func (p *paper) slideTo(geom ui.Rect, lineMid float32, center bool) {
 }
 
 func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
+	// Keep the last pass's full working set available. A size limit smaller
+	// than a long manuscript evicts its unchanged rows before the scan can
+	// reuse them. Only layouts used by this pass advance to the next one.
+	clear(p.previousLayouts)
+	p.layouts, p.previousLayouts = p.previousLayouts, p.layouts
+
 	fresh := make(map[int]*paperRow, len(e.Blocks))
 	owners := make(map[int]int, len(e.Blocks))
 	sections := make(map[string]int)
@@ -778,7 +800,7 @@ func (p *paper) compose(pos ktory.Position, preedit paperPreedit) {
 		item.inlineObjects = false
 		p.composeFrom = item.layout
 		if item.script != nil {
-			p.shapeScript(&item, spans)
+			shapeScript(&item, spans)
 		} else {
 			gaps := autospaceOffsets(nil, spans[0].Text[:min(start, item.spacingEnd)], 0)
 			if end < item.spacingEnd {
