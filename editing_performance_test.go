@@ -251,3 +251,29 @@ func TestRandomSourceIndentAndEmptyBeatProtection(t *testing.T) {
 		}
 	}
 }
+
+func TestInSelectionCoversBlocksBetweenAnchorAndCaret(t *testing.T) {
+	e := NewEditor(": 甲\n  @en: A\n  @ja: 甲訳\n: 乙\n")
+	e.SetMode(Performance)
+	id := func(line int) int {
+		for _, block := range e.Blocks {
+			if block.LineIndex == line && !block.Draft {
+				return block.ID
+			}
+		}
+		t.Fatalf("no block on line %d", line)
+		return 0
+	}
+	gotoField(t, e, 1, RawField, 0)
+	if e.InSelection(id(1)) {
+		t.Fatal("a caret without a selection is not a selection")
+	}
+	anchor := e.Cursor
+	gotoField(t, e, 2, RawField, 3)
+	e.Anchor = anchor
+	for line, want := range []bool{false, true, true, false} {
+		if got := e.InSelection(id(line)); got != want {
+			t.Fatalf("line %d: InSelection = %v, want %v", line, got, want)
+		}
+	}
+}

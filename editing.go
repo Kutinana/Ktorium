@@ -772,6 +772,21 @@ func (e *Editor) markEmpty(blockID int) {
 	}
 }
 
+// InSelection reports whether a selection spanning several blocks covers the
+// block, so views can show its source the way they do for the caret block.
+func (e *Editor) InSelection(id int) bool {
+	if e.Anchor.Block == e.Cursor.Block {
+		return false
+	}
+	at, ok := e.blockIndex[id]
+	a, okA := e.blockIndex[e.Anchor.Block]
+	b, okB := e.blockIndex[e.Cursor.Block]
+	if !ok || !okA || !okB {
+		return false
+	}
+	return min(a, b) <= at && at <= max(a, b)
+}
+
 func (e *Editor) orderedSelection() (start, end Position) {
 	start, end = e.Anchor, e.Cursor
 	a, b := e.slotIndex(start), e.slotIndex(end)

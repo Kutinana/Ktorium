@@ -421,7 +421,7 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		return p.beat(e, block, row)
 	}
 	pal := p.palette
-	rawActive := e.Cursor.Block == block.ID || p.search.rawPerformance(block.ID)
+	rawActive := e.Cursor.Block == block.ID || e.InSelection(block.ID) || p.search.rawPerformance(block.ID)
 	if line.IsTransfer() && (e.Mode != ktory.Performance || !rawActive) {
 		return p.transferRow(e, block, row, room)
 	}
@@ -586,7 +586,7 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 	row.height = max(lineHeight, name.height, label.height)
 	if e.Mode == ktory.Performance {
 		if tags, ok := block.Cell(ktory.TagField); ok {
-			if e.Cursor.Block == block.ID && e.Cursor.Field == ktory.TagField || p.search.rawPerformance(block.ID) {
+			if e.Cursor.Block == block.ID && e.Cursor.Field == ktory.TagField || e.InSelection(block.ID) || p.search.rawPerformance(block.ID) {
 				label = p.textThrough(body.Text+tags.Text, font, room, row.body, 0, ui.Start, p.palette.text, ktory.BodyField, len(body.Text))
 				label.suffix, label.hasSuffix = len(body.Text), true
 				row.raw = true
