@@ -28,12 +28,15 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"flag"
 	"fmt"
 	"image"
 	"image/png"
 	"log"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"unicode/utf16"
 
 	"golang.org/x/image/draw"
@@ -43,13 +46,30 @@ const languageID = 0x0409 // en-US
 
 func main() {
 	log.SetFlags(0)
-	if err := generate(); err != nil {
+	version := flag.String("version", "0.1.0", "release version (with an optional v prefix)")
+	flag.Parse()
+	if err := generate(strings.TrimPrefix(*version, "v")); err != nil {
 		log.Fatal(err)
 	}
 }
 
 // generate runs from cmd/ktorium via go generate.
-func generate() error {
+func generate(version string) error {
+	base, _, _ := strings.Cut(version, "+")
+	base, _, prerelease := strings.Cut(base, "-")
+	parts := strings.Split(base, ".")
+	var versionParts [3]uint16
+	if len(parts) != len(versionParts) {
+		return fmt.Errorf("invalid release version %q (expected major.minor.patch)", version)
+	}
+	for i, part := range parts {
+		value, err := strconv.ParseUint(part, 10, 16)
+		if err != nil {
+			return fmt.Errorf("invalid release version %q: %w", version, err)
+		}
+		versionParts[i] = uint16(value)
+	}
+
 	src, err := os.ReadFile("winres/ktory_logo.png")
 	if err != nil {
 		return err
@@ -74,7 +94,7 @@ func generate() error {
 	resources := map[uint16]map[uint16][]byte{
 		rtIcon:      icons,
 		rtGroupIcon: {1: group}, // MyGo loads icon group 1.
-		rtVersion:   {1: versionInfo()},
+		rtVersion:   {1: versionInfo(version, versionParts, prerelease)},
 	}
 	for _, arch := range []struct {
 		name                string
@@ -250,22 +270,21 @@ func sortedKeys[V any](m map[uint16]V) []uint16 {
 	return keys
 }
 
-func versionInfo() []byte {
-	const (
-		name                = "Ktorium"
-		major, minor, patch = 0, 1, 0
-	)
-	version := fmt.Sprintf("%d.%d.%d", major, minor, patch)
+func versionInfo(version string, parts [3]uint16, prerelease bool) []byte {
+	const name = "Ktorium"
 	fixed := make([]byte, 52)
 	le := binary.LittleEndian
-	le.PutUint32(fixed[0:], 0xFEEF04BD)      // dwSignature
-	le.PutUint32(fixed[4:], 0x00010000)      // dwStrucVersion
-	le.PutUint32(fixed[8:], major<<16|minor) // dwFileVersionMS
-	le.PutUint32(fixed[12:], patch<<16)      // dwFileVersionLS (build number 0)
-	copy(fixed[16:24], fixed[8:16])          // dwProductVersion
-	le.PutUint32(fixed[24:], 0x3F)           // dwFileFlagsMask
-	le.PutUint32(fixed[32:], 0x00040004)     // VOS_NT_WINDOWS32
-	le.PutUint32(fixed[36:], 1)              // VFT_APP
+	le.PutUint32(fixed[0:], 0xFEEF04BD)                            // dwSignature
+	le.PutUint32(fixed[4:], 0x00010000)                            // dwStrucVersion
+	le.PutUint32(fixed[8:], uint32(parts[0])<<16|uint32(parts[1])) // dwFileVersionMS
+	le.PutUint32(fixed[12:], uint32(parts[2])<<16)                 // dwFileVersionLS (build number 0)
+	copy(fixed[16:24], fixed[8:16])                                // dwProductVersion
+	le.PutUint32(fixed[24:], 0x3F)                                 // dwFileFlagsMask
+	if prerelease {
+		le.PutUint32(fixed[28:], 0x2) // VS_FF_PRERELEASE
+	}
+	le.PutUint32(fixed[32:], 0x00040004) // VOS_NT_WINDOWS32
+	le.PutUint32(fixed[36:], 1)          // VFT_APP
 
 	const unicodeCodePage = 1200
 	table := verNode{key: fmt.Sprintf("%04x%04x", languageID, unicodeCodePage), text: true}

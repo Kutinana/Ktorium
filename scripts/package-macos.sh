@@ -1,0 +1,129 @@
+#!/bin/sh
+set -eu
+
+valid_tag() {
+    case "$1" in
+        *[!0-9A-Za-z.+-]*) return 1 ;;
+    esac
+    printf '%s\n' "$1" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+}
+
+if [ "$#" -ne 2 ] || ! valid_tag "$1"; then
+    printf 'Usage: sh %s vMAJOR.MINOR.PATCH[-PRERELEASE] OUTPUT_DIRECTORY\n' "$0" >&2
+    exit 2
+fi
+
+tag=$1
+version=${tag#v}
+short_version=${version%%[-+]*}
+without_build=${version%%+*}
+if printf '%s\n' "$without_build" | grep -Eq '^[^-]+-([0-9A-Za-z-]+\.)*0[0-9]+(\.|$)'; then
+    printf '%s\n' 'Numeric prerelease identifiers must not have leading zeros.' >&2
+    exit 2
+fi
+signing_identity=${MACOS_SIGNING_IDENTITY:-}
+notary_profile=${MACOS_NOTARY_PROFILE:-}
+keychain=${MACOS_SIGNING_KEYCHAIN:-}
+if { [ -n "$signing_identity" ] && [ -z "$notary_profile" ]; } ||
+   { [ -z "$signing_identity" ] && [ -n "$notary_profile" ]; }; then
+    printf '%s\n' 'Set both MACOS_SIGNING_IDENTITY and MACOS_NOTARY_PROFILE for Developer ID distribution.' >&2
+    exit 2
+fi
+
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+mkdir -p "$2"
+output_dir=$(CDPATH= cd -- "$2" && pwd)
+dmg_name="Ktorium-$tag-macos-arm64.dmg"
+if [ -e "$output_dir/Ktorium.app" ] || [ -e "$output_dir/$dmg_name" ]; then
+    printf 'Choose an output directory without Ktorium.app or %s.\n' "$dmg_name" >&2
+    exit 2
+fi
+work=$(mktemp -d "$output_dir/.ktorium-macos.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+
+cd "$project_dir"
+app="$work/image/Ktorium.app"
+resources="$app/Contents/Resources"
+helper="$app/Contents/Helpers/ktory-core-host"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$resources/licenses"
+cp packaging/macos/Info.plist "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$short_version" "$app/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$short_version" "$app/Contents/Info.plist"
+minimum_macos=$(plutil -extract LSMinimumSystemVersion raw -o - "$app/Contents/Info.plist")
+cp LICENSE "$resources/licenses/Ktorium.txt"
+cp data/licenses/*.txt "$resources/licenses/"
+
+sips -z 512 512 -s format icns cmd/ktorium/winres/ktory_logo.png --out "$resources/Ktorium.icns" >/dev/null
+
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
+    -ldflags "-s -w -X main.releaseVersion=$tag -X main.useBundledPreviewCore=1 -X main.forceWASMInterpreter=1 -X github.com/egoist/mygo.production=1" \
+    -o "$app/Contents/MacOS/Ktorium" ./cmd/ktorium
+
+(cd core && MACOSX_DEPLOYMENT_TARGET="$minimum_macos" cargo build --locked --release \
+    --target-dir "$project_dir/core/target" --bin ktory-core-host)
+install -m 755 "$project_dir/core/target/release/ktory-core-host" "$helper"
+if [ "$(lipo -archs "$helper")" != arm64 ]; then
+    printf '%s\n' 'Build the macOS package with the native Apple silicon Rust toolchain.' >&2
+    exit 1
+fi
+
+sign() {
+    if [ -n "$keychain" ]; then
+        set -- --keychain "$keychain" "$@"
+    fi
+    codesign --force --sign "$signing_identity" "$@"
+}
+
+notarize() {
+    archive=$1
+    shift
+    if [ -n "$keychain" ]; then
+        set -- --keychain "$keychain" "$@"
+    fi
+    xcrun notarytool submit "$archive" --keychain-profile "$notary_profile" --wait \
+        --timeout 35m --output-format json "$@" >"$work/notarization.json"
+    cat "$work/notarization.json"
+    if [ "$(plutil -extract status raw -o - "$work/notarization.json")" != Accepted ]; then
+        submission=$(plutil -extract id raw -o - "$work/notarization.json")
+        xcrun notarytool log "$submission" --keychain-profile "$notary_profile" "$@"
+        return 1
+    fi
+}
+
+if [ -n "$signing_identity" ]; then
+    sign --identifier ink.ktory.ktorium.preview --options runtime --timestamp "$helper"
+    sign --options runtime --timestamp "$app"
+    ditto -c -k --keepParent "$app" "$work/Ktorium-notarization.zip"
+    notarize "$work/Ktorium-notarization.zip"
+    xcrun stapler staple "$app"
+    xcrun stapler validate "$app"
+else
+    printf '%s\n' 'Creating a locally testable ad hoc build. Developer ID distribution requires signing and notarization.'
+    codesign --force --sign - --identifier ink.ktory.ktorium.preview --options runtime "$helper"
+    codesign --force --sign - --options runtime "$app"
+fi
+codesign --verify --deep --strict "$app"
+
+ln -s /Applications "$work/image/Applications"
+attempt=1
+while ! hdiutil create -ov -srcfolder "$work/image" -volname Ktorium -fs APFS -format UDZO "$work/$dmg_name" >"$work/hdiutil.log" 2>&1; do
+    cat "$work/hdiutil.log" >&2
+    if [ "$attempt" -ge 3 ] || ! grep -Eiq 'resource (busy|temporarily unavailable)' "$work/hdiutil.log"; then
+        exit 1
+    fi
+    sleep "$attempt"
+    attempt=$((attempt + 1))
+done
+cat "$work/hdiutil.log"
+if [ -n "$signing_identity" ]; then
+    sign --timestamp "$work/$dmg_name"
+    notarize "$work/$dmg_name"
+    xcrun stapler staple "$work/$dmg_name"
+    xcrun stapler validate "$work/$dmg_name"
+fi
+hdiutil verify -quiet "$work/$dmg_name"
+
+mv "$app" "$output_dir/Ktorium.app"
+mv "$work/$dmg_name" "$output_dir/$dmg_name"
+printf 'Built %s\n' "$output_dir/$dmg_name"

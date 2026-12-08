@@ -2,7 +2,7 @@
 
 The preview engine behind Ktorium's preview pane. It runs the [Ktory core](https://github.com/Kutinana/Ktory/tree/main/crates/ktory-core) to compute the story up to the caret: the lines shown, timing and stage events. The request and reply format is in [PROTOCOL.md](PROTOCOL.md) (Chinese).
 
-Ktorium embeds this crate as WebAssembly (`cmd/ktorium/ktory_core.wasm`). The same crate also builds a native `ktory-core-host` command that reads one JSON request per line from standard input. Tests use it to check that the embedded build gives byte-identical replies.
+Ktorium embeds this crate as WebAssembly (`cmd/ktorium/ktory_core.wasm`). The same crate builds `ktory-core-host`, a native command that reads one JSON request per line from standard input. The macOS distribution includes it as a signed helper. Tests compare native and WASM replies byte for byte.
 
 ## Ktory core version
 

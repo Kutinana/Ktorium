@@ -141,6 +141,22 @@ func TestCoreWASMRoundTripsLongJSONLine(t *testing.T) {
 	}
 }
 
+func TestCoreNativeRoundTripsLongJSONAndDiagnostic(t *testing.T) {
+	host := nativePreviewPath(t)
+	client := testCoreClient(t, func(ctx context.Context) (coreTransport, error) {
+		return (*draftRecovery)(nil).openNativeCore(ctx, host)
+	})
+	client.submit(coreRequest{Text: misplacedParagraphLanguage, TargetLine: 3})
+	if reply := waitCoreReply(t, client); reply.OK || reply.disconnected || reply.Error == nil || reply.Error.Line != 4 {
+		t.Fatalf("native helper lost the structured diagnostic: %+v", reply)
+	}
+	text := strings.Repeat("台词", 60_000)
+	client.submit(coreRequest{TargetLine: 1, Text: ": " + text})
+	if reply := waitCoreReply(t, client); !reply.OK || reply.Stage == nil || len(reply.Items) != 1 || reply.Items[0].Text != text {
+		t.Fatalf("native helper did not round-trip the long preview, error: %+v", reply.Error)
+	}
+}
+
 const coreLanguageScene = `@defaultLang: zh
 : 台词
   @ja: 台詞です。

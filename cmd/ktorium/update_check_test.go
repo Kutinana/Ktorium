@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image/color"
@@ -214,6 +215,55 @@ func TestEditorAutomaticUpdatePolicy(t *testing.T) {
 	}
 }
 
+func TestTaggedEditorBuildChecksSelectedFeed(t *testing.T) {
+	const download = "https://github.com/Kutinana/Ktorium/releases/tag/v0.1.0-alpha.1"
+	for _, test := range []struct {
+		tag, channel, feedPath, version string
+		status                          updateStatus
+	}{
+		{"v0.1.0-alpha.1", "", "/editor/beta.json", "0.1.0-alpha.1", updateCurrent},
+		{"v0.1.0-alpha.1", "beta", "/editor/beta.json", "0.1.0-alpha.2", updateAvailable},
+		{"v0.1.0", "", "/editor/stable.json", "0.1.0", updateCurrent},
+	} {
+		t.Run(test.tag+"/"+test.version, func(t *testing.T) {
+			setTestUpdateBuild(t, test.tag, test.channel, "")
+			server, client := testUpdateServer(t, func(w http.ResponseWriter, req *http.Request) {
+				if req.Host != "ktory.ink" || req.URL.Path != test.feedPath {
+					t.Errorf("unexpected feed URL: https://%s%s", req.Host, req.URL.Path)
+					http.NotFound(w, req)
+					return
+				}
+				if want := "Ktorium/" + test.tag + " (" + runtime.GOOS + ")"; req.UserAgent() != want {
+					t.Errorf("User-Agent = %q, want %q", req.UserAgent(), want)
+				}
+				fmt.Fprintf(w, `{"version":%q,"published":"2026-12-08","download":%q}`, test.version, download)
+			}, time.Second)
+			// Keep the production request host and path, with TLS terminating at the fixture server.
+			transport := client.Transport.(*http.Transport)
+			transport.Proxy = nil
+			transport.TLSClientConfig.ServerName = server.Certificate().DNSNames[0]
+			transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+				if address != "ktory.ink:443" {
+					return nil, fmt.Errorf("unexpected update connection to %s", address)
+				}
+				return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+			}
+			a, _ := openTestLab(t, ": text", 1000)
+			done := make(chan func(), 1)
+			a.startUpdateCheck(true, time.Now(), client, func(fn func()) { done <- fn })
+			select {
+			case finish := <-done:
+				finish()
+			case <-time.After(3 * time.Second):
+				t.Fatal("update check did not finish")
+			}
+			if a.update.status != test.status || a.update.release.Download != download || a.files.state.LastUpdateCheck.IsZero() {
+				t.Fatalf("update = %+v, last check = %v", a.update, a.files.state.LastUpdateCheck)
+			}
+		})
+	}
+}
+
 func TestEditorUpdateBadgeAndPersistence(t *testing.T) {
 	setTestUpdateBuild(t, "1.0.0", "", "")
 	a, tt := openTestLab(t, ": text", 1000)
@@ -274,7 +324,7 @@ func TestEditorUpdateBadgeAndPersistence(t *testing.T) {
 }
 
 func TestAboutUpdateStates(t *testing.T) {
-	setTestUpdateBuild(t, "1.1.0-beta.2", "beta", "")
+	setTestUpdateBuild(t, "v0.1.0-alpha.1", "", "")
 	a, tt := openTestLab(t, ": text", 1000)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.openSettingsPage("about", "")

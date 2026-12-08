@@ -18,7 +18,7 @@ Saving changes only the text you edited. Line endings, blank lines and spacing s
 
 ## Download
 
-Ktorium is not released yet. Builds will be published on [ktory.ink](https://ktory.ink), with copies on GitHub Releases.
+The first Alpha will support Apple silicon Macs running macOS 13 or later and Windows x64. Builds will be published on [ktory.ink](https://ktory.ink), with copies on GitHub Releases.
 
 ## Build from source
 
@@ -45,7 +45,7 @@ go vet ./...
 go test ./...
 ```
 
-The preview engine is the Rust Ktory core compiled to WebAssembly and embedded as `cmd/ktorium/ktory_core.wasm`, so a normal build does not need Rust. To change the core, see [core/README.md](core/README.md).
+Normal builds use the embedded WebAssembly preview core and need no Rust toolchain. The macOS release includes a signed native preview helper built from the same Rust core. See [core/README.md](core/README.md).
 
 A detailed handbook in Chinese is in [docs/guide.zh-CN.md](docs/guide.zh-CN.md). The design spec is in [docs/spec.md](docs/spec.md).
 

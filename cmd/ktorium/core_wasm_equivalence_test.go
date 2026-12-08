@@ -4,10 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -173,7 +173,8 @@ func nativePreviewPath(t testing.TB) string {
 	return path
 }
 
-// The subprocess is used only as a test oracle and performance baseline.
+// This test client also sends malformed wire requests to compare the two
+// builds before either reply is decoded by Go.
 type nativePreview struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
@@ -215,104 +216,130 @@ func (p *nativePreview) close(t testing.TB) {
 }
 
 func BenchmarkCorePreview(b *testing.B) {
-	host := nativePreviewPath(b)
-	text, err := os.ReadFile(filepath.Join("..", "..", "samples", "phosphorescence", "phosphorescence.ktr"))
-	if err != nil {
-		b.Fatal(err)
+	b.Run("WASM", func(b *testing.B) {
+		benchmarkCorePreviewTransport(b, coreWASM)
+	})
+	b.Run("Subprocess", func(b *testing.B) {
+		host := nativePreviewPath(b)
+		benchmarkCorePreviewTransport(b, func(ctx context.Context) (coreTransport, error) {
+			return (*draftRecovery)(nil).openNativeCore(ctx, host)
+		})
+	})
+}
+
+func benchmarkCorePreviewTransport(b *testing.B, open coreTransportFactory) {
+	benchmarkCorePreviewScripts(b, func(b *testing.B) (previewRoundTrip, func()) {
+		transport, err := open(b.Context())
+		if err != nil {
+			b.Fatal(err)
+		}
+		return func(req coreRequest) (coreReply, error) {
+			if err := transport.send(req); err != nil {
+				return coreReply{}, err
+			}
+			select {
+			case response, ok := <-transport.replies():
+				if !ok {
+					return coreReply{}, io.EOF
+				}
+				return response.reply, response.err
+			case <-b.Context().Done():
+				return coreReply{}, b.Context().Err()
+			}
+		}, transport.close
+	})
+}
+
+type previewRoundTrip func(coreRequest) (coreReply, error)
+
+func benchmarkCorePreviewScripts(b *testing.B, open func(*testing.B) (previewRoundTrip, func())) {
+	b.Run("Phosphorescence", func(b *testing.B) {
+		text, err := os.ReadFile(filepath.Join("..", "..", "samples", "phosphorescence", "phosphorescence.ktr"))
+		if err != nil {
+			b.Fatal(err)
+		}
+		benchmarkCorePreviewScript(b, string(text), open)
+	})
+	benchmarkScripts(b, func(b *testing.B, source string) {
+		benchmarkCorePreviewScript(b, source, open)
+	})
+}
+
+func benchmarkCorePreviewScript(b *testing.B, source string, open func(*testing.B) (previewRoundTrip, func())) {
+	e := ktory.NewEditor(source)
+	var beats []ktory.Block
+	for _, block := range e.Blocks {
+		if !block.Draft && block.Line.IsBeat() {
+			beats = append(beats, block)
+		}
 	}
-	source := string(text)
-	script := ktory.Parse(source)
-	requestAt := func(i int) coreRequest {
-		req := previewAtSourceLine(source, script, i%len(script.Lines))
-		req.ID = uint64(i + 1)
+	if len(beats) == 0 {
+		b.Fatal("preview fixture has no dialogue or narration")
+	}
+	// Include five points from the first through the last beat. The live
+	// cursor provides a choice path for beats that are inside a branch.
+	var requests [5]coreRequest
+	for i := range requests {
+		block := beats[i*(len(beats)-1)/(len(requests)-1)]
+		req := previewAtSourceLine(source, e.Script, block.LineIndex)
+		for _, option := range e.ChoicePath(block) {
+			req.ChoicePath = append(req.ChoicePath, option+1)
+		}
 		req.Locale = new("zh")
 		req.SecondaryLocale = new("ja")
-		req.ExtraSteps = i % 4
-		return req
+		requests[i] = req
 	}
-	type roundTrip func(coreRequest) (coreReply, error)
 	check := func(b *testing.B, req coreRequest, reply coreReply, err error) {
 		b.Helper()
 		if err != nil {
 			b.Fatal(err)
 		}
-		if reply.ID == nil || *reply.ID != req.ID || !reply.OK {
-			b.Fatalf("unexpected reply for line %d: ID %v, OK %t, error %+v", req.TargetLine, reply.ID, reply.OK, reply.Error)
+		if reply.ID == nil || *reply.ID != req.ID || !reply.OK || reply.Stage == nil ||
+			reply.CurrentIndex < 0 || reply.CurrentIndex >= len(reply.Items) || reply.Items[reply.CurrentIndex].LineNumber != req.TargetLine {
+			b.Fatalf("preview did not reach line %d: index %d, ended %t, limit hit %t, error %+v",
+				req.TargetLine, reply.CurrentIndex, reply.Ended, reply.StepLimitHit, reply.Error)
 		}
 	}
-	bench := func(b *testing.B, open func(*testing.B) (roundTrip, func())) {
-		b.Run("Startup", func(b *testing.B) {
-			req := requestAt(0)
-			var initialize time.Duration
-			b.StopTimer()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				b.StartTimer()
-				start := time.Now()
-				run, closeTransport := open(b)
-				initialize += time.Since(start)
-				reply, err := run(req)
-				b.StopTimer()
-				closeTransport()
-				check(b, req, reply, err)
-			}
-			// ns/op includes the first decoded reply. init-ns/op ends at
-			// compilation/instantiation or at the subprocess launch.
-			b.ReportMetric(float64(initialize.Nanoseconds())/float64(b.N), "init-ns/op")
-		})
-		b.Run("Latency", func(b *testing.B) {
+	b.Run("Startup", func(b *testing.B) {
+		b.ReportAllocs()
+		req := requests[0]
+		req.ID = 1
+		var initialize time.Duration
+		for b.Loop() {
+			start := time.Now()
 			run, closeTransport := open(b)
-			defer closeTransport()
-			warmup := requestAt(0)
-			reply, err := run(warmup)
-			check(b, warmup, reply, err)
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				req := requestAt(i)
-				reply, err := run(req)
-				check(b, req, reply, err)
-			}
+			initialize += time.Since(start)
+			reply, err := run(req)
 			b.StopTimer()
-		})
-	}
-	b.Run("WASM", func(b *testing.B) {
-		bench(b, func(b *testing.B) (roundTrip, func()) {
-			transport, err := coreWASM(b.Context())
-			if err != nil {
-				b.Fatal(err)
-			}
-			return func(req coreRequest) (coreReply, error) {
-				if err := transport.send(req); err != nil {
-					return coreReply{}, err
-				}
-				select {
-				case response, ok := <-transport.replies():
-					if !ok {
-						return coreReply{}, io.EOF
-					}
-					return response.reply, response.err
-				case <-b.Context().Done():
-					return coreReply{}, b.Context().Err()
-				}
-			}, transport.close
-		})
+			closeTransport()
+			check(b, req, reply, err)
+			b.StartTimer()
+		}
+		// ns/op includes the first decoded reply. init-ns/op ends at
+		// compilation/instantiation or at the subprocess launch.
+		b.ReportMetric(float64(initialize.Nanoseconds())/float64(b.N), "init-ns/op")
 	})
-	b.Run("Subprocess", func(b *testing.B) {
-		bench(b, func(b *testing.B) (roundTrip, func()) {
-			p := openNativePreview(b, b.Context(), host)
-			encoder := json.NewEncoder(p.stdin)
-			return func(req coreRequest) (coreReply, error) {
-				var reply coreReply
-				if err := encoder.Encode(req); err != nil {
-					return reply, err
-				}
-				wire, err := p.stdout.ReadBytes('\n')
-				if err != nil {
-					return reply, err
-				}
-				err = json.Unmarshal(wire, &reply)
-				return reply, err
-			}, func() { p.close(b) }
-		})
+	b.Run("Latency", func(b *testing.B) {
+		b.ReportAllocs()
+		run, closeTransport := open(b)
+		defer closeTransport()
+		warmup := requests[0]
+		warmup.ID = 1
+		reply, err := run(warmup)
+		check(b, warmup, reply, err)
+		var index uint64
+		low, high := time.Duration(math.MaxInt64), time.Duration(0)
+		for b.Loop() {
+			req := requests[index%uint64(len(requests))]
+			index++
+			req.ID = index + warmup.ID
+			start := time.Now()
+			reply, err := run(req)
+			elapsed := time.Since(start)
+			low, high = min(low, elapsed), max(high, elapsed)
+			check(b, req, reply, err)
+		}
+		b.ReportMetric(float64(low.Nanoseconds()), "min-request-ns")
+		b.ReportMetric(float64(high.Nanoseconds()), "max-request-ns")
 	})
 }

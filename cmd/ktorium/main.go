@@ -193,10 +193,12 @@ func startupDocument(requested, recent, sample string) (*ktory.Document, error) 
 			return doc, nil
 		}
 	}
-	if doc, err := ktory.OpenDocument(sample); err == nil {
-		return doc, explicitError
-	} else if explicitError == nil {
-		explicitError = err
+	if sample != "" {
+		if doc, err := ktory.OpenDocument(sample); err == nil {
+			return doc, explicitError
+		} else if explicitError == nil {
+			explicitError = err
+		}
 	}
 	return ktory.NewDocument(), explicitError
 }
@@ -212,5 +214,5 @@ func defaultScriptPath() string {
 			return besideDist
 		}
 	}
-	return path
+	return ""
 }

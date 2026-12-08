@@ -11,7 +11,7 @@ import (
 func settingsBuildVersion() string {
 	if releaseVersion != "" {
 		version := messages().SettingsReleaseVersion(releaseVersion)
-		parsed, _ := parseSemanticVersion(releaseVersion)
+		parsed, _ := parseSemanticVersion(strings.TrimPrefix(releaseVersion, "v"))
 		if updateChannel == "beta" || len(parsed.pre) != 0 {
 			version += " · " + messages().SettingsBetaVersion()
 		}

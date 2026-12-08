@@ -19,6 +19,10 @@ import (
 //go:embed ktory_core.*
 var coreWASMAssets embed.FS
 
+// The macOS package sets this at link time. Hardened Runtime can allow the
+// compiler's mmap probe and still kill the process when it runs the code.
+var forceWASMInterpreter string
+
 func embeddedCoreWASM() ([]byte, error) {
 	data, err := coreWASMAssets.ReadFile("ktory_core.wasm")
 	if err != nil || len(data) == 0 {
@@ -51,7 +55,11 @@ func (recovery *draftRecovery) openCoreWASM(parent context.Context) (coreTranspo
 	}
 	// No WithCloseOnContextDone: its checks in every function and loop make a
 	// preview about 4x slower. close waits for the request in flight instead.
-	runtime := wazero.NewRuntimeWithConfig(parent, wazero.NewRuntimeConfig())
+	config := wazero.NewRuntimeConfig()
+	if forceWASMInterpreter == "1" {
+		config = wazero.NewRuntimeConfigInterpreter()
+	}
+	runtime := wazero.NewRuntimeWithConfig(parent, config)
 	module, err := runtime.Instantiate(parent, data)
 	if err != nil {
 		_ = runtime.Close(context.Background())

@@ -128,7 +128,7 @@ macOS 用 `Cmd` 代替 `Ctrl`，用 `Option` 代替 `Alt`。输入法组字时�
 
 ## 试读核心
 
-MyGo 将 Rust 试读核心以 WebAssembly 内嵌在可执行文件里，通过 wazero 在后台运行。普通 `go build` 直接使用仓库里的 `cmd/ktorium/ktory_core.wasm`。 [试读协议](../core/PROTOCOL.md)
+普通 `go build` 内嵌仓库里的 `cmd/ktorium/ktory_core.wasm`，通过 wazero 在后台运行。macOS 分发包优先启动随应用签名的 Rust 试读宿主，宿主启动失败时使用内嵌解释器。 [试读协议](../core/PROTOCOL.md)
 
 修改核心后，在本目录运行 `./scripts/build-core.sh`（macOS）或 `.\scripts\build-core.ps1`（Windows），再构建编辑器。脚本使用 Rust 的 `wasm32-unknown-unknown` 目标生成并更新内嵌文件。
 

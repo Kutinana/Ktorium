@@ -1,0 +1,175 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  core:
+    name: Verify and build preview WASM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate release tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python3 scripts/write-update-feed.py "$TAG" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" "$RUNNER_TEMP/editor"
+      - run: rustup toolchain install
+        working-directory: core
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - run: sh scripts/build-core.sh --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-wasm
+          path: core/target/wasm32-unknown-unknown/release/ktory_core_host.wasm
+          if-no-files-found: error
+
+  macos:
+    name: macOS (arm64)
+    needs: core
+    runs-on: macos-latest
+    env:
+      CGO_ENABLED: '0'
+      TAG: ${{ github.ref_name }}
+      MACOS_NOTARY_PROFILE: ktorium-release
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-wasm
+          path: ${{ runner.temp }}/preview-wasm
+      - run: cp "$RUNNER_TEMP/preview-wasm/ktory_core_host.wasm" cmd/ktorium/ktory_core.wasm
+      - run: rustup toolchain install
+        working-directory: core
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Build the native preview helper
+        working-directory: core
+        run: |
+          minimum_macos=$(plutil -extract LSMinimumSystemVersion raw -o - ../packaging/macos/Info.plist)
+          MACOSX_DEPLOYMENT_TARGET="$minimum_macos" cargo build --locked --release --bin ktory-core-host
+      - run: go test ./...
+      - name: Test the macOS WASM fallback
+        run: >-
+          go test -ldflags '-X ktorium/cmd/ktorium.forceWASMInterpreter=1'
+          -run '^Test(Stage|ChoiceLoopCore|CoreDiagnosticDedupContract)' ./cmd/ktorium
+      - name: Import Developer ID and configure notarytool
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.MACOS_DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          for name in DEVELOPER_ID_P12 DEVELOPER_ID_PASSWORD NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo '::error::Configure the five macOS release secrets listed in docs/release.md.'
+              exit 1
+            fi
+          done
+          umask 077
+          credentials=$(mktemp -d "$RUNNER_TEMP/ktorium-credentials.XXXXXX")
+          trap 'rm -rf "$credentials"' EXIT
+          printf '%s' "$DEVELOPER_ID_P12" | base64 -D > "$credentials/developer-id.p12"
+          printf '%s' "$NOTARY_KEY" | base64 -D > "$credentials/notary.p8"
+          MACOS_SIGNING_KEYCHAIN="$RUNNER_TEMP/ktorium-release.keychain-db"
+          printf 'MACOS_SIGNING_KEYCHAIN=%s\n' "$MACOS_SIGNING_KEYCHAIN" >> "$GITHUB_ENV"
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$MACOS_SIGNING_KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$MACOS_SIGNING_KEYCHAIN"
+          security unlock-keychain -p "$password" "$MACOS_SIGNING_KEYCHAIN"
+          security import "$credentials/developer-id.p12" -k "$MACOS_SIGNING_KEYCHAIN" \
+            -P "$DEVELOPER_ID_PASSWORD" -T /usr/bin/codesign -f pkcs12
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$MACOS_SIGNING_KEYCHAIN"
+          security list-keychains -d user -s "$MACOS_SIGNING_KEYCHAIN"
+          identity=$(security find-identity -v -p codesigning "$MACOS_SIGNING_KEYCHAIN" |
+            awk '/"Developer ID Application:/ { id = $2; count++ } END { if (count == 1) print id }')
+          if [[ -z "$identity" ]]; then
+            echo '::error::The signing keychain must contain one valid Developer ID Application certificate with its private key.'
+            exit 1
+          fi
+          xcrun notarytool store-credentials "$MACOS_NOTARY_PROFILE" --keychain "$MACOS_SIGNING_KEYCHAIN" \
+            --key "$credentials/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID"
+          printf 'MACOS_SIGNING_IDENTITY=%s\n' "$identity" >> "$GITHUB_ENV"
+      - name: Build, sign and notarize the Apple silicon DMG
+        run: sh scripts/package-macos.sh "$TAG" dist/release
+      - name: Remove signing keychain
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/ktorium-release.keychain-db" ]]; then
+            security delete-keychain "$RUNNER_TEMP/ktorium-release.keychain-db"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: dist/release/Ktorium-${{ github.ref_name }}-macos-arm64.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows (amd64)
+    needs: core
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: '0'
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-wasm
+          path: ${{ runner.temp }}/preview-wasm
+      - run: Copy-Item "$env:RUNNER_TEMP/preview-wasm/ktory_core_host.wasm" cmd/ktorium/ktory_core.wasm
+      - run: go test ./...
+      - name: Build the GUI executable and package the ZIP
+        run: ./scripts/package-windows.ps1 -Tag $env:TAG -OutputDirectory dist/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-amd64
+          path: dist/release/Ktorium-${{ github.ref_name }}-windows-amd64.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist/release
+          merge-multiple: true
+      - name: Publish packages and update metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          feed=$(python3 scripts/write-update-feed.py "$TAG" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" dist/release)
+          flags=()
+          if [[ $(basename "$feed") == beta.json ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$TAG" --verify-tag --title "Ktorium $TAG" --generate-notes "${flags[@]}" \
+            "dist/release/Ktorium-$TAG-macos-arm64.dmg" \
+            "dist/release/Ktorium-$TAG-windows-amd64.zip" "$feed"

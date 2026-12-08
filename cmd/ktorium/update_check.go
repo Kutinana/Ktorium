@@ -200,13 +200,17 @@ func (a *lab) startUpdateCheck(automatic bool, now time.Time, client *http.Clien
 			return
 		}
 	}
-	current, valid := parseSemanticVersion(releaseVersion)
+	current, valid := parseSemanticVersion(strings.TrimPrefix(releaseVersion, "v"))
 	if !valid {
 		a.update.status = updateFailed
 		a.ui.Invalidate()
 		return
 	}
-	feed, version := editorUpdateFeed(updateChannel, updateFeedURL), releaseVersion
+	channel := updateChannel
+	if channel == "" && len(current.pre) != 0 {
+		channel = "beta"
+	}
+	feed, version := editorUpdateFeed(channel, updateFeedURL), releaseVersion
 	a.update.status = updateChecking
 	a.ui.Invalidate()
 	go func() {

@@ -1,6 +1,6 @@
 # 试读到光标 · 接口约定
 
-Ktorium 的试读区用这份约定取得试读结果，实现在本目录（Rust，调用 Ktory Core）。编辑器在本进程后台调用内嵌的 WebAssembly 核心。WASM 接口和供验证使用的原生 `ktory-core-host` 命令都收发 UTF-8 JSON 行（每条以 `\n` 结尾）。
+Ktorium 的试读区用这份约定取得试读结果，实现在本目录（Rust，调用 Ktory Core）。macOS 分发包优先在后台启动原生 `ktory-core-host`，宿主启动失败时使用内嵌 WebAssembly。两种接口都收发 UTF-8 JSON 行（每条以 `\n` 结尾）。
 
 每次请求都从头计算、彼此独立（没有会话状态），所以宿主可以随时丢弃旧请求的结果，只用最新一次。
 
