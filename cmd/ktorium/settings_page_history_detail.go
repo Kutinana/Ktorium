@@ -7,12 +7,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	ktory "ktorium"
+	"ktorium/internal/history"
 )
 
 type historyComparison struct {
 	current, snapshot string
 	buffer            *editor.Buffer
-	diff              historyDiff
+	diff              history.Diff
 	layout            historyDiffLayout
 	err               error
 }
@@ -20,7 +21,7 @@ type historyComparison struct {
 type historyDetail struct {
 	doc      *ktory.Document
 	path     string
-	snapshot scriptSnapshot
+	snapshot history.Snapshot
 	result   *historyComparison
 	task     <-chan historyComparison
 	fullView *editor.State
@@ -30,7 +31,7 @@ type historyDetail struct {
 	layout   historyDiffLayout
 }
 
-func (a *lab) openHistoryDetail(index int, snapshot scriptSnapshot) {
+func (a *lab) openHistoryDetail(index int, snapshot history.Snapshot) {
 	if a.doc.Path == "" {
 		return
 	}
@@ -68,7 +69,7 @@ func (a *lab) syncHistoryComparison(c *ui.Context) {
 		defer recovery.recoverPanic("history detail")
 		result := historyComparison{current: current}
 		if previous == nil {
-			result.snapshot, result.err = readScriptSnapshot(root, path, file)
+			result.snapshot, result.err = history.Read(root, path, file)
 			if result.err == nil {
 				result.buffer = editor.NewBuffer(result.snapshot)
 			}
@@ -76,7 +77,7 @@ func (a *lab) syncHistoryComparison(c *ui.Context) {
 			result.snapshot, result.buffer = previous.snapshot, previous.buffer
 		}
 		if result.err == nil && result.current != result.snapshot {
-			result.diff = compareScriptHistory(result.snapshot, current)
+			result.diff = history.Compare(result.snapshot, current)
 			result.layout = newHistoryDiffLayout(result.diff, nil)
 		}
 		request <- result
@@ -219,7 +220,7 @@ type historyDiffLayout struct {
 	height float32
 }
 
-func newHistoryDiffLayout(diff historyDiff, expanded map[int]bool) historyDiffLayout {
+func newHistoryDiffLayout(diff history.Diff, expanded map[int]bool) historyDiffLayout {
 	layout := historyDiffLayout{hunks: make(map[string]settingsContentItem, len(diff.Hunks))}
 	add := func(index int, height float32, header bool) {
 		layout.slots = append(layout.slots, historyDiffSlot{index, layout.height, height, header})
@@ -234,7 +235,7 @@ func newHistoryDiffLayout(diff historyDiff, expanded map[int]bool) historyDiffLa
 		}
 		previousHunk = row.Hunk
 		switch {
-		case row.Kind != historyFolded:
+		case row.Kind != history.Folded:
 			add(index, historyLineHeight, false)
 		case expanded[index]:
 			add(index, historyLineHeight*float32(len(row.Hidden)), false)
@@ -274,7 +275,7 @@ func (a *lab) historyDiffContent(c *ui.Context, pal palette, detail *historyDeta
 			switch {
 			case slot.header:
 				a.historyHunkHeader(c, pal, width, result, row.Hunk, hoverHunk == row.Hunk, &visible)
-			case row.Kind != historyFolded:
+			case row.Kind != history.Folded:
 				addHistoryDiffRow(c, pal, &visible, width, rowIndexKey(index), row)
 			case !detail.expanded[index]:
 				visible.add("history-fold-"+strconv.Itoa(index), historyFoldHeight, func() {
@@ -317,9 +318,9 @@ func (a *lab) historyHunkHeader(c *ui.Context, pal palette, width float32, resul
 	})
 }
 
-func addHistoryDiffRow(c *ui.Context, pal palette, content *settingsContent, width float32, key string, row historyDiffRow) {
+func addHistoryDiffRow(c *ui.Context, pal palette, content *settingsContent, width float32, key string, row history.DiffRow) {
 	content.add(key, historyLineHeight, func() {
-		removed, added := row.Kind == historyRemoved, row.Kind == historyAdded
+		removed, added := row.Kind == history.Removed, row.Kind == history.Added
 		var tint ui.Color
 		switch {
 		case removed:
@@ -351,7 +352,7 @@ func addHistoryDiffRow(c *ui.Context, pal palette, content *settingsContent, wid
 	})
 }
 
-func historyLineSpans(row historyDiffRow, tint, foreground ui.Color, removed bool) []ui.Span {
+func historyLineSpans(row history.DiffRow, tint, foreground ui.Color, removed bool) []ui.Span {
 	if row.Changes == nil {
 		return []ui.Span{{Text: row.Text, Color: foreground, Strikethrough: removed}}
 	}
@@ -417,7 +418,7 @@ func (a *lab) restoreHistoryPart(result *historyComparison, index int) {
 func (a *lab) recordBeforeHistoryRestore() bool {
 	root, err := a.settingsDirectory()
 	if err == nil {
-		_, err = createScriptSnapshot(root, a.doc.Path, a.doc.Editor.Text, "", snapshotBeforeRestore, a.fileNow())
+		_, err = history.Create(root, a.doc.Path, a.doc.Editor.Text, "", history.BeforeRestore, a.fileNow())
 	}
 	a.historyListUpdated(err, "historyBeforeRestoreError")
 	return err == nil

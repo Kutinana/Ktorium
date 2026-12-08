@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/history"
 )
 
 func startupDocumentWithSettings(requested string, state fileState, sample string) (*ktory.Document, error) {
@@ -101,7 +102,7 @@ func (a *lab) updateHistoryAutoSave(now time.Time) {
 
 func backupsDirectory(root, path string) (string, error) {
 	if path != "" {
-		folder, err := scriptBackupFolder(root, path)
+		folder, err := history.BackupFolder(root, path)
 		if err != nil {
 			return "", err
 		}

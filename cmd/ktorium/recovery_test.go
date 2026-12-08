@@ -18,13 +18,14 @@ import (
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/recovery"
 )
 
 const recoveryTestSource = ": 原稿\r\n  @en: First line\r\n"
 
 func TestCrashRecoveryRestoresLastKeystroke(t *testing.T) {
 	for _, mode := range []string{
-		"editor input", "file dialog", "update check", "preview WASM transport",
+		"editor input", "file dialog", "update check", "preview core client",
 		"stage asset decode", "stage audio decode", "stage audio stream read", "stage audio stream seek",
 	} {
 		t.Run(mode, func(t *testing.T) {
@@ -43,8 +44,8 @@ func TestCrashRecoveryRestoresLastKeystroke(t *testing.T) {
 				t.Fatalf("subprocess exit: %v\n%s", err, out)
 			}
 
-			r := &draftRecovery{dir: filepath.Join(root, "recovery")}
-			logs, err := filepath.Glob(filepath.Join(r.dir, "crashes", "*.log"))
+			r := &draftRecovery{store: recovery.Store{Dir: filepath.Join(root, "recovery")}}
+			logs, err := filepath.Glob(filepath.Join(r.store.Dir, "crashes", "*.log"))
 			if err != nil || len(logs) != 1 {
 				t.Fatalf("crash logs = %v, err = %v", logs, err)
 			}
@@ -68,11 +69,11 @@ func TestCrashRecoveryRestoresLastKeystroke(t *testing.T) {
 				t.Fatalf("recovery changed script on disk: %q, err = %v", disk, err)
 			}
 			a.finishRecovery(true)
-			pending := r.abandonedDraft()
+			pending := r.store.ClaimAbandoned()
 			if pending == nil || pending.Text != want {
 				t.Fatal("recovered text was not checkpointed before consuming the previous draft")
 			}
-			if err := pending.release(true); err != nil {
+			if err := pending.Release(true); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -89,11 +90,11 @@ func TestRecoveryCrashFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := newLab(doc)
-	a.recovery = &draftRecovery{dir: filepath.Join(root, "recovery")}
+	a.recovery = &draftRecovery{store: recovery.Store{Dir: filepath.Join(root, "recovery")}}
 	a.recovery.watch(doc)
 	doc.Editor.SetCursor(positionAt(t, a, 0, ktory.BodyField, -1), false)
 	a.client.ReplaceText(nil, "海")
-	if err := a.recovery.checkpoint(); err != nil {
+	if err := a.recovery.store.Checkpoint(); err != nil {
 		t.Fatal(err)
 	}
 	mode := os.Getenv("KTORIUM_TEST_RECOVERY_MODE")
@@ -110,17 +111,11 @@ func TestRecoveryCrashFixture(t *testing.T) {
 		releaseVersion = "0.1.0"
 		client := &http.Client{Transport: recoveryPanicHTTP{}}
 		a.startUpdateCheck(false, time.Now(), client, func(fn func()) { fn() })
-	case "preview WASM transport":
-		transport, err := a.recovery.openCoreWASM(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		wasm := transport.(*wasmCoreTransport)
-		// The request send synchronizes the nil injection with the worker.
-		wasm.alloc = nil
-		if err := wasm.send(coreRequest{Text: a.doc.Editor.Text}); err != nil {
-			t.Fatal(err)
-		}
+	case "preview core client":
+		client := startCoreClient(func(context.Context) (coreTransport, error) {
+			panic("injected preview core failure")
+		}, nil, a.recovery)
+		client.submit(coreRequest{Text: a.doc.Editor.Text})
 	case "stage asset decode", "stage audio decode", "stage audio stream read", "stage audio stream seek":
 		const magic = "KTORIUM_PANIC"
 		media := filepath.Join(root, "media")
@@ -194,39 +189,35 @@ func (d recoveryPanicAudio) Read([]float32) (int, error) {
 
 func TestRecoveryCheckpointLifecycle(t *testing.T) {
 	a, tt := openTestLab(t, ": 海", 840)
-	r := &draftRecovery{dir: t.TempDir()}
+	r := &draftRecovery{store: recovery.Store{Dir: t.TempDir()}}
 	a.recovery = r
 	r.watch(a.doc)
-	ticks := make(chan time.Time)
-	stop, done := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(done)
-		r.run(stop, ticks)
-	}()
-	t.Cleanup(func() {
-		close(stop)
-		<-done
-	})
 	checkpoint := func() {
-		// The second tick cannot be received before the first flush returns.
-		ticks <- time.Time{}
-		ticks <- time.Time{}
+		t.Helper()
+		if err := r.store.Checkpoint(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	place(t, a, tt, 0, ktory.BodyField, -1)
 	tt.Type("風")
-	if r.session != "" {
-		t.Fatal("draft was checkpointed before the timer fired")
+	matches, err := filepath.Glob(filepath.Join(r.store.Dir, "session-*", "draft.json"))
+	if err != nil || len(matches) != 0 {
+		t.Fatalf("draft was persisted before the worker checkpoint: %v, %v", matches, err)
 	}
 	checkpoint()
-	path := filepath.Join(r.session, recoveryDraftName)
+	matches, err = filepath.Glob(filepath.Join(r.store.Dir, "session-*", "draft.json"))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("expected a checkpoint: %v, %v", matches, err)
+	}
+	path := matches[0]
 	raw, err := os.ReadFile(path)
-	var draft recoveryDraft
+	var draft recovery.Draft
 	if err != nil || json.Unmarshal(raw, &draft) != nil || draft.Text != ": 海風" || !draft.Dirty {
 		t.Fatalf("draft = %q, err = %v", raw, err)
 	}
-	other := &draftRecovery{dir: r.dir}
-	if got := other.abandonedDraft(); got != nil {
-		got.release(false)
+	other := &recovery.Store{Dir: r.store.Dir}
+	if got := other.ClaimAbandoned(); got != nil {
+		got.Release(false)
 		t.Fatal("another instance offered a live session's draft")
 	}
 	a.saveFile()
@@ -234,7 +225,6 @@ func TestRecoveryCheckpointLifecycle(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Type("聲")
 	checkpoint()
-	path = filepath.Join(r.session, recoveryDraftName)
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
@@ -253,29 +243,32 @@ func TestRecoveryCheckpointLifecycle(t *testing.T) {
 	}
 	a.answerFileConfirmation(fileDiscard)
 	requireRecoveryDraftRemoved(t, path)
-	if got := other.abandonedDraft(); got != nil {
-		got.release(false)
+	if got := other.ClaimAbandoned(); got != nil {
+		got.Release(false)
 		t.Fatal("recovery remained after a normal close")
 	}
 }
 
 func TestAbandonedDraftDiscardAndChangedOriginal(t *testing.T) {
 	a, tt := openTestLab(t, ": 原稿", 840)
-	r := &draftRecovery{dir: t.TempDir()}
+	r := &draftRecovery{store: recovery.Store{Dir: t.TempDir()}}
 	r.watch(a.doc)
 	path := a.doc.Path
 	tt.Type("新")
-	draft := *r.latest.Load()
-	r.finish(true)
+	draft, observed := r.store.Latest()
+	if !observed {
+		t.Fatal("no observed draft")
+	}
+	r.store.Finish(true)
 	if err := os.WriteFile(path, []byte(": 从别的程序编辑"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	doc := restoredDocument(draft)
+	doc := draft.Restore()
 	if doc.Path != "" || !doc.Dirty() || doc.Editor.Text != draft.Text {
 		t.Fatalf("recovery over changed original returned path %q and text %q", doc.Path, doc.Editor.Text)
 	}
 	draft.Text = ""
-	doc = restoredDocument(draft)
+	doc = draft.Restore()
 	if doc.Path != "" || !doc.Dirty() || doc.Editor.Text != "" {
 		t.Fatal("a recovered deletion must remain unsaved even if the original changed")
 	}
@@ -289,7 +282,7 @@ func TestAbandonedDraftDiscardAndChangedOriginal(t *testing.T) {
 		t.Fatal("escape discarded the recovery without an explicit choice")
 	}
 	a.answerFileConfirmation(fileDiscard)
-	if a.files.confirm != nil || r.abandonedDraft() != nil {
+	if a.files.confirm != nil || r.store.ClaimAbandoned() != nil {
 		t.Fatal("discard did not remove the abandoned draft")
 	}
 }

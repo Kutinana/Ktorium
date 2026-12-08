@@ -1,6 +1,6 @@
 //go:build darwin || linux || dragonfly || freebsd || netbsd || openbsd || solaris
 
-package main
+package filelock
 
 import (
 	"errors"
@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func lockScriptHistoryFile(file *os.File) (func(), error) {
+func Lock(file *os.File) (func(), error) {
 	for {
 		err := unix.Flock(int(file.Fd()), unix.LOCK_EX)
 		if errors.Is(err, unix.EINTR) {
@@ -23,7 +23,7 @@ func lockScriptHistoryFile(file *os.File) (func(), error) {
 	}
 }
 
-func tryLockRecoveryFile(file *os.File) (bool, error) {
+func Try(file *os.File) (bool, error) {
 	for {
 		err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 		switch {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/history"
 )
 
 func setupHistoryLab(t *testing.T, source string) (*lab, *ui.Tester, string) {
@@ -44,7 +45,7 @@ func clickHistory(t *testing.T, tt *ui.Tester, label string) {
 
 func createHistoryFixture(t *testing.T, a *lab, root, text, name string, at time.Time) {
 	t.Helper()
-	if created, err := createScriptSnapshot(root, a.doc.Path, text, name, snapshotManual, at); !created || err != nil {
+	if created, err := history.Create(root, a.doc.Path, text, name, history.Manual, at); !created || err != nil {
 		t.Fatalf("snapshot fixture was not created: %v, %v", created, err)
 	}
 }
@@ -104,12 +105,12 @@ func TestHistoryManualSnapshotUsesUnsavedContentAndDeduplicates(t *testing.T) {
 	tt.Type("Checkpoint")
 	tt.Key(0, ui.KeyEnter)
 	waitHistory(t, tt, func() bool { return a.settingsPage.history.ready && tt.HasText("Checkpoint") })
-	got, err := loadScriptHistory(root, a.doc.Path)
-	if err != nil || len(got) != 1 || got[0].Name != "Checkpoint" || got[0].Source != snapshotManual ||
+	got, err := history.Load(root, a.doc.Path)
+	if err != nil || len(got) != 1 || got[0].Name != "Checkpoint" || got[0].Source != history.Manual ||
 		!tt.HasText(tr("historyUnsaved")) || !tt.HasText(tr("historyBackupOff")) {
 		t.Fatalf("incorrect manual history: %+v, %v, %v", got, err, tt.Texts())
 	}
-	if content, err := readScriptSnapshot(root, a.doc.Path, got[0].File); err != nil || content != ": current" {
+	if content, err := history.Read(root, a.doc.Path, got[0].File); err != nil || content != ": current" {
 		t.Fatalf("manual snapshot has %q, %v", content, err)
 	}
 	assertScriptOnDisk(t, a.doc.Path, ": disk")
@@ -118,7 +119,7 @@ func TestHistoryManualSnapshotUsesUnsavedContentAndDeduplicates(t *testing.T) {
 	if a.files.toast.Text != tr("historyUnchanged") {
 		t.Fatalf("unmodified content was not reported: %v", a.files.toast.Text)
 	}
-	if got, err := loadScriptHistory(root, a.doc.Path); err != nil || len(got) != 1 {
+	if got, err := history.Load(root, a.doc.Path); err != nil || len(got) != 1 {
 		t.Fatalf("duplicate was stored: %+v, %v", got, err)
 	}
 }
@@ -167,11 +168,11 @@ func TestHistoryCompareAndRestoreKeepTheNormalUndoStack(t *testing.T) {
 	if !a.settingsPage.open || a.files.toast.Text != tr("historyPartRestored") {
 		t.Fatal("segment restore closed history or failed to show the undo toast")
 	}
-	recoveries, err := loadScriptHistory(root, a.doc.Path)
-	if err != nil || len(recoveries) != 2 || recoveries[0].Source != snapshotBeforeRestore {
+	recoveries, err := history.Load(root, a.doc.Path)
+	if err != nil || len(recoveries) != 2 || recoveries[0].Source != history.BeforeRestore {
 		t.Fatalf("segment restore did not save the preceding text: %+v, %v", recoveries, err)
 	}
-	if backup, err := readScriptSnapshot(root, a.doc.Path, recoveries[0].File); err != nil || backup != current {
+	if backup, err := history.Read(root, a.doc.Path, recoveries[0].File); err != nil || backup != current {
 		t.Fatalf("before-segment snapshot = %q, %v", backup, err)
 	}
 	a.files.toast.Actions[0].Run()
@@ -188,14 +189,14 @@ func TestHistoryCompareAndRestoreKeepTheNormalUndoStack(t *testing.T) {
 	if a.settingsPage.open || !a.doc.Dirty() || len(a.files.toast.Actions) != 1 {
 		t.Fatal("whole restore must close history, mark the manuscript dirty, and offer undo")
 	}
-	recoveries, err = loadScriptHistory(root, a.doc.Path)
+	recoveries, err = history.Load(root, a.doc.Path)
 	n := 0
 	for _, snapshot := range recoveries {
-		if snapshot.Source != snapshotBeforeRestore {
+		if snapshot.Source != history.BeforeRestore {
 			continue
 		}
 		n++
-		if backup, err := readScriptSnapshot(root, a.doc.Path, snapshot.File); err != nil || backup != current {
+		if backup, err := history.Read(root, a.doc.Path, snapshot.File); err != nil || backup != current {
 			t.Fatalf("before-restore snapshot = %q, %v", backup, err)
 		}
 	}
@@ -280,7 +281,7 @@ func TestHistoryMetadataAndSaveAsUseCurrentPath(t *testing.T) {
 		t.Fatal("deletion did not ask for confirmation")
 	}
 	a.answerFileConfirmation(fileCancel)
-	if entries, err := loadScriptHistory(root, originalPath); err != nil || len(entries) != 1 {
+	if entries, err := history.Load(root, originalPath); err != nil || len(entries) != 1 {
 		t.Fatalf("cancel deleted the snapshot: %v, %v", entries, err)
 	}
 
@@ -291,7 +292,7 @@ func TestHistoryMetadataAndSaveAsUseCurrentPath(t *testing.T) {
 	if !tt.HasText(tr("historyOtherPath")) || len(a.settingsPage.history.list.snapshots) != 0 {
 		t.Fatal("Save As must open the empty history for the new path and mention the old folder")
 	}
-	if entries, err := loadScriptHistory(root, originalPath); err != nil || len(entries) != 1 || !entries[0].Pinned {
+	if entries, err := history.Load(root, originalPath); err != nil || len(entries) != 1 || !entries[0].Pinned {
 		t.Fatalf("Save As changed the original path's history: %v, %v", entries, err)
 	}
 }

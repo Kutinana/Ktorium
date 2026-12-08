@@ -11,12 +11,15 @@ import (
 
 	"github.com/egoist/mygo"
 	ktory "ktorium"
+	"ktorium/internal/history"
 )
 
 type fileDialogs interface {
 	Open(mygo.OpenDialogOptions) ([]string, error)
 	Save(mygo.SaveDialogOptions) (string, error)
 }
+
+type scriptBackupError struct{ error }
 
 type fileController struct {
 	state             fileState
@@ -376,7 +379,7 @@ func (a *lab) writeFile(path string, retry func(), automatic bool) bool {
 		}
 		root, err := a.settingsDirectory()
 		if err == nil {
-			err = writeScriptBackup(root, target, a.fileNow(), automatic)
+			err = history.WriteBackup(root, target, a.fileNow(), automatic)
 			// The history may have changed even when the script write fails.
 			if sameFilePath(target, a.doc.Path) {
 				a.settingsPage.history.refreshList()

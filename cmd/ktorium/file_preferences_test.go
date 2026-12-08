@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"ktorium/internal/history"
 )
 
 func TestStartupBlankStillPrefersRequestedScript(t *testing.T) {
@@ -79,13 +81,13 @@ func TestAutoSaveBackupIntervalDoesNotThrottleManualSave(t *testing.T) {
 
 	tt.Type("c")
 	tt.Key(ui.Ctrl, ui.KeyS)
-	history := requireScriptHistory(t, root, a.doc.Path, 2)
-	latest, err := readScriptSnapshot(root, a.doc.Path, history[0].File)
+	snapshots := requireScriptHistory(t, root, a.doc.Path, 2)
+	latest, err := history.Read(root, a.doc.Path, snapshots[0].File)
 	if err != nil || latest != second {
 		t.Fatalf("manual backup at less than five minutes = %q, %v, want %q", latest, err, second)
 	}
 
-	tt.Advance(autoBackupInterval)
+	tt.Advance(5 * time.Minute)
 	tt.Type("d")
 	tt.Frame()
 	tt.Advance(idleAutoSaveDelay + time.Second)
@@ -121,6 +123,10 @@ func TestAutoSaveOnBlurOnlySavesFilesWithPaths(t *testing.T) {
 }
 
 func TestScriptBackupNamesDeduplicationAndRetention(t *testing.T) {
+	const (
+		retention = 20
+		timestamp = "20060102-150405"
+	)
 	root, source := t.TempDir(), t.TempDir()
 	path := filepath.Join(source, "draft.ktr")
 	now := time.Date(2026, 12, 6, 14, 30, 0, 0, time.UTC)
@@ -134,25 +140,22 @@ func TestScriptBackupNamesDeduplicationAndRetention(t *testing.T) {
 	if got, err := backupsDirectory(root, path); err != nil || got != filepath.Join(root, "backups") {
 		t.Fatalf("backup folder before first save = %q, %v", got, err)
 	}
-	for i := range scriptBackupLimit + 3 {
+	for i := range retention + 3 {
 		writeTestScript(t, path, fmt.Sprintf(": version %d", i))
-		if err := writeScriptBackup(root, path, now); err != nil {
+		if err := history.WriteBackup(root, path, now); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := writeScriptBackup(root, path, now.Add(time.Hour)); err != nil {
+	if err := history.WriteBackup(root, path, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := backupsDirectory(root, path); err != nil || got != folder {
 		t.Fatalf("backup folder after save = %q, %v, want %q", got, err, folder)
 	}
-	got, err := listScriptBackups(folder)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := make([]string, scriptBackupLimit)
+	got := backupNames(t, root, path)
+	want := make([]string, retention)
 	for i := range want {
-		want[i] = now.Add(time.Duration(i+3)*time.Second).Format(scriptBackupTimestamp) + ".ktr"
+		want[i] = now.Add(time.Duration(i+3)*time.Second).Format(timestamp) + ".ktr"
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("backup names = %q, want %q", got, want)
@@ -165,23 +168,23 @@ func TestSaveBacksUpOverwrittenBytesAndHonorsBackupSwitch(t *testing.T) {
 	a, tt := openTestLab(t, ": old text", 1000)
 	root := t.TempDir()
 	a.files.location = filepath.Join(root, "state-mygo.json")
-	folder, err := scriptBackupFolder(root, a.doc.Path)
+	folder, err := history.BackupFolder(root, a.doc.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("first edit")
 	a.saveFile()
-	names, err := listScriptBackups(folder)
-	if err != nil || len(names) != 1 {
-		t.Fatalf("first backup = %q, %v", names, err)
+	names := backupNames(t, root, a.doc.Path)
+	if len(names) != 1 {
+		t.Fatalf("first backup = %q", names)
 	}
 	assertScriptOnDisk(t, filepath.Join(folder, names[0]), ": old text")
 	a.files.state.Settings.Backup = false
 	tt.Type("second edit")
 	a.saveFile()
-	after, err := listScriptBackups(folder)
-	if err != nil || !slices.Equal(after, names) {
-		t.Fatalf("disabled backups changed the folder = %q, %v", after, err)
+	after := backupNames(t, root, a.doc.Path)
+	if !slices.Equal(after, names) {
+		t.Fatalf("disabled backups changed the folder = %q", after)
 	}
 	assertScriptOnDisk(t, a.doc.Path, a.doc.Editor.Text)
 }
@@ -196,13 +199,13 @@ func TestSaveAsBacksUpItsDestination(t *testing.T) {
 
 	tt.Type("edited")
 	a.retrySavePath(path)
-	folder, err := scriptBackupFolder(root, path)
+	folder, err := history.BackupFolder(root, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	names, err := listScriptBackups(folder)
-	if err != nil || len(names) != 1 {
-		t.Fatalf("Save As backup = %q, %v", names, err)
+	names := backupNames(t, root, path)
+	if len(names) != 1 {
+		t.Fatalf("Save As backup = %q", names)
 	}
 	assertScriptOnDisk(t, filepath.Join(folder, names[0]), ": former destination")
 	assertScriptOnDisk(t, source, ": working copy")
@@ -230,4 +233,27 @@ func assertScriptOnDisk(t *testing.T, path, want string) {
 	if err != nil || string(got) != want {
 		t.Fatalf("disk contents at %q = %q, %v, want %q", path, got, err, want)
 	}
+}
+
+func requireScriptHistory(t *testing.T, root, path string, count int) []history.Snapshot {
+	t.Helper()
+	snapshots, err := history.Load(root, path)
+	if err != nil || len(snapshots) != count {
+		t.Fatalf("history count = %d, err = %v, want %d", len(snapshots), err, count)
+	}
+	return snapshots
+}
+
+func backupNames(t *testing.T, root, path string) []string {
+	t.Helper()
+	snapshots, err := history.Load(root, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(snapshots))
+	for _, snapshot := range snapshots {
+		names = append(names, snapshot.File)
+	}
+	slices.Sort(names)
+	return names
 }

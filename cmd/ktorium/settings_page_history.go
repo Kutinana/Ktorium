@@ -6,11 +6,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/history"
 )
 
 type historyListResult struct {
-	snapshots []scriptSnapshot
-	summaries []historySummary
+	snapshots []history.Snapshot
+	summaries []history.Summary
 	other     bool
 	err       error
 }
@@ -90,13 +91,13 @@ func (a *lab) syncSettingsHistory(c *ui.Context) {
 	recovery, services := a.recovery, c.Services()
 	go func() {
 		defer recovery.recoverPanic("history scan")
-		snapshots, err := loadScriptHistory(root, path)
+		snapshots, err := history.Load(root, path)
 		result := historyListResult{snapshots: snapshots, err: err}
 		if err == nil && len(snapshots) != 0 {
-			result.summaries, result.err = summarizeScriptHistory(root, path, snapshots)
+			result.summaries, result.err = history.Summarize(root, path, snapshots)
 		}
 		if err == nil && len(snapshots) == 0 {
-			result.other, result.err = hasOtherScriptHistory(root, path)
+			result.other, result.err = history.HasOther(root, path)
 		}
 		task <- result
 		services.Invalidate()
@@ -111,14 +112,14 @@ func (a *lab) historySummary() string {
 	return counted("historyCount", count)
 }
 
-func historySnapshotName(s scriptSnapshot) string {
+func historySnapshotName(s history.Snapshot) string {
 	if s.Name != "" {
 		return s.Name
 	}
 	switch s.Source {
-	case snapshotManual:
+	case history.Manual:
 		return tr("historyManual")
-	case snapshotBeforeRestore:
+	case history.BeforeRestore:
 		return tr("historyBeforeRestore")
 	default:
 		return tr("historySaveBackup")
@@ -129,7 +130,7 @@ func historyFullTime(at time.Time) string { return at.Local().Format("2006-01-02
 
 func historyRestoreTime(at, now time.Time) string {
 	at, now = at.Local(), now.Local()
-	if scriptHistoryDay(at, now) == historyToday {
+	if history.DayOf(at, now) == history.Today {
 		return tr("historyToday") + " " + at.Format("15:04")
 	}
 	return historyRelativeTime(at, now)
@@ -137,8 +138,8 @@ func historyRestoreTime(at, now time.Time) string {
 
 func historyRelativeTime(at, now time.Time) string {
 	at, now = at.Local(), now.Local()
-	switch scriptHistoryDay(at, now) {
-	case historyToday:
+	switch history.DayOf(at, now) {
+	case history.Today:
 		since := now.Sub(at)
 		switch {
 		case since < time.Minute:
@@ -148,7 +149,7 @@ func historyRelativeTime(at, now time.Time) string {
 		default:
 			return counted("historyHoursAgo", int(since/time.Hour))
 		}
-	case historyYesterday:
+	case history.Yesterday:
 		return historyMessage("historyYesterdayAt", "time", at.Format("15:04"))
 	default:
 		return at.Format("2006-01-02 15:04")
@@ -159,7 +160,7 @@ func historyMessage(key, field string, value any) string {
 	return scriptLanguageMessage(key, map[string]any{field: value})
 }
 
-func historyListChange(summary historySummary) string {
+func historyListChange(summary history.Summary) string {
 	if summary.Oldest {
 		return counted("historyWordTotal", summary.Total)
 	}
@@ -229,24 +230,24 @@ func (a *lab) historySettings(c *ui.Context, pal palette, left, top, width, heig
 		}
 	default:
 		now := a.fileNow()
-		var last historyDay
+		var last history.Day
 		for i, snapshot := range s.list.snapshots {
-			day := scriptHistoryDay(snapshot.At.Local(), now.Local())
+			day := history.DayOf(snapshot.At.Local(), now.Local())
 			if i == 0 || day != last {
 				if i != 0 {
 					content.space(8)
 				}
 				key := "historyEarlier"
 				switch day {
-				case historyToday:
+				case history.Today:
 					key = "historyToday"
-				case historyYesterday:
+				case history.Yesterday:
 					key = "historyYesterday"
 				}
 				content.heading(c, pal, tr(key))
 				last = day
 			}
-			var summary historySummary
+			var summary history.Summary
 			if i < len(s.list.summaries) {
 				summary = s.list.summaries[i]
 			}
@@ -268,9 +269,9 @@ func (a *lab) historyNotice(c *ui.Context, pal palette, content *settingsContent
 	})
 }
 
-func historyRowKey(snapshot scriptSnapshot) string { return "history-entry-" + snapshot.File }
+func historyRowKey(snapshot history.Snapshot) string { return "history-entry-" + snapshot.File }
 
-func (a *lab) historySnapshotRow(c *ui.Context, pal palette, width float32, index int, snapshot scriptSnapshot, summary historySummary, now time.Time) {
+func (a *lab) historySnapshotRow(c *ui.Context, pal palette, width float32, index int, snapshot history.Snapshot, summary history.Summary, now time.Time) {
 	s := a.settingsPage
 	key, name := historyRowKey(snapshot), historySnapshotName(snapshot)
 	frame := ui.Box(c).Key(key+"-frame").Size(width, 46)
@@ -315,7 +316,7 @@ func (a *lab) historySnapshotRow(c *ui.Context, pal palette, width float32, inde
 	})
 }
 
-func (a *lab) openHistorySnapshotMenu(snapshot scriptSnapshot, key string, bounds ui.Rect, ref *ui.Handle) {
+func (a *lab) openHistorySnapshotMenu(snapshot history.Snapshot, key string, bounds ui.Rect, ref *ui.Handle) {
 	path := a.doc.Path
 	pin := "historyPin"
 	if snapshot.Pinned {
@@ -338,13 +339,13 @@ func (a *lab) openHistorySnapshotMenu(snapshot scriptSnapshot, key string, bound
 	}
 }
 
-func (a *lab) editHistorySnapshot(path string, snapshot scriptSnapshot, name string, pinned bool) {
+func (a *lab) editHistorySnapshot(path string, snapshot history.Snapshot, name string, pinned bool) {
 	if path != a.doc.Path {
 		return
 	}
 	root, err := a.settingsDirectory()
 	if err == nil {
-		err = editScriptSnapshot(root, path, snapshot.File, name, pinned)
+		err = history.Edit(root, path, snapshot.File, name, pinned)
 	}
 	a.historyListUpdated(err, "historyUpdateError")
 }
@@ -359,7 +360,7 @@ func (a *lab) confirmDeleteHistorySnapshot(path, file string) {
 		}
 		root, err := a.settingsDirectory()
 		if err == nil {
-			err = deleteScriptSnapshot(root, path, file)
+			err = history.Delete(root, path, file)
 		}
 		a.historyListUpdated(err, "historyDeleteError")
 	}}
@@ -387,7 +388,7 @@ func (a *lab) openManualSnapshot() {
 		root, err := a.settingsDirectory()
 		if err == nil {
 			var created bool
-			created, err = createScriptSnapshot(root, doc.Path, doc.Editor.Text, name, snapshotManual, a.fileNow())
+			created, err = history.Create(root, doc.Path, doc.Editor.Text, name, history.Manual, a.fileNow())
 			if err == nil && !created {
 				a.showFileToast(tr("historyUnchanged"))
 				a.files.toast.aboveSettings = true

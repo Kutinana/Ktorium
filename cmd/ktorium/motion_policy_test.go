@@ -33,7 +33,7 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 		{"stage_view.go", "stagePoll", "750*time.Millisecond"}:             "舞台素材更改的轮询间隔",
 		{"stage_view.go", "portraitMoveDuration", "300*time.Millisecond"}:  "剧本立绘在舞台上换位的场景时间",
 	}
-	allowed[occurrence{"history_store.go", "autoBackupInterval", "5*time.Minute"}] = "自动保存备份的最短间隔"
+	allowed[occurrence{"internal/history/store.go", "autoBackupInterval", "5*time.Minute"}] = "自动保存备份的最短间隔"
 	allowed[occurrence{"settings_card.go", "settingsRevealDuration", "1200*time.Millisecond"}] = "设置目标行提示的停留时长"
 	allowed[occurrence{"problems.go", "problemEditDelay", "600*time.Millisecond"}] = "原文检查防抖"
 	allowed[occurrence{"problems.go", "problemLineDelay", "1500*time.Millisecond"}] = "当前编辑行延后报错"
@@ -42,9 +42,9 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 	allowed[occurrence{"update_check.go", "updateStartupDelay", "5*time.Second"}] = "启动后发起后台更新检查的等待"
 	allowed[occurrence{"update_check.go", "updateCheckInterval", "24*time.Hour"}] = "自动更新检查的最短间隔"
 	allowed[occurrence{"update_check.go", "updateTimeout", "10*time.Second"}] = "更新检查网络请求的超时"
-	allowed[occurrence{"recovery.go", "recoveryInterval", "20*time.Second"}] = "未保存草稿的恢复文件写入间隔"
+	allowed[occurrence{"internal/recovery/store.go", "recoveryInterval", "20*time.Second"}] = "未保存草稿的恢复文件写入间隔"
 	seen := make(map[occurrence]bool)
-	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
+	visit := func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -73,7 +73,8 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 			if err := format.Node(&out, fset, expr); err != nil {
 				t.Fatal(err)
 			}
-			key := occurrence{filepath.ToSlash(path), scope, strings.Join(strings.Fields(out.String()), "")}
+			name := strings.TrimPrefix(filepath.ToSlash(path), "../../")
+			key := occurrence{name, scope, strings.Join(strings.Fields(out.String()), "")}
 			if allowed[key] == "" || seen[key] {
 				t.Errorf("%s 的 %s：界面动效请用 motion.Press/Control/Layout/Caret/Selection 弹簧，内容计时加进白名单并写理由",
 					fset.Position(expr.Pos()), out.String())
@@ -134,9 +135,11 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 			return true
 		})
 		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	}
+	for _, root := range []string{".", filepath.Join("..", "..", "internal")} {
+		if err := filepath.WalkDir(root, visit); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for entry, reason := range allowed {
 		if !seen[entry] {

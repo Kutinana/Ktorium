@@ -36,7 +36,7 @@ func main() {
 	if !options.snapshot {
 		if dir, err := defaultSettingsDirectory(); err == nil {
 			location = filepath.Join(dir, "state-mygo.json")
-			recovery.dir = filepath.Join(dir, "recovery")
+			recovery.store.Dir = filepath.Join(dir, "recovery")
 		}
 	}
 	defer recovery.start()()

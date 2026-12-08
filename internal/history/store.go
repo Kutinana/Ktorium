@@ -1,4 +1,5 @@
-package main
+// Package history stores and compares revisions of an individual script.
+package history
 
 import (
 	"crypto/sha256"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	ktory "ktorium"
+	"ktorium/internal/filelock"
 )
 
 const (
@@ -23,27 +25,27 @@ const (
 	autoBackupInterval    = 5 * time.Minute
 )
 
-type scriptBackupError struct{ error }
-
-type snapshotSource string
+// Source identifies the operation that captured a snapshot.
+type Source string
 
 const (
-	snapshotSave          snapshotSource = "save"
-	snapshotManual        snapshotSource = "manual"
-	snapshotBeforeRestore snapshotSource = "beforeRestore"
+	Save          Source = "save"
+	Manual        Source = "manual"
+	BeforeRestore Source = "beforeRestore"
 )
 
-type scriptSnapshot struct {
-	File   string         `json:"file"`
-	At     time.Time      `json:"time"`
-	Source snapshotSource `json:"source"`
-	Name   string         `json:"name"`
-	Pinned bool           `json:"pinned"`
-	Words  int            `json:"words"`
+// Snapshot describes a revision stored in its script's backup folder.
+type Snapshot struct {
+	File   string    `json:"file"`
+	At     time.Time `json:"time"`
+	Source Source    `json:"source"`
+	Name   string    `json:"name"`
+	Pinned bool      `json:"pinned"`
+	Words  int       `json:"words"`
 }
 
 type scriptHistoryIndexData struct {
-	Snapshots []scriptSnapshot `json:"snapshots"`
+	Snapshots []Snapshot `json:"snapshots"`
 }
 
 // Each transaction uses a stable sidecar for locking across windows and
@@ -54,14 +56,15 @@ func lockScriptHistory(dir string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	unlock, err := lockScriptHistoryFile(file)
+	unlock, err := filelock.Lock(file)
 	if err != nil {
 		file.Close()
 	}
 	return unlock, err
 }
 
-func scriptBackupFolder(root, path string) (string, error) {
+// BackupFolder returns a per-script path under the settings root.
+func BackupFolder(root, path string) (string, error) {
 	if path == "" {
 		return "", os.ErrInvalid
 	}
@@ -78,7 +81,8 @@ func scriptBackupFolder(root, path string) (string, error) {
 	return filepath.Join(root, "backups", fmt.Sprintf("%s-%x", stem, hash[:4])), nil
 }
 
-func writeScriptBackup(root, path string, now time.Time, automatic ...bool) error {
+// WriteBackup captures the current disk contents before an overwrite.
+func WriteBackup(root, path string, now time.Time, automatic ...bool) error {
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -93,16 +97,17 @@ func writeScriptBackup(root, path string, now time.Time, automatic ...bool) erro
 	if err != nil {
 		return err
 	}
-	_, err = saveScriptSnapshot(root, path, string(old), "", snapshotSave, now, len(automatic) > 0 && automatic[0])
+	_, err = saveScriptSnapshot(root, path, string(old), "", Save, now, len(automatic) > 0 && automatic[0])
 	return err
 }
 
-func createScriptSnapshot(root, path, content, name string, source snapshotSource, now time.Time) (bool, error) {
+// Create captures a snapshot and reports whether it published a new revision.
+func Create(root, path, content, name string, source Source, now time.Time) (bool, error) {
 	return saveScriptSnapshot(root, path, content, name, source, now, false)
 }
 
-func saveScriptSnapshot(root, path, content, name string, source snapshotSource, now time.Time, automatic bool) (bool, error) {
-	dir, err := scriptBackupFolder(root, path)
+func saveScriptSnapshot(root, path, content, name string, source Source, now time.Time, automatic bool) (bool, error) {
+	dir, err := BackupFolder(root, path)
 	if err != nil {
 		return false, err
 	}
@@ -120,10 +125,10 @@ func saveScriptSnapshot(root, path, content, name string, source snapshotSource,
 		return false, err
 	}
 	for _, previous := range snapshots {
-		if source == snapshotBeforeRestore {
+		if source == BeforeRestore {
 			break
 		}
-		if source == snapshotSave && previous.Source != snapshotSave {
+		if source == Save && previous.Source != Save {
 			continue
 		}
 		if automatic {
@@ -145,7 +150,7 @@ func saveScriptSnapshot(root, path, content, name string, source snapshotSource,
 	if err != nil {
 		return false, err
 	}
-	entry := scriptSnapshot{
+	entry := Snapshot{
 		File: file, At: now, Source: source, Name: strings.TrimSpace(name),
 		Words: scriptSnapshotWords(content),
 	}
@@ -164,13 +169,13 @@ func saveScriptSnapshot(root, path, content, name string, source snapshotSource,
 	// A recovery point must survive its own capture even if a clock change
 	// gives it an earlier date than every retained backup.
 	protect := ""
-	if source == snapshotBeforeRestore {
+	if source == BeforeRestore {
 		protect = file
 	}
 	return true, pruneScriptHistory(dir, snapshots, protect)
 }
 
-func nextScriptSnapshotName(dir string, snapshots []scriptSnapshot, now time.Time) (string, error) {
+func nextScriptSnapshotName(dir string, snapshots []Snapshot, now time.Time) (string, error) {
 	timestamp := now.Format(scriptBackupTimestamp)
 	name := timestamp + ".ktr"
 	_, err := os.Lstat(filepath.Join(dir, name))
@@ -179,7 +184,7 @@ func nextScriptSnapshotName(dir string, snapshots []scriptSnapshot, now time.Tim
 	}
 	// Retention may have freed the original name while later captures still
 	// share its instant. Their filename tiebreaker must remain increasing.
-	tiedTime := slices.ContainsFunc(snapshots, func(snapshot scriptSnapshot) bool {
+	tiedTime := slices.ContainsFunc(snapshots, func(snapshot Snapshot) bool {
 		return snapshot.At.Equal(now)
 	})
 	if errors.Is(err, os.ErrNotExist) && !tiedTime {
@@ -211,7 +216,7 @@ func nextScriptSnapshotName(dir string, snapshots []scriptSnapshot, now time.Tim
 	}
 }
 
-func compareScriptSnapshots(a, b scriptSnapshot) int {
+func compareScriptSnapshots(a, b Snapshot) int {
 	if order := b.At.Compare(a.At); order != 0 {
 		return order
 	}
@@ -244,11 +249,12 @@ func listScriptBackups(dir string) ([]string, error) {
 	return names, nil
 }
 
-func loadScriptHistory(root, path string) ([]scriptSnapshot, error) {
+// Load lists the script's snapshots newest first, reconciling its index with disk.
+func Load(root, path string) ([]Snapshot, error) {
 	if path == "" {
 		return nil, nil
 	}
-	dir, err := scriptBackupFolder(root, path)
+	dir, err := BackupFolder(root, path)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +269,7 @@ func loadScriptHistory(root, path string) ([]scriptSnapshot, error) {
 	return loadScriptHistoryDir(dir)
 }
 
-func loadScriptHistoryDir(dir string) ([]scriptSnapshot, error) {
+func loadScriptHistoryDir(dir string) ([]Snapshot, error) {
 	files, err := listScriptBackups(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -272,7 +278,7 @@ func loadScriptHistoryDir(dir string) ([]scriptSnapshot, error) {
 		return nil, err
 	}
 
-	stored := make(map[string]scriptSnapshot)
+	stored := make(map[string]Snapshot)
 	raw, err := os.ReadFile(filepath.Join(dir, scriptHistoryIndex))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -284,7 +290,7 @@ func loadScriptHistoryDir(dir string) ([]scriptSnapshot, error) {
 			source := snapshot.Source
 			_, duplicate := stored[snapshot.File]
 			if duplicate || !validScriptSnapshotFile(snapshot.File) || snapshot.At.IsZero() || snapshot.Words < 0 ||
-				(source != snapshotSave && source != snapshotManual && source != snapshotBeforeRestore) {
+				(source != Save && source != Manual && source != BeforeRestore) {
 				valid = false
 				clear(stored)
 				break
@@ -293,7 +299,7 @@ func loadScriptHistoryDir(dir string) ([]scriptSnapshot, error) {
 		}
 	}
 
-	snapshots := make([]scriptSnapshot, 0, len(files))
+	snapshots := make([]Snapshot, 0, len(files))
 	dirty := !valid || len(stored) != len(files)
 	for _, file := range files {
 		snapshot, found := stored[file]
@@ -308,8 +314,8 @@ func loadScriptHistoryDir(dir string) ([]scriptSnapshot, error) {
 			if err != nil {
 				return nil, err
 			}
-			snapshot = scriptSnapshot{
-				File: file, At: historyFileTime(file, info.ModTime()), Source: snapshotSave,
+			snapshot = Snapshot{
+				File: file, At: historyFileTime(file, info.ModTime()), Source: Save,
 				Words: scriptSnapshotWords(string(content)),
 			}
 		}
@@ -322,9 +328,9 @@ func loadScriptHistoryDir(dir string) ([]scriptSnapshot, error) {
 	return snapshots, nil
 }
 
-func writeScriptHistoryIndex(dir string, snapshots []scriptSnapshot) error {
+func writeScriptHistoryIndex(dir string, snapshots []Snapshot) error {
 	if snapshots == nil {
-		snapshots = []scriptSnapshot{}
+		snapshots = []Snapshot{}
 	}
 	raw, err := json.MarshalIndent(scriptHistoryIndexData{Snapshots: snapshots}, "", "  ")
 	if err != nil {
@@ -333,15 +339,15 @@ func writeScriptHistoryIndex(dir string, snapshots []scriptSnapshot) error {
 	return ktory.WriteTextFile(filepath.Join(dir, scriptHistoryIndex), string(raw)+"\n")
 }
 
-func pruneScriptHistory(dir string, snapshots []scriptSnapshot, protect string) error {
-	kept := make([]scriptSnapshot, 0, len(snapshots))
+func pruneScriptHistory(dir string, snapshots []Snapshot, protect string) error {
+	kept := make([]Snapshot, 0, len(snapshots))
 	var pruneErr error
 	automatic := 0
 	if protect != "" {
 		automatic++
 	}
 	for _, snapshot := range snapshots {
-		if snapshot.Source != snapshotManual && !snapshot.Pinned && snapshot.File != protect {
+		if snapshot.Source != Manual && !snapshot.Pinned && snapshot.File != protect {
 			automatic++
 			if automatic > scriptBackupLimit {
 				err := os.Remove(filepath.Join(dir, snapshot.File))
@@ -359,7 +365,8 @@ func pruneScriptHistory(dir string, snapshots []scriptSnapshot, protect string) 
 	return errors.Join(pruneErr, writeScriptHistoryIndex(dir, kept))
 }
 
-func readScriptSnapshot(root, path, file string) (string, error) {
+// Read returns snapshot text suitable for opening in the editor.
+func Read(root, path, file string) (string, error) {
 	content, err := readRawScriptSnapshot(root, path, file)
 	if err == nil && !validScriptSnapshotText(content) {
 		return "", ktory.ErrNotText
@@ -381,7 +388,7 @@ func scriptSnapshotWords(content string) int {
 }
 
 func readRawScriptSnapshot(root, path, file string) (string, error) {
-	dir, err := scriptBackupFolder(root, path)
+	dir, err := BackupFolder(root, path)
 	if err != nil {
 		return "", err
 	}
@@ -409,8 +416,8 @@ func readScriptSnapshotFile(dir, file string) (string, error) {
 	return string(content), err
 }
 
-func editScriptSnapshot(root, path, file, name string, pinned bool) error {
-	dir, err := scriptBackupFolder(root, path)
+func Edit(root, path, file, name string, pinned bool) error {
+	dir, err := BackupFolder(root, path)
 	if err != nil {
 		return err
 	}
@@ -436,8 +443,8 @@ func editScriptSnapshot(root, path, file, name string, pinned bool) error {
 	return os.ErrNotExist
 }
 
-func deleteScriptSnapshot(root, path, file string) error {
-	dir, err := scriptBackupFolder(root, path)
+func Delete(root, path, file string) error {
+	dir, err := BackupFolder(root, path)
 	if err != nil {
 		return err
 	}
@@ -462,8 +469,8 @@ func deleteScriptSnapshot(root, path, file string) error {
 	return os.ErrNotExist
 }
 
-func hasOtherScriptHistory(root, path string) (bool, error) {
-	dir, err := scriptBackupFolder(root, path)
+func HasOther(root, path string) (bool, error) {
+	dir, err := BackupFolder(root, path)
 	if err != nil {
 		return false, err
 	}

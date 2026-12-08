@@ -1,4 +1,4 @@
-package main
+package history
 
 import (
 	"strings"
@@ -9,35 +9,35 @@ import (
 	ktory "ktorium"
 )
 
-type historyDiffKind uint8
+type DiffKind uint8
 
 const (
-	historyEqual historyDiffKind = iota
-	historyRemoved
-	historyAdded
-	historyFolded
+	Equal DiffKind = iota
+	Removed
+	Added
+	Folded
 )
 
-type historyTextChange struct{ Start, End int }
+type TextChange struct{ Start, End int }
 
-type historyDiffRow struct {
-	Kind             historyDiffKind
+type DiffRow struct {
+	Kind             DiffKind
 	Text             string
 	OldLine, NewLine int // One-based physical line numbers. Zero means absent.
 	Hunk             int // Index in Hunks, or -1 for rows outside a hunk.
-	Changes          []historyTextChange
+	Changes          []TextChange
 	Omitted          int
-	Hidden           []historyDiffRow
+	Hidden           []DiffRow
 }
 
-type historyDiffHunk struct {
+type DiffHunk struct {
 	Section string
 	Edits   []ktory.ScriptSettingsEdit
 }
 
-type historyDiff struct {
-	Rows  []historyDiffRow
-	Hunks []historyDiffHunk
+type Diff struct {
+	Rows  []DiffRow
+	Hunks []DiffHunk
 }
 
 type historySource struct {
@@ -72,18 +72,19 @@ func (s historySource) lineText(line int) string {
 	return s.text[span.Start:span.End]
 }
 
-func historySourceRows(text string) []historyDiffRow {
+func sourceRows(text string) []DiffRow {
 	source := newHistorySource(text)
-	rows := make([]historyDiffRow, len(source.lines))
+	rows := make([]DiffRow, len(source.lines))
 	for i := range rows {
-		rows[i] = historyDiffRow{Kind: historyEqual, Text: source.lineText(i), OldLine: i + 1, Hunk: -1}
+		rows[i] = DiffRow{Kind: Equal, Text: source.lineText(i), OldLine: i + 1, Hunk: -1}
 	}
 	return rows
 }
 
-func compareScriptHistory(snapshot, current string) historyDiff {
+// Compare describes changes since the snapshot and edits for restoring each hunk.
+func Compare(snapshot, current string) Diff {
 	old, next := newHistorySource(snapshot), newHistorySource(current)
-	var result historyDiff
+	var result Diff
 	const contextLines = 2
 	const mergeGap = 3
 	index := -1
@@ -91,7 +92,7 @@ func compareScriptHistory(snapshot, current string) historyDiff {
 	var pending equalRun
 	addContext := func(from, to, hunk int) {
 		for i := from; i < to; i++ {
-			result.Rows = append(result.Rows, historyDiffRow{Kind: historyEqual, Text: old.lineText(pending.old + i),
+			result.Rows = append(result.Rows, DiffRow{Kind: Equal, Text: old.lineText(pending.old + i),
 				OldLine: pending.old + i + 1, NewLine: pending.next + i + 1, Hunk: hunk})
 		}
 	}
@@ -99,13 +100,13 @@ func compareScriptHistory(snapshot, current string) historyDiff {
 		if from >= to {
 			return
 		}
-		hidden := make([]historyDiffRow, 0, to-from)
+		hidden := make([]DiffRow, 0, to-from)
 		for i := from; i < to; i++ {
-			hidden = append(hidden, historyDiffRow{Kind: historyEqual, Text: old.lineText(pending.old + i),
+			hidden = append(hidden, DiffRow{Kind: Equal, Text: old.lineText(pending.old + i),
 				OldLine: pending.old + i + 1, NewLine: pending.next + i + 1, Hunk: -1})
 		}
-		result.Rows = append(result.Rows, historyDiffRow{
-			Kind: historyFolded, OldLine: hidden[0].OldLine, NewLine: hidden[0].NewLine,
+		result.Rows = append(result.Rows, DiffRow{
+			Kind: Folded, OldLine: hidden[0].OldLine, NewLine: hidden[0].NewLine,
 			Hunk: -1, Omitted: len(hidden), Hidden: hidden,
 		})
 	}
@@ -133,7 +134,7 @@ func compareScriptHistory(snapshot, current string) historyDiff {
 				section = old.lines[o].Section
 			}
 			index = len(result.Hunks)
-			result.Hunks = append(result.Hunks, historyDiffHunk{Section: section})
+			result.Hunks = append(result.Hunks, DiffHunk{Section: section})
 			addContext(head, pending.count, index)
 		}
 		pending = equalRun{}
@@ -146,10 +147,10 @@ func compareScriptHistory(snapshot, current string) historyDiff {
 		})
 		row := len(result.Rows)
 		for i := o; i < oe; i++ {
-			result.Rows = append(result.Rows, historyDiffRow{Kind: historyRemoved, Text: old.lineText(i), OldLine: i + 1, Hunk: index})
+			result.Rows = append(result.Rows, DiffRow{Kind: Removed, Text: old.lineText(i), OldLine: i + 1, Hunk: index})
 		}
 		for i := n; i < ne; i++ {
-			result.Rows = append(result.Rows, historyDiffRow{Kind: historyAdded, Text: next.lineText(i), NewLine: i + 1, Hunk: index})
+			result.Rows = append(result.Rows, DiffRow{Kind: Added, Text: next.lineText(i), NewLine: i + 1, Hunk: index})
 		}
 		for i := range min(oe-o, ne-n) {
 			removed := &result.Rows[row+i]
@@ -169,7 +170,7 @@ func compareScriptHistory(snapshot, current string) historyDiff {
 	return result
 }
 
-func historyInlineChanges(old, next string) ([]historyTextChange, []historyTextChange) {
+func historyInlineChanges(old, next string) ([]TextChange, []TextChange) {
 	if old == next {
 		// The line terminator changed. The visible words have no inline range.
 		return nil, nil
@@ -178,22 +179,22 @@ func historyInlineChanges(old, next string) ([]historyTextChange, []historyTextC
 	ops := myersHistory(oldRunes, nextRunes)
 	shared := 0
 	for _, op := range ops {
-		if op.kind == historyEqual {
+		if op.kind == Equal {
 			shared += op.count
 		}
 	}
 	if shared == 0 || shared*2 < max(len(oldRunes), len(nextRunes)) {
 		return nil, nil
 	}
-	removed, added := []historyTextChange{}, []historyTextChange{}
+	removed, added := []TextChange{}, []TextChange{}
 	oldOffsets, nextOffsets := historyRuneOffsets(old, len(oldRunes)), historyRuneOffsets(next, len(nextRunes))
 	walkHistoryDiff(ops, func(o, oe, n, ne int, equal bool) {
 		if !equal {
 			if o < oe {
-				removed = append(removed, historyTextChange{oldOffsets[o], oldOffsets[oe]})
+				removed = append(removed, TextChange{oldOffsets[o], oldOffsets[oe]})
 			}
 			if n < ne {
-				added = append(added, historyTextChange{nextOffsets[n], nextOffsets[ne]})
+				added = append(added, TextChange{nextOffsets[n], nextOffsets[ne]})
 			}
 		}
 	})
@@ -208,7 +209,7 @@ func historyRuneOffsets(text string, count int) []int {
 	return append(offsets, len(text))
 }
 
-type historySummary struct {
+type Summary struct {
 	Added, Removed int
 	Total          int
 	Oldest         bool
@@ -216,13 +217,14 @@ type historySummary struct {
 	Sections       int
 }
 
-func summarizeScriptHistory(root, path string, snapshots []scriptSnapshot) ([]historySummary, error) {
-	summaries := make([]historySummary, len(snapshots))
+// Summarize compares each snapshot against the preceding revision.
+func Summarize(root, path string, snapshots []Snapshot) ([]Summary, error) {
+	summaries := make([]Summary, len(snapshots))
 	if len(snapshots) == 0 {
 		return summaries, nil
 	}
 	oldest := len(snapshots) - 1
-	summaries[oldest] = historySummary{Oldest: true, Total: snapshots[oldest].Words}
+	summaries[oldest] = Summary{Oldest: true, Total: snapshots[oldest].Words}
 	if oldest == 0 {
 		return summaries, nil
 	}
@@ -241,12 +243,12 @@ func summarizeScriptHistory(root, path string, snapshots []scriptSnapshot) ([]hi
 	return summaries, nil
 }
 
-func summarizeHistoryChange(previous, latest string) historySummary {
+func summarizeHistoryChange(previous, latest string) Summary {
 	if previous == latest || !validScriptSnapshotText(previous) || !validScriptSnapshotText(latest) {
-		return historySummary{}
+		return Summary{}
 	}
 	old, next := newHistorySource(previous), newHistorySource(latest)
-	var summary historySummary
+	var summary Summary
 	sections := make(map[string]bool)
 	addSection := func(name string) {
 		if len(sections) == 0 {
@@ -277,9 +279,9 @@ func summarizeHistoryChange(previous, latest string) historySummary {
 		for i := range pairs {
 			for _, op := range myersHistory([]rune(oldStory[o+i]), []rune(newStory[n+i])) {
 				switch op.kind {
-				case historyRemoved:
+				case Removed:
 					summary.Removed += op.count
-				case historyAdded:
+				case Added:
 					summary.Added += op.count
 				}
 			}
@@ -312,28 +314,28 @@ func historyCountableStory(source string) []string {
 	return story[:count]
 }
 
-type historyDay uint8
+type Day uint8
 
 const (
-	historyToday historyDay = iota
-	historyYesterday
-	historyEarlier
+	Today Day = iota
+	Yesterday
+	Earlier
 )
 
-func scriptHistoryDay(at, now time.Time) historyDay {
+func DayOf(at, now time.Time) Day {
 	year, month, day := now.Date()
 	today := time.Date(year, month, day, 0, 0, 0, 0, now.Location())
 	if !at.Before(today) {
-		return historyToday
+		return Today
 	}
 	if !at.Before(today.AddDate(0, 0, -1)) {
-		return historyYesterday
+		return Yesterday
 	}
-	return historyEarlier
+	return Earlier
 }
 
 type historyDiffOp struct {
-	kind  historyDiffKind
+	kind  DiffKind
 	count int
 }
 
@@ -342,14 +344,14 @@ func walkHistoryDiff(ops []historyDiffOp, visit func(old, oldEnd, next, nextEnd 
 	old, next := 0, 0
 	for len(ops) > 0 {
 		previousOld, previousNext := old, next
-		if first := ops[0]; first.kind == historyEqual {
+		if first := ops[0]; first.kind == Equal {
 			old, next = old+first.count, next+first.count
 			visit(previousOld, old, previousNext, next, true)
 			ops = ops[1:]
 			continue
 		}
-		for len(ops) > 0 && ops[0].kind != historyEqual {
-			if ops[0].kind == historyRemoved {
+		for len(ops) > 0 && ops[0].kind != Equal {
+			if ops[0].kind == Removed {
 				old += ops[0].count
 			} else {
 				next += ops[0].count
@@ -364,7 +366,7 @@ func walkHistoryDiff(ops []historyDiffOp, visit func(old, oldEnd, next, nextEnd 
 // recover a shortest edit script, without storing a trace for every distance.
 func myersHistory[T comparable](old, next []T) []historyDiffOp {
 	var ops []historyDiffOp
-	appendOp := func(kind historyDiffKind, count int) {
+	appendOp := func(kind DiffKind, count int) {
 		if count == 0 {
 			return
 		}
@@ -380,7 +382,7 @@ func myersHistory[T comparable](old, next []T) []historyDiffOp {
 		for prefix < min(len(a), len(b)) && a[prefix] == b[prefix] {
 			prefix++
 		}
-		appendOp(historyEqual, prefix)
+		appendOp(Equal, prefix)
 		a, b = a[prefix:], b[prefix:]
 		suffix := 0
 		for suffix < min(len(a), len(b)) && a[len(a)-1-suffix] == b[len(b)-1-suffix] {
@@ -389,20 +391,20 @@ func myersHistory[T comparable](old, next []T) []historyDiffOp {
 		a, b = a[:len(a)-suffix], b[:len(b)-suffix]
 		switch {
 		case len(a) == 0:
-			appendOp(historyAdded, len(b))
+			appendOp(Added, len(b))
 		case len(b) == 0:
-			appendOp(historyRemoved, len(a))
+			appendOp(Removed, len(a))
 		default:
 			x, y, found := historyMiddle(a, b)
 			if found && (x != 0 || y != 0) && (x != len(a) || y != len(b)) {
 				compare(a[:x], b[:y])
 				compare(a[x:], b[y:])
 			} else {
-				appendOp(historyRemoved, len(a))
-				appendOp(historyAdded, len(b))
+				appendOp(Removed, len(a))
+				appendOp(Added, len(b))
 			}
 		}
-		appendOp(historyEqual, suffix)
+		appendOp(Equal, suffix)
 	}
 	compare(old, next)
 	return ops
