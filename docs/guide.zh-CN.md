@@ -171,18 +171,7 @@ Ktorium 以 [AGPL-3.0-only](../LICENSE) 开源；用它写的剧本不受 AGPL �
 
 ## MyGo 本地改动
 
-以下路径相对于 `third_party/mygo/`。上游基线为 v0.11.1（提交 `a6b1443931c10e6308c5fec726ec9544ee54bba5`）。
-
-| 文件 | 改动与原因 |
-| --- | --- |
-| `internal/platform/surface.go`、`ui/text_input_client.go`、`ui/input.go` | 自定义文本客户端可声明当前输入范围，焦点和栏位更新时把它传到平台。 |
-| `ui/text_input_client_test.go` | 验证说话人范围、正文恢复及组字时的输入状态。 |
-| `internal/darwin/surface.go` | 说话人栏向 AppKit 提示罗马字输入源，切回正文时恢复系统默认。 |
-| `internal/windows/surface_input.go`、`internal/windows/surface.go` | 设置半角英数 `InputScope`，并用 `ImmSetConversionStatus` 在半角英数栏里关掉输入法的中文／假名模式、离开时恢复（只设输入范围时微软拼音仍会组字）；回应 IMM 字符位置查询，将稿纸组字坐标换算到屏幕。 |
-| `internal/windows/surface.go` | 候选框打开和光标移动时更新位置。保留第一版独立组字光标通知和负偏移处理。 |
-| `internal/windows/pointer.go` | 使用系统报告的触控板来源，旧系统和未报告来源的驱动仍按滚动增量推断。 |
-| `ui/text_layout.go` | 提供指定文字范围的字形墨迹边界，供成对符号确认框定位。 |
-| `ui/editor/` | 恢复 `build.go`、`commands.go`、`display.go`、`edit.go`、`editor.go`、`input.go`、`line_styles.go`、`lineends.go`、`paint.go`、`replace.go`、`state.go`、`syntax.go`、`view.go`，删除第一版新增的 `interaction.go`、`interaction_test.go`、`presentation.go`。目录与 v0.11.1 一致。 |
+上游基线、在用补丁及提回上游的建议见 [MyGo 补丁清单](../third_party/mygo/PATCHES.md)。
 
 ## 平台验证与偏离
 
