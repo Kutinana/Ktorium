@@ -2,7 +2,6 @@ package main
 
 import (
 	"slices"
-	"strconv"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
@@ -72,9 +71,9 @@ func (a *lab) replaceSearch(all bool) {
 		s.nextAfterReplacement(oldMatches, selected, len(e.Text)-len(source))
 	}
 	if all {
-		label := messages().SearchReplaced(strconv.Itoa(len(spans)))
+		label := messages().SearchReplaced(len(spans))
 		if skipped != 0 {
-			label = messages().SearchReplacedSkipped(strconv.Itoa(len(spans)), strconv.Itoa(skipped))
+			label = messages().SearchReplacedSkipped(len(spans), skipped)
 		}
 		a.showFileToastFor(label, actionToastHold)
 		if changed {

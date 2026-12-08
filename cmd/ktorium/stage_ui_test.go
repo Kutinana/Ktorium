@@ -74,7 +74,7 @@ func TestStageSwitchMemoryAndPlaceholders(t *testing.T) {
 	}
 	if s.frame.X != 28 || s.frame.W != p.width-56 || s.frame.Y != p.historyY+8 ||
 		s.frame.Y+s.frame.H+stageStatusHeight > stageButtonColumn(p.width, p.historyBottom).Y-8 ||
-		s.summary != messages().StageMissingAssets("3") {
+		s.summary != messages().StageMissingAssets(3) {
 		t.Fatal(s.frame, s.summary)
 	}
 	stageClick(tt, a, s.issuesBox)
@@ -240,7 +240,7 @@ func TestStageReloadsAssetsWithoutCoreReply(t *testing.T) {
 	r := stageJSON(t, `{"ok":true,"currentIndex":-1,"stage":{"events":[{"kind":"directive","name":"bg","positionalArgs":["sea"],"lineNumber":8,"afterItem":-1,"reached":true}]}}`)
 	deliverStage(t, tt, client, r)
 	s := a.preview.stage
-	if s.caption.item != nil || s.summary != messages().StageMissingAssets("1") {
+	if s.caption.item != nil || s.summary != messages().StageMissingAssets(1) {
 		t.Fatal(s.summary)
 	}
 	dir := filepath.Dir(a.doc.Path)

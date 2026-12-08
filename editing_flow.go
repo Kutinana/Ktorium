@@ -143,14 +143,17 @@ func (e *Editor) FlowCandidates() ([]FlowCandidate, int) {
 		}
 	}
 	if f.kind == FlowJump {
-		if strings.Contains("return", filter) || strings.Contains("返回", filter) {
-			rows = append(rows, FlowCandidate{Label: locales.Interface().FlowReturnCandidate(), value: "return"})
+		addCandidate := func(value, label, alias string) {
+			if strings.Contains(value, filter) || strings.Contains(strings.ToLower(label), filter) ||
+				strings.Contains(strings.ToLower(alias), filter) {
+				rows = append(rows, FlowCandidate{Label: label, value: value})
+			}
 		}
-		if strings.Contains("end", filter) || strings.Contains("结束", filter) {
-			rows = append(rows, FlowCandidate{Label: locales.Interface().FlowEndCandidate(), value: "end"})
-		}
-		if e.flowCanBreak() && (strings.Contains("break", filter) || strings.Contains("退出循环", filter)) {
-			rows = append(rows, FlowCandidate{Label: locales.Interface().FlowBreakCandidate(), value: "break"})
+		messages := locales.Interface()
+		addCandidate("return", messages.FlowReturnCandidate(), "")
+		addCandidate("end", messages.FlowEndCandidate(), messages.FlowEndCandidateAlias())
+		if e.flowCanBreak() {
+			addCandidate("break", messages.FlowBreakCandidate(), "")
 		}
 	}
 	if len(rows) == 0 {

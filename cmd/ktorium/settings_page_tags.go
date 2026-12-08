@@ -558,7 +558,7 @@ func (a *lab) renameTag(old, name string) {
 		}
 		a.files.confirm = &fileConfirmation{
 			Title:   speakerMessage("tagsRenameConfirm", map[string]any{"old": old, "name": name}),
-			Detail:  speakerMessage(detail, map[string]any{"count": groupedCount(uses), "name": old}),
+			Detail:  speakerMessage(detail, map[string]any{"count": uses, "name": old}),
 			Primary: tr("tagsRename"), run: rename,
 			cancel: func() { delete(a.settingsPage.tags.inputs, "tag-name") },
 		}

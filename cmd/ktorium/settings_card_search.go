@@ -197,7 +197,7 @@ func (a *lab) settingsCategorySummary(category string) string {
 	case "problems":
 		errors, warnings, _ := a.problems.counts()
 		if n := errors + warnings; n != 0 {
-			return messages().ProblemSummary(fmt.Sprint(n))
+			return messages().ProblemSummary(n)
 		}
 		return messages().ProblemNone()
 	case "speakers":

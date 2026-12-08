@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +43,7 @@ func (a *lab) writeTranslationTable(path string) {
 	if a.files.notice != nil && a.files.notice.exportError {
 		a.files.notice = nil
 	}
-	a.showFileToast(messages().TranslationCSVExported(strconv.Itoa(rows)))
+	a.showFileToast(messages().TranslationCSVExported(rows))
 }
 
 func (a *lab) showTranslationExportError(err error, retry func()) {

@@ -223,7 +223,7 @@ func TestTranslationTableFileMenuAndDialogs(t *testing.T) {
 	importTable.action()
 	tt.Frame()
 	skipReason := messages().TranslationCSVSkipReason(messages().TranslationCSVLocationMissing(), "1")
-	want := messages().TranslationCSVSkipped(messages().TranslationCSVImported("0", "1"), "1", skipReason)
+	want := messages().TranslationCSVSkipped(messages().TranslationCSVImported("0", "1"), 1, skipReason)
 	if !a.doc.Dirty() || a.doc.Path != path || a.doc.Editor.Cursor != before ||
 		a.files.toast.Hold != 6*time.Second || a.files.toast.Text != want {
 		t.Fatalf("wrong import result: %v, %+v", a.doc.Dirty(), a.files.toast)

@@ -8,15 +8,16 @@ import (
 	"github.com/egoist/mygo/i18n"
 
 	// MyGo's own strings in the app's languages.
+	_ "github.com/egoist/mygo/locales/ja"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 )
 
 //go:embed *.json
 var files embed.FS
 
-// Catalog holds the messages in zh-Hans, the source language, and no other
-// language. It is registered with package i18n, which makes its languages
-// the app's.
+// Catalog holds the messages in zh-Hans, the source language, and en and
+// ja. It is registered with package i18n, which makes its languages the
+// app's.
 var Catalog *i18n.Catalog
 
 func init() {
@@ -251,11 +252,11 @@ func (msgs Messages) AssetsNeedsSave() string {
 	return Catalog.Format(msgs.locale, "assetsNeedsSave", nil)
 }
 
-// AssetsNoCurrentDialogue says "当前光标未位于台词上，点击立绘仅可设为默认立绘"
+// AssetsNoCurrentDialogue says "当前光标未位于台词上，点击立绘可设为默认立绘或查看更多操作"
 // in the language the app shows.
 func AssetsNoCurrentDialogue() string { return In(i18n.Locale()).AssetsNoCurrentDialogue() }
 
-// AssetsNoCurrentDialogue says "当前光标未位于台词上，点击立绘仅可设为默认立绘"
+// AssetsNoCurrentDialogue says "当前光标未位于台词上，点击立绘可设为默认立绘或查看更多操作"
 // in the language of msgs.
 func (msgs Messages) AssetsNoCurrentDialogue() string {
 	return Catalog.Format(msgs.locale, "assetsNoCurrentDialogue", nil)
@@ -431,11 +432,11 @@ func (msgs Messages) BackupFolderError() string {
 	return Catalog.Format(msgs.locale, "backupFolderError", nil)
 }
 
-// BackupWriteError says "未能成功保存：无法备份原来的剧本，检查磁盘空间或权限后再试。"
+// BackupWriteError says "未能保存：无法备份原来的剧本，请检查磁盘空间或权限后再试。"
 // in the language the app shows.
 func BackupWriteError() string { return In(i18n.Locale()).BackupWriteError() }
 
-// BackupWriteError says "未能成功保存：无法备份原来的剧本，检查磁盘空间或权限后再试。"
+// BackupWriteError says "未能保存：无法备份原来的剧本，请检查磁盘空间或权限后再试。"
 // in the language of msgs.
 func (msgs Messages) BackupWriteError() string {
 	return Catalog.Format(msgs.locale, "backupWriteError", nil)
@@ -1899,11 +1900,11 @@ func (msgs Messages) CommandViewScriptKeywords() string {
 	return Catalog.Format(msgs.locale, "commandViewScriptKeywords", nil)
 }
 
-// CommandViewStructure says "结构视图"
+// CommandViewStructure says "结构"
 // in the language the app shows.
 func CommandViewStructure() string { return In(i18n.Locale()).CommandViewStructure() }
 
-// CommandViewStructure says "结构视图"
+// CommandViewStructure says "结构"
 // in the language of msgs.
 func (msgs Messages) CommandViewStructure() string {
 	return Catalog.Format(msgs.locale, "commandViewStructure", nil)
@@ -2411,11 +2412,21 @@ func (msgs Messages) FlowEndCandidate() string {
 	return Catalog.Format(msgs.locale, "flowEndCandidate", nil)
 }
 
-// FlowInMiddle says "不能插在中间，到末尾新建节"
+// FlowEndCandidateAlias says "结束"
+// in the language the app shows.
+func FlowEndCandidateAlias() string { return In(i18n.Locale()).FlowEndCandidateAlias() }
+
+// FlowEndCandidateAlias says "结束"
+// in the language of msgs.
+func (msgs Messages) FlowEndCandidateAlias() string {
+	return Catalog.Format(msgs.locale, "flowEndCandidateAlias", nil)
+}
+
+// FlowInMiddle says "不可插入中间位置，请前往剧本末尾新建节。"
 // in the language the app shows.
 func FlowInMiddle() string { return In(i18n.Locale()).FlowInMiddle() }
 
-// FlowInMiddle says "不能插在中间，到末尾新建节"
+// FlowInMiddle says "不可插入中间位置，请前往剧本末尾新建节。"
 // in the language of msgs.
 func (msgs Messages) FlowInMiddle() string {
 	return Catalog.Format(msgs.locale, "flowInMiddle", nil)
@@ -2541,13 +2552,13 @@ func (msgs Messages) HistoryComparing() string {
 	return Catalog.Format(msgs.locale, "historyComparing", nil)
 }
 
-// HistoryCount says "{count} 份"
+// HistoryCount says "{count, number} 份"
 // in the language the app shows.
-func HistoryCount(count string) string { return In(i18n.Locale()).HistoryCount(count) }
+func HistoryCount(count int) string { return In(i18n.Locale()).HistoryCount(count) }
 
-// HistoryCount says "{count} 份"
+// HistoryCount says "{count, number} 份"
 // in the language of msgs.
-func (msgs Messages) HistoryCount(count string) string {
+func (msgs Messages) HistoryCount(count int) string {
 	return Catalog.Format(msgs.locale, "historyCount", map[string]any{"count": count})
 }
 
@@ -2611,13 +2622,13 @@ func (msgs Messages) HistoryFull() string {
 	return Catalog.Format(msgs.locale, "historyFull", nil)
 }
 
-// HistoryHoursAgo says "{count} 小时前"
+// HistoryHoursAgo says "{count, number} 小时前"
 // in the language the app shows.
-func HistoryHoursAgo(count string) string { return In(i18n.Locale()).HistoryHoursAgo(count) }
+func HistoryHoursAgo(count int) string { return In(i18n.Locale()).HistoryHoursAgo(count) }
 
-// HistoryHoursAgo says "{count} 小时前"
+// HistoryHoursAgo says "{count, number} 小时前"
 // in the language of msgs.
-func (msgs Messages) HistoryHoursAgo(count string) string {
+func (msgs Messages) HistoryHoursAgo(count int) string {
 	return Catalog.Format(msgs.locale, "historyHoursAgo", map[string]any{"count": count})
 }
 
@@ -2663,13 +2674,13 @@ func (msgs Messages) HistoryManual() string {
 	return Catalog.Format(msgs.locale, "historyManual", nil)
 }
 
-// HistoryMinutesAgo says "{count} 分钟前"
+// HistoryMinutesAgo says "{count, number} 分钟前"
 // in the language the app shows.
-func HistoryMinutesAgo(count string) string { return In(i18n.Locale()).HistoryMinutesAgo(count) }
+func HistoryMinutesAgo(count int) string { return In(i18n.Locale()).HistoryMinutesAgo(count) }
 
-// HistoryMinutesAgo says "{count} 分钟前"
+// HistoryMinutesAgo says "{count, number} 分钟前"
 // in the language of msgs.
-func (msgs Messages) HistoryMinutesAgo(count string) string {
+func (msgs Messages) HistoryMinutesAgo(count int) string {
 	return Catalog.Format(msgs.locale, "historyMinutesAgo", map[string]any{"count": count})
 }
 
@@ -2703,13 +2714,13 @@ func (msgs Messages) HistoryNone() string {
 	return Catalog.Format(msgs.locale, "historyNone", nil)
 }
 
-// HistoryOmitted says "略去 {count} 行未改动"
+// HistoryOmitted says "略去 {count, number} 行未改动"
 // in the language the app shows.
-func HistoryOmitted(count string) string { return In(i18n.Locale()).HistoryOmitted(count) }
+func HistoryOmitted(count int) string { return In(i18n.Locale()).HistoryOmitted(count) }
 
-// HistoryOmitted says "略去 {count} 行未改动"
+// HistoryOmitted says "略去 {count, number} 行未改动"
 // in the language of msgs.
-func (msgs Messages) HistoryOmitted(count string) string {
+func (msgs Messages) HistoryOmitted(count int) string {
 	return Catalog.Format(msgs.locale, "historyOmitted", map[string]any{"count": count})
 }
 
@@ -2913,15 +2924,15 @@ func (msgs Messages) HistorySection(section string) string {
 	return Catalog.Format(msgs.locale, "historySection", map[string]any{"section": section})
 }
 
-// HistorySections says "涉及 {section} 等 {count} 节"
+// HistorySections says "涉及 {section} 等 {count, number} 节"
 // in the language the app shows.
-func HistorySections(section string, count string) string {
+func HistorySections(section string, count int) string {
 	return In(i18n.Locale()).HistorySections(section, count)
 }
 
-// HistorySections says "涉及 {section} 等 {count} 节"
+// HistorySections says "涉及 {section} 等 {count, number} 节"
 // in the language of msgs.
-func (msgs Messages) HistorySections(section string, count string) string {
+func (msgs Messages) HistorySections(section string, count int) string {
 	return Catalog.Format(msgs.locale, "historySections", map[string]any{"section": section, "count": count})
 }
 
@@ -2995,13 +3006,13 @@ func (msgs Messages) HistoryNoWordChanges() string {
 	return Catalog.Format(msgs.locale, "historyNoWordChanges", nil)
 }
 
-// HistoryWordTotal says "共 {count} 字"
+// HistoryWordTotal says "共 {count, number} 字"
 // in the language the app shows.
-func HistoryWordTotal(count string) string { return In(i18n.Locale()).HistoryWordTotal(count) }
+func HistoryWordTotal(count int) string { return In(i18n.Locale()).HistoryWordTotal(count) }
 
-// HistoryWordTotal says "共 {count} 字"
+// HistoryWordTotal says "共 {count, number} 字"
 // in the language of msgs.
-func (msgs Messages) HistoryWordTotal(count string) string {
+func (msgs Messages) HistoryWordTotal(count int) string {
 	return Catalog.Format(msgs.locale, "historyWordTotal", map[string]any{"count": count})
 }
 
@@ -3055,16 +3066,6 @@ func MenuChoices() string { return In(i18n.Locale()).MenuChoices() }
 // in the language of msgs.
 func (msgs Messages) MenuChoices() string {
 	return Catalog.Format(msgs.locale, "menuChoices", nil)
-}
-
-// MenuFileHistory says "历史快照…"
-// in the language the app shows.
-func MenuFileHistory() string { return In(i18n.Locale()).MenuFileHistory() }
-
-// MenuFileHistory says "历史快照…"
-// in the language of msgs.
-func (msgs Messages) MenuFileHistory() string {
-	return Catalog.Format(msgs.locale, "menuFileHistory", nil)
 }
 
 // MenuInsert says "插入"
@@ -3139,13 +3140,13 @@ func (msgs Messages) OverviewUnused() string {
 	return Catalog.Format(msgs.locale, "overviewUnused", nil)
 }
 
-// OverviewUsed says "已使用 {count} 次"
+// OverviewUsed says "已使用 {count, number} 次"
 // in the language the app shows.
-func OverviewUsed(count string) string { return In(i18n.Locale()).OverviewUsed(count) }
+func OverviewUsed(count int) string { return In(i18n.Locale()).OverviewUsed(count) }
 
-// OverviewUsed says "已使用 {count} 次"
+// OverviewUsed says "已使用 {count, number} 次"
 // in the language of msgs.
-func (msgs Messages) OverviewUsed(count string) string {
+func (msgs Messages) OverviewUsed(count int) string {
 	return Catalog.Format(msgs.locale, "overviewUsed", map[string]any{"count": count})
 }
 
@@ -3269,13 +3270,13 @@ func (msgs Messages) PaperLoop() string {
 	return Catalog.Format(msgs.locale, "paperLoop", nil)
 }
 
-// PaperLoopLimit says "循环 · 最多 {count} 次"
+// PaperLoopLimit says "循环 · 最多 {count, number} 次"
 // in the language the app shows.
-func PaperLoopLimit(count string) string { return In(i18n.Locale()).PaperLoopLimit(count) }
+func PaperLoopLimit(count int) string { return In(i18n.Locale()).PaperLoopLimit(count) }
 
-// PaperLoopLimit says "循环 · 最多 {count} 次"
+// PaperLoopLimit says "循环 · 最多 {count, number} 次"
 // in the language of msgs.
-func (msgs Messages) PaperLoopLimit(count string) string {
+func (msgs Messages) PaperLoopLimit(count int) string {
 	return Catalog.Format(msgs.locale, "paperLoopLimit", map[string]any{"count": count})
 }
 
@@ -3361,33 +3362,33 @@ func (msgs Messages) PreviewContinueHint() string {
 	return Catalog.Format(msgs.locale, "previewContinueHint", nil)
 }
 
-// PreviewCoreConnectionError says "试读程序加载或运行失败：{error}"
+// PreviewCoreConnectionError says "试读引擎加载或运行失败：{error}"
 // in the language the app shows.
 func PreviewCoreConnectionError(error string) string {
 	return In(i18n.Locale()).PreviewCoreConnectionError(error)
 }
 
-// PreviewCoreConnectionError says "试读程序加载或运行失败：{error}"
+// PreviewCoreConnectionError says "试读引擎加载或运行失败：{error}"
 // in the language of msgs.
 func (msgs Messages) PreviewCoreConnectionError(error string) string {
 	return Catalog.Format(msgs.locale, "previewCoreConnectionError", map[string]any{"error": error})
 }
 
-// PreviewCoreExited says "试读程序已停止"
+// PreviewCoreExited says "试读引擎已停止"
 // in the language the app shows.
 func PreviewCoreExited() string { return In(i18n.Locale()).PreviewCoreExited() }
 
-// PreviewCoreExited says "试读程序已停止"
+// PreviewCoreExited says "试读引擎已停止"
 // in the language of msgs.
 func (msgs Messages) PreviewCoreExited() string {
 	return Catalog.Format(msgs.locale, "previewCoreExited", nil)
 }
 
-// PreviewCoreReplyErrorPrefix says "无法读取试读程序的回复："
+// PreviewCoreReplyErrorPrefix says "无法读取试读引擎的回复："
 // in the language the app shows.
 func PreviewCoreReplyErrorPrefix() string { return In(i18n.Locale()).PreviewCoreReplyErrorPrefix() }
 
-// PreviewCoreReplyErrorPrefix says "无法读取试读程序的回复："
+// PreviewCoreReplyErrorPrefix says "无法读取试读引擎的回复："
 // in the language of msgs.
 func (msgs Messages) PreviewCoreReplyErrorPrefix() string {
 	return Catalog.Format(msgs.locale, "previewCoreReplyErrorPrefix", nil)
@@ -3589,11 +3590,11 @@ func (msgs Messages) ProblemCoreNext() string {
 	return Catalog.Format(msgs.locale, "problemCoreNext", nil)
 }
 
-// ProblemCoreOffline says "试读程序未运行，暂无法检查剧本语法错误。"
+// ProblemCoreOffline says "试读引擎未运行，暂无法检查剧本语法错误。"
 // in the language the app shows.
 func ProblemCoreOffline() string { return In(i18n.Locale()).ProblemCoreOffline() }
 
-// ProblemCoreOffline says "试读程序未运行，暂无法检查剧本语法错误。"
+// ProblemCoreOffline says "试读引擎未运行，暂无法检查剧本语法错误。"
 // in the language of msgs.
 func (msgs Messages) ProblemCoreOffline() string {
 	return Catalog.Format(msgs.locale, "problemCoreOffline", nil)
@@ -3775,15 +3776,15 @@ func (msgs Messages) ProblemNoneOffline() string {
 	return Catalog.Format(msgs.locale, "problemNoneOffline", nil)
 }
 
-// ProblemOccurrences says "{reason}（{count} 处）"
+// ProblemOccurrences says "{reason}（{count, number} 处）"
 // in the language the app shows.
-func ProblemOccurrences(reason string, count string) string {
+func ProblemOccurrences(reason string, count int) string {
 	return In(i18n.Locale()).ProblemOccurrences(reason, count)
 }
 
-// ProblemOccurrences says "{reason}（{count} 处）"
+// ProblemOccurrences says "{reason}（{count, number} 处）"
 // in the language of msgs.
-func (msgs Messages) ProblemOccurrences(reason string, count string) string {
+func (msgs Messages) ProblemOccurrences(reason string, count int) string {
 	return Catalog.Format(msgs.locale, "problemOccurrences", map[string]any{"reason": reason, "count": count})
 }
 
@@ -3809,35 +3810,35 @@ func (msgs Messages) ProblemSaveFirst() string {
 	return Catalog.Format(msgs.locale, "problemSaveFirst", nil)
 }
 
-// ProblemSpeaker says "说话人“{name}”未声明（{count} 句）"
+// ProblemSpeaker says "说话人“{name}”未声明（{count, number} 句）"
 // in the language the app shows.
-func ProblemSpeaker(name string, count string) string {
+func ProblemSpeaker(name string, count int) string {
 	return In(i18n.Locale()).ProblemSpeaker(name, count)
 }
 
-// ProblemSpeaker says "说话人“{name}”未声明（{count} 句）"
+// ProblemSpeaker says "说话人“{name}”未声明（{count, number} 句）"
 // in the language of msgs.
-func (msgs Messages) ProblemSpeaker(name string, count string) string {
+func (msgs Messages) ProblemSpeaker(name string, count int) string {
 	return Catalog.Format(msgs.locale, "problemSpeaker", map[string]any{"name": name, "count": count})
 }
 
-// ProblemStatus says "{count} 个问题"
+// ProblemStatus says "{count, number} 个问题"
 // in the language the app shows.
-func ProblemStatus(count string) string { return In(i18n.Locale()).ProblemStatus(count) }
+func ProblemStatus(count int) string { return In(i18n.Locale()).ProblemStatus(count) }
 
-// ProblemStatus says "{count} 个问题"
+// ProblemStatus says "{count, number} 个问题"
 // in the language of msgs.
-func (msgs Messages) ProblemStatus(count string) string {
+func (msgs Messages) ProblemStatus(count int) string {
 	return Catalog.Format(msgs.locale, "problemStatus", map[string]any{"count": count})
 }
 
-// ProblemSummary says "{count} 个"
+// ProblemSummary says "{count, number} 个"
 // in the language the app shows.
-func ProblemSummary(count string) string { return In(i18n.Locale()).ProblemSummary(count) }
+func ProblemSummary(count int) string { return In(i18n.Locale()).ProblemSummary(count) }
 
-// ProblemSummary says "{count} 个"
+// ProblemSummary says "{count, number} 个"
 // in the language of msgs.
-func (msgs Messages) ProblemSummary(count string) string {
+func (msgs Messages) ProblemSummary(count int) string {
 	return Catalog.Format(msgs.locale, "problemSummary", map[string]any{"count": count})
 }
 
@@ -3941,15 +3942,15 @@ func (msgs Messages) ScriptLanguageDelete() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageDelete", nil)
 }
 
-// ScriptLanguageDeleteDetail says "将删除 {count} 处 {language} 译文（含台词、选项与说话人名）。"
+// ScriptLanguageDeleteDetail says "将删除 {count, number} 处 {language} 译文（含台词、选项与说话人名）。"
 // in the language the app shows.
-func ScriptLanguageDeleteDetail(count string, language string) string {
+func ScriptLanguageDeleteDetail(count int, language string) string {
 	return In(i18n.Locale()).ScriptLanguageDeleteDetail(count, language)
 }
 
-// ScriptLanguageDeleteDetail says "将删除 {count} 处 {language} 译文（含台词、选项与说话人名）。"
+// ScriptLanguageDeleteDetail says "将删除 {count, number} 处 {language} 译文（含台词、选项与说话人名）。"
 // in the language of msgs.
-func (msgs Messages) ScriptLanguageDeleteDetail(count string, language string) string {
+func (msgs Messages) ScriptLanguageDeleteDetail(count int, language string) string {
 	return Catalog.Format(msgs.locale, "scriptLanguageDeleteDetail", map[string]any{"count": count, "language": language})
 }
 
@@ -4089,16 +4090,6 @@ func (msgs Messages) ScriptLanguageOriginal() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageOriginal", nil)
 }
 
-// ScriptLanguageOther says "其他…"
-// in the language the app shows.
-func ScriptLanguageOther() string { return In(i18n.Locale()).ScriptLanguageOther() }
-
-// ScriptLanguageOther says "其他…"
-// in the language of msgs.
-func (msgs Messages) ScriptLanguageOther() string {
-	return Catalog.Format(msgs.locale, "scriptLanguageOther", nil)
-}
-
 // ScriptLanguageOverrideSection says "试读与运行覆盖"
 // in the language the app shows.
 func ScriptLanguageOverrideSection() string { return In(i18n.Locale()).ScriptLanguageOverrideSection() }
@@ -4107,6 +4098,16 @@ func ScriptLanguageOverrideSection() string { return In(i18n.Locale()).ScriptLan
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageOverrideSection() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageOverrideSection", nil)
+}
+
+// ScriptLanguageOther says "其他…"
+// in the language the app shows.
+func ScriptLanguageOther() string { return In(i18n.Locale()).ScriptLanguageOther() }
+
+// ScriptLanguageOther says "其他…"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageOther() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageOther", nil)
 }
 
 // ScriptLanguagePrimary says "固定主语言"
@@ -4139,16 +4140,6 @@ func ScriptLanguageSecondary() string { return In(i18n.Locale()).ScriptLanguageS
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageSecondary() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageSecondary", nil)
-}
-
-// ScriptLanguageSection says "节"
-// in the language the app shows.
-func ScriptLanguageSection() string { return In(i18n.Locale()).ScriptLanguageSection() }
-
-// ScriptLanguageSection says "节"
-// in the language of msgs.
-func (msgs Messages) ScriptLanguageSection() string {
-	return Catalog.Format(msgs.locale, "scriptLanguageSection", nil)
 }
 
 // ScriptLanguageSections says "各节"
@@ -4243,26 +4234,6 @@ func (msgs Messages) ScriptManageSpeakers() string {
 	return Catalog.Format(msgs.locale, "scriptManageSpeakers", nil)
 }
 
-// ScriptMenuLanguages says "语言…"
-// in the language the app shows.
-func ScriptMenuLanguages() string { return In(i18n.Locale()).ScriptMenuLanguages() }
-
-// ScriptMenuLanguages says "语言…"
-// in the language of msgs.
-func (msgs Messages) ScriptMenuLanguages() string {
-	return Catalog.Format(msgs.locale, "scriptMenuLanguages", nil)
-}
-
-// ScriptMenuSpeakers says "说话人…"
-// in the language the app shows.
-func ScriptMenuSpeakers() string { return In(i18n.Locale()).ScriptMenuSpeakers() }
-
-// ScriptMenuSpeakers says "说话人…"
-// in the language of msgs.
-func (msgs Messages) ScriptMenuSpeakers() string {
-	return Catalog.Format(msgs.locale, "scriptMenuSpeakers", nil)
-}
-
 // ScriptSpeakerAppearances says "出场"
 // in the language the app shows.
 func ScriptSpeakerAppearances() string { return In(i18n.Locale()).ScriptSpeakerAppearances() }
@@ -4273,25 +4244,25 @@ func (msgs Messages) ScriptSpeakerAppearances() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerAppearances", nil)
 }
 
-// ScriptSpeakerAppearancesCount says "共 {count} 句，首次出现于第 {line} 行"
+// ScriptSpeakerAppearancesCount says "共 {count, number} 句，首次出现于第 {line} 行"
 // in the language the app shows.
-func ScriptSpeakerAppearancesCount(count string, line string) string {
+func ScriptSpeakerAppearancesCount(count int, line string) string {
 	return In(i18n.Locale()).ScriptSpeakerAppearancesCount(count, line)
 }
 
-// ScriptSpeakerAppearancesCount says "共 {count} 句，首次出现于第 {line} 行"
+// ScriptSpeakerAppearancesCount says "共 {count, number} 句，首次出现于第 {line} 行"
 // in the language of msgs.
-func (msgs Messages) ScriptSpeakerAppearancesCount(count string, line string) string {
+func (msgs Messages) ScriptSpeakerAppearancesCount(count int, line string) string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerAppearancesCount", map[string]any{"count": count, "line": line})
 }
 
-// ScriptSpeakerCount says "{count} 句"
+// ScriptSpeakerCount says "{count, number} 句"
 // in the language the app shows.
-func ScriptSpeakerCount(count string) string { return In(i18n.Locale()).ScriptSpeakerCount(count) }
+func ScriptSpeakerCount(count int) string { return In(i18n.Locale()).ScriptSpeakerCount(count) }
 
-// ScriptSpeakerCount says "{count} 句"
+// ScriptSpeakerCount says "{count, number} 句"
 // in the language of msgs.
-func (msgs Messages) ScriptSpeakerCount(count string) string {
+func (msgs Messages) ScriptSpeakerCount(count int) string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerCount", map[string]any{"count": count})
 }
 
@@ -4345,15 +4316,15 @@ func (msgs Messages) ScriptSpeakerDeleteConfirm() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerDeleteConfirm", nil)
 }
 
-// ScriptSpeakerDeleteCount says "正文中共有 {count} 句属于该说话人。"
+// ScriptSpeakerDeleteCount says "正文中共有 {count, number} 句属于该说话人。"
 // in the language the app shows.
-func ScriptSpeakerDeleteCount(count string) string {
+func ScriptSpeakerDeleteCount(count int) string {
 	return In(i18n.Locale()).ScriptSpeakerDeleteCount(count)
 }
 
-// ScriptSpeakerDeleteCount says "正文中共有 {count} 句属于该说话人。"
+// ScriptSpeakerDeleteCount says "正文中共有 {count, number} 句属于该说话人。"
 // in the language of msgs.
-func (msgs Messages) ScriptSpeakerDeleteCount(count string) string {
+func (msgs Messages) ScriptSpeakerDeleteCount(count int) string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerDeleteCount", map[string]any{"count": count})
 }
 
@@ -4723,15 +4694,15 @@ func (msgs Messages) ScriptSpeakerRename() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerRename", nil)
 }
 
-// ScriptSpeakerRenameNotice says "正文中的 {count} 句将同步更改为“{name}”"
+// ScriptSpeakerRenameNotice says "正文中的 {count, number} 句将同步更改为“{name}”"
 // in the language the app shows.
-func ScriptSpeakerRenameNotice(count string, name string) string {
+func ScriptSpeakerRenameNotice(count int, name string) string {
 	return In(i18n.Locale()).ScriptSpeakerRenameNotice(count, name)
 }
 
-// ScriptSpeakerRenameNotice says "正文中的 {count} 句将同步更改为“{name}”"
+// ScriptSpeakerRenameNotice says "正文中的 {count, number} 句将同步更改为“{name}”"
 // in the language of msgs.
-func (msgs Messages) ScriptSpeakerRenameNotice(count string, name string) string {
+func (msgs Messages) ScriptSpeakerRenameNotice(count int, name string) string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerRenameNotice", map[string]any{"count": count, "name": name})
 }
 
@@ -4745,15 +4716,15 @@ func (msgs Messages) ScriptSpeakerRetainLines() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerRetainLines", nil)
 }
 
-// ScriptSpeakerRowDetail says "{id} · {count} 句"
+// ScriptSpeakerRowDetail says "{id} · {count, number} 句"
 // in the language the app shows.
-func ScriptSpeakerRowDetail(id string, count string) string {
+func ScriptSpeakerRowDetail(id string, count int) string {
 	return In(i18n.Locale()).ScriptSpeakerRowDetail(id, count)
 }
 
-// ScriptSpeakerRowDetail says "{id} · {count} 句"
+// ScriptSpeakerRowDetail says "{id} · {count, number} 句"
 // in the language of msgs.
-func (msgs Messages) ScriptSpeakerRowDetail(id string, count string) string {
+func (msgs Messages) ScriptSpeakerRowDetail(id string, count int) string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerRowDetail", map[string]any{"id": id, "count": count})
 }
 
@@ -4779,16 +4750,6 @@ func (msgs Messages) ScriptSpeakerSelectReplacement() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerSelectReplacement", nil)
 }
 
-// ScriptSpeakerSource says "原文"
-// in the language the app shows.
-func ScriptSpeakerSource() string { return In(i18n.Locale()).ScriptSpeakerSource() }
-
-// ScriptSpeakerSource says "原文"
-// in the language of msgs.
-func (msgs Messages) ScriptSpeakerSource() string {
-	return Catalog.Format(msgs.locale, "scriptSpeakerSource", nil)
-}
-
 // ScriptSpeakerUndeclared says "未声明"
 // in the language the app shows.
 func ScriptSpeakerUndeclared() string { return In(i18n.Locale()).ScriptSpeakerUndeclared() }
@@ -4799,15 +4760,15 @@ func (msgs Messages) ScriptSpeakerUndeclared() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerUndeclared", nil)
 }
 
-// ScriptSpeakerUndeclaredNotice says "正文中有 {count} 个未声明的说话人：{names}"
+// ScriptSpeakerUndeclaredNotice says "正文中有 {count, number} 个未声明的说话人：{names}"
 // in the language the app shows.
-func ScriptSpeakerUndeclaredNotice(count string, names string) string {
+func ScriptSpeakerUndeclaredNotice(count int, names string) string {
 	return In(i18n.Locale()).ScriptSpeakerUndeclaredNotice(count, names)
 }
 
-// ScriptSpeakerUndeclaredNotice says "正文中有 {count} 个未声明的说话人：{names}"
+// ScriptSpeakerUndeclaredNotice says "正文中有 {count, number} 个未声明的说话人：{names}"
 // in the language of msgs.
-func (msgs Messages) ScriptSpeakerUndeclaredNotice(count string, names string) string {
+func (msgs Messages) ScriptSpeakerUndeclaredNotice(count int, names string) string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerUndeclaredNotice", map[string]any{"count": count, "names": names})
 }
 
@@ -4951,25 +4912,25 @@ func (msgs Messages) SearchReplaceTranslation() string {
 	return Catalog.Format(msgs.locale, "searchReplaceTranslation", nil)
 }
 
-// SearchReplaced says "已替换 {count} 处"
+// SearchReplaced says "已替换 {count, number} 处"
 // in the language the app shows.
-func SearchReplaced(count string) string { return In(i18n.Locale()).SearchReplaced(count) }
+func SearchReplaced(count int) string { return In(i18n.Locale()).SearchReplaced(count) }
 
-// SearchReplaced says "已替换 {count} 处"
+// SearchReplaced says "已替换 {count, number} 处"
 // in the language of msgs.
-func (msgs Messages) SearchReplaced(count string) string {
+func (msgs Messages) SearchReplaced(count int) string {
 	return Catalog.Format(msgs.locale, "searchReplaced", map[string]any{"count": count})
 }
 
-// SearchReplacedSkipped says "已替换 {count} 处（跳过 {skipped} 处说话人名）"
+// SearchReplacedSkipped says "已替换 {count, number} 处（跳过 {skipped, number} 处说话人名）"
 // in the language the app shows.
-func SearchReplacedSkipped(count string, skipped string) string {
+func SearchReplacedSkipped(count int, skipped int) string {
 	return In(i18n.Locale()).SearchReplacedSkipped(count, skipped)
 }
 
-// SearchReplacedSkipped says "已替换 {count} 处（跳过 {skipped} 处说话人名）"
+// SearchReplacedSkipped says "已替换 {count, number} 处（跳过 {skipped, number} 处说话人名）"
 // in the language of msgs.
-func (msgs Messages) SearchReplacedSkipped(count string, skipped string) string {
+func (msgs Messages) SearchReplacedSkipped(count int, skipped int) string {
 	return Catalog.Format(msgs.locale, "searchReplacedSkipped", map[string]any{"count": count, "skipped": skipped})
 }
 
@@ -5295,16 +5256,6 @@ func (msgs Messages) SettingsCheckUpdate() string {
 	return Catalog.Format(msgs.locale, "settingsCheckUpdate", nil)
 }
 
-// SettingsClearRecent says "清空列表"
-// in the language the app shows.
-func SettingsClearRecent() string { return In(i18n.Locale()).SettingsClearRecent() }
-
-// SettingsClearRecent says "清空列表"
-// in the language of msgs.
-func (msgs Messages) SettingsClearRecent() string {
-	return Catalog.Format(msgs.locale, "settingsClearRecent", nil)
-}
-
 // SettingsCommand says "设置：{name}"
 // in the language the app shows.
 func SettingsCommand(name string) string { return In(i18n.Locale()).SettingsCommand(name) }
@@ -5427,16 +5378,6 @@ func (msgs Messages) SettingsEffectsVolumeKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsEffectsVolumeKeywords", nil)
 }
 
-// SettingsFast says "快"
-// in the language the app shows.
-func SettingsFast() string { return In(i18n.Locale()).SettingsFast() }
-
-// SettingsFast says "快"
-// in the language of msgs.
-func (msgs Messages) SettingsFast() string {
-	return Catalog.Format(msgs.locale, "settingsFast", nil)
-}
-
 // SettingsFiles says "文件与保存"
 // in the language the app shows.
 func SettingsFiles() string { return In(i18n.Locale()).SettingsFiles() }
@@ -5455,16 +5396,6 @@ func SettingsFilesKeywords() string { return In(i18n.Locale()).SettingsFilesKeyw
 // in the language of msgs.
 func (msgs Messages) SettingsFilesKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsFilesKeywords", nil)
-}
-
-// SettingsFilesSection says "文件"
-// in the language the app shows.
-func SettingsFilesSection() string { return In(i18n.Locale()).SettingsFilesSection() }
-
-// SettingsFilesSection says "文件"
-// in the language of msgs.
-func (msgs Messages) SettingsFilesSection() string {
-	return Catalog.Format(msgs.locale, "settingsFilesSection", nil)
 }
 
 // SettingsFocus says "专注模式"
@@ -5587,6 +5518,68 @@ func (msgs Messages) SettingsInstant() string {
 	return Catalog.Format(msgs.locale, "settingsInstant", nil)
 }
 
+// SettingsLanguage says "界面语言"
+// in the language the app shows.
+func SettingsLanguage() string { return In(i18n.Locale()).SettingsLanguage() }
+
+// SettingsLanguage says "界面语言"
+// in the language of msgs.
+func (msgs Messages) SettingsLanguage() string {
+	return Catalog.Format(msgs.locale, "settingsLanguage", nil)
+}
+
+// SettingsLanguageEnglish says "English"
+// in the language the app shows.
+func SettingsLanguageEnglish() string { return In(i18n.Locale()).SettingsLanguageEnglish() }
+
+// SettingsLanguageEnglish says "English"
+// in the language of msgs.
+func (msgs Messages) SettingsLanguageEnglish() string {
+	return Catalog.Format(msgs.locale, "settingsLanguageEnglish", nil)
+}
+
+// SettingsLanguageJapanese says "日本語"
+// in the language the app shows.
+func SettingsLanguageJapanese() string { return In(i18n.Locale()).SettingsLanguageJapanese() }
+
+// SettingsLanguageJapanese says "日本語"
+// in the language of msgs.
+func (msgs Messages) SettingsLanguageJapanese() string {
+	return Catalog.Format(msgs.locale, "settingsLanguageJapanese", nil)
+}
+
+// SettingsLanguageKeywords says "语言 简体中文 英语 日语 language locale Chinese English Japanese"
+// in the language the app shows.
+func SettingsLanguageKeywords() string { return In(i18n.Locale()).SettingsLanguageKeywords() }
+
+// SettingsLanguageKeywords says "语言 简体中文 英语 日语 language locale Chinese English Japanese"
+// in the language of msgs.
+func (msgs Messages) SettingsLanguageKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsLanguageKeywords", nil)
+}
+
+// SettingsLanguageSection says "语言"
+// in the language the app shows.
+func SettingsLanguageSection() string { return In(i18n.Locale()).SettingsLanguageSection() }
+
+// SettingsLanguageSection says "语言"
+// in the language of msgs.
+func (msgs Messages) SettingsLanguageSection() string {
+	return Catalog.Format(msgs.locale, "settingsLanguageSection", nil)
+}
+
+// SettingsLanguageSimplifiedChinese says "简体中文"
+// in the language the app shows.
+func SettingsLanguageSimplifiedChinese() string {
+	return In(i18n.Locale()).SettingsLanguageSimplifiedChinese()
+}
+
+// SettingsLanguageSimplifiedChinese says "简体中文"
+// in the language of msgs.
+func (msgs Messages) SettingsLanguageSimplifiedChinese() string {
+	return Catalog.Format(msgs.locale, "settingsLanguageSimplifiedChinese", nil)
+}
+
 // SettingsLastScript says "打开上次的剧本"
 // in the language the app shows.
 func SettingsLastScript() string { return In(i18n.Locale()).SettingsLastScript() }
@@ -5637,16 +5630,6 @@ func SettingsLineSpacingKeywords() string { return In(i18n.Locale()).SettingsLin
 // in the language of msgs.
 func (msgs Messages) SettingsLineSpacingKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsLineSpacingKeywords", nil)
-}
-
-// SettingsLong says "长"
-// in the language the app shows.
-func SettingsLong() string { return In(i18n.Locale()).SettingsLong() }
-
-// SettingsLong says "长"
-// in the language of msgs.
-func (msgs Messages) SettingsLong() string {
-	return Catalog.Format(msgs.locale, "settingsLong", nil)
 }
 
 // SettingsLoose says "宽松"
@@ -5873,36 +5856,6 @@ func (msgs Messages) SettingsPreviousSpeaker() string {
 	return Catalog.Format(msgs.locale, "settingsPreviousSpeaker", nil)
 }
 
-// SettingsProgram says "程序"
-// in the language the app shows.
-func SettingsProgram() string { return In(i18n.Locale()).SettingsProgram() }
-
-// SettingsProgram says "程序"
-// in the language of msgs.
-func (msgs Messages) SettingsProgram() string {
-	return Catalog.Format(msgs.locale, "settingsProgram", nil)
-}
-
-// SettingsRecent says "最近打开"
-// in the language the app shows.
-func SettingsRecent() string { return In(i18n.Locale()).SettingsRecent() }
-
-// SettingsRecent says "最近打开"
-// in the language of msgs.
-func (msgs Messages) SettingsRecent() string {
-	return Catalog.Format(msgs.locale, "settingsRecent", nil)
-}
-
-// SettingsRecentKeywords says "最近打开 清空 recent history clear files"
-// in the language the app shows.
-func SettingsRecentKeywords() string { return In(i18n.Locale()).SettingsRecentKeywords() }
-
-// SettingsRecentKeywords says "最近打开 清空 recent history clear files"
-// in the language of msgs.
-func (msgs Messages) SettingsRecentKeywords() string {
-	return Catalog.Format(msgs.locale, "settingsRecentKeywords", nil)
-}
-
 // SettingsRecordShortcut says "更改快捷键"
 // in the language the app shows.
 func SettingsRecordShortcut() string { return In(i18n.Locale()).SettingsRecordShortcut() }
@@ -6097,15 +6050,15 @@ func (msgs Messages) SettingsSearchShortcuts() string {
 	return Catalog.Format(msgs.locale, "settingsSearchShortcuts", nil)
 }
 
-// SettingsSectionOverrides says "已修改 {count} 项"
+// SettingsSectionOverrides says "已修改 {count, number} 项"
 // in the language the app shows.
-func SettingsSectionOverrides(count string) string {
+func SettingsSectionOverrides(count int) string {
 	return In(i18n.Locale()).SettingsSectionOverrides(count)
 }
 
-// SettingsSectionOverrides says "已修改 {count} 项"
+// SettingsSectionOverrides says "已修改 {count, number} 项"
 // in the language of msgs.
-func (msgs Messages) SettingsSectionOverrides(count string) string {
+func (msgs Messages) SettingsSectionOverrides(count int) string {
 	return Catalog.Format(msgs.locale, "settingsSectionOverrides", map[string]any{"count": count})
 }
 
@@ -6117,16 +6070,6 @@ func SettingsSerif() string { return In(i18n.Locale()).SettingsSerif() }
 // in the language of msgs.
 func (msgs Messages) SettingsSerif() string {
 	return Catalog.Format(msgs.locale, "settingsSerif", nil)
-}
-
-// SettingsShort says "短"
-// in the language the app shows.
-func SettingsShort() string { return In(i18n.Locale()).SettingsShort() }
-
-// SettingsShort says "短"
-// in the language of msgs.
-func (msgs Messages) SettingsShort() string {
-	return Catalog.Format(msgs.locale, "settingsShort", nil)
 }
 
 // SettingsShortcutAll says "全部"
@@ -6209,16 +6152,6 @@ func SettingsShortcutsKeywords() string { return In(i18n.Locale()).SettingsShort
 // in the language of msgs.
 func (msgs Messages) SettingsShortcutsKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsShortcutsKeywords", nil)
-}
-
-// SettingsSlow says "慢"
-// in the language the app shows.
-func SettingsSlow() string { return In(i18n.Locale()).SettingsSlow() }
-
-// SettingsSlow says "慢"
-// in the language of msgs.
-func (msgs Messages) SettingsSlow() string {
-	return Catalog.Format(msgs.locale, "settingsSlow", nil)
 }
 
 // SettingsSpeakerEnglishInput says "说话人栏自动切换英文输入"
@@ -6425,27 +6358,27 @@ func (msgs Messages) SettingsSummaryNoOriginal() string {
 	return Catalog.Format(msgs.locale, "settingsSummaryNoOriginal", nil)
 }
 
-// SettingsSummarySpeakers says "{count} 位"
+// SettingsSummarySpeakers says "{count, number} 位"
 // in the language the app shows.
-func SettingsSummarySpeakers(count string) string {
+func SettingsSummarySpeakers(count int) string {
 	return In(i18n.Locale()).SettingsSummarySpeakers(count)
 }
 
-// SettingsSummarySpeakers says "{count} 位"
+// SettingsSummarySpeakers says "{count, number} 位"
 // in the language of msgs.
-func (msgs Messages) SettingsSummarySpeakers(count string) string {
+func (msgs Messages) SettingsSummarySpeakers(count int) string {
 	return Catalog.Format(msgs.locale, "settingsSummarySpeakers", map[string]any{"count": count})
 }
 
-// SettingsSummaryTranslations says "{count} 门译文"
+// SettingsSummaryTranslations says "{count, number} 门译文"
 // in the language the app shows.
-func SettingsSummaryTranslations(count string) string {
+func SettingsSummaryTranslations(count int) string {
 	return In(i18n.Locale()).SettingsSummaryTranslations(count)
 }
 
-// SettingsSummaryTranslations says "{count} 门译文"
+// SettingsSummaryTranslations says "{count, number} 门译文"
 // in the language of msgs.
-func (msgs Messages) SettingsSummaryTranslations(count string) string {
+func (msgs Messages) SettingsSummaryTranslations(count int) string {
 	return Catalog.Format(msgs.locale, "settingsSummaryTranslations", map[string]any{"count": count})
 }
 
@@ -7547,13 +7480,13 @@ func (msgs Messages) StageInvalidTagLine(name string, line string, reason string
 	return Catalog.Format(msgs.locale, "stageInvalidTagLine", map[string]any{"name": name, "line": line, "reason": reason})
 }
 
-// StageInvalidTags says "{count} 个标签参数有误"
+// StageInvalidTags says "{count, number} 个标签参数有误"
 // in the language the app shows.
-func StageInvalidTags(count string) string { return In(i18n.Locale()).StageInvalidTags(count) }
+func StageInvalidTags(count int) string { return In(i18n.Locale()).StageInvalidTags(count) }
 
-// StageInvalidTags says "{count} 个标签参数有误"
+// StageInvalidTags says "{count, number} 个标签参数有误"
 // in the language of msgs.
-func (msgs Messages) StageInvalidTags(count string) string {
+func (msgs Messages) StageInvalidTags(count int) string {
 	return Catalog.Format(msgs.locale, "stageInvalidTags", map[string]any{"count": count})
 }
 
@@ -7577,13 +7510,13 @@ func (msgs Messages) StageMissingArgument(name string) string {
 	return Catalog.Format(msgs.locale, "stageMissingArgument", map[string]any{"name": name})
 }
 
-// StageMissingAssets says "未找到 {count} 个素材"
+// StageMissingAssets says "未找到 {count, number} 个素材"
 // in the language the app shows.
-func StageMissingAssets(count string) string { return In(i18n.Locale()).StageMissingAssets(count) }
+func StageMissingAssets(count int) string { return In(i18n.Locale()).StageMissingAssets(count) }
 
-// StageMissingAssets says "未找到 {count} 个素材"
+// StageMissingAssets says "未找到 {count, number} 个素材"
 // in the language of msgs.
-func (msgs Messages) StageMissingAssets(count string) string {
+func (msgs Messages) StageMissingAssets(count int) string {
 	return Catalog.Format(msgs.locale, "stageMissingAssets", map[string]any{"count": count})
 }
 
@@ -7709,25 +7642,23 @@ func (msgs Messages) StageUnknownTagLine(name string, line string) string {
 	return Catalog.Format(msgs.locale, "stageUnknownTagLine", map[string]any{"name": name, "line": line})
 }
 
-// StageUnknownTags says "{count} 个标签无对应舞台效果"
+// StageUnknownTags says "{count, number} 个标签无对应舞台效果"
 // in the language the app shows.
-func StageUnknownTags(count string) string { return In(i18n.Locale()).StageUnknownTags(count) }
+func StageUnknownTags(count int) string { return In(i18n.Locale()).StageUnknownTags(count) }
 
-// StageUnknownTags says "{count} 个标签无对应舞台效果"
+// StageUnknownTags says "{count, number} 个标签无对应舞台效果"
 // in the language of msgs.
-func (msgs Messages) StageUnknownTags(count string) string {
+func (msgs Messages) StageUnknownTags(count int) string {
 	return Catalog.Format(msgs.locale, "stageUnknownTags", map[string]any{"count": count})
 }
 
-// StageUnreadableAssets says "{count} 个素材无法读取"
+// StageUnreadableAssets says "{count, number} 个素材无法读取"
 // in the language the app shows.
-func StageUnreadableAssets(count string) string {
-	return In(i18n.Locale()).StageUnreadableAssets(count)
-}
+func StageUnreadableAssets(count int) string { return In(i18n.Locale()).StageUnreadableAssets(count) }
 
-// StageUnreadableAssets says "{count} 个素材无法读取"
+// StageUnreadableAssets says "{count, number} 个素材无法读取"
 // in the language of msgs.
-func (msgs Messages) StageUnreadableAssets(count string) string {
+func (msgs Messages) StageUnreadableAssets(count int) string {
 	return Catalog.Format(msgs.locale, "stageUnreadableAssets", map[string]any{"count": count})
 }
 
@@ -7763,13 +7694,13 @@ func (msgs Messages) StatsEntire() string {
 	return Catalog.Format(msgs.locale, "statsEntire", nil)
 }
 
-// StatsLines says "{count} 句"
+// StatsLines says "{count, number} 句"
 // in the language the app shows.
-func StatsLines(count string) string { return In(i18n.Locale()).StatsLines(count) }
+func StatsLines(count int) string { return In(i18n.Locale()).StatsLines(count) }
 
-// StatsLines says "{count} 句"
+// StatsLines says "{count, number} 句"
 // in the language of msgs.
-func (msgs Messages) StatsLines(count string) string {
+func (msgs Messages) StatsLines(count int) string {
 	return Catalog.Format(msgs.locale, "statsLines", map[string]any{"count": count})
 }
 
@@ -7813,13 +7744,13 @@ func (msgs Messages) StatsPerSection() string {
 	return Catalog.Format(msgs.locale, "statsPerSection", nil)
 }
 
-// StatsSectionCount says "{count} 节"
+// StatsSectionCount says "{count, number} 节"
 // in the language the app shows.
-func StatsSectionCount(count string) string { return In(i18n.Locale()).StatsSectionCount(count) }
+func StatsSectionCount(count int) string { return In(i18n.Locale()).StatsSectionCount(count) }
 
-// StatsSectionCount says "{count} 节"
+// StatsSectionCount says "{count, number} 节"
 // in the language of msgs.
-func (msgs Messages) StatsSectionCount(count string) string {
+func (msgs Messages) StatsSectionCount(count int) string {
 	return Catalog.Format(msgs.locale, "statsSectionCount", map[string]any{"count": count})
 }
 
@@ -7863,23 +7794,23 @@ func (msgs Messages) StatsWords() string {
 	return Catalog.Format(msgs.locale, "statsWords", nil)
 }
 
-// StatusWordCount says "{count} 字"
+// StatusWordCount says "{count, number} 字"
 // in the language the app shows.
-func StatusWordCount(count string) string { return In(i18n.Locale()).StatusWordCount(count) }
+func StatusWordCount(count int) string { return In(i18n.Locale()).StatusWordCount(count) }
 
-// StatusWordCount says "{count} 字"
+// StatusWordCount says "{count, number} 字"
 // in the language of msgs.
-func (msgs Messages) StatusWordCount(count string) string {
+func (msgs Messages) StatusWordCount(count int) string {
 	return Catalog.Format(msgs.locale, "statusWordCount", map[string]any{"count": count})
 }
 
-// StructureBeatCount says "{count} 拍"
+// StructureBeatCount says "{count, number} 拍"
 // in the language the app shows.
-func StructureBeatCount(count string) string { return In(i18n.Locale()).StructureBeatCount(count) }
+func StructureBeatCount(count int) string { return In(i18n.Locale()).StructureBeatCount(count) }
 
-// StructureBeatCount says "{count} 拍"
+// StructureBeatCount says "{count, number} 拍"
 // in the language of msgs.
-func (msgs Messages) StructureBeatCount(count string) string {
+func (msgs Messages) StructureBeatCount(count int) string {
 	return Catalog.Format(msgs.locale, "structureBeatCount", map[string]any{"count": count})
 }
 
@@ -7987,13 +7918,13 @@ func (msgs Messages) StructureMissing(name string) string {
 	return Catalog.Format(msgs.locale, "structureMissing", map[string]any{"name": name})
 }
 
-// StructureMoreOptions says "另有 {count} 个选项"
+// StructureMoreOptions says "另有 {count, number} 个选项"
 // in the language the app shows.
-func StructureMoreOptions(count string) string { return In(i18n.Locale()).StructureMoreOptions(count) }
+func StructureMoreOptions(count int) string { return In(i18n.Locale()).StructureMoreOptions(count) }
 
-// StructureMoreOptions says "另有 {count} 个选项"
+// StructureMoreOptions says "另有 {count, number} 个选项"
 // in the language of msgs.
-func (msgs Messages) StructureMoreOptions(count string) string {
+func (msgs Messages) StructureMoreOptions(count int) string {
 	return Catalog.Format(msgs.locale, "structureMoreOptions", map[string]any{"count": count})
 }
 
@@ -8099,13 +8030,13 @@ func (msgs Messages) TagsCheckDisabled() string {
 	return Catalog.Format(msgs.locale, "tagsCheckDisabled", nil)
 }
 
-// TagsCount says "{count} 个标签"
+// TagsCount says "{count, number} 个标签"
 // in the language the app shows.
-func TagsCount(count string) string { return In(i18n.Locale()).TagsCount(count) }
+func TagsCount(count int) string { return In(i18n.Locale()).TagsCount(count) }
 
-// TagsCount says "{count} 个标签"
+// TagsCount says "{count, number} 个标签"
 // in the language of msgs.
-func (msgs Messages) TagsCount(count string) string {
+func (msgs Messages) TagsCount(count int) string {
 	return Catalog.Format(msgs.locale, "tagsCount", map[string]any{"count": count})
 }
 
@@ -8381,13 +8312,13 @@ func (msgs Messages) TagsNumber() string {
 	return Catalog.Format(msgs.locale, "tagsNumber", nil)
 }
 
-// TagsParameterCount says "{count} 个参数"
+// TagsParameterCount says "{count, number} 个参数"
 // in the language the app shows.
-func TagsParameterCount(count string) string { return In(i18n.Locale()).TagsParameterCount(count) }
+func TagsParameterCount(count int) string { return In(i18n.Locale()).TagsParameterCount(count) }
 
-// TagsParameterCount says "{count} 个参数"
+// TagsParameterCount says "{count, number} 个参数"
 // in the language of msgs.
-func (msgs Messages) TagsParameterCount(count string) string {
+func (msgs Messages) TagsParameterCount(count int) string {
 	return Catalog.Format(msgs.locale, "tagsParameterCount", map[string]any{"count": count})
 }
 
@@ -8453,27 +8384,27 @@ func (msgs Messages) TagsRenameConfirm(old string, name string) string {
 	return Catalog.Format(msgs.locale, "tagsRenameConfirm", map[string]any{"old": old, "name": name})
 }
 
-// TagsRenameKeepChecks says "剧本中有 {count} 处使用 {name}，这些标签仍会进行校验。"
+// TagsRenameKeepChecks says "剧本中有 {count, number} 处使用 {name}，这些标签仍会进行校验。"
 // in the language the app shows.
-func TagsRenameKeepChecks(count string, name string) string {
+func TagsRenameKeepChecks(count int, name string) string {
 	return In(i18n.Locale()).TagsRenameKeepChecks(count, name)
 }
 
-// TagsRenameKeepChecks says "剧本中有 {count} 处使用 {name}，这些标签仍会进行校验。"
+// TagsRenameKeepChecks says "剧本中有 {count, number} 处使用 {name}，这些标签仍会进行校验。"
 // in the language of msgs.
-func (msgs Messages) TagsRenameKeepChecks(count string, name string) string {
+func (msgs Messages) TagsRenameKeepChecks(count int, name string) string {
 	return Catalog.Format(msgs.locale, "tagsRenameKeepChecks", map[string]any{"count": count, "name": name})
 }
 
-// TagsRenameUses says "剧本中有 {count} 处使用 {name}，重命名后将不再按清单校验。"
+// TagsRenameUses says "剧本中有 {count, number} 处使用 {name}，重命名后将不再按清单校验。"
 // in the language the app shows.
-func TagsRenameUses(count string, name string) string {
+func TagsRenameUses(count int, name string) string {
 	return In(i18n.Locale()).TagsRenameUses(count, name)
 }
 
-// TagsRenameUses says "剧本中有 {count} 处使用 {name}，重命名后将不再按清单校验。"
+// TagsRenameUses says "剧本中有 {count, number} 处使用 {name}，重命名后将不再按清单校验。"
 // in the language of msgs.
-func (msgs Messages) TagsRenameUses(count string, name string) string {
+func (msgs Messages) TagsRenameUses(count int, name string) string {
 	return Catalog.Format(msgs.locale, "tagsRenameUses", map[string]any{"count": count, "name": name})
 }
 
@@ -8597,15 +8528,13 @@ func (msgs Messages) TagsWrongType() string {
 	return Catalog.Format(msgs.locale, "tagsWrongType", nil)
 }
 
-// TranslationCSVExported says "已导出译文表：共 {count} 行"
+// TranslationCSVExported says "已导出译文表：共 {count, number} 行"
 // in the language the app shows.
-func TranslationCSVExported(count string) string {
-	return In(i18n.Locale()).TranslationCSVExported(count)
-}
+func TranslationCSVExported(count int) string { return In(i18n.Locale()).TranslationCSVExported(count) }
 
-// TranslationCSVExported says "已导出译文表：共 {count} 行"
+// TranslationCSVExported says "已导出译文表：共 {count, number} 行"
 // in the language of msgs.
-func (msgs Messages) TranslationCSVExported(count string) string {
+func (msgs Messages) TranslationCSVExported(count int) string {
 	return Catalog.Format(msgs.locale, "translationCSVExported", map[string]any{"count": count})
 }
 
@@ -8691,6 +8620,16 @@ func (msgs Messages) TranslationCSVOriginalChanged() string {
 	return Catalog.Format(msgs.locale, "translationCSVOriginalChanged", nil)
 }
 
+// TranslationCSVReasonSeparator says "，"
+// in the language the app shows.
+func TranslationCSVReasonSeparator() string { return In(i18n.Locale()).TranslationCSVReasonSeparator() }
+
+// TranslationCSVReasonSeparator says "，"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReasonSeparator() string {
+	return Catalog.Format(msgs.locale, "translationCSVReasonSeparator", nil)
+}
+
 // TranslationCSVSkipReason says "{name} {count}"
 // in the language the app shows.
 func TranslationCSVSkipReason(name string, count string) string {
@@ -8703,15 +8642,15 @@ func (msgs Messages) TranslationCSVSkipReason(name string, count string) string 
 	return Catalog.Format(msgs.locale, "translationCSVSkipReason", map[string]any{"name": name, "count": count})
 }
 
-// TranslationCSVSkipped says "{message}；跳过 {count} 行（{reasons}）"
+// TranslationCSVSkipped says "{message}；跳过 {count, number} 行（{reasons}）"
 // in the language the app shows.
-func TranslationCSVSkipped(message string, count string, reasons string) string {
+func TranslationCSVSkipped(message string, count int, reasons string) string {
 	return In(i18n.Locale()).TranslationCSVSkipped(message, count, reasons)
 }
 
-// TranslationCSVSkipped says "{message}；跳过 {count} 行（{reasons}）"
+// TranslationCSVSkipped says "{message}；跳过 {count, number} 行（{reasons}）"
 // in the language of msgs.
-func (msgs Messages) TranslationCSVSkipped(message string, count string, reasons string) string {
+func (msgs Messages) TranslationCSVSkipped(message string, count int, reasons string) string {
 	return Catalog.Format(msgs.locale, "translationCSVSkipped", map[string]any{"message": message, "count": count, "reasons": reasons})
 }
 

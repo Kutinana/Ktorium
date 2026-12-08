@@ -1,13 +1,16 @@
 package ktory
 
 import (
-	"ktorium/locales"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"unicode/utf8"
+
+	"github.com/egoist/mygo/i18n"
+	"ktorium/locales"
 )
 
 func assertFlow(t *testing.T, e *Editor, kind FlowKind, text string) Block {
@@ -338,6 +341,46 @@ func TestWritingFlowListInputsAndAdoption(t *testing.T) {
 	typed(e, "Missing_2-X")
 	key(e, Enter)
 	wantText(t, e, ": 根 .wait(1)\n  @ja: 訳\n  .voice(x)\n-> Missing_2-X\n=== Watch ===")
+}
+
+func TestWritingFlowTargetsMatchLocalizedLabels(t *testing.T) {
+	catalog, err := i18n.NewCatalog(fstest.MapFS{
+		"en.json": &fstest.MapFile{Data: []byte(`{
+			"flowReturnCandidate":"↩ Go Back",
+			"flowEndCandidate":"■ Finish the Story",
+			"flowEndCandidateAlias":"Stop",
+			"flowBreakCandidate":"⤴ Leave the Loop"
+		}`)},
+	}, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousCatalog, previousChoice := locales.Catalog, locales.InterfaceChoice()
+	t.Cleanup(func() {
+		locales.Catalog = previousCatalog
+		locales.SetInterfaceChoice(previousChoice)
+	})
+	locales.Catalog = catalog
+	locales.SetInterfaceChoice("en")
+
+	const source = "#choice.loop\n  * [Look]\n    : Before"
+	for _, test := range []struct{ filter, label, target string }{
+		{"GO BACK", "↩ Go Back", "return"},
+		{"finish", "■ Finish the Story", "end"},
+		{"STOP", "■ Finish the Story", "end"},
+		{"leave", "⤴ Leave the Loop", "break"},
+	} {
+		e := NewEditor(source)
+		gotoField(t, e, 2, BodyField, len("Before"))
+		e.BeginFlow(FlowJump)
+		typed(e, test.filter)
+		rows, selected := e.FlowCandidates()
+		if len(rows) != 1 || selected != 0 || rows[0].Label != test.label {
+			t.Fatalf("filter %q expected %q, got %v / %d", test.filter, test.label, rows, selected)
+		}
+		e.AcceptFlowCandidate(selected)
+		wantText(t, e, source+"\n    -> "+test.target)
+	}
 }
 
 func flowLabels(rows []FlowCandidate) []string {

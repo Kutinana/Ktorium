@@ -160,7 +160,7 @@ func historyListChange(summary history.Summary) string {
 		return tr("historyNoWordChanges")
 	}
 	change := scriptLanguageMessage("historyWordChange", map[string]any{
-		"added": groupedCount(summary.Added), "removed": groupedCount(summary.Removed),
+		"added": summary.Added, "removed": summary.Removed,
 	})
 	if summary.Sections > 0 {
 		section := historySectionName(summary.FirstSection)
@@ -168,7 +168,7 @@ func historyListChange(summary history.Summary) string {
 			change += " · " + historyMessage("historySection", "section", section)
 		} else {
 			change += " · " + scriptLanguageMessage("historySections", map[string]any{
-				"section": section, "count": groupedCount(summary.Sections),
+				"section": section, "count": summary.Sections,
 			})
 		}
 	}

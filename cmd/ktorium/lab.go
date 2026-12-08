@@ -2,7 +2,6 @@ package main
 
 import (
 	"runtime"
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -384,7 +383,7 @@ func (a *lab) renderManuscriptStatus(c *ui.Context, contentWidth float32, pal pa
 		})
 		errors, warnings, _ := a.problems.counts()
 		if count := errors + warnings; count > 0 {
-			label := messages().ProblemStatus(strconv.Itoa(count))
+			label := messages().ProblemStatus(count)
 			ink := pal.speaker
 			if errors > 0 {
 				ink = errorInk(pal.dark)

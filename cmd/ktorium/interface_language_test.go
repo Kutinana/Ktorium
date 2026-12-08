@@ -50,10 +50,75 @@ func TestInterfaceLanguageSelectionAndChineseFallback(t *testing.T) {
 	a.programSettingsChanged()
 	tt.Frame()
 	if !tt.HasText("设置") {
-		t.Fatal("unshipped language did not fall back to Chinese")
+		t.Fatal("language missing from the test catalog did not fall back to Chinese")
 	}
 	if got := locales.InterfaceLanguage("system", "en"); got != "en" {
 		t.Fatalf("system preference resolved to %q", got)
+	}
+}
+
+func TestInterfaceLanguageDropdownPersistsAndResets(t *testing.T) {
+	previous := locales.InterfaceChoice()
+	t.Cleanup(func() { locales.SetInterfaceChoice(previous) })
+	a, tt := openTestLab(t, ": text", 1000)
+	a.files.location = filepath.Join(t.TempDir(), "state.json")
+	a.refreshLanguage()
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openSettingsPage("general", "Language")
+	tt.Frame()
+	if !tt.HasText(messages().SettingsLanguageSection()) {
+		t.Fatal("General did not show a heading for the interface language")
+	}
+
+	options := []struct{ language, key string }{
+		{"system", "settingsSystem"},
+		{"zh-Hans", "settingsLanguageSimplifiedChinese"},
+		{"en", "settingsLanguageEnglish"},
+		{"ja", "settingsLanguageJapanese"},
+	}
+	for i, option := range options[1:] {
+		clickLanguageSetting(t, tt, tr("settingsLanguage")+" · "+tr(options[i].key))
+		if !a.menu.open || a.menu.id != "setting-choice-Language" || len(a.menu.entries) != len(options) {
+			t.Fatalf("language menu did not open with four options: %+v", a.menu.entries)
+		}
+		for j, entry := range a.menu.entries {
+			if entry.label != tr(options[j].key) || entry.checked != (i == j) {
+				t.Fatalf("language menu option %d = %q (checked %t)", j, entry.label, entry.checked)
+			}
+		}
+		clickLanguageSetting(t, tt, tr(option.key))
+		if a.menu.open || !a.settingsPage.open || currentInterfaceLanguage() != option.language {
+			t.Fatalf("choosing %s did not apply it immediately in General", option.language)
+		}
+		state, err := loadFileState(a.files.location)
+		if err != nil || state.Settings.Language != option.language {
+			t.Fatalf("saved language = %q, want %q, error %v", state.Settings.Language, option.language, err)
+		}
+	}
+	clickLanguageSetting(t, tt, messages().SettingsRestoreCategory())
+	state, err := loadFileState(a.files.location)
+	if err != nil || state.Settings.Language != "system" || locales.InterfaceChoice() != "system" {
+		t.Fatalf("reset left active language %q and persisted language %q, error %v", locales.InterfaceChoice(), state.Settings.Language, err)
+	}
+}
+
+func TestInterfaceLanguageFormatsStatusCount(t *testing.T) {
+	previous := locales.InterfaceChoice()
+	t.Cleanup(func() { locales.SetInterfaceChoice(previous) })
+	for _, test := range []struct {
+		language string
+		count    int
+		want     string
+	}{
+		{"en", 1, "1 character"},
+		{"en", 1234, "1,234 characters"},
+		{"ja", 1234, "1,234文字"},
+		{"zh-Hans", 1234, "1,234 字"},
+	} {
+		locales.SetInterfaceChoice(test.language)
+		if got := counted("statusWordCount", test.count); got != test.want {
+			t.Errorf("%s count %d = %q, want %q", test.language, test.count, got, test.want)
+		}
 	}
 }
 

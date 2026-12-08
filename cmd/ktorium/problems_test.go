@@ -30,15 +30,15 @@ func TestProblemSourcesCountsAndFilters(t *testing.T) {
 		messages().ProblemMissingCall("missing"),
 		messages().ProblemTag("bg", messages().StageArgumentNumber("seconds")),
 		"Core diagnostic",
-		messages().ProblemOccurrences(messages().ProblemMissingBackground("sea"), "2"),
-		messages().ProblemSpeaker("shop", "2"),
+		messages().ProblemOccurrences(messages().ProblemMissingBackground("sea"), 2),
+		messages().ProblemSpeaker("shop", 2),
 	}
 	for i, p := range a.problems.visible {
 		if p.reason != want[i] {
 			t.Fatalf("problem %d: %+v instead of %q", i, p, want[i])
 		}
 	}
-	if got := a.preview.stage.summary; !strings.Contains(got, messages().StageMissingAssets("1")) || !strings.Contains(got, messages().StageInvalidTags("1")) {
+	if got := a.preview.stage.summary; !strings.Contains(got, messages().StageMissingAssets(1)) || !strings.Contains(got, messages().StageInvalidTags(1)) {
 		t.Fatal(got)
 	}
 	if a.settingsCategorySummary("problems") != "5 个" {
@@ -184,7 +184,7 @@ func TestProblemHintsAloneDoNotCountAndEmptyNotes(t *testing.T) {
 	}
 	a.openProblems()
 	tt.Frame()
-	for _, label := range []string{"全部 1", "提醒 1", "试读程序未运行，暂无法检查剧本语法错误。", "保存剧本后方可检查素材文件。"} {
+	for _, label := range []string{"全部 1", "提醒 1", "试读引擎未运行，暂无法检查剧本语法错误。", "保存剧本后方可检查素材文件。"} {
 		if !tt.HasText(label) {
 			t.Errorf("missing %q", label)
 		}

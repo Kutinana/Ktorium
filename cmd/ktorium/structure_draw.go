@@ -216,7 +216,7 @@ func (s *structureViewState) renderCard(c *ui.Context, i int, node structureNode
 			structureText(c, file, pad, 27*z, box.W-2*pad, 11*z, pal.speaker)
 			return
 		}
-		structureText(c, messages().StructureBeatCount(strconv.Itoa(node.Beats)), pad, 27*z, box.W-2*pad, 11*z, pal.speaker)
+		structureText(c, messages().StructureBeatCount(node.Beats), pad, 27*z, box.W-2*pad, 11*z, pal.speaker)
 		if node.Summary != "" {
 			structureText(c, node.Summary, pad, 42*z, box.W-2*pad, 12*z, pal.speaker)
 		}
@@ -251,7 +251,7 @@ func (s *structureViewState) renderCardOptions(c *ui.Context, i int, node struct
 	}
 	bottom := pose.optionBottom
 	if extra := len(pose.options) - structureMaxOptions; extra > 0 {
-		structureText(c, messages().StructureMoreOptions(strconv.Itoa(extra)), 12*z, (bottom+3)*z, 196*z, 11*z, pal.speaker)
+		structureText(c, messages().StructureMoreOptions(extra), 12*z, (bottom+3)*z, 196*z, 11*z, pal.speaker)
 		bottom += structureOptionRow
 	}
 	if node.Nested {

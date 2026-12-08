@@ -4,7 +4,6 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -576,12 +575,12 @@ func stageIssueText(issues []stageIssue) (string, string) {
 	}
 	for _, item := range []struct {
 		kind    string
-		caption func(string) string
+		caption func(int) string
 	}{
 		{"missing", messages().StageMissingAssets}, {"unknown", messages().StageUnknownTags}, {"invalid", messages().StageInvalidTags}, {"decode", messages().StageUnreadableAssets},
 	} {
 		if n := counts[item.kind]; n > 0 {
-			summary = append(summary, item.caption(strconv.Itoa(n)))
+			summary = append(summary, item.caption(n))
 		}
 	}
 	return strings.Join(summary, " · "), strings.Join(detail, "\n")

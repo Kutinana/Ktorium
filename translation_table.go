@@ -33,7 +33,7 @@ func (r TranslationImportResult) Message() string {
 				reasons = append(reasons, locales.Interface().TranslationCSVSkipReason(reason.label, strconv.Itoa(reason.count)))
 			}
 		}
-		message = locales.Interface().TranslationCSVSkipped(message, strconv.Itoa(r.Skipped), strings.Join(reasons, "，"))
+		message = locales.Interface().TranslationCSVSkipped(message, r.Skipped, strings.Join(reasons, locales.Interface().TranslationCSVReasonSeparator()))
 	}
 	return message
 }

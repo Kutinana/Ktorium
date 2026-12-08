@@ -312,14 +312,14 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, workspace projectContext, ass
 			reason = messages().ProblemMissingSound(item.resource.id)
 		}
 		if len(item.lines) > 1 {
-			reason = messages().ProblemOccurrences(reason, strconv.Itoa(len(item.lines)))
+			reason = messages().ProblemOccurrences(reason, len(item.lines))
 		}
 		problems = append(problems, scriptProblem{level: problemWarning, line: item.lines[0], reason: reason,
 			stageCategory: "missing", stageDetail: item.detail})
 	}
 	for _, use := range e.UndeclaredSpeakers() {
 		item := scriptProblem{level: problemHint, line: use.FirstLine, speaker: use.Name,
-			reason: messages().ProblemSpeaker(use.Name, strconv.Itoa(use.Count))}
+			reason: messages().ProblemSpeaker(use.Name, use.Count)}
 		_, resolution := symbols.ResolveSpeaker(workspace.documentPath, use.Name)
 		switch resolution {
 		case project.Resolved:

@@ -3,7 +3,6 @@ package main
 import (
 	"math"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -567,7 +566,7 @@ func (p *paper) optionRow(block ktory.Block, row paperRowLayout, room float32) p
 
 func choiceLoopLabel(limit int) string {
 	if limit > 0 {
-		return messages().PaperLoopLimit(strconv.Itoa(limit))
+		return messages().PaperLoopLimit(limit)
 	}
 	return messages().PaperLoop()
 }

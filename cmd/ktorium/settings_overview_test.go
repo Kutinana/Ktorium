@@ -200,7 +200,7 @@ func TestStatisticsSectionsSpeakersAndStatusEntry(t *testing.T) {
 		!stats.Speakers[1].Undeclared {
 		t.Fatalf("stats = %+v", stats)
 	}
-	clickOverview(t, tt, messages().StatusWordCount("12"))
+	clickOverview(t, tt, messages().StatusWordCount(12))
 	if a.settingsPage.category != "statistics" || !tt.HasText(tr("statsUndeclared")) {
 		t.Fatalf("status did not open statistics: %v", tt.Texts())
 	}

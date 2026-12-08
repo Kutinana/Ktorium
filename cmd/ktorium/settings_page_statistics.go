@@ -2,7 +2,6 @@ package main
 
 import (
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -35,20 +34,8 @@ func (s *scriptStatisticsState) sync(c *ui.Context, e *ktory.Editor) {
 	s.value = e.Statistics()
 }
 
-func groupedCount(value int) string {
-	digits := strconv.Itoa(value)
-	var out strings.Builder
-	for i, r := range digits {
-		if i != 0 && (len(digits)-i)%3 == 0 {
-			out.WriteByte(',')
-		}
-		out.WriteRune(r)
-	}
-	return out.String()
-}
-
 func counted(key string, n int) string {
-	return speakerMessage(key, map[string]any{"count": groupedCount(n)})
+	return speakerMessage(key, map[string]any{"count": n})
 }
 
 func assetUseLabel(n int) string {
@@ -74,7 +61,7 @@ func (a *lab) jumpToOverviewUse(key string, lines []int) {
 	a.paper.problemLine = e.SourceLineID(lines[index])
 	a.paper.problemAlpha.Snap(1)
 	a.paper.problemUntil = a.now.Add(problemRevealDuration)
-	label := speakerMessage("overviewJumpProgress", map[string]any{"index": groupedCount(index + 1), "total": groupedCount(len(lines))})
+	label := speakerMessage("overviewJumpProgress", map[string]any{"index": index + 1, "total": len(lines)})
 	a.showOverviewToast(label, before)
 }
 

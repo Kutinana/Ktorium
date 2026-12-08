@@ -200,7 +200,7 @@ func TestTranslationTableRelocatesAndReportsChangedOriginal(t *testing.T) {
 			result, err = editor.ImportTranslationTable(writeTranslationCSV(records))
 			msgs := locales.Interface()
 			reason := msgs.TranslationCSVSkipReason(msgs.TranslationCSVOriginalChanged(), "1")
-			message := msgs.TranslationCSVSkipped(msgs.TranslationCSVImported("2", "0"), "1", reason)
+			message := msgs.TranslationCSVSkipped(msgs.TranslationCSVImported("2", "0"), 1, reason)
 			if err != nil || result != (TranslationImportResult{Changed: 2, Skipped: 1, OriginalChanged: 1}) ||
 				result.Message() != message {
 				t.Fatalf("changed original import = %+v, %v, message %q", result, err, result.Message())
@@ -245,7 +245,7 @@ func TestTranslationTableImportSkipsUnsafeOrUnmatchedCells(t *testing.T) {
 		msgs.TranslationCSVSkipReason(msgs.TranslationCSVMultiline(), "2"),
 		msgs.TranslationCSVSkipReason(msgs.TranslationCSVInvalidRow(), "1"),
 	}
-	message := msgs.TranslationCSVSkipped(msgs.TranslationCSVImported("0", "1"), "5", strings.Join(reasons, "，"))
+	message := msgs.TranslationCSVSkipped(msgs.TranslationCSVImported("0", "1"), 5, strings.Join(reasons, msgs.TranslationCSVReasonSeparator()))
 	if result.Message() != message {
 		t.Fatalf("message = %q", result.Message())
 	}

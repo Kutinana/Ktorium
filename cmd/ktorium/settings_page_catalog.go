@@ -122,6 +122,14 @@ func (a *lab) settingsCatalog() []settingsCategory {
 		{id: "tags", label: "commandScriptTags", keywords: "commandScriptTagsKeywords"},
 		{id: "history", label: "commandFileHistory", keywords: "commandFileHistoryKeywords"},
 		{id: "general", label: "settingsGeneral", keywords: "settingsGeneralKeywords", sections: []settingsSection{
+			{heading: "settingsLanguageSection", rows: []settingRow{
+				dropdownChoice("Language", &s.Language,
+					settingOption{"system", "settingsSystem"},
+					settingOption{"zh-Hans", "settingsLanguageSimplifiedChinese"},
+					settingOption{"en", "settingsLanguageEnglish"},
+					settingOption{"ja", "settingsLanguageJapanese"},
+				),
+			}},
 			{heading: "settingsStartupSection", rows: startup},
 			{heading: "settingsAdvancedSection", rows: []settingRow{
 				{id: "Folder", buttons: []settingAction{{name: messages().SettingsOpenFolder(), run: a.openSettingsFolder}}},
@@ -269,6 +277,7 @@ func (a *lab) resetSettingsCategory(id string) {
 	switch id {
 	case "general":
 		s.Startup, s.AutoCheckUpdates = d.Settings.Startup, d.Settings.AutoCheckUpdates
+		s.Language = d.Settings.Language
 	case "appearance":
 		s.PaperFont, s.LineSpacing, s.PaperWidth = d.Settings.PaperFont, d.Settings.LineSpacing, d.Settings.PaperWidth
 		s.ReduceMotion = d.Settings.ReduceMotion
