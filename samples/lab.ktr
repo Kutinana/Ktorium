@@ -43,16 +43,16 @@ keeper: 两位，下面的楼梯有点滑，要我把灯提上来吗？
     [@en: "Ask him to come up"]
     yue: 麻烦您了，我们正好需要多一盏灯。
       @ja: お願いします。ちょうど灯りがもう一つ欲しかったんです。
-    -> Watch
+    => UpperLadder
 
   * [@zh: "说不用了"]
     [@ja: "大丈夫だと言う"]
     [@en: "Say there's no need"]
     shiro: 不用了，我们马上就下去。
       @ja: 大丈夫です。すぐに降りますから。
-    -> Watch
+    => LowerLadder
 
-=== Watch ===
+=== UpperLadder ===
   : 远处，一点微光从雾里浮了出来。 .bg(lighthouse_fog)
     @ja: 遠くで、小さな光が霧の中から浮かび上がった。
 
@@ -63,4 +63,11 @@ keeper: 两位，下面的楼梯有点滑，要我把灯提上来吗？
     @ja: うん。あの船だよ。
 
   #.stopBgm(seconds=3).wait(seconds=3).next
+  -> return
 
+
+
+=== LowerLadder ===
+  随着脚步声渐进，二人知道是守塔人上来了。
+  
+  一盏明黄色的灯照亮二人的侧脸。

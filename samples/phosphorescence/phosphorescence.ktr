@@ -5,20 +5,28 @@
 @speaker hakumei: zh="薄明" | en="Hakumei" | ja="薄明"
   .portrait(hakumei, left)
 
-#.bg(cliff).bgPan(down, seconds=40).playBgm("phosphorescence.mp3", volume=0.6, loop=true)
+#.bg(cliff).bgPan(down, seconds=40)
 #.wait(seconds=2).next
 
 : 七年前，父亲说想久违地与家人度个长假。于是我离开故乡，开始在世界各处辗转。
   @ja: 七年前、父が「久しぶりに家族で長い休暇を過ごしたい」と言った。そうして私は故郷を離れ、世界のあちこちを転々とするようになった。
   @en: Seven years ago, my father said he wanted to take a long holiday with the family, for the first time in ages. So I left home and began drifting from one corner of the world to another.
 
-: 但其实我清楚，母亲的病已经到了无可挽回的地步。父亲不愿她直到生命终结都被困在狭小的病床上。父亲想带她去每一个她想去的地方……在勉强还来得及的时候。
-  @ja: でも本当は分かっていた。母の病気はもう取り返しのつかないところまで来ていた。父は、母が最期まで狭い病床に閉じ込められているのを望まなかった。母が行きたい場所へ、ひとつ残らず連れて行きたかったのだ……まだかろうじて間に合ううちに。
-  @en: But I knew the truth. My mother's illness had gone past the point of no return. My father couldn't bear for her to spend the rest of her life trapped in a narrow hospital bed. He wanted to take her everywhere she had ever wanted to go... while there was still barely time.
+: 但其实我清楚，母亲的病已经到了无可挽回的地步。父亲不愿她直到生命终结都被困在狭小的病床上。
+  @ja: でも本当は分かっていた。母の病気はもう取り返しのつかないところまで来ていた。父は、母が最期まで狭い病床に閉じ込められているのを望まなかった。
+  @en: But I knew the truth. Mother's illness had gone past the point of no return. My father couldn't bear for her to spend the rest of her life trapped in a narrow hospital bed.
 
-我们就这样来到了某个小镇上。这是个很小的小镇，建在离岛之上，只有两百多人，但对母亲来说正好。我们都很喜欢这个安宁的小角落。
-  @ja: そうして私たちは、ある小さな町にたどり着いた。離島に建つ、人口二百人ほどの本当に小さな町だったけれど、母にはちょうどよかった。私たちはみんな、この穏やかな片隅が気に入った。
-  @en: That was how we came to a certain little town. It was a very small town on an outlying island, home to just over two hundred people, but it was just right for my mother. We all loved this quiet little corner of the world.
+: 父亲想带她去每一个她想去的地方……在勉强还来得及的时候。
+  @ja: 母が行きたい場所へ、ひとつ残らず連れて行きたかったのだ……まだかろうじて間に合ううちに。
+  @en: He wanted to take her everywhere she had ever wanted to go... while there was still barely time.
+
+我们就这样来到了某个小镇上。
+  @ja: そうして私たちは、ある小さな町にたどり着いた。
+  @en: That was how we came to a certain little town.
+
+这是个很小的小镇，建在离岛之上，只有两百多人，但对母亲来说正好。我们都很喜欢这个安宁的小角落。
+  @ja: 離島に建つ、人口二百人ほどの本当に小さな町だったけれど、母にはちょうどよかった。私たちはみんな、この穏やかな片隅が気に入った。
+  @en: It was a very small town on an outlying island, home to just over two hundred people, but it was just right for my mother. We all loved this quiet little corner of the world.
 
 平日里父亲会一直陪着母亲。或许是他们心有灵犀、默契非凡，他们在一起的时候几乎不说话，只靠着眼神交流就足以理解对方的意思。
   @ja: 普段、父はずっと母のそばにいた。心が通じ合っているのか、二人は一緒にいてもほとんど言葉を交わさず、目を合わせるだけで互いの気持ちが分かるようだった。
@@ -32,35 +40,47 @@
   @ja: 二人きりの時間をあげなきゃ、と自分に言い聞かせた。そんな言い訳を盾に、私は重苦しい部屋から逃げ出し、毎日あてもなく町をうろついては、ただ無為に時間をつぶしていた。
   @en: I told myself I should give them time alone. With that excuse, I fled the oppressive room and spent whole days wandering the town with no purpose, frittering the hours away.
 
-……
-  @ja: ……
-  @en: ...
-
 那是积雨云沉重的某天午后。我坐在海岬上，百无聊赖地盯着灰色的浪一遍一遍冲刷着礁石，看北极海鹦三三两两结伴觅食……我突然感觉身边窜出个影子，在向我打招呼。
   @ja: 積乱雲が重く垂れこめた、ある日の午後。私は岬に座り、灰色の波が何度も岩礁を洗うのや、ニシツノメドリが二羽三羽と連れ立って餌を探すのを、ぼんやりと眺めていた……すると突然、そばに影が飛び出してきて、私に声をかけた。
   @en: It was an afternoon heavy with thunderclouds. I sat on the headland, idly watching the grey waves wash over the rocks again and again, and the puffins hunting for food in twos and threes... when suddenly a shadow darted up beside me and said hello.
 
-他说他叫磷光，是这个小镇的灯塔管理员。
-  @ja: 彼は燐光と名乗った。この町の灯台守だという。
-  @en: He said his name was Phosphorescence, and that he was the town's lighthouse keeper.
+……
 
-灯塔？这个时代的灯塔应该早就被无线电所取代。听到现在还有灯塔管理员，而且只是个与我同龄的孩子，我十分惊讶。
-  @ja: 灯台？　この時代、灯台なんてとっくに無線に取って代わられているはずだ。今でも灯台守がいるなんて、しかもそれが私と同い年の子どもだなんて、とても驚いた。
+？: 早上好啊，客人。 .portrait(phos, right)
+
+hakumei: ……
+
+？: 喂喂，听得到吗？ .portrait(phos, right)
+
+hakumei: ……啊，你叫我？
+
+？: 是啊，这里能够被称为客人的除了您以外还有谁呢。 .portrait(phos, right)
+
+hakumei: ……嗯，也对。你好。
+
+phos: 那么，我的名字是磷光，可否告诉我您的名字呢？
+
+hakumei: 我叫……薄明。
+
+: ……
+
+磷光，有意思的名字。
+  @ja: 彼は燐光と名乗った。
+  @en: Phosphorescence, interesting name.
+
+: 他说他是这个小镇的灯塔管理员。
+  @en: And he said he was the town's lighthouse keeper.
+  @ja: この町の灯台守だという。
+
+灯塔？这个时代的灯塔早就被无线电取代了。听到现在还有灯塔管理员，而且只是个与我同龄的孩子，我十分惊讶。
+  @ja: 灯台？この時代、灯台なんてとっくに無線に取って代わられているはずだ。今でも灯台守がいるなんて、しかもそれが私と同い年の子どもだなんて、とても驚いた。
   @en: A lighthouse? In this day and age, lighthouses should have been replaced by radio long ago. I was astonished to hear there was still a lighthouse keeper, let alone a kid my own age.
 
 不知道是他已经习惯了逃课，还是在拿我当逃课的借口……所谓“尽东道主之谊”。他翘掉了日常的课业，说要带我好好参观一下这个小镇。
   @ja: サボり慣れているのか、それとも私をサボりの口実にしているのか……「地元の者としてもてなす」のだとか。彼はいつもの授業をすっぽかして、この町をしっかり案内してやると言った。
   @en: I couldn't tell whether he was simply used to skipping school or was using me as his excuse... "doing his duty as host," he called it. He ditched his lessons and announced he would give me a proper tour of the town.
 
-我说我自己闲着没事干的时候已经把这个小镇逛遍了，唯一没去过的就是那个离岸的灯塔。
-  @ja: 暇を持て余しているうちに町はもう歩き尽くした、行ったことがないのは沖の灯台だけだ、と私は言った。
-  @en: I told him I'd already explored every inch of the town out of sheer boredom; the only place I hadn't been was the lighthouse offshore.
-
-他神秘地对我笑笑，摇摇头，只是让我跟着他走。
-  @ja: 彼は意味ありげに笑って首を振り、ただついて来いとだけ言った。
-  @en: He gave me a mysterious smile, shook his head, and simply told me to follow him.
-
-#.bg(restaurant, seconds=1.2, transition=black)
+#.bg(restaurant, seconds=1.2, transition=black).bgPan(up, seconds=40)
 
 他先是带我来到了小镇上唯一的一家餐馆。我说我天天在这儿吃，已经把菜单上能点的都点过一遍了。
   @ja: 彼がまず連れて行ったのは、町に一軒しかない食堂だった。ここなら毎日食べているし、メニューにあるものはもう全部頼んだ、と私は言った。
@@ -72,19 +92,18 @@
 
 不一会儿我们点的餐被端了上来。
   @ja: ほどなくして、料理が運ばれてきた。
-  @en: Before long, our food arrived.
+  @en: Before long, our food arrived.   
 
-……
-  @ja: ……
-  @en: ...
-
-hakumei: 这是……土豆泥？不也没什么特别的吗。
+hakumei: 这是……土豆泥？看上去也没什么特别的啊。
   @ja: これって……マッシュポテト？　別に普通じゃない。
   @en: This is... mashed potatoes? There's nothing special about that.
 
-phos: 不是，你尝尝就知道了。
+phos: 不不，你尝尝就知道了。
   @ja: 違うって、食べてみれば分かるよ。
   @en: No, no. Just try it and you'll see.
+
+hakumei: 好吧。
+  @ja: そう。
 
 hakumei: ……欸？
   @ja: ……え？
@@ -142,7 +161,7 @@ phos: 怎么样，要继续跟我逛逛吗？
   @ja: で、どう？　まだ僕と回ってみる？
   @en: So, how about it? Want to keep exploring with me?
 
-: ……
+: …… .bgClear(seconds=0.5)
   @ja: ……
   @en: ...
 
@@ -150,7 +169,7 @@ phos: 怎么样，要继续跟我逛逛吗？
   @ja: ついて行けばただでご飯が食べられるのだから、行かない理由はない。
   @en: If following him meant free meals, there was no reason not to.
 
-#.bg(cliff, seconds=1.5)
+#.bg(coast, seconds=1.5)
 
 吃过饭之后，他带着我去了我们住处房顶本被锁住的天台，钥匙似乎是他从房东那儿偷来的。
   @ja: 食事のあと、彼は私たちの宿の、本来は鍵がかかっている屋上へ連れて行ってくれた。鍵はどうやら大家さんからくすねてきたらしい。
@@ -164,21 +183,32 @@ phos: 怎么样，要继续跟我逛逛吗？
   @ja: その日、私たちは屋上で焼き魚と焼きホタテを食べながら、太陽が少しずつ沈んでいくのを眺めた。
   @en: That day we ate grilled fish and scallops on the roof and watched the sun sink, little by little.
 
-第二天一大早，他脖子上挂着相机、手上拿着望远镜，跑过来敲我们住处的门。我根本还没睡醒，他就嚷嚷着说他知道附近的山坡上目击北极狐的最佳位置，叫我赶紧起床。
-  @ja: 翌朝早く、彼は首からカメラを下げ、双眼鏡を手に宿の扉を叩きに来た。私がまだ寝ぼけているのに、近くの丘にホッキョクギツネを見られる絶好の場所があるから早く起きろと騒ぎ立てた。
+第二天一大早，他脖子上挂着相机、手上拿着望远镜，跑过来敲我们住处的门。
+  @ja: 翌朝早く、彼は首からカメラを下げ、双眼鏡を手に宿の扉を叩きに来た。
   @en: Early the next morning, he came knocking at our door with a camera around his neck and binoculars in hand. I was still half asleep, but he kept shouting that he knew the best spot on the nearby hillside for seeing arctic foxes and that I had to get up right now.
 
-第三天他又提着铲子和水桶，说要带我去全球第九的能挖到漂亮贝壳的海滩。我问他谁这么无聊排这种名，他说他随口瞎编的。
-  @ja: 三日目には、シャベルとバケツを提げて、きれいな貝殻が掘れる世界第九位の浜辺に連れて行くと言い出した。誰がそんな暇なランキングを作ったのかと聞くと、適当にでっち上げたのだと言った。
+我根本还没睡醒，他就嚷嚷着说他知道附近的山坡上目击北极狐的最佳位置，叫我赶紧起床。
+  @ja: 私がまだ寝ぼけているのに、近くの丘にホッキョクギツネを見られる絶好の場所があるから早く起きろと騒ぎ立てた。
+
+第三天他又提着铲子和水桶，说要带我去全球第九的能挖到漂亮贝壳的海滩。
+  @ja: 三日目には、シャベルとバケツを提げて、きれいな貝殻が掘れる世界第九位の浜辺に連れて行くと言い出した。
   @en: On the third day he showed up with a shovel and a bucket, saying he'd take me to the world's ninth-best beach for digging up pretty shells. When I asked who on earth was bored enough to rank such a thing, he said he'd just made it up.
 
-第四天他拜托了一位大叔开着渔船带我们出港看座头鲸，大叔一边骂骂咧咧说这个季节哪来的座头鲸一边开船，他说他昨天梦到了今天肯定有——当然没有，我还被海风吹成了面瘫。
-  @ja: 四日目には、漁師のおじさんに頼み込んで、漁船でザトウクジラを見に沖へ連れ出してもらった。おじさんは「こんな季節にザトウクジラなんかいるか」とぶつぶつ文句を言いながら船を出し、彼は昨日夢に出てきたから今日は絶対いると言い張った——もちろんいなかったし、私は海風に吹かれて顔がこわばってしまった。
+我问他谁这么无聊排这种名，他说他随口瞎编的。
+  @ja: 誰がそんな暇なランキングを作ったのかと聞くと、適当にでっち上げたのだと言った。
+
+第四天他拜托了一位大叔开着渔船带我们出港看座头鲸，大叔一边骂骂咧咧说这个季节哪来的座头鲸一边开船，他说他昨天梦到了今天肯定有。
+  @ja: 四日目には、漁師のおじさんに頼み込んで、漁船でザトウクジラを見に沖へ連れ出してもらった。おじさんは「こんな季節にザトウクジラなんかいるか」とぶつぶつ文句を言いながら船を出し、彼は昨日夢に出てきたから今日は絶対いると言い張った。
   @en: On the fourth day he talked a fisherman into taking us out on his boat to see humpback whales. The man grumbled the whole way that there were no humpbacks this time of year, while he insisted he'd dreamed about them last night, so there'd definitely be some today. Of course there weren't, and the sea wind blew my face numb.
+
+——当然没有，我还被海风吹成了面瘫。
+  @ja: ——もちろんいなかったし、私は海風に吹かれて顔がこわばってしまった。
 
 第五天又半夜拉我跑去海岬看极光，说是这个季节最后的极光了，看一次少一次。
   @ja: 五日目には、真夜中に私を岬まで引っ張っていってオーロラを見せた。今季最後のオーロラだ、見られる回数は限られているんだから、と。
   @en: On the fifth day he dragged me out to the headland in the middle of the night to see the aurora. The last one of the season, he said; every one you miss is one less you'll ever see.
+
+#.bgClear(seconds=0.5)
 
 ……简直就像在用魔法一点点揭开这个小镇神秘的面纱。
   @ja: ……まるで魔法を使って、この町の神秘のベールを一枚ずつ剥がしていくようだった。
@@ -199,6 +229,8 @@ phos: 怎么样，要继续跟我逛逛吗？
 可是，当他带我再一次回到那处我与他相遇的海岬的时候——
   @ja: けれど、彼が私をもう一度、二人が出会ったあの岬へ連れて行ったとき——
   @en: And yet, when he brought me back once more to the headland where we had first met—
+
+#.bg(cliff).bgPan(down, seconds=40)
 
 ……
   @ja: ……
@@ -244,13 +276,21 @@ hakumei: 确实很熟悉来着，只是有点奇怪……总感觉有一点和�
   @ja: 確かに見覚えはあるんだけど、なんだか変で……記憶と少し違うところがある気がする。
   @en: It does feel familiar, it's just strange... Something feels different from how I remember it.
 
-phos: 是吗，是什么？
+phos: 是吗？
   @ja: そう？　何が？
   @en: Oh? What is it?
 
-hakumei: ……海。这里的海是蓝色的。
-  @ja: ……海。ここの海、青いんだ。
-  @en: ...The sea. The sea here is blue.
+hakumei: 嗯，海不一样。
+  @ja: うん。海が違おう。
+  @en: The sea is different.
+
+phos: 海？
+
+hakumei: ……嗯。
+  @ja: ……ここの海、青いんだ。
+  @en: ...The sea here is blue.
+
+hakumei: 这里的海是蓝色的。
 
 : ……
   @ja: ……
