@@ -220,13 +220,12 @@ func TestTagCatalogDefaultsAndOrderedExternalWrite(t *testing.T) {
 	base := t.TempDir()
 	path := filepath.Join(base, tagCatalogName)
 	var s tagCatalogState
-	s.refresh(base)
+	s.refresh(path)
 	if err := s.create(); err != nil {
 		t.Fatal(err)
 	}
-	sampleBase := t.TempDir()
-	writeOverviewFile(t, sampleBase, tagCatalogName, readOverviewFile(t, filepath.Join("..", "..", "samples", "phosphorescence", tagCatalogName)))
-	sample := readTagCatalog(sampleBase)
+	samplePath := writeOverviewFile(t, t.TempDir(), tagCatalogName, readOverviewFile(t, filepath.Join("..", "..", "samples", "phosphorescence", tagCatalogName)))
+	sample := readTagCatalog(samplePath)
 	if sample.catalog == nil {
 		t.Fatalf("sample: %v", sample.err)
 	}
@@ -242,7 +241,7 @@ func TestTagCatalogDefaultsAndOrderedExternalWrite(t *testing.T) {
 	}
 	const custom = "{\r\n\t\"kept\": 3,\r\n\t\"tags\": {\r\n\t\t\"z\": {\"extra\": \"retained\"},\r\n\t\t\"bg\": {}\r\n\t}\r\n}\r\n"
 	writeOverviewFile(t, base, tagCatalogName, custom)
-	s.refresh(base)
+	s.refresh(path)
 	writeOverviewFile(t, base, tagCatalogName, strings.Replace(custom, "\"kept\": 3", "\"kept\": 9", 1))
 	if err := s.apply(func(c *tagCatalog) error {
 		c.tags.set("new", tagObject{})
@@ -496,7 +495,7 @@ func TestTagParametersWriteThroughAndUpdateProblems(t *testing.T) {
 	tt.Frame()
 	clickOverview(t, tt, "bg")
 	clickOverview(t, tt, tr("tagsAddParameter"))
-	_, params := readTagCatalog(base).catalog.declaration("bg")
+	_, params := readTagCatalog(path).catalog.declaration("bg")
 	if len(params) != 3 || tagString(params[2], "name") != "param" || !tagBool(params[2], "positional") {
 		t.Fatalf("new parameter defaults = %+v", params)
 	}
@@ -509,13 +508,13 @@ func TestTagParametersWriteThroughAndUpdateProblems(t *testing.T) {
 		t.Fatalf("editing a type did not refresh tag diagnostics: %+v", a.problems.scan)
 	}
 	clickOverview(t, tt, tr("tagsMoveDown"))
-	_, params = readTagCatalog(base).catalog.declaration("bg")
+	_, params = readTagCatalog(path).catalog.declaration("bg")
 	if tagString(params[0], "name") != "seconds" || string(params[0].value("keep")) != "42" ||
 		!strings.Contains(readOverviewFile(t, path), "\n    \"other\"") {
 		t.Fatalf("reorder did not retain formatting and unknown fields: %s", readOverviewFile(t, path))
 	}
 	clickOverview(t, tt, tr("tagsDeleteParameter"))
-	_, params = readTagCatalog(base).catalog.declaration("bg")
+	_, params = readTagCatalog(path).catalog.declaration("bg")
 	if len(params) != 2 || tagString(params[0], "name") != "id" {
 		t.Fatalf("parameter not removed: %+v", params)
 	}
@@ -524,7 +523,7 @@ func TestTagParametersWriteThroughAndUpdateProblems(t *testing.T) {
 	tt.Frame()
 	clickOverview(t, tt, tr("tagsDelete"))
 	tt.Key(0, ui.KeyEnter)
-	if readTagCatalog(base).catalog.tags.index("bg") != -1 || a.settingsPage.child != 0 {
+	if readTagCatalog(path).catalog.tags.index("bg") != -1 || a.settingsPage.child != 0 {
 		t.Fatalf("confirmed delete did not remove the tag and return to the list: %s", readOverviewFile(t, path))
 	}
 	requireSource(t, a, source)
@@ -538,7 +537,7 @@ func TestTagCreationUndoAndReadOnlyConflict(t *testing.T) {
 	base := filepath.Dir(a.doc.Path)
 	clickOverview(t, tt, tr("tagsCreateCatalog"))
 	path := filepath.Join(base, tagCatalogName)
-	if readTagCatalog(base).catalog == nil {
+	if readTagCatalog(path).catalog == nil {
 		t.Fatal("new catalog not readable")
 	}
 	clickOverview(t, tt, tr("tagsUndo"))
@@ -546,7 +545,7 @@ func TestTagCreationUndoAndReadOnlyConflict(t *testing.T) {
 		t.Fatalf("undo did not remove the newly created file: %v", err)
 	}
 	tt.Key(ui.Ctrl, ui.KeyY)
-	if readTagCatalog(base).catalog == nil {
+	if readTagCatalog(path).catalog == nil {
 		t.Fatal("redo did not recreate the file")
 	}
 	const invalid = "{\n  bad\n}"
@@ -560,7 +559,7 @@ func TestTagCreationUndoAndReadOnlyConflict(t *testing.T) {
 	writeOverviewFile(t, base, tagCatalogName, `{"tags":{"fromElsewhere":{}}}`)
 	tt.Advance(stagePoll)
 	clickOverview(t, tt, tr("tagsRetry"))
-	if c := readTagCatalog(base).catalog; c.tags.index("private_draft") < 0 || c.tags.index("fromElsewhere") < 0 {
+	if c := readTagCatalog(path).catalog; c.tags.index("private_draft") < 0 || c.tags.index("fromElsewhere") < 0 {
 		t.Fatal("retry did not apply the draft to the latest file")
 	}
 }

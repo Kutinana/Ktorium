@@ -152,7 +152,7 @@ func (a *lab) problemSettings(c *ui.Context, pal palette, width float32, content
 		text string
 	}{
 		{disconnected, messages().ProblemCoreOffline()},
-		{a.doc.Path == "", messages().ProblemSaveFirst()},
+		{a.projectContext().root() == "", messages().ProblemSaveFirst()},
 	} {
 		if caption.show {
 			text := newPreviewText(caption.text, interfaceFont(11, 16, 400), width-16, 0, 0)

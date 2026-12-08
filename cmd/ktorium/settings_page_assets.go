@@ -31,20 +31,14 @@ type assetBrowser struct {
 	hovered              scriptAsset
 }
 
-func scriptBase(path string) string {
-	if path == "" {
-		return ""
-	}
-	return filepath.Dir(path)
-}
-
 func (a *lab) syncScriptOverview(c *ui.Context) {
 	s, state, e := a.settingsPage, &a.assetBrowser, a.doc.Editor
 	if !s.open {
 		return
 	}
 	now := c.Now()
-	base := scriptBase(a.doc.Path)
+	project := a.projectContext()
+	base := project.root()
 	if s.category == "" || s.category == "statistics" {
 		a.statistics.sync(c, e)
 	}
@@ -62,8 +56,9 @@ func (a *lab) syncScriptOverview(c *ui.Context) {
 			c.After(state.poll.Sub(now))
 		}
 	}
-	if (s.category == "" || s.category == "tags") && (!now.Before(a.tagPoll) || a.tagCatalog.path != tagCatalogPath(base)) {
-		if a.selectTagCatalog(base) {
+	manifestPath := project.tagManifestPath()
+	if (s.category == "" || s.category == "tags") && (!now.Before(a.tagPoll) || a.tagCatalog.path != manifestPath) {
+		if a.selectTagCatalog(manifestPath) {
 			a.tagCatalogChanged()
 			if s.category == "tags" && s.child != 0 && a.tagCatalog.file.err == nil &&
 				(a.tagCatalog.draft == nil || a.tagCatalog.draft.tags.index(s.tags.name) < 0) {
@@ -72,7 +67,7 @@ func (a *lab) syncScriptOverview(c *ui.Context) {
 		}
 		a.tagPoll = now.Add(stagePoll)
 	}
-	if s.category == "tags" && base != "" {
+	if s.category == "tags" && manifestPath != "" {
 		c.After(a.tagPoll.Sub(now))
 	}
 	if s.category == "assets" {
@@ -187,7 +182,7 @@ func (a *lab) missingAssetCount() int {
 }
 
 func (a *lab) assetSummary() string {
-	if a.doc.Path == "" {
+	if a.projectContext().root() == "" {
 		return tr("assetsSaveFirst")
 	}
 	paths := make(map[string]bool)
@@ -208,7 +203,7 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 	if !s.paintingOutgoing {
 		s.assetRows = nil
 	}
-	if a.doc.Path == "" {
+	if a.projectContext().root() == "" {
 		a.centerAssetState(c, pal, width, content, tr("assetsNeedsSave"), settingAction{})
 		return
 	}
@@ -413,7 +408,7 @@ func (a *lab) assetCreationFolder(category string) string {
 }
 
 func (a *lab) openAssetFolder(category string, create bool) {
-	base := scriptBase(a.doc.Path)
+	base := a.projectContext().root()
 	if base == "" {
 		return
 	}

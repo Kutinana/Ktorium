@@ -146,7 +146,7 @@ type stagePulse struct {
 type stageView struct {
 	scriptIssues          []stageIssue
 	prefetch              []stageFile
-	script, base          string
+	project               projectContext
 	cfg                   *stageConfig
 	settingsChanged       bool
 	check                 time.Time
@@ -309,18 +309,19 @@ func (s *stageView) setDialogue(p *previewPane, r *coreReply, now time.Time) {
 }
 
 func (s *stageView) locate() {
+	base := s.project.root()
 	s.locations = map[stageResource]stageLocation{}
 	s.beforeLocations = nil
 	s.prefetch = s.prefetch[:0]
 	for _, id := range s.target.PrefetchSounds {
-		if loc := locateStageResource(s.base, s.cfg, stageResource{"sound", id}); loc.file.path != "" {
+		if loc := locateStageResource(base, s.cfg, stageResource{"sound", id}); loc.file.path != "" {
 			s.prefetch = append(s.prefetch, loc.file)
 		}
 	}
 	add := func(locations map[stageResource]stageLocation, kind, id string) {
 		r := stageResource{kind, id}
 		if _, ok := locations[r]; !ok && id != "" {
-			locations[r] = locateStageResource(s.base, s.cfg, r)
+			locations[r] = locateStageResource(base, s.cfg, r)
 		}
 	}
 	add(s.locations, "background", s.target.Background)

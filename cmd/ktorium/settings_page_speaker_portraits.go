@@ -84,17 +84,10 @@ func (a *lab) speakerAsset(c *ui.Context, file stageFile, kind string, width, he
 	return img.image
 }
 
-func (a *lab) speakerPortraitBase() string {
-	if a.doc.Path != "" {
-		return filepath.Dir(a.doc.Path)
-	}
-	return ""
-}
-
 func (a *lab) speakerAvatar(c *ui.Context, pal palette, name, portrait string, size float32, preview bool) {
 	var bitmap *ui.Bitmap
 	if portrait != "" {
-		file := locateStageResource(a.speakerPortraitBase(), a.stageConfig, stageResource{"portrait", portrait}).file
+		file := locateStageResource(a.projectContext().root(), a.stageConfig, stageResource{"portrait", portrait}).file
 		bitmap = a.speakerAsset(c, file, "portrait-avatar", size, size)
 	}
 	node := ui.Box(c).Size(size, size).Shrink(0).Radius(6).Clip().Center()
@@ -139,7 +132,7 @@ func (a *lab) speakerPortraitControls(c *ui.Context, pal palette, s *speakerSett
 				s.portraitOpen = !s.portraitOpen
 				if s.portraitOpen {
 					s.portraitScroll.reset()
-					s.portraitChoices, s.portraitFolder = speakerPortraitFiles(a.speakerPortraitBase(), a.stageConfig)
+					s.portraitChoices, s.portraitFolder = speakerPortraitFiles(a.projectContext().root(), a.stageConfig)
 				}
 			})
 		if a.settingsPage.paintingOutgoing {

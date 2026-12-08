@@ -37,7 +37,8 @@ type scriptProblem struct {
 
 type problemState struct {
 	editor                 *ktory.Editor
-	text, path, language   string
+	text, language         string
+	project                projectContext
 	folders                [len(stageFolders)]string
 	editedAt               time.Time
 	editedLine             int
@@ -85,13 +86,14 @@ func (a *lab) syncProblems(c *ui.Context) {
 	if s.editedLine >= 0 {
 		c.After(s.editedAt.Add(problemLineDelay).Sub(now))
 	}
-	if s.path != a.doc.Path || s.folders != a.stageConfig.folderText || s.language != currentInterfaceLanguage() {
-		s.path, s.folders, s.language = a.doc.Path, a.stageConfig.folderText, currentInterfaceLanguage()
+	project, language := a.projectContext(), currentInterfaceLanguage()
+	if s.project != project || s.folders != a.stageConfig.folderText || s.language != language {
+		s.project, s.folders, s.language = project, a.stageConfig.folderText, language
 		s.scanPending = true
 	}
 	// The stage already polls for file changes. Refresh diagnostics on that
 	// same cadence while it is showing a saved script.
-	if stage := a.preview.stage; stage != nil && s.path != "" && !now.Before(stage.check) {
+	if stage := a.preview.stage; stage != nil && project.root() != "" && !now.Before(stage.check) {
 		s.scanPending = true
 	}
 	scanned := false
@@ -100,13 +102,12 @@ func (a *lab) syncProblems(c *ui.Context) {
 			c.After(wait)
 			return
 		}
-		base := scriptBase(s.path)
-		a.assetBrowser.checkReferences(e, base, a.stageConfig, now, false)
+		a.assetBrowser.checkReferences(e, project.root(), a.stageConfig, now, false)
 		graph := a.structure.graph
 		if a.structure.editor != e || a.structure.source != e.Text {
 			graph = buildStructureGraphForEditor(e)
 		}
-		s.scan = appendStructureProblems(e, graph, scanScriptProblemsWithAssets(e, base, a.assetBrowser.references.assets))
+		s.scan = appendStructureProblems(e, graph, scanScriptProblemsWithAssets(e, project.tagManifestPath(), a.assetBrowser.references.assets))
 		s.scanPending, s.forceScan, scanned = false, false, true
 	}
 	issue := coreError{}
@@ -189,9 +190,9 @@ func (a *lab) syncProblems(c *ui.Context) {
 }
 
 func scanScriptProblems(e *ktory.Editor, path string, config *stageConfig) []scriptProblem {
-	base := scriptBase(path)
+	project := projectContext{documentPath: path}
 	return appendStructureProblems(e, buildStructureGraphForEditor(e),
-		scanScriptProblemsWithAssets(e, base, collectScriptReferences(e, base, config).assets))
+		scanScriptProblemsWithAssets(e, project.tagManifestPath(), collectScriptReferences(e, project.root(), config).assets))
 }
 
 func appendStructureProblems(e *ktory.Editor, graph structureGraph, problems []scriptProblem) []scriptProblem {
@@ -211,7 +212,7 @@ func appendStructureProblems(e *ktory.Editor, graph structureGraph, problems []s
 	return problems
 }
 
-func scanScriptProblemsWithAssets(e *ktory.Editor, base string, assets []scriptAssetReference) []scriptProblem {
+func scanScriptProblemsWithAssets(e *ktory.Editor, manifestPath string, assets []scriptAssetReference) []scriptProblem {
 	var problems []scriptProblem
 	lines := e.Script.Lines
 	sections := make(map[string]bool)
@@ -224,7 +225,7 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, base string, assets []scriptA
 			}
 		}
 	}
-	manifest, hasManifest := readProblemTagManifest(base)
+	manifest, hasManifest := readProblemTagManifest(manifestPath)
 	checkManifest := hasManifest && !tagCheckOff(e)
 
 	for i, line := range lines {
@@ -337,11 +338,8 @@ type problemTagParameter struct {
 	Required, Positional bool
 }
 
-func readProblemTagManifest(base string) (map[string]problemTagDeclaration, bool) {
-	if base == "" {
-		return nil, false
-	}
-	file := readTagCatalog(base)
+func readProblemTagManifest(path string) (map[string]problemTagDeclaration, bool) {
+	file := readTagCatalog(path)
 	if file.catalog == nil {
 		return nil, file.err != nil
 	}

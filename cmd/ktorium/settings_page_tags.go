@@ -21,8 +21,7 @@ type tagSettingsPage struct {
 	inputs                       map[string]*tagFieldDraft
 }
 
-func (a *lab) selectTagCatalog(base string) bool {
-	path := tagCatalogPath(base)
+func (a *lab) selectTagCatalog(path string) bool {
 	changed := a.tagCatalog.path != path
 	if changed {
 		if a.tagCatalogs == nil {
@@ -34,7 +33,7 @@ func (a *lab) selectTagCatalog(base string) bool {
 		a.tagCatalog = a.tagCatalogs[path]
 		delete(a.tagCatalogs, path)
 	}
-	return a.tagCatalog.refresh(base) || changed
+	return a.tagCatalog.refresh(path) || changed
 }
 
 func (a *lab) tagsSummary() string {
@@ -58,7 +57,7 @@ func (a *lab) tagCatalogChanged() {
 
 func (a *lab) tagSettings(c *ui.Context, pal palette, width float32, content *settingsContent) {
 	s, state := a.settingsPage, &a.tagCatalog
-	if a.doc.Path == "" {
+	if a.projectContext().tagManifestPath() == "" {
 		a.overviewEmpty(c, pal, width, content, tr("tagsNeedsSave"), settingAction{name: tr("tagsCreateCatalog")})
 		return
 	}
@@ -467,7 +466,7 @@ func nextTagName(prefix string, available func(string) bool) string {
 }
 
 func (a *lab) createTagCatalog() {
-	if a.tagCatalog.path == "" || a.tagCatalog.path != tagCatalogPath(scriptBase(a.doc.Path)) {
+	if a.tagCatalog.path == "" || a.tagCatalog.path != a.projectContext().tagManifestPath() {
 		return
 	}
 	err := a.tagCatalog.create()
@@ -496,7 +495,7 @@ func (a *lab) createTag(name string) {
 }
 
 func (a *lab) editTag(edit tagEdit, oldName, newName string) error {
-	if a.tagCatalog.path != tagCatalogPath(scriptBase(a.doc.Path)) || a.tagCatalog.file.err != nil {
+	if a.tagCatalog.path != a.projectContext().tagManifestPath() || a.tagCatalog.file.err != nil {
 		return fmt.Errorf("%s", tr("tagsChanged"))
 	}
 	err := a.tagCatalog.apply(edit, oldName, newName)
@@ -535,7 +534,7 @@ func (a *lab) editTagParameter(tag, name string, index int, change func([]tagObj
 func (a *lab) renameTag(old, name string) {
 	path := a.tagCatalog.path
 	rename := func() {
-		if a.tagCatalog.path != path || tagCatalogPath(scriptBase(a.doc.Path)) != path {
+		if a.tagCatalog.path != path || a.projectContext().tagManifestPath() != path {
 			return
 		}
 		a.editTag(func(c *tagCatalog) error {
@@ -600,7 +599,7 @@ func (a *lab) showTagSave(err error) {
 		if len(a.tagCatalog.pending) != 0 {
 			path := a.tagCatalog.path
 			a.files.toast.Actions = []fileNoticeAction{{tr("tagsRetry"), func() {
-				if path == tagCatalogPath(scriptBase(a.doc.Path)) && path == a.tagCatalog.path {
+				if path == a.projectContext().tagManifestPath() && path == a.tagCatalog.path {
 					a.showTagSave(a.tagCatalog.save())
 				}
 			}}}
@@ -615,7 +614,7 @@ func (a *lab) showTagSave(err error) {
 	a.files.toast.aboveSettings = true
 	path := a.tagCatalog.path
 	a.files.toast.Valid = func() bool {
-		return a.tagCatalog.path == path && tagCatalogPath(scriptBase(a.doc.Path)) == path && len(a.tagCatalog.past) != 0
+		return a.tagCatalog.path == path && a.projectContext().tagManifestPath() == path && len(a.tagCatalog.past) != 0
 	}
 	a.files.toast.Actions = []fileNoticeAction{{tr("tagsUndo"), func() { a.tagHistory(false) }}}
 }
@@ -631,7 +630,7 @@ func (a *lab) handleTagHistoryKey(mods ui.Modifiers, key ui.Key) bool {
 }
 
 func (a *lab) tagHistory(redo bool) {
-	if a.tagCatalog.path == "" || a.tagCatalog.path != tagCatalogPath(scriptBase(a.doc.Path)) || a.tagCatalog.file.err != nil {
+	if a.tagCatalog.path == "" || a.tagCatalog.path != a.projectContext().tagManifestPath() || a.tagCatalog.file.err != nil {
 		return
 	}
 	entry, changed, err := a.tagCatalog.history(redo)

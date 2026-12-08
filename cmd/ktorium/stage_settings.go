@@ -1,7 +1,5 @@
 package main
 
-import "path/filepath"
-
 func (a *lab) setStageMode(stage bool) {
 	if a.stageMode == stage {
 		return
@@ -17,16 +15,16 @@ func (a *lab) syncStageVisibility() {
 		a.closeStage()
 		return
 	}
-	if a.preview.stage != nil && a.preview.stage.script != a.doc.Path {
+	project := a.projectContext()
+	if a.preview.stage != nil && a.preview.stage.project != project {
 		a.closeStage()
 	}
 	if a.preview.stage == nil {
-		s := &stageView{script: a.doc.Path, cfg: a.stageConfig, muted: a.stageMuted}
-		if s.script != "" {
-			s.base = filepath.Dir(s.script)
+		s := &stageView{
+			project: project, cfg: a.stageConfig, muted: a.stageMuted,
+			assets: stageAssets{recovery: a.recovery},
+			audio:  stageAudio{recovery: a.recovery},
 		}
-		s.assets.recovery = a.recovery
-		s.audio.recovery = a.recovery
 		a.preview.stage = s
 		a.preview.reflow = true
 	}

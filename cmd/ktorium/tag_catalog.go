@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -98,18 +97,10 @@ type tagCatalogFile struct {
 
 var tagIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]*$`)
 
-func tagCatalogPath(base string) string {
-	if base == "" {
-		return ""
-	}
-	return filepath.Join(base, tagCatalogName)
-}
-
-func readTagCatalog(base string) tagCatalogFile {
-	if base == "" {
+func readTagCatalog(path string) tagCatalogFile {
+	if path == "" {
 		return tagCatalogFile{}
 	}
-	path := filepath.Join(base, tagCatalogName)
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return tagCatalogFile{}
@@ -335,13 +326,12 @@ type tagCatalogState struct {
 	past, future []*tagHistoryEntry
 }
 
-func (s *tagCatalogState) refresh(base string) (changed bool) {
-	path := tagCatalogPath(base)
+func (s *tagCatalogState) refresh(path string) (changed bool) {
 	if path != s.path {
 		*s = tagCatalogState{path: path}
 		changed = true
 	}
-	next := readTagCatalog(base)
+	next := readTagCatalog(path)
 	changed = changed || !bytes.Equal(s.file.raw, next.raw) || (s.file.err == nil) != (next.err == nil)
 	s.file = next
 	if len(s.pending) == 0 {
@@ -372,7 +362,7 @@ func (s *tagCatalogState) save() error {
 	if s.path == "" {
 		return errors.New(tr("tagsNeedsSave"))
 	}
-	latest := readTagCatalog(filepath.Dir(s.path))
+	latest := readTagCatalog(s.path)
 	if latest.err != nil {
 		return latest.err
 	}
