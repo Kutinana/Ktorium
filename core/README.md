@@ -6,7 +6,7 @@ Ktorium embeds this crate as WebAssembly (`cmd/ktorium/ktory_core.wasm`). The sa
 
 ## Ktory core version
 
-`Cargo.toml` pins the Ktory core to a commit of the Ktory repository. To move to a newer core, change `rev`, then rebuild and test as below. The Rust toolchain version and the WebAssembly target come from `rust-toolchain.toml`.
+`Cargo.toml` pins the Ktory core to a commit of the Ktory repository. To move to a newer core, change `rev`, run `cargo update -p ktory-core` in `core`, then rebuild and test as below. The Rust toolchain version and the WebAssembly target come from `rust-toolchain.toml`.
 
 ## Rebuild the embedded core
 
@@ -17,10 +17,10 @@ From the repository root:
 ```
 
 ```sh
-./scripts/build-core.sh
+sh scripts/build-core.sh
 ```
 
-Then build Ktorium as usual.
+Commit `cmd/ktorium/ktory_core.wasm` and `core/wasm.sha256` when releasing core changes. The checksum file binds the embedded binary to the core sources, the dependency lockfile and the toolchain pin. Rust panic locations can record host-specific paths, so CI verifies the checksum file and runs the editor tests with a fresh WASM build.
 
 ## Check
 

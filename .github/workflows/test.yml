@@ -17,17 +17,27 @@ jobs:
       run:
         working-directory: core
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
+      - name: Check embedded WASM freshness and rebuild
+        working-directory: .
+        run: sh scripts/build-core.sh --check
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      - name: Upload freshly built WASM for editor tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: tested-core-wasm
+          path: core/target/wasm32-unknown-unknown/release/ktory_core_host.wasm
+          if-no-files-found: error
 
   editor:
     name: Editor (${{ matrix.os }})
+    needs: core
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -36,8 +46,15 @@ jobs:
     env:
       CGO_ENABLED: '0'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-core-wasm
+          path: core/target/ci-wasm
+      - name: Embed freshly built WASM
+        shell: bash
+        run: cp core/target/ci-wasm/ktory_core_host.wasm cmd/ktorium/ktory_core.wasm
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - run: rustup toolchain install

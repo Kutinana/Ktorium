@@ -197,15 +197,58 @@ func TestProblemHintsAloneDoNotCountAndEmptyNotes(t *testing.T) {
 	}
 }
 
-func TestCoreAndLocalMissingTargetAreOneProblem(t *testing.T) {
-	const source = "-> missing\n=> There\n=== There === // valid section\n  : Hello"
-	a, tt := openTestLab(t, source, 940)
-	a.preview.errorSource = source
-	a.preview.errorBar.set(coreError{Line: 1, Message: "Target section '=== missing ===' not found in file (referenced by jump at line 1)."})
-	tt.Frame()
-	if len(a.problems.visible) != 2 || !a.problems.visible[0].core || a.problems.visible[0].reason != messages().ProblemMissingJump("missing") ||
-		a.problems.visible[1].reason != messages().StructureUnreachableProblem("There") {
-		t.Fatalf("duplicate missing jump or unrecognized section: %+v", a.problems.visible)
+func TestCoreDiagnosticDedupContract(t *testing.T) {
+	client := realCoreClient(t)
+	for _, test := range []struct {
+		name, source, message string
+		line                  int
+		localReason           func() string
+		structure             bool
+	}{
+		{
+			name:        "missing jump",
+			source:      "-> missing\n=> There\n=== There === // valid section\n  : Hello",
+			message:     "Target section '=== missing ===' not found in file (referenced by jump at line 1). (Line: 1, Column: 1)",
+			line:        1,
+			localReason: func() string { return messages().ProblemMissingJump("missing") },
+		},
+		{
+			name:        "missing call",
+			source:      ": Opening\n=> missing",
+			message:     "Target section '=== missing ===' not found in file (referenced by call at line 2). (Line: 2, Column: 1)",
+			line:        2,
+			localReason: func() string { return messages().ProblemMissingCall("missing") },
+		},
+		{
+			name:        "duplicate section",
+			source:      "=== Repeat ===\n  : First\n=== repeat ===\n  : Second",
+			message:     "Duplicate section '=== repeat ===' at line 3. A section with this name is already defined at line 1. (Line: 3, Column: 1)",
+			line:        3,
+			localReason: func() string { return messages().StructureDuplicateProblem("repeat") },
+			structure:   true,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := coreRequest{Text: test.source, TargetLine: test.line}
+			client.submit(request)
+			reply := waitCoreReply(t, client)
+			if reply.OK || reply.Error == nil || reply.Error.Message != test.message || reply.Error.Line != test.line || reply.Error.Column != 1 {
+				t.Fatalf("Core diagnostic contract changed: got %+v, want %q at line %d, column 1. Review Problems deduplication when upgrading ktory-core.", reply.Error, test.message, test.line)
+			}
+
+			a, tt := openTestLab(t, test.source, 940)
+			a.preview.request = request
+			a.preview.apply(reply)
+			tt.Frame()
+			errors, _, _ := a.problems.counts()
+			if errors != 1 {
+				t.Fatalf("Core and the local scan must produce one error, got %+v", a.problems.visible)
+			}
+			problem := a.problems.visible[0]
+			if problem.line != test.line-1 || problem.reason != test.localReason() || !problem.core || problem.structure != test.structure {
+				t.Fatalf("unexpected deduplicated problem: %+v", problem)
+			}
+		})
 	}
 }
 
