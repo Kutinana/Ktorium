@@ -28,7 +28,7 @@ func TestSettingsCardBoundsAndColor(t *testing.T) {
 		after := tt.Image()
 		anchor := settingsButtonBounds(t, tt, tr("chromeSettings"))
 		box := settingsCardBounds(anchor, 1120, 640)
-		if box != (ui.Rect{X: 54, Y: 68, W: 380, H: 560}) {
+		if box != (ui.Rect{X: 54, Y: 68, W: 300, H: 560}) {
 			t.Fatalf("card bounds = %+v, anchor = %+v", box, anchor)
 		}
 		fill := popupFill(pal)
@@ -49,7 +49,7 @@ func TestSettingsCardBoundsAndColor(t *testing.T) {
 		clickSettingsCircle(t, tt)
 	}
 	for _, size := range []struct{ width, height, cardWidth, cardHeight int }{
-		{431, 300, 355, 276}, {340, 230, 300, 206}, {1100, 820, 380, 560},
+		{431, 300, 300, 276}, {340, 230, 264, 206}, {1100, 820, 300, 560},
 	} {
 		tt.SetSize(size.width, size.height)
 		if !a.settingsPage.open {
@@ -96,7 +96,7 @@ func TestSettingsCardNavigationAndTab(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.SetSize(1000, 300)
 	tt.Key(ui.Ctrl, ui.KeyComma)
-	for range scriptSettingsCategoryCount {
+	for range scriptSettingsCategoryCount + 1 {
 		tt.Key(0, ui.KeyDown)
 	}
 	tt.Key(0, ui.KeyRight)
@@ -104,14 +104,13 @@ func TestSettingsCardNavigationAndTab(t *testing.T) {
 		t.Fatalf("arrow keys did not enter General: %q", a.settingsPage.category)
 	}
 	tt.Key(ui.Alt, ui.KeyLeft)
-	if a.settingsPage.category != "" || !tt.Focused(tr("settingsGeneral")) {
-		t.Fatal("Back did not restore focus to General")
+	if a.settingsPage.category != "" || !tt.Focused(tr("settingsGeneral")) || a.settingsPage.selected != "" {
+		t.Fatal("Back did not restore keyboard focus and clear the category selection")
 	}
 	tt.Key(ui.Ctrl, ui.KeyComma)
 	tt.Key(ui.Ctrl, ui.KeyComma)
-	if a.settingsPage.category != "" || !tt.Focused(tr("settingsSearch")) ||
-		a.settingsPage.selected != (settingsTarget{category: "general"}).key() {
-		t.Fatal("reopening did not restore the last category selection and clear search")
+	if a.settingsPage.category != "" || !tt.Focused(tr("settingsSearch")) || a.settingsPage.selected != "" {
+		t.Fatal("reopening did not clear the previous category selection")
 	}
 	tt.Key(ui.Shift, ui.KeyTab)
 	if !tt.Focused(tr("settingsAbout")) || a.settingsPage.scroll.viewport.Value <= 0 {
@@ -121,9 +120,12 @@ func TestSettingsCardNavigationAndTab(t *testing.T) {
 	if !tt.Focused(tr("settingsSearch")) {
 		t.Fatal("Tab from the last category escaped the card")
 	}
+	for range scriptSettingsCategoryCount + 1 {
+		tt.Key(0, ui.KeyDown)
+	}
 	tt.Key(0, ui.KeyEnter)
 	if a.settingsPage.category != "general" {
-		t.Fatal("Enter from search did not reopen the selected category")
+		t.Fatal("Enter from search did not open the selected category")
 	}
 	tt.Key(0, ui.KeyBack)
 	if !tt.Focused(tr("settingsGeneral")) {
@@ -271,20 +273,28 @@ func TestSettingsCardScrollAndSpeakerNavigation(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.SetSize(1050, 320)
 	tt.Key(ui.Ctrl, ui.KeyComma)
-	for _, category := range []string{"", "appearance", "speakers", "shortcuts"} {
-		a.openSettingsPage(category, "")
+	for _, page := range []struct{ category, title string }{
+		{"", "settingsTitle"}, {"appearance", "settingsAppearance"},
+		{"speakers", "settingsScriptSpeakers"}, {"shortcuts", "settingsShortcuts"},
+	} {
+		a.openSettingsPage(page.category, "")
 		tt.Frame()
+		heading, ok := tt.AccessByRole(ui.RoleHeading, tr(page.title))
+		if !ok {
+			t.Fatalf("missing page heading for %q", page.category)
+		}
+		x := heading.Bounds.X + heading.Bounds.W/2
 		scroll := &a.settingsPage.scroll
 		if scroll.limit <= 0 {
-			t.Fatalf("%q did not fill its viewport", category)
+			t.Fatalf("%q did not fill its viewport", page.category)
 		}
-		tt.Wheel(300, 220, 0, 100000)
+		tt.Wheel(x, 220, 0, 100000)
 		if scroll.viewport.Value != scroll.limit {
-			t.Fatalf("%q wheel did not reach end: %g of %g", category, scroll.viewport.Value, scroll.limit)
+			t.Fatalf("%q wheel did not reach end: %g of %g", page.category, scroll.viewport.Value, scroll.limit)
 		}
-		tt.Wheel(300, 220, 0, -100000)
+		tt.Wheel(x, 220, 0, -100000)
 		if scroll.viewport.Value != 0 {
-			t.Fatalf("%q wheel did not reach beginning", category)
+			t.Fatalf("%q wheel did not reach beginning", page.category)
 		}
 	}
 	a.openSettingsPage("speakers", "")
@@ -340,33 +350,23 @@ func TestSettingsCardAnimationAndReversal(t *testing.T) {
 	tt.Key(ui.Ctrl, ui.KeyComma)
 	tt.Advance(3 * motion.Layout)
 	clickLanguageSetting(t, tt, tr("settingsAppearance"))
-	if s.outgoing == nil || s.change.Value != 0 {
-		t.Fatal("page switch should start with the old page")
+	if s.catPane.Value != 0 {
+		t.Fatalf("cascading category pane should start closed: %g", s.catPane.Value)
 	}
 	tt.Advance(60 * time.Millisecond)
-	progress := s.pageProgress()
+	progress := s.catPane.Value
 	if progress <= 0 || progress >= 1 {
-		t.Fatal("page switch did not move between endpoints")
+		t.Fatalf("cascading category pane did not animate: %g", progress)
 	}
-	root := s.outgoing[0]
-	rootX, rootAlpha := root.position(progress), root.fromAlpha*(1-progress)
-	appearanceX, appearanceAlpha := s.pagePosition(progress)
-	tt.Key(ui.Alt, ui.KeyLeft)
-	if len(s.outgoing) != 1 || s.change.Value != 0 {
-		t.Fatal("reversal did not retain the previous page")
+	tt.Advance(3 * motion.Layout)
+	clickLanguageSetting(t, tt, tr("settingsEditing"))
+	if s.outgoing == nil || s.change.Value != 0 {
+		t.Fatal("same-level category switch should cross-fade from the old category")
 	}
-	x, opacity := s.pagePosition(s.pageProgress())
-	if x != rootX || opacity != rootAlpha ||
-		s.outgoing[0].fromX != appearanceX || s.outgoing[0].fromAlpha != appearanceAlpha {
-		t.Fatal("reversing the page switch jumped")
-	}
-	for range 6 {
-		tt.Advance(25 * time.Millisecond)
-		next, _ := s.pagePosition(s.pageProgress())
-		if next < x || next > 0 {
-			t.Fatal("page transition went backwards")
-		}
-		x = next
+	tt.Advance(60 * time.Millisecond)
+	cross := s.pageProgress()
+	if cross <= 0 || cross >= 1 {
+		t.Fatal("category cross-fade did not move between endpoints")
 	}
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	if s.outgoing != nil || s.offset.Value != 0 || s.transition.Value != 1 {
@@ -418,14 +418,14 @@ func TestShortcutCardWidthAndRightAlignedBindings(t *testing.T) {
 	a, tt := openTestLab(t, ": text", 1120)
 	clickSettingsCircle(t, tt)
 	tt.Advance(time.Second)
-	if a.settingsPage.width.Value != 380 {
+	if a.settingsPage.width.Value != settingsRootWidth {
 		t.Fatal(a.settingsPage.width)
 	}
 	a.navigateSettings(settingsTarget{category: "shortcuts"}, 1, "")
 	tt.Frame()
 	checkWidth := func(previous, target float64, decreasing bool) {
 		t.Helper()
-		for range 24 {
+		for range 2 * motion.Layout / (time.Second / 60) {
 			tt.Advance(time.Second / 60)
 			w := a.settingsPage.width.Value
 			if !decreasing && (w < previous || w > target) || decreasing && (w > previous || w < target) {
@@ -437,9 +437,10 @@ func TestShortcutCardWidthAndRightAlignedBindings(t *testing.T) {
 			t.Fatalf("width settled at %f, wanted %f", previous, target)
 		}
 	}
-	checkWidth(380, 520, false)
+	checkWidth(settingsRootWidth, 520, false)
+	tt.Advance(time.Second)
 	anchor := a.chromeButtonRect(chromeSettings)
-	right := anchor.X + anchor.W + 8 + 1 + 520 - 16
+	right := anchor.X + anchor.W + 8 + settingsRootWidth + settingsPaneGap + 1 + 520 - 16
 	parts := a.shortcutBindings("app.menuNavigation")[0].Parts()
 	for _, test := range []struct{ query, binding string }{
 		{tr("commandAppMenuNavigation"), messages().SettingsRecordShortcut() + " " + strings.Join(parts, " ")},
@@ -454,7 +455,7 @@ func TestShortcutCardWidthAndRightAlignedBindings(t *testing.T) {
 	}
 	a.backSettingsPage()
 	tt.Frame()
-	checkWidth(520, 380, true)
+	checkWidth(520, settingsRootWidth, true)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.navigateSettings(settingsTarget{category: "shortcuts"}, 1, "")
 	tt.Frame()
@@ -467,7 +468,192 @@ func TestShortcutCardWidthAndRightAlignedBindings(t *testing.T) {
 	name, named := tt.Find(tr("shortcutEditSelect"))
 	left, leftFound := tt.Find("←")
 	down, downFound := tt.Find("↓")
-	if a.settingsPage.width.Value != 300 || !named || name.W < 50 || !leftFound || !downFound || down.Y <= left.Y {
-		t.Fatalf("long binding did not wrap while preserving its label: %v %v %v", name, left, down)
+	if a.settingsPage.width.Value != 310 || !named || name.W < 50 || !leftFound || !downFound || down.Y <= left.Y {
+		t.Fatalf("long binding did not wrap while preserving its label: width=%v %v %v %v", a.settingsPage.width.Value, name, left, down)
+	}
+}
+
+func TestSettingsCategoryCloseReversesFromItsCurrentPosition(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 1120)
+	s := a.settingsPage
+	clickSettingsCircle(t, tt)
+	tt.Advance(3 * motion.Layout)
+	clickLanguageSetting(t, tt, tr("settingsAppearance"))
+	tt.Advance(motion.Layout / 3)
+	opening := s.catPane.Value
+	if opening <= 0 || opening >= 1 {
+		t.Fatalf("category did not start opening: %g", opening)
+	}
+
+	tt.Key(ui.Alt, ui.KeyLeft)
+	if s.closingCatPane.page == nil || s.closingCatPane.progress.Value != opening || s.width.Value != settingsRootWidth {
+		t.Fatal("closing did not keep the current position or the parent width")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleHeading, tr("settingsAppearance")); ok {
+		t.Fatal("closing category is still accessible")
+	}
+	tt.Advance(motion.Layout / 4)
+	closing := s.closingCatPane.progress.Value
+	if closing <= 0 || closing >= opening {
+		t.Fatalf("category did not reverse toward its parent: %g -> %g", opening, closing)
+	}
+	row := settingsButtonBounds(t, tt, tr("settingsAppearance"))
+	x, y := row.X+row.W/2, row.Y+row.H/2
+	tt.Press(x, y)
+	closing = s.closingCatPane.progress.Value
+	tt.Release(x, y)
+	if s.closingCatPane.page != nil || s.catPane.Value != closing {
+		t.Fatalf("reopening restarted the animation or left a duplicate visible: category=%q closing=%v progress=%g previous=%g",
+			s.category, s.closingCatPane.page != nil, s.catPane.Value, closing)
+	}
+	tt.Advance(3 * motion.Layout)
+	tt.Key(ui.Alt, ui.KeyLeft)
+	tt.Advance(3 * motion.Layout)
+	if s.closingCatPane.page != nil || s.category != "" || s.width.Value != settingsRootWidth {
+		t.Fatal("category did not disappear after closing")
+	}
+}
+
+func TestSettingsDetailCloseHonorsReduceMotion(t *testing.T) {
+	a, tt := openTestLab(t, "@speaker narrator: zh=Narrator\n\nnarrator: Text", 1320)
+	s := a.settingsPage
+	a.openSettingsPage("speakers", "")
+	tt.Frame()
+	tt.Advance(3 * motion.Layout)
+	clickSpeakerSetting(t, tt, "Narrator")
+	tt.Advance(3 * motion.Layout)
+	if s.child == 0 || s.childPane.Value != 1 {
+		t.Fatal("speaker detail did not finish opening")
+	}
+	tt.Key(ui.Alt, ui.KeyLeft)
+	if s.child != 0 || s.closingChildPane.page == nil || s.closingChildPane.progress.Value != 1 {
+		t.Fatal("speaker detail did not start closing beside its parent")
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if s.closingChildPane.page != nil || s.childPane.Value != 0 {
+		t.Fatal("reduced motion did not remove the closing detail immediately")
+	}
+}
+
+func TestChromeHoverToOpenAndClickToPin(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 1120)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	btn := settingsButtonBounds(t, tt, tr("chromeSettings"))
+	tt.Move(btn.X+btn.W/2, btn.Y+btn.H/2)
+	tt.Advance(hoverOpenDelay + 20*time.Millisecond)
+	if !a.settingsPage.open || a.settingsPage.pinned {
+		t.Fatalf("hovering settings button should open unpinned: open=%v pinned=%v", a.settingsPage.open, a.settingsPage.pinned)
+	}
+	tt.Move(900, 300)
+	tt.Advance(hoverCloseDelay + 20*time.Millisecond)
+	if a.settingsPage.open {
+		t.Fatal("moving away from unpinned settings card should auto-close it")
+	}
+	tt.Move(btn.X+btn.W/2, btn.Y+btn.H/2)
+	tt.Advance(hoverOpenDelay + 20*time.Millisecond)
+	if !a.settingsPage.open || a.settingsPage.pinned {
+		t.Fatal("re-hovering settings button did not open unpinned")
+	}
+	tt.ClickAt(btn.X+btn.W/2, btn.Y+btn.H/2)
+	if !a.settingsPage.open || !a.settingsPage.pinned {
+		t.Fatalf("clicking hover-opened settings button should pin it: open=%v pinned=%v", a.settingsPage.open, a.settingsPage.pinned)
+	}
+	tt.Move(900, 300)
+	tt.Advance(hoverCloseDelay + 20*time.Millisecond)
+	if !a.settingsPage.open {
+		t.Fatal("moving away should not close a pinned settings card")
+	}
+}
+
+func TestHoverSettingsPanesScrollUnderPointerAndCollapse(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("@defaultLang: zh\n")
+	for i := range 30 {
+		fmt.Fprintf(&source, "@speaker actor%d: zh=\"Actor %d\"\n", i, i)
+	}
+	source.WriteString("\nactor0: text")
+	a, tt := openTestLab(t, source.String(), 1120)
+	tt.SetSize(1120, 340)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	s := a.settingsPage
+	button := settingsButtonBounds(t, tt, tr("chromeSettings"))
+	tt.Move(button.X+button.W/2, button.Y+button.H/2)
+	tt.Advance(hoverOpenDelay + 20*time.Millisecond)
+	if !s.open || s.pinned {
+		t.Fatalf("settings did not open on hover: open=%v pinned=%v", s.open, s.pinned)
+	}
+	speakers := settingsButtonBounds(t, tt, tr("settingsScriptSpeakers"))
+	tt.Move(speakers.X+speakers.W/2, speakers.Y+speakers.H/2)
+	tt.Advance(settingsHoverCatDelay + 20*time.Millisecond)
+	if s.category != "speakers" || s.pinned {
+		t.Fatalf("hover should open Speakers without pinning it: category=%q pinned=%v", s.category, s.pinned)
+	}
+
+	root := settingsCardBounds(button, 1120, 340)
+	childX := root.X + root.W + settingsPaneGap + 24
+	childY := root.Y + root.H/2
+	childBefore := s.scroll.viewport.Value
+	tt.Scroll(root.X+24, childY, 0, 64)
+	rootScrolled := s.rootScroll.viewport.Value
+	if rootScrolled <= 0 || s.scroll.viewport.Value != childBefore {
+		t.Fatalf("scrolling the root moved the wrong pane: root=%g child=%g", rootScrolled, s.scroll.viewport.Value)
+	}
+	tt.Scroll(childX, childY, 0, 64)
+	if s.scroll.viewport.Value <= childBefore || s.rootScroll.viewport.Value != rootScrolled {
+		t.Fatalf("scrolling the child moved the wrong pane: root=%g child=%g", s.rootScroll.viewport.Value, s.scroll.viewport.Value)
+	}
+
+	tt.Move(root.X+20, root.Y+20)
+	tt.Advance(hoverCloseDelay / 2)
+	tt.Move(childX, childY)
+	tt.Advance(hoverCloseDelay)
+	if s.category != "speakers" {
+		t.Fatal("moving across to the child closed it")
+	}
+	tt.Move(root.X+20, root.Y+20)
+	tt.Advance(hoverCloseDelay)
+	if !s.open || s.category != "" || s.selected != "" || s.scroll.viewport.Value != rootScrolled {
+		t.Fatalf("leaving the row did not collapse only the child: open=%v category=%q selection=%q scroll=%g", s.open, s.category, s.selected, s.scroll.viewport.Value)
+	}
+}
+
+func TestSettingsParentBlankClickAndBackRestoreHover(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 1120)
+	s := a.settingsPage
+	clickSettingsCircle(t, tt)
+	tt.Advance(time.Second)
+	button := settingsButtonBounds(t, tt, tr("chromeSettings"))
+	root := settingsCardBounds(button, 1120, 640)
+	clickLanguageSetting(t, tt, tr("settingsScriptSpeakers"))
+	tt.Advance(time.Second)
+	if s.category != "speakers" || !s.pinned || s.categoryPreview {
+		t.Fatal("clicking Speakers did not keep it open")
+	}
+	tt.ClickAt(root.X+root.W-20, root.Y+20)
+	if !s.open || s.category != "" || s.selected != "" || s.width.Value != float64(root.W) {
+		t.Fatalf("root blank click left the wrong settings state: open=%v category=%q selection=%q width=%g", s.open, s.category, s.selected, s.width.Value)
+	}
+
+	languages := settingsButtonBounds(t, tt, tr("settingsScriptLanguages"))
+	tt.Move(languages.X+languages.W/2, languages.Y+languages.H/2)
+	tt.Advance(settingsHoverCatDelay + motion.Layout)
+	if s.category != "languages" || !s.categoryPreview {
+		t.Fatal("hover did not open Languages after clicking the parent")
+	}
+	back := settingsButtonBounds(t, tt, tr("settingsBack"))
+	tt.ClickAt(back.X+back.W/2, back.Y+back.H/2)
+	if !s.open || s.category != "" || s.selected != "" || s.width.Value != float64(root.W) {
+		t.Fatalf("Back left the wrong settings state: open=%v category=%q selection=%q width=%g", s.open, s.category, s.selected, s.width.Value)
+	}
+	speakers := settingsButtonBounds(t, tt, tr("settingsScriptSpeakers"))
+	tt.Move(speakers.X+speakers.W/2, speakers.Y+speakers.H/2)
+	tt.Advance(settingsHoverCatDelay + motion.Layout)
+	if s.category != "speakers" || !s.pinned || !s.categoryPreview {
+		t.Fatal("hover after Back did not open a different category on the pinned root")
+	}
+	tt.Move(root.X+root.W-20, root.Y+20)
+	tt.Advance(hoverCloseDelay + motion.Layout)
+	if !s.open || s.category != "" {
+		t.Fatal("leaving the preview did not return to the pinned root")
 	}
 }

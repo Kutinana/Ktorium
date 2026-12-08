@@ -13,6 +13,9 @@ import (
 const (
 	settingsRevealDuration = 1200 * time.Millisecond
 	settingsContentInset   = 16
+	settingsRootWidth      = 300
+	settingsPaneGap        = 8
+	settingsHoverCatDelay  = 220 * time.Millisecond
 )
 
 type settingsTarget struct {
@@ -34,8 +37,24 @@ func (layer settingsPageLayer) position(progress float32) float32 {
 	return layer.fromX + (layer.toX-layer.fromX)*progress
 }
 
+type settingsClosingPane struct {
+	page     *settingsPage
+	box      ui.Rect
+	progress motion.Spring
+}
+
+func (pane *settingsClosingPane) reopen(category string, child int) motion.Spring {
+	if pane.page != nil && pane.page.category == category && pane.page.child == child {
+		progress := pane.progress
+		*pane = settingsClosingPane{}
+		return progress
+	}
+	return motion.Spring{}
+}
+
 type settingsPage struct {
-	open, focusSearch                      bool
+	open, pinned, focusSearch              bool
+	categoryPreview                        bool
 	category, query, shortcutQuery         string
 	queryPreedit, shortcutPreedit          string
 	queryInput, shortcutInput, recordInput ui.Handle
@@ -47,7 +66,7 @@ type settingsPage struct {
 	focusIndex                             int
 	collectFocus, focusFirst               bool
 
-	lastCategory, selected                 string
+	selected                               string
 	targets                                []settingsTarget
 	selection                              motion.Spring
 	selectedHeight                         float32
@@ -57,27 +76,40 @@ type settingsPage struct {
 	rootReturn, childReturn                string
 	child                                  int
 
-	transition, offset, change, width motion.Spring
-	outgoing                          []settingsPageLayer
-	pageFromX, pageFromAlpha          float32
-	pageLayer                         int
-	rendered, paintingOutgoing        bool
-	scroll                            panelScroll
-	reveal, highlighted               string
-	highlightUntil                    time.Time
-	recording                         shortcutRecording
-	speakers                          speakerSettingsState
-	languages                         scriptLanguagePage
-	tags                              tagSettingsPage
-	history                           historySettingsPage
-	assetQuery, assetPreedit          string
-	assetFilter                       int
-	assetsMissing                     bool
-	assetRows                         []assetFocusRow
+	transition, offset, change, width   motion.Spring
+	paneLeft                            float32
+	catPane, childPane                  motion.Spring
+	catPaneBox, childPaneBox            ui.Rect
+	closingCatPane, closingChildPane    settingsClosingPane
+	outgoing                            []settingsPageLayer
+	pageFromX, pageFromAlpha            float32
+	pageLayer                           int
+	rendered, paintingOutgoing          bool
+	paintingParent                      bool
+	leaveSince                          time.Time
+	leaveCategorySince                  time.Time
+	categoryUnderPointer, hoverCategory string
+	hoverCategorySince                  time.Time
+	hoverPointer                        ui.Point
+	waitForHoverMove                    bool
+	scroll                              panelScroll
+	reveal, highlighted                 string
+	highlightUntil                      time.Time
+	recording                           shortcutRecording
+	speakers                            speakerSettingsState
+	languages                           scriptLanguagePage
+	tags                                tagSettingsPage
+	history                             historySettingsPage
+	assetQuery, assetPreedit            string
+	assetFilter                         int
+	assetsMissing                       bool
+	assetRows                           []assetFocusRow
 }
 
 func settingsPageWidth(category string) float32 {
 	switch category {
+	case "":
+		return settingsRootWidth
 	case "shortcuts", "problems", "assets", "tag-detail", "history":
 		return 520
 	case "history-detail":
@@ -90,7 +122,7 @@ func settingsPageWidth(category string) float32 {
 func settingsCardBounds(anchor ui.Rect, width, height float32) ui.Rect {
 	h := max(0, min(560, height-24))
 	return ui.Rect{X: anchor.X + anchor.W + 8, Y: max(12, anchor.Y+anchor.H-h),
-		W: max(300, min(380, width-76)), H: h}
+		W: max(260, min(settingsRootWidth, width-76)), H: h}
 }
 
 func (a *lab) settingsPageComposing() bool {
@@ -114,30 +146,86 @@ func (a *lab) toggleSettingsPage() {
 	a.openSettingsPage("", "")
 }
 
+func (a *lab) clickSettingsButton() {
+	s := a.settingsPage
+	if s.open {
+		if !s.pinned {
+			s.pinned = true
+			s.leaveSince = time.Time{}
+			if s.category == "" {
+				s.focusSearch = true
+			}
+			a.ui.Invalidate()
+			return
+		}
+		a.closeSettingsPage()
+		return
+	}
+	a.rememberPaletteCommand("app.settings")
+	a.openSettingsPage("", "")
+}
+
+func (a *lab) initSettingsPageOpen(pinned bool) {
+	s := a.settingsPage
+	s.history.refreshList()
+	s.returnFocus = a.overlayFocus
+	if s.returnFocus == nil {
+		s.returnFocus = &a.paperRef
+	}
+	if pinned {
+		s.returnFocus.CancelFocus()
+	}
+	s.open, s.pinned, s.rendered = true, pinned, false
+	s.categoryPreview = false
+	s.leaveSince, s.leaveCategorySince, s.hoverCategorySince = time.Time{}, time.Time{}, time.Time{}
+	s.hoverCategory = ""
+	s.waitForHoverMove = false
+	a.assetBrowser.poll, a.tagPoll = time.Time{}, time.Time{}
+	s.category, s.child = "", 0
+	s.query, s.shortcutQuery = "", ""
+	s.queryPreedit, s.shortcutPreedit = "", ""
+	s.selected = ""
+	s.selection = motion.Spring{}
+	s.selectedHeight, s.revealSelection = 0, true
+	s.scroll.reset()
+	s.rootScroll.reset()
+	s.childScroll.reset()
+	s.catPane.Snap(0)
+	s.childPane.Snap(0)
+	s.catPaneBox, s.childPaneBox = ui.Rect{}, ui.Rect{}
+	s.closingCatPane, s.closingChildPane = settingsClosingPane{}, settingsClosingPane{}
+	s.outgoing = nil
+	s.problemReturn = false
+	s.focusSearch = pinned
+}
+
+func (a *lab) hoverOpenSettingsPage() {
+	s := a.settingsPage
+	if s.open {
+		return
+	}
+	a.initSettingsPageOpen(false)
+	a.menu.open = false
+	a.ui.Invalidate()
+}
+
 func (a *lab) openSettingsPage(category, item string) {
 	s := a.settingsPage
+	wasOpen := s.open
 	if !s.open {
-		s.history.refreshList()
-		s.returnFocus = a.overlayFocus
-		if s.returnFocus == nil {
-			s.returnFocus = &a.paperRef
-		}
-		s.returnFocus.CancelFocus()
-		s.open, s.rendered = true, false
-		a.assetBrowser.poll, a.tagPoll = time.Time{}, time.Time{}
-		s.category, s.child = "", 0
-		s.query, s.shortcutQuery = "", ""
-		s.queryPreedit, s.shortcutPreedit = "", ""
-		s.selected = settingsTarget{category: s.lastCategory}.key()
-		s.selection = motion.Spring{}
-		s.selectedHeight, s.revealSelection = 0, true
-		s.scroll.reset()
-		s.outgoing = nil
-		s.problemReturn = false
-		s.focusSearch = true
+		a.initSettingsPageOpen(true)
+	} else {
+		s.pinned = true
+		s.leaveSince = time.Time{}
 	}
 	if category != "" || s.category != "" {
 		a.navigateSettings(settingsTarget{category: category, item: item}, 1, "")
+		if !wasOpen && s.category != "" {
+			s.catPane.Snap(1)
+			if s.child != 0 {
+				s.childPane.Snap(1)
+			}
+		}
 	}
 	a.menu.open = false
 	a.ui.Invalidate()
@@ -154,13 +242,19 @@ func (s *settingsPage) pagePosition(progress float32) (x, alpha float32) {
 	return s.pageFromX * (1 - progress), s.pageFromAlpha + (1-s.pageFromAlpha)*progress
 }
 
+func (s *settingsPage) outgoingPage() *settingsPage {
+	old := *s
+	old.outgoing, old.controls, old.focusOrder, old.targets = nil, nil, nil, nil
+	old.closingCatPane, old.closingChildPane = settingsClosingPane{}, settingsClosingPane{}
+	old.speakers.focusID = false
+	old.paintingOutgoing = true
+	return &old
+}
+
 func (s *settingsPage) startPageChange(target settingsTarget, direction float32) {
 	progress := s.pageProgress()
 	x, alpha := s.pagePosition(progress)
-	old := *s
-	old.outgoing, old.controls, old.focusOrder, old.targets = nil, nil, nil, nil
-	old.speakers.focusID = false
-	old.paintingOutgoing = true
+	old := s.outgoingPage()
 
 	// Preserve every visible layer at its current position and opacity.
 	// Returning to a visible page keeps its place in the paint order, too.
@@ -177,12 +271,12 @@ func (s *settingsPage) startPageChange(target settingsTarget, direction float32)
 	}
 	for i, layer := range s.outgoing {
 		if i == s.pageLayer {
-			add(settingsPageLayer{&old, x, -24 * direction, alpha})
+			add(settingsPageLayer{old, x, -24 * direction, alpha})
 		}
 		add(settingsPageLayer{layer.state, layer.position(progress), -24 * direction, layer.fromAlpha * (1 - progress)})
 	}
 	if len(s.outgoing) == 0 || s.pageLayer == len(s.outgoing) {
-		add(settingsPageLayer{&old, x, -24 * direction, alpha})
+		add(settingsPageLayer{old, x, -24 * direction, alpha})
 	}
 	if pageLayer < 0 {
 		pageLayer = len(layers)
@@ -193,6 +287,7 @@ func (s *settingsPage) startPageChange(target settingsTarget, direction float32)
 
 func (a *lab) navigateSettings(target settingsTarget, direction float32, returnKey string) {
 	s := a.settingsPage
+	s.categoryPreview = false
 	if s.category == "speakers" {
 		a.finishSpeakerSettingsInput()
 	}
@@ -220,8 +315,31 @@ func (a *lab) navigateSettings(target settingsTarget, direction float32, returnK
 	s.speakers.queryPreedit, s.speakers.fieldPreedit = "", ""
 	s.speakers.portraitOpen = false
 	viewChanged := s.category != target.category || s.child != target.child
+	sameLevel := (s.category != "" && target.category != "" && s.child == 0 && target.child == 0) ||
+		(s.child != 0 && target.child != 0)
 	if viewChanged && s.rendered {
-		s.startPageChange(target, direction)
+		if sameLevel {
+			s.startPageChange(target, direction)
+		} else {
+			if s.child != 0 && target.child == 0 && s.childPaneBox.W > 0 && s.childPane.Value > 0 {
+				s.closingChildPane = settingsClosingPane{s.outgoingPage(), s.childPaneBox, s.childPane}
+			}
+			if s.category != "" && target.category == "" && s.catPaneBox.W > 0 && s.catPane.Value > 0 {
+				page := s.outgoingPage()
+				if page.child != 0 {
+					page.child, page.scroll = 0, s.childScroll
+					page.reveal, page.highlighted = "", ""
+				}
+				s.closingCatPane = settingsClosingPane{page, s.catPaneBox, s.catPane}
+			}
+			s.outgoing = nil
+			if s.category == "" && target.category != "" {
+				s.catPane = s.closingCatPane.reopen(target.category, 0)
+			}
+			if s.child == 0 && target.child != 0 {
+				s.childPane = s.closingChildPane.reopen(target.category, target.child)
+			}
+		}
 	}
 	if direction > 0 && s.category == "" {
 		s.rootScroll, s.rootReturn = s.scroll, returnKey
@@ -229,7 +347,6 @@ func (a *lab) navigateSettings(target settingsTarget, direction float32, returnK
 		s.childScroll, s.childReturn = s.scroll, returnKey
 	}
 	if target.category != "" && target.category != s.category {
-		s.lastCategory = target.category
 		s.shortcutQuery, s.speakers.query = "", ""
 	}
 	if target.category == "problems" && s.category != "problems" && !s.problemReturn {
@@ -283,11 +400,15 @@ func (a *lab) backSettingsPage() {
 		s.scroll = s.problemScroll
 		return
 	}
+	a.returnToSettingsRoot(true)
+}
+
+func (a *lab) returnToSettingsRoot(restoreRowFocus bool) {
+	s := a.settingsPage
 	a.navigateSettings(settingsTarget{}, -1, "")
-	s.scroll = s.rootScroll
-	s.selected = settingsTarget{category: s.lastCategory}.key()
-	if s.rootReturn != "" {
-		s.selected = s.rootReturn
+	s.scroll, s.selected = s.rootScroll, ""
+	s.waitForHoverMove = true
+	if restoreRowFocus && s.rootReturn != "" {
 		s.pendingFocus = s.control(s.rootReturn)
 		s.focusSearch = false
 	}
@@ -308,13 +429,16 @@ func (a *lab) closeSettingsPage() {
 	if s.category == "assets" {
 		a.leaveAssetPage()
 	}
-	s.open, s.focusSearch, s.focusFirst = false, false, false
+	wasPinned := s.pinned
+	s.open, s.pinned, s.focusSearch, s.focusFirst = false, false, false, false
+	s.leaveSince, s.leaveCategorySince, s.hoverCategorySince = time.Time{}, time.Time{}, time.Time{}
+	s.hoverCategory = ""
 	s.history.dialog.open = false
 	s.queryPreedit, s.shortcutPreedit = "", ""
 	s.menuFocus = nil
 	s.recording = shortcutRecording{}
 	s.cancelPendingFocus()
-	if s.returnFocus != nil {
+	if wasPinned && s.returnFocus != nil {
 		a.overlayFocus = s.returnFocus
 		s.returnFocus.Focus()
 	}
@@ -393,6 +517,9 @@ func (a *lab) settingsPageKey(ev ui.InputEvent) bool {
 			return false
 		}
 	}
+	if s.open {
+		s.pinned = true
+	}
 	a.ui.Invalidate()
 	return true
 }
@@ -414,6 +541,9 @@ func (s *settingsPage) control(key string) *ui.Handle {
 func (s *settingsPage) focusControl(key string, disabled ...bool) *ui.Handle {
 	if s.paintingOutgoing {
 		return nil
+	}
+	if s.paintingParent {
+		return s.control("parent." + s.category + "." + key)
 	}
 	ref := s.control(key)
 	if len(disabled) == 0 || !disabled[0] {
@@ -530,7 +660,7 @@ func (s *settingsPage) advanceTransition(dt time.Duration, reduced bool) bool {
 	return fading || moving
 }
 
-func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palette) {
+func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palette, pointer ui.Point, pointerIn bool) {
 	s := a.settingsPage
 	if s.open {
 		a.syncSettingsHistory(c)
@@ -543,30 +673,55 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 		return
 	}
 	a.chrome.windowHeight = height
-	box := settingsCardBounds(a.chromeButtonRect(chromeSettings), width, height)
-	limit := max(300, width-76)
-	category := s.category
-	if category == "tags" && s.child != 0 {
-		category = "tag-detail"
+	anchor := a.chromeButtonRect(chromeSettings)
+	box := settingsCardBounds(anchor, width, height)
+	available := max(260, width-box.X-12)
+	activeCat := s.category
+	if activeCat == "tags" && s.child != 0 {
+		activeCat = "tag-detail"
 	}
-	if category == "history" && s.child != 0 {
-		category = "history-detail"
-		limit = max(1, width-76)
+	if activeCat == "history" && s.child != 0 {
+		activeCat = "history-detail"
+		available = max(1, width-box.X-12)
 	}
-	target := float64(min(settingsPageWidth(category), limit))
-	if s.width.Value == 0 || !s.rendered && s.open && s.transition.Value == 0 {
-		s.width.Snap(target)
+	rootW := min(float32(settingsRootWidth), available)
+	catW := float32(0)
+	if s.category != "" {
+		catW = min(settingsPageWidth(s.category), available)
 	}
-	if s.width.Value > float64(limit) {
-		s.width.Snap(float64(limit))
+	childW := float32(0)
+	if s.child != 0 {
+		childW = min(settingsPageWidth(activeCat), available)
 	}
-	if s.width.Target != target {
-		s.width.Velocity = 0
+
+	var showRoot, showCat, showChild bool
+	switch {
+	case s.category == "":
+		showRoot = true
+	case s.child == 0:
+		showCat = true
+		showRoot = rootW+settingsPaneGap+catW <= available
+	default:
+		showChild = true
+		showCat = catW+settingsPaneGap+childW <= available
+		showRoot = showCat && rootW+settingsPaneGap+catW+settingsPaneGap+childW <= available
 	}
-	if advanceSettingsSpring(&s.width, target, dt, motion.Layout, false, reduced) {
+
+	catTarget := 0.
+	if showCat {
+		catTarget = 1
+	}
+	if advanceSettingsSpring(&s.catPane, catTarget, dt, motion.Layout, true, reduced) {
 		c.AnimationFrame()
 	}
-	box.W = float32(s.width.Value)
+	childTarget := 0.
+	if showChild {
+		childTarget = 1
+	}
+	if advanceSettingsSpring(&s.childPane, childTarget, dt, motion.Layout, true, reduced) {
+		c.AnimationFrame()
+	}
+
 	if s.open {
 		a.settingsBackdrop(c, width, height)
 	}
@@ -580,13 +735,6 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 	if pal.dark {
 		shadow = .30
 	}
-	card := ui.Box(c).Key("settings-card").Absolute().Left(box.X).Top(box.Y).Size(box.W, box.H).
-		Translate(0, float32(s.offset.Value)).Opacity(float32(s.transition.Value)).
-		Background(popupFill(pal)).Radius(settingsCardRadius).Border(1, pal.text.Alpha(.10)).
-		Shadow(0, 2, 24, 0, ui.Hex("#000000").Alpha(shadow)).Clip().
-		Focusable().TabStop(false).FocusRing(false).IgnoreInput(!s.open).AccessHidden(!s.open).HandleInput(func(ev ui.InputEvent) bool {
-		return ev.Kind == ui.InputScroll || a.handleApplicationOverlayKey(ev)
-	})
 	catalog := a.settingsCatalog()
 	assetPage := s.open && s.category == "assets"
 	if assetPage {
@@ -597,6 +745,70 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 		b.cache.frameStart = b.cache.tick + 1
 		defer b.cache.cancelInvisible()
 	}
+
+	cardAlpha := float32(s.transition.Value)
+	offsetY := float32(s.offset.Value)
+	a.renderSettingsClosingPane(c, pal, &s.closingCatPane, "settings-closing-category", box, cardAlpha, offsetY, shadow, catalog)
+	a.renderSettingsClosingPane(c, pal, &s.closingChildPane, "settings-closing-child", box, cardAlpha, offsetY, shadow, catalog)
+	s.catPaneBox, s.childPaneBox = ui.Rect{}, ui.Rect{}
+	parentHovered := false
+	s.categoryUnderPointer = ""
+	paneX := box.X
+
+	// Render cascading parent panes to the left of the active pane.
+	if showRoot && (showCat || showChild) {
+		rootRect := ui.Rect{X: paneX, Y: box.Y, W: rootW, H: box.H}
+		parentHovered = a.renderSettingsParentPane(c, pal, rootRect, offsetY, cardAlpha, shadow, "", &s.rootScroll, catalog, s.category)
+		paneX += rootW + settingsPaneGap
+	}
+	if showCat && showChild {
+		catAlpha := float32(max(0, min(1, s.catPane.Value)))
+		catRect := ui.Rect{X: paneX, Y: box.Y, W: catW, H: box.H}
+		s.catPaneBox = catRect
+		parentHovered = a.renderSettingsParentPane(c, pal, catRect, offsetY, cardAlpha*catAlpha, shadow, s.category, &s.childScroll, catalog, "") || parentHovered
+		paneX += catW + settingsPaneGap
+	}
+
+	// Render the active (rightmost) pane.
+	targetWidth := float64(min(settingsPageWidth(activeCat), available))
+	if s.paneLeft != paneX || s.width.Value == 0 || !s.rendered && s.open && s.transition.Value == 0 {
+		s.width.Snap(targetWidth)
+	}
+	s.paneLeft = paneX
+	if s.width.Value > float64(available) {
+		s.width.Snap(float64(available))
+	}
+	if s.width.Target != targetWidth {
+		s.width.Velocity = 0
+	}
+	if advanceSettingsSpring(&s.width, targetWidth, dt, motion.Layout, false, reduced) {
+		c.AnimationFrame()
+	}
+	activeW := float32(s.width.Value)
+	activeBox := ui.Rect{X: paneX, Y: box.Y, W: activeW, H: box.H}
+	slideX := float32(0)
+	paneAlpha := cardAlpha
+	if showChild {
+		if showCat {
+			s.childPaneBox = activeBox
+		}
+		slideX, paneAlpha = settingsPaneAppearance(s.childPane.Value, cardAlpha)
+	} else if showCat && showRoot {
+		s.catPaneBox = activeBox
+		slideX, paneAlpha = settingsPaneAppearance(s.catPane.Value, cardAlpha)
+	}
+	card := ui.Box(c).Key("settings-card").Absolute().Left(paneX).Top(box.Y).Size(activeW, box.H).
+		Translate(slideX, offsetY).Opacity(paneAlpha).
+		Background(popupFill(pal)).Radius(settingsCardRadius).Border(1, pal.text.Alpha(.10)).
+		Shadow(0, 2, 24, 0, ui.Hex("#000000").Alpha(shadow)).Clip().
+		Focusable().TabStop(false).FocusRing(false).IgnoreInput(!s.open).AccessHidden(!s.open).ObserveInput(func(ev ui.InputEvent) {
+		if ev.Kind == ui.InputPointerDown && ev.Button == 0 && !ev.Canceled {
+			s.pinned, s.categoryPreview = true, false
+		}
+	}).HandleInput(func(ev ui.InputEvent) bool {
+		return a.handleSettingsPaneInput(&s.scroll, ev)
+	})
+	activeHovered := card.Hovered()
 	card.Children(func() {
 		if len(s.outgoing) != 0 && !advanceSettingsSpring(&s.change, 1, dt, motion.Layout, true, reduced) {
 			s.outgoing = nil
@@ -604,14 +816,14 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 		progress := s.pageProgress()
 		drawCurrent := func() {
 			x, alpha := s.pagePosition(progress)
-			a.renderSettingsView(c, pal, box.W, box.H, catalog, x, alpha)
+			a.renderSettingsView(c, pal, activeW, box.H, catalog, x, alpha)
 		}
 		for i, layer := range s.outgoing {
 			if i == s.pageLayer {
 				drawCurrent()
 			}
 			a.settingsPage = layer.state
-			a.renderSettingsView(c, pal, box.W, box.H, catalog, layer.position(progress), layer.fromAlpha*(1-progress))
+			a.renderSettingsView(c, pal, activeW, box.H, catalog, layer.position(progress), layer.fromAlpha*(1-progress))
 			a.settingsPage = s
 		}
 		if len(s.outgoing) == 0 || s.pageLayer == len(s.outgoing) {
@@ -624,7 +836,147 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 	if assetPage {
 		a.renderAssetHover(c, pal, width, height)
 	}
+	if s.open {
+		if pointer != s.hoverPointer || !pointerIn {
+			s.waitForHoverMove = false
+		}
+		s.hoverPointer = pointer
+		buttonHovered := pointerIn && anchor.Contains(pointer.X, pointer.Y)
+		a.updateSettingsHover(c, parentHovered || activeHovered || buttonHovered, showRoot && !activeHovered)
+	}
 	s.rendered = s.open
+}
+
+func settingsPaneAppearance(progress float64, cardAlpha float32) (x, alpha float32) {
+	p := float32(max(0, min(1, progress)))
+	return -16 * (1 - p), cardAlpha * p
+}
+
+func (a *lab) renderSettingsClosingPane(c *ui.Context, pal palette, pane *settingsClosingPane, key string,
+	box ui.Rect, cardAlpha, offsetY, shadow float32, catalog []settingsCategory) {
+	if pane.page == nil {
+		return
+	}
+	if !advanceSettingsSpring(&pane.progress, 0, a.frameDelta(), motion.Layout, true, a.reduceMotion(c)) {
+		*pane = settingsClosingPane{}
+		return
+	}
+	x, alpha := settingsPaneAppearance(pane.progress.Value, cardAlpha)
+	ui.Box(c).Key(key).Absolute().Left(pane.box.X).Top(box.Y).Size(pane.box.W, box.H).
+		Translate(x, offsetY).Opacity(alpha).IgnoreInput(true).AccessHidden(true).
+		Background(popupFill(pal)).Radius(settingsCardRadius).Border(1, pal.text.Alpha(.10)).
+		Shadow(0, 2, 24, 0, ui.Hex("#000000").Alpha(shadow)).Clip().Children(func() {
+		active := a.settingsPage
+		a.settingsPage = pane.page
+		a.renderSettingsView(c, pal, pane.box.W, box.H, catalog, 0, 1)
+		a.settingsPage = active
+	})
+	c.AnimationFrame()
+}
+
+func (a *lab) handleSettingsPaneInput(scroll *panelScroll, ev ui.InputEvent) bool {
+	if ev.Kind == ui.InputScroll {
+		scroll.input(ev)
+		return true
+	}
+	return a.handleApplicationOverlayKey(ev)
+}
+
+func (a *lab) updateSettingsHover(c *ui.Context, inside, canCollapseCategory bool) {
+	s := a.settingsPage
+	blocked := a.menu.open || a.commandPalette.open || a.files.confirm != nil ||
+		s.speakers.dialog.open || s.languages.dialog.open || s.history.dialog.open
+	if s.pinned || inside || blocked {
+		s.leaveSince = time.Time{}
+	} else if a.settingsHoverElapsed(c, &s.leaveSince, hoverCloseDelay) {
+		a.closeSettingsPage()
+		return
+	}
+
+	category := s.categoryUnderPointer
+	if category == "" || category == s.category || s.category != "" && !s.categoryPreview || blocked || s.waitForHoverMove {
+		s.hoverCategory, s.hoverCategorySince = "", time.Time{}
+	} else {
+		if s.hoverCategory != category {
+			s.hoverCategory, s.hoverCategorySince = category, a.now
+		}
+		if a.settingsHoverElapsed(c, &s.hoverCategorySince, settingsHoverCatDelay) {
+			target := settingsTarget{category: category}
+			a.navigateSettings(target, 1, target.key())
+			s.categoryPreview = true
+			s.focusSearch, s.focusFirst, s.pendingFocus = false, false, nil
+		}
+	}
+
+	if !s.categoryPreview || category != "" || !canCollapseCategory || blocked {
+		s.leaveCategorySince = time.Time{}
+	} else if a.settingsHoverElapsed(c, &s.leaveCategorySince, hoverCloseDelay) {
+		a.returnToSettingsRoot(false)
+		s.focusSearch = s.pinned
+		s.leaveCategorySince = time.Time{}
+	}
+}
+
+func (a *lab) settingsHoverElapsed(c *ui.Context, since *time.Time, delay time.Duration) bool {
+	if since.IsZero() {
+		*since = a.now
+	}
+	if remaining := delay - a.now.Sub(*since); remaining > 0 {
+		c.After(remaining)
+		return false
+	}
+	return true
+}
+
+func (a *lab) renderSettingsParentPane(c *ui.Context, pal palette, rect ui.Rect, offsetY, opacity, shadow float32,
+	category string, scrollPtr *panelScroll, catalog []settingsCategory, activeCategory string) bool {
+	s := a.settingsPage
+	key := "settings-parent-" + category
+	pane := ui.Box(c).Key(key).Absolute().Left(rect.X).Top(rect.Y).Size(rect.W, rect.H).
+		Translate(0, offsetY).Opacity(opacity).
+		Background(popupFill(pal)).Radius(settingsCardRadius).Border(1, pal.text.Alpha(.10)).
+		Shadow(0, 2, 24, 0, ui.Hex("#000000").Alpha(shadow)).Clip().
+		IgnoreInput(!s.open).AccessHidden(!s.open).HandleInput(func(ev ui.InputEvent) bool {
+		return a.handleSettingsPaneInput(scrollPtr, ev)
+	}).OnClick(func() {
+		s.pinned = true
+		if category == "" {
+			a.returnToSettingsRoot(false)
+		} else {
+			a.backSettingsPage()
+		}
+	})
+	hovered := pane.Hovered()
+	pane.Children(func() {
+		savedCat, savedChild := s.category, s.child
+		savedScroll := s.scroll
+		savedReveal, savedHighlighted := s.reveal, s.highlighted
+		savedSelected := s.selected
+		savedFocusSearch, savedFocusFirst := s.focusSearch, s.focusFirst
+		savedPending := s.pendingFocus
+		savedOrder := s.focusOrder
+		savedParent := s.paintingParent
+		s.category, s.child = category, 0
+		s.scroll = *scrollPtr
+		s.reveal, s.highlighted = "", ""
+		if category == "" && activeCategory != "" {
+			s.selected = settingsTarget{category: activeCategory}.key()
+		}
+		s.focusSearch, s.focusFirst, s.pendingFocus = false, false, nil
+		s.paintingParent = true
+
+		a.renderSettingsView(c, pal, rect.W, rect.H, catalog, 0, 1)
+
+		*scrollPtr = s.scroll
+		s.paintingParent = savedParent
+		s.focusOrder = savedOrder
+		s.category, s.child = savedCat, savedChild
+		s.scroll = savedScroll
+		s.reveal, s.highlighted = savedReveal, savedHighlighted
+		s.selected = savedSelected
+		s.focusSearch, s.focusFirst, s.pendingFocus = savedFocusSearch, savedFocusFirst, savedPending
+	})
+	return hovered
 }
 
 func (a *lab) settingsBackdrop(c *ui.Context, width, height float32) {
@@ -647,8 +999,10 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 	view := ui.Box(c).Key(key).Absolute().Left(0).Top(0).Size(width, height).Translate(offset, 0).Opacity(opacity).
 		IgnoreInput(s.paintingOutgoing).AccessHidden(s.paintingOutgoing)
 	view.Children(func() {
-		s.collectFocus = s.open && !s.paintingOutgoing
-		s.focusOrder = s.focusOrder[:0]
+		s.collectFocus = s.open && !s.paintingOutgoing && !s.paintingParent && s.pinned && !s.categoryPreview
+		if s.collectFocus {
+			s.focusOrder = s.focusOrder[:0]
+		}
 		s.focusRow = settingsFocus{}
 		title := messages().SettingsTitle()
 		var category settingsCategory
@@ -781,7 +1135,7 @@ func (a *lab) settingsHeader(c *ui.Context, pal palette, width float32, title st
 
 func (a *lab) settingsArrow(c *ui.Context, pal palette, key, label string, direction ui.Key, disabled bool, run func()) ui.Element {
 	b := ui.ButtonBase(c).Key(key).Label(label).Tooltip(label).Size(28, 28).Shrink(0).Radius(6).
-		Disabled(disabled).Bind(a.settingsPage.focusControl(key, disabled)).OnClick(run)
+		Disabled(disabled).Bind(a.settingsPage.focusControl(key, disabled)).HandleInput(a.handleApplicationOverlayKey).OnClick(run)
 	if disabled {
 		b.Opacity(.40)
 	} else if b.Hovered() {
@@ -840,7 +1194,7 @@ func (a *lab) settingsViewport(c *ui.Context, pal palette, left, top, width, hei
 			s.highlighted = ""
 		}
 	}
-	if s.revealSelection {
+	if s.revealSelection && !s.paintingParent && !s.paintingOutgoing {
 		for _, item := range content.items {
 			if item.id == s.selected {
 				s.scroll.revealRow(item.y, item.height)
@@ -850,8 +1204,7 @@ func (a *lab) settingsViewport(c *ui.Context, pal palette, left, top, width, hei
 		s.revealSelection = false
 	}
 	s.scroll.update(c, a.now, a.frameDelta(), a.reduceMotion(c))
-	viewport := ui.Box(c).Key("settings-viewport").Absolute().Left(left).Top(top).Size(width, height).Clip().
-		HandleInput(s.scroll.input)
+	viewport := ui.Box(c).Key("settings-viewport").Absolute().Left(left).Top(top).Size(width, height).Clip()
 	viewport.Children(func() {
 		offset := float32(s.scroll.viewport.Value + s.scroll.edge.Value)
 		if content.visibleRows != nil {

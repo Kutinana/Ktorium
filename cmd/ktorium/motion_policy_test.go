@@ -35,6 +35,9 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 	}
 	allowed[occurrence{"internal/history/store.go", "autoBackupInterval", "5*time.Minute"}] = "自动保存备份的最短间隔"
 	allowed[occurrence{"settings_card.go", "settingsRevealDuration", "1200*time.Millisecond"}] = "设置目标行提示的停留时长"
+	allowed[occurrence{"settings_card.go", "settingsHoverCatDelay", "220*time.Millisecond"}] = "悬停设置分类后向右展开子窗口的等待"
+	allowed[occurrence{"chrome.go", "hoverOpenDelay", "260*time.Millisecond"}] = "悬停设置按钮后自动展开设置的等待"
+	allowed[occurrence{"chrome.go", "hoverCloseDelay", "280*time.Millisecond"}] = "指针移出未固定弹出层后自动收起的宽限时间"
 	allowed[occurrence{"problems.go", "problemEditDelay", "600*time.Millisecond"}] = "原文检查防抖"
 	allowed[occurrence{"problems.go", "problemLineDelay", "1500*time.Millisecond"}] = "当前编辑行延后报错"
 	allowed[occurrence{"problems.go", "problemRevealDuration", "1200*time.Millisecond"}] = "问题定位浅底的显示时长"

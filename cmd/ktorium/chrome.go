@@ -14,6 +14,8 @@ import (
 const (
 	modeSwitcherWidth = 343
 	tooltipDelay      = 600 * time.Millisecond
+	hoverOpenDelay    = 260 * time.Millisecond
+	hoverCloseDelay   = 280 * time.Millisecond
 )
 
 const (
@@ -46,10 +48,11 @@ var chromeCommandIDs = [chromeCount]string{
 var chromeIcons = [chromeCount]int{chromeFile, chromeEdit, chromeNavigation, chromeScript, displayIcon, helpIcon, settingsIcon}
 
 type circleMotion struct {
-	hover, active motion.Spring
-	visible, y    motion.Spring
-	tooltip       tooltipMotion
-	hoverSince    time.Time
+	hover, active  motion.Spring
+	visible, y     motion.Spring
+	tooltip        tooltipMotion
+	hoverSince     time.Time
+	openHoverSince time.Time
 }
 
 type editorChrome struct {
@@ -192,13 +195,29 @@ func (a *lab) renderChrome(c *ui.Context, width, height float32, pal palette) {
 			if index == chromeSettings {
 				if a.client.marked == nil && !a.search.marked && a.files.confirm == nil {
 					a.menu.open = false
-					a.toggleSettingsPage()
+					a.clickSettingsButton()
 				}
 			} else {
 				a.toggleChromeMenu(index)
 			}
 		})
-		showTooltip := a.chromeHover(c, &state.hoverSince, b.Hovered())
+		hovered := b.Hovered()
+		if index == chromeSettings {
+			if hovered && !a.menu.open && !a.settingsPage.open && a.client.marked == nil &&
+				!a.search.marked && a.files.confirm == nil && c.WindowActive() && !c.WindowHidden() {
+				if state.openHoverSince.IsZero() {
+					state.openHoverSince = a.now
+				}
+				if remaining := hoverOpenDelay - a.now.Sub(state.openHoverSince); remaining > 0 {
+					c.After(remaining)
+				} else {
+					a.hoverOpenSettingsPage()
+				}
+			} else {
+				state.openHoverSince = time.Time{}
+			}
+		}
+		showTooltip := a.chromeHover(c, &state.hoverSince, hovered && !(selected && index == chromeSettings))
 		if showTooltip {
 			if chord := a.shortcutText(chromeCommandIDs[index]); chord != "" {
 				label += "  " + chord

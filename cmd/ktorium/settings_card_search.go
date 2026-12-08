@@ -26,7 +26,13 @@ func (target settingsTarget) key() string {
 
 func (a *lab) resetSettingsResults() {
 	s := a.settingsPage
-	s.selected = settingsTarget{category: s.lastCategory}.key()
+	if searchQuery(s.query, s.queryPreedit) != "" {
+		s.pinned = true
+		if s.category != "" {
+			a.navigateSettings(settingsTarget{}, -1, "")
+		}
+	}
+	s.selected = ""
 	s.scroll.reset()
 	s.revealSelection = true
 }
@@ -110,7 +116,10 @@ func (a *lab) settingsRoot(c *ui.Context, pal palette, width float32, content *s
 		return
 	}
 	if !slices.ContainsFunc(s.targets, func(target settingsTarget) bool { return target.key() == s.selected }) {
-		s.selected = s.targets[0].key()
+		s.selected = ""
+		if query != "" {
+			s.selected = s.targets[0].key()
+		}
 	}
 }
 
@@ -126,14 +135,18 @@ func (a *lab) addSettingsNavigation(c *ui.Context, pal palette, content *setting
 	key := target.key()
 	s.targets = append(s.targets, target)
 	content.add(key, 36, func() {
-		a.settingsNavigationRow(c, pal, width, key, name, summary, s.selected == key, func() {
+		hovered := a.settingsNavigationRow(c, pal, width, key, name, summary, s.selected == key, func() {
+			s.pinned = true
 			s.selected = key
 			a.navigateSettings(target, 1, key)
 		})
+		if hovered && !s.paintingOutgoing && target.item == "" && target.child == 0 && searchQuery(s.query, s.queryPreedit) == "" {
+			s.categoryUnderPointer = target.category
+		}
 	})
 }
 
-func (a *lab) settingsNavigationRow(c *ui.Context, pal palette, width float32, key, name, summary string, selected bool, run func()) {
+func (a *lab) settingsNavigationRow(c *ui.Context, pal palette, width float32, key, name, summary string, selected bool, run func()) bool {
 	b := ui.ButtonBase(c).Key(key).Label(name).Size(width, 36).PaddingX(8).Radius(6).
 		Row().Gap(8).AlignItems(ui.Center).AccessSelected(selected).
 		Bind(a.settingsPage.focusControl(key)).HandleInput(func(ev ui.InputEvent) bool {
@@ -145,7 +158,8 @@ func (a *lab) settingsNavigationRow(c *ui.Context, pal palette, width float32, k
 		}
 		return a.handleApplicationOverlayKey(ev)
 	}).OnClick(run)
-	if !selected && b.Hovered() {
+	hovered := b.Hovered()
+	if !selected && hovered {
 		b.Background(pal.text.Alpha(.06))
 	}
 	b.Children(func() {
@@ -172,6 +186,7 @@ func (a *lab) settingsNavigationRow(c *ui.Context, pal palette, width float32, k
 			drawSettingsChevron(p, box.X+box.W/2, box.Y+box.H/2, ui.KeyRight, pal.speaker)
 		})
 	})
+	return hovered
 }
 
 func (a *lab) settingsCategorySummary(category string) string {

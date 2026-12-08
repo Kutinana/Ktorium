@@ -210,7 +210,11 @@ func TestSpeakerSettingsDeleteDialogOptions(t *testing.T) {
 			a.openSettingsPage("speakers", "")
 			tt.Frame()
 			clickSpeakerSetting(t, tt, "Pilot")
-			tt.Scroll(250, 550, 0, 650)
+			heading, ok := tt.AccessByRole(ui.RoleHeading, "Pilot")
+			if !ok {
+				t.Fatal("speaker detail did not open")
+			}
+			tt.Scroll(heading.Bounds.X+heading.Bounds.W/2, heading.Bounds.Y+heading.Bounds.H/2, 0, 650)
 			clickSpeakerSetting(t, tt, tr("scriptSpeakerDelete"))
 			if !tt.HasText(tr("scriptSpeakerRetainLines")) || !tt.HasText(tr("scriptSpeakerReassignLines")) {
 				t.Fatalf("the deletion dialog should present both ways to handle dialogue: %v", tt.Texts())

@@ -179,14 +179,14 @@ func (a *lab) view(c *ui.Context) {
 	c.SetTheme(&theme)
 	pal := colors(dark)
 	root := ui.Row(c).Fill().Background(pal.paper).Clip().ObserveInput(a.observeDeletionConfirmation)
-	x, _, over := root.PointerPosition()
+	x, y, over := root.PointerPosition()
 	a.updateChrome(c, over && x <= 96)
 	if a.splitShown {
 		a.chromeOpacity(c, &a.chrome.previewOpacity, over && x >= width-96)
 	}
 	root.Children(func() {
 		a.renderWorkspace(c, width, height, pal)
-		a.renderSettingsPage(c, width, height, pal)
+		a.renderSettingsPage(c, width, height, pal, ui.Point{X: x, Y: y}, over)
 		if a.files.toast.aboveSettings {
 			a.renderToast(c, height, pal)
 		}

@@ -359,8 +359,6 @@ func (a *lab) settingSlider(c *ui.Context, pal palette, row settingRow, width fl
 				value := r.minimum + int(math.Round(fraction*float64(r.maximum-r.minimum)/float64(r.increment)))*r.increment
 				r.change(value)
 				return true
-			case ui.InputScroll:
-				return a.settingsPage.scroll.input(ev)
 			case ui.InputKeyDown:
 				if ev.Mods == 0 && (ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight) {
 					delta := r.keyStep
