@@ -53,6 +53,6 @@ A detailed handbook in Chinese is in [docs/guide.zh-CN.md](docs/guide.zh-CN.md).
 
 Ktorium is licensed under [AGPL-3.0-only](LICENSE). Scripts you write with Ktorium are yours; the AGPL does not apply to them.
 
-Third-party license texts are in [data/licenses](data/licenses). The sample story *Phosphorescence* in `samples/phosphorescence` (script text, portraits, backgrounds and music) is © its author and included for demonstration only.
+Third-party license texts are in [data/licenses](data/licenses). The sample story *Phosphorescence* in `samples/phosphorescence` is included for demonstration only. Its script text, portraits and music are © its author; each background image is © its own author.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
