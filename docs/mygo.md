@@ -37,6 +37,6 @@ git switch -c pr/precise-touchpad upstream/main
 git cherry-pick 418d7f07
 ```
 
-八笔提交都能独立应用到 `v0.11.1`。在上游 `d4a58e365915` 上试过，触控板和渐变裁剪可直接挑出，其他补丁须按重构后的接口迁移。整组 rebase 在第一笔输入法变更就遇到冲突，原因之一是上游已移除独立的 `ui/text_input_client.go`。 [试验时使用的上游提交](https://github.com/egoist/mygo/commit/d4a58e365915)
+八笔提交都能独立应用到 `v0.11.1`。在上游 `d4a58e365915` 上，触控板补丁可以单独 cherry-pick，并通过 Windows x64 后端交叉编译。渐变裁剪可以无冲突地应用，但新版 `Painter` 的内部接口已变，编译前还需迁移。其余六笔有合并冲突。整组 rebase 在第一笔输入法变更就遇到冲突，原因之一是上游已移除独立的 `ui/text_input_client.go`。 [试验时使用的上游提交](https://github.com/egoist/mygo/commit/d4a58e365915)
 
 升级时，从 `origin/ktorium` 开一个升级分支，例如 `ktorium-next`，再用 `git rebase --onto upstream/main v0.11.1` 重放当前这组补丁。对已经合入上游的补丁，验证对应行为后可在重放时跳过。保留已被 Ktorium 固定的旧提交的远端分支引用，以便旧版本仍能下载和构建。新分支验证通过并推送后，用 `go list -m github.com/Kutinana/mygo@新提交哈希` 解析伪版本，再用 `go mod edit -replace=github.com/egoist/mygo=github.com/Kutinana/mygo@伪版本` 更新引用。关闭 workspace 后运行 `go mod tidy` 和测试，把 `go.mod`、`go.sum` 一起提交。
