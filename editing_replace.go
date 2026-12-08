@@ -106,14 +106,14 @@ func (e *Editor) ReplaceSearchText(source string, ranges []TextRange, replacemen
 	slices.SortFunc(ranges, func(a, b TextRange) int { return a.Start - b.Start })
 	var text strings.Builder
 	text.Grow(len(e.Text))
-	starts := make(map[int]int, len(e.ids))
+	starts := make([]sourceLineID, len(e.ids))
 	at, line := 0, 0
 	for _, r := range ranges {
 		if r.Start < at || r.End <= r.Start || r.End > len(e.Text) || strings.ContainsAny(e.Text[r.Start:r.End], "\r\n") {
 			return false
 		}
 		for line < len(e.Script.Lines) && e.Script.Lines[line].Start <= r.Start {
-			starts[text.Len()+e.Script.Lines[line].Start-at] = e.ids[line]
+			starts[line] = sourceLineID{start: text.Len() + e.Script.Lines[line].Start - at, id: e.ids[line]}
 			line++
 		}
 		text.WriteString(e.Text[at:r.Start])
@@ -121,7 +121,7 @@ func (e *Editor) ReplaceSearchText(source string, ranges []TextRange, replacemen
 		at = r.End
 	}
 	for ; line < len(e.Script.Lines); line++ {
-		starts[text.Len()+e.Script.Lines[line].Start-at] = e.ids[line]
+		starts[line] = sourceLineID{start: text.Len() + e.Script.Lines[line].Start - at, id: e.ids[line]}
 	}
 	text.WriteString(e.Text[at:])
 	if text.String() == e.Text {

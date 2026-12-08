@@ -144,9 +144,9 @@ func (e *Editor) shiftSourceIndent(first, last, delta int) {
 	// and its line ID mapping in one pass, even for a whole-file selection.
 	var text strings.Builder
 	text.Grow(len(e.Text))
-	starts := make(map[int]int, len(lines))
+	starts := make([]sourceLineID, len(lines))
 	for i, line := range lines {
-		starts[text.Len()] = e.ids[i]
+		starts[i] = sourceLineID{start: text.Len(), id: e.ids[i]}
 		if indent, moved := replacements[i]; moved {
 			text.WriteString(e.Text[line.Start : line.ContentStart-len(e.lineIndent(i))])
 			text.WriteString(indent)

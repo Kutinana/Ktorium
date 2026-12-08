@@ -1,6 +1,7 @@
 package ktory
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"sort"
@@ -182,12 +183,12 @@ func (e *Editor) allocateID() int {
 	return e.nextID
 }
 
-func (e *Editor) reparse(lineIDs map[int]int) {
+func (e *Editor) reparse(lineIDs []sourceLineID) {
 	rawStart := -1
 	if e.performanceRaw != 0 {
-		for start, id := range lineIDs {
-			if id == e.performanceRaw {
-				rawStart = start
+		for _, line := range lineIDs {
+			if line.id == e.performanceRaw {
+				rawStart = line.start
 				break
 			}
 		}
@@ -197,12 +198,16 @@ func (e *Editor) reparse(lineIDs map[int]int) {
 	}
 	e.Script = parse(e.Text, rawStart)
 	e.ids = make([]int, len(e.Script.Lines))
+	next := 0
 	for i, line := range e.Script.Lines {
-		id := lineIDs[line.Start]
-		if id == 0 {
-			id = e.allocateID()
+		for next < len(lineIDs) && lineIDs[next].start < line.Start {
+			next++
 		}
-		e.ids[i] = id
+		if next < len(lineIDs) && lineIDs[next].start == line.Start {
+			e.ids[i] = lineIDs[next].id
+		} else {
+			e.ids[i] = e.allocateID()
+		}
 	}
 	e.structure = buildStructure(e.Text, e.Script)
 	e.project()
@@ -593,39 +598,62 @@ func (e *Editor) apply(edits ...sourceEdit) {
 	if len(edits) == 0 {
 		return
 	}
-	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
-	starts := make(map[int]int, len(e.ids))
+	slices.SortStableFunc(edits, func(a, b sourceEdit) int { return cmp.Compare(b.start, a.start) })
+	starts := make([]sourceLineID, len(e.ids), len(e.ids)+1)
 	for i, line := range e.Script.Lines {
-		starts[line.Start] = e.ids[i]
+		starts[i] = sourceLineID{start: line.Start, id: e.ids[i]}
 	}
 	text := e.Text
 	for _, edit := range edits {
 		shift := len(edit.text) - (edit.end - edit.start)
 		afterBOM := edit.start == len("\ufeff") && strings.HasPrefix(text, "\ufeff")
-		moved := make(map[int]int, len(starts)+1)
-		for start, id := range starts {
+		moved := starts[:0]
+		for _, line := range starts {
+			start, id := line.start, line.id
 			switch {
 			case id == edit.dropID || edit.start < start && start < edit.end,
 				start == edit.start && start < edit.end && edit.dropID != 0:
 				delete(e.separators, id)
+				continue
 			case afterBOM && start == 0 && edit.beforeLine:
-				moved[edit.start+shift] = id
+				start = edit.start + shift
 			case afterBOM && start == edit.end && edit.dropID != 0 && start+shift == edit.start:
-				moved[0] = id
+				start = 0
 			case start > edit.start || start == edit.start && edit.beforeLine:
-				moved[start+shift] = id
-			default:
-				moved[start] = id
+				start += shift
+			}
+			// Joining two lines keeps the earlier identity unless it was
+			// explicitly dropped by the edit.
+			if len(moved) == 0 || moved[len(moved)-1].start != start {
+				moved = append(moved, sourceLineID{start: start, id: id})
 			}
 		}
+		// Public source edits may supply beforeLine on a replacement as
+		// well as on an insertion. A shortening replacement can move that
+		// line's identity before an earlier start.
+		if edit.beforeLine && shift < 0 {
+			slices.SortStableFunc(moved, func(a, b sourceLineID) int { return cmp.Compare(a.start, b.start) })
+			moved = slices.CompactFunc(moved, func(a, b sourceLineID) bool { return a.start == b.start })
+		}
 		if edit.newID != 0 {
-			moved[edit.newStart] = edit.newID
+			at, found := slices.BinarySearchFunc(moved, edit.newStart, func(line sourceLineID, start int) int {
+				return cmp.Compare(line.start, start)
+			})
+			if found {
+				moved[at].id = edit.newID
+			} else {
+				moved = slices.Insert(moved, at, sourceLineID{start: edit.newStart, id: edit.newID})
+			}
 		}
 		starts = moved
 		text = text[:edit.start] + edit.text + text[edit.end:]
 	}
 	e.setText(text)
 	e.reparse(starts)
+}
+
+type sourceLineID struct {
+	start, id int
 }
 
 func (e *Editor) closeCandidates() {
