@@ -1,0 +1,18 @@
+[package]
+name = "ktory-core-host"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+ktory-core = { git = "https://github.com/Kutinana/Ktory", rev = "1845ac5dbbe7db21945d1162de36e7d7e5cdc34c" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true

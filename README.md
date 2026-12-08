@@ -1,204 +1,58 @@
-# Ktorium 剧本编辑器 · MyGo 第十一版
+# Ktorium
 
-左侧是标准最大宽度 680 px 的自绘稿纸，右侧是跟随光标的原生试读区。窗口保留系统的关闭、最小化和最大化按钮。文件、编辑、导航、剧本、显示在左上角，帮助、设置在左下角。可拖动编辑区顶部空白或试读区第一行移动窗口，双击最大化或还原。
+A desktop editor for [Ktory](https://github.com/Kutinana/Ktory) scripts. Ktory is a plain-text language for dialogue-driven games and visual novels; Ktorium is where you write in it.
 
-- **写作**收起译文和标签，保留说话人、正文、选项、节和只读节奏标记。节末或分支末尾的空草稿拍可以退回上一层。
-- **演出**可编辑完整原文。跳转、调用和控制流各有符号，光标进入时露出可编辑的原文。
-- **翻译**可逐拍补对白、旁白、选项和说话人名。源语言只读，目标语言实时写回对应的 `@xx:`、选项文字或 `@speaker` 项。清空译文并离开栏位会删掉空译文。多行文字可点提示到演出修改。
-- **结构**（`Ctrl+5`）以只读分支图显示节、选项、跳转和调用，可查找节名并返回原文。
-- **检查更新**在发布版中默认于启动后检查官网，也可在「设置 → 关于」手动检查并打开官网下载页。
+Ktorium shows a script as a manuscript page, not as code. A preview beside it plays the story up to the line you are editing.
 
-MyGo 固定为 `github.com/egoist/mygo v0.11.1`，通过 `go.mod` 的 `replace` 使用本地副本。稿纸和试读区共享底层 `ui` 的绘制、文字排版和帧时钟。构建用 Go 1.27.3，Windows x64 和 macOS 均使用 `CGO_ENABLED=0`。 [MyGo v0.11.1](https://github.com/egoist/mygo/releases/tag/v0.11.1)
+## What it does
 
-## 构建和启动
+- **Writing** hides tags and translations so you see speakers and lines. Speaker names autocomplete, including by pinyin and romaji.
+- **Performance** shows the full script with tags drawn as labels. Edits go straight into the source.
+- **Translation** puts each line next to its translation, for any language pair in the script.
+- **Script** shows the plain source with syntax colors and line numbers.
+- **Structure** draws sections, choices, jumps and calls as a map.
+- **Preview** follows the caret. Stage mode plays backgrounds, portraits and music from the folders next to your script.
+- **History** keeps backups and snapshots you can compare line by line and restore.
 
-在 Windows 10/11 x64 上从项目目录打开 PowerShell。
+Saving changes only the text you edited. Line endings, blank lines and spacing stay as you wrote them.
+
+## Download
+
+Ktorium is not released yet. Builds will be published on [ktory.ink](https://ktory.ink), with copies on GitHub Releases.
+
+## Build from source
+
+You need Go 1.27.3 or later. No C toolchain is needed.
+
+Windows:
 
 ```powershell
 .\run.ps1
-.\run.ps1 -Path .\samples\scarborough.ktr
-.\dist\ktorium.exe .\samples\lab.ktr
+.\run.ps1 -Path .\samples\phosphorescence\phosphorescence.ktr
 ```
 
-Windows 图标来自 `cmd/ktorium` 中的资源文件，换图标时修改源图后在 `cmd/ktorium` 运行 `go generate`。设置卡片中「关于」显示构建时注入的发布版本，开发版显示 Go 的构建信息。
-
-在 macOS 上从项目目录运行。
+macOS:
 
 ```sh
 sh ./run.sh
-sh ./run.sh samples/scarborough.ktr
+sh ./run.sh samples/phosphorescence/phosphorescence.ktr
 ```
 
-启动时传入的剧本路径优先。省略路径时，默认打开上次的剧本，其次打开 `samples/lab.ktr`。也可在「设置 → 通用」选择启动时新建空白剧本。打开对话框支持 `.ktr` 筛选，也可把剧本拖进窗口。文件必须是 UTF-8，可带 BOM。保存保留既有换行、行尾空白和末尾换行；发生编辑时只替换该操作涉及的原文。新文件首次保存会打开另存为对话框。关闭或切换文件前会提醒保存。重新激活窗口时会检查磁盘上的内容，有冲突时可重新载入或保留本地修改。
-
-「设置 → 文件与保存」可以选择停手 2 秒后自动保存，或切到别的窗口时自动保存。自动保存只处理已经存过且有改动的剧本。覆盖文件前默认把磁盘上的上一版留在用户数据文件夹的 `backups` 中，内容相同时跳过。自动保存每隔至少 5 分钟才创建一份保存备份。未固定的保存备份和恢复前备份合计保留最新 20 份，手动快照和固定快照一直保留至手动删除。可在该页打开备份文件夹或清空最近打开的列表。
-
-Windows 上双击打开 `.ktr` 由安装包负责登记。程序接收剧本路径作为启动参数，例如 `ktorium.exe "C:\剧本\我的 剧本.ktr"`。已运行时再双击另一份剧本会打开第二个窗口。
-
-左下角设置按钮或 `Ctrl+,` 打开设置卡片。可以按分类进入，也可以搜索设置；调节主题、字体和行距时可直接看稿纸变化。
-
-最近文件及光标行、窗口位置和大小、分隔比例、程序设置和翻译语言对保存在 `state-mygo.json`。Windows 路径为 `%APPDATA%\Ktorium\`，macOS 路径为 `~/Library/Application Support/Ktorium/`。复核可直接运行可执行文件并传入 `--theme=light` 或 `--theme=dark`，配合 `--snapshot` 启动时跳过状态读写。启动选项可以放在剧本路径前面或后面，例如 `ktorium.exe .\samples\lab.ktr --theme=light --snapshot`。窗口小于 980 px 时自动收起试读区。
-
-### 设置、命令与帮助
-
-`Ctrl+,` 打开设置卡片。可调整主题、稿纸字体和行距、减少动态效果、说话人联想、舞台逐字速度、音量和保存方式。改动立即生效。可用中文、拼音或英文关键词搜索，`Esc` 有搜索词时先清空，再按回到稿纸。
-
-在设置的「这份剧本」里可以管理说话人、整份剧本和各节的语言、现有译文和问题。素材、统计和标签清单也可从 `Alt+4` 的「剧本」菜单或命令面板打开。
-
-- **素材**查看剧本旁的背景、立绘和声音，试听、查用量并直接插入原文。插入可在稿纸上撤销。
-- **统计**查看字数、台词、旁白、选项和节数，可跳到说话人的台词或指定的节。点状态行上的字数也能打开。
-- **标签清单**新建或编辑剧本旁的 `ktory.tags.json`，维护标签和参数。清单里的 `Ctrl+Z` 和 `Ctrl+Y` 只撤销和重做清单改动。
-- **历史快照**保留当前稿纸的手动快照，查看保存备份，逐行比较并还原一段或整份。恢复前自动备份，支持一步撤销。可从文件菜单打开。
-
-按 `Ctrl+P` 或 `Ctrl+Shift+P` 打开命令面板，搜索菜单操作、设置项或剧本里的节。在「设置 → 快捷键」录制自己的按键。命令最多可设置两个绑定，写作和试读等位置的固定按键可一并查询。左下角的「帮助」也提供命令面板和「关于 Ktorium」。
-
-### 默认按键
-
-macOS 用 `Cmd` 代替 `Ctrl`，用 `Option` 代替 `Alt`。输入法组字时，候选相关按键交给输入法。
-
-| 按键 | 作用 |
-| --- | --- |
-| `Ctrl+N` / `Ctrl+O` | 新建 / 打开 |
-| `Ctrl+S` / `Ctrl+Shift+S` | 保存 / 另存为 |
-| `Ctrl+Z` / `Ctrl+Y` 或 `Ctrl+Shift+Z` | 撤销 / 重做 |
-| `Ctrl+X` / `Ctrl+C` / `Ctrl+V` / `Ctrl+A` | 剪切 / 复制 / 粘贴 / 全选 |
-| `Ctrl+F` | 查找。查找框里用 `Enter` / `Shift+Enter` 循环，`Esc` 回到当前匹配处 |
-| `Ctrl+1` 至 `Ctrl+5` | 写作 / 演出 / 翻译 / 脚本 / 结构 |
-| `Ctrl+]` / `Ctrl+[` | 在演出和脚本里缩进 / 退缩进 |
-| 在原文行首或有跨行选区时按 `Tab` / `Shift+Tab` | 在演出和脚本里缩进 / 退缩进 |
-| `Ctrl+\` / `Ctrl+J` | 收起或展开试读区 / 跳到试读当前拍 |
-| `Ctrl+Shift+\` | 在文字试读和舞台之间切换 |
-| `Ctrl+T` / `Ctrl+Shift+F` | 打字机滚动 / 专注模式 |
-| `Ctrl+=`、`Ctrl++` / `Ctrl+-` / `Ctrl+0` | 放大 / 缩小 / 回到 100%，稿纸和试读内容一起缩放，范围 80%～150% |
-| `Alt+1`～`Alt+5` | 打开文件、编辑、导航、剧本、显示菜单 |
-| `Ctrl+,` | 打开或关闭设置 |
-| `Ctrl+P` 或 `Ctrl+Shift+P` | 打开命令面板 |
-| 菜单里的方向键、`Enter`、空格、`Esc` | 选择，切换圆按钮菜单，执行或关闭 |
-| 光标在一对引号或括号里的 `Tab` | 跳到最内层符号对之后 |
-| `Shift+Backspace` / `Shift+Delete` | 按普通删除规则删去一侧字符，跳过成对删除 |
-| 翻译里的 `Enter`、`Tab`（可加 `Shift`） | 下一栏 / 上一栏。成对符号的 `Tab` 跳出优先 |
-| 翻译里的 `F8` / `Shift+F8` | 下一处 / 上一处未译项 |
-| 写作分支或节末尾空拍的 `Enter`、`Shift+Tab` | 退出一层 |
-| 写作中选项组内的 `Ctrl+Shift+L` | 开关最近一层选项组的「循环出现」 |
-| 写作中选项组内的 `Ctrl+Shift+R` | 开关当前选项的「这个选项可重复」 |
-| 试读里的空格、`Enter`、数字键、`Esc` | 继续、选择或回到稿纸 |
-
-写作时，在空草稿拍的说话人栏输入 `===`、`->` 或 `=>`，可新建节、跳转或调用。也可输入 `/`，或从编辑菜单里的「插入」选择。停在已有的跳转或调用上，直接打字或按 `F2` 可以改目标，按 `Enter` 则在下面新起一拍。
-
-写选项时，在空草稿拍的说话人栏输入 `*` 或 `+`（全角也可以），写好选项文字后按 `Enter`，就能接着写分支。到分支末尾再输入 `*` 或 `+`，会给同一组加下一个选项。`+` 选项左边有循环箭头，读者可以重复选择它。
-
-想让读者读完分支后回到同一组选项，在空草稿拍输入 `/` 或打开编辑菜单的「插入」，选择「新建循环选项组」。已经写好的组也可以切换。把光标放在选项文字或分支里，打开编辑菜单的「选项组」，勾选「循环出现」或「这个选项可重复」。两项都支持一次撤销。
-
-循环里用 `*` 写的选项只能选一次。要让读者主动离开，在相应分支里从「插入」选择「退出循环」，或输入 `->` 后从联想列表选择。要限制这组最多出现三次，可以切到「演出」或「脚本」，把这一组开头的 `#choice.loop` 改成 `#choice.loop(3)`。回到「写作」后，选项组右上角会显示「循环 · 最多 3 次」。
-
-在说话人栏打字或删字时，可按任一语言的显示名或 id 联想。前缀匹配不区分大小写，候选依次按 id、显示名（平假名和片假名互通）、拼音全拼或罗马音、拼音首字母排序，同一级按声明顺序。`Alt+↓` 显示全部已声明的说话人，`↑`／`↓` 选择，`Tab` 或 `Enter` 采用，`Esc` 关闭。输入 `:` 或 `：` 时，只有完整 id、原样显示名、完整拼音或罗马音会写成对应 id，其余输入按字面写入。两种情况都进入正文。
-
-汉字名用无声调、无分隔的拼音，包括日文汉字名（`月島` 可用 `yuedao` 或 `yd`），`ü` 可打 `v` 或 `u`（`吕` 可用 `lv` 或 `lu`）。假名支持平文式和训令式，例如 `しろ` 可用 `shiro` 或 `siro`。`ん` 可打 `n` 或 `nn`，促音双写下一个辅音，`ー` 省略。要用日文训读查找汉字名，可声明假名显示名或使用罗马音 id。
-
-拼音表 `data/pinyin.txt` 由 `data/gen_pinyin.py` 合并 Unicode Unihan 的 `kMandarin`、`kHanyuPinyin`、`kXHC1983` 和 `kTGHZ2013`，收录 CJK 基本区及扩展 A 中每字去声调后的读音。`kMandarin` 的首个读音用于同级候选的排序。表随程序嵌入，联想可离线使用。 [Unihan 数据来源](https://www.unicode.org/reports/tr38/#Readings) · [Unicode License v3](data/licenses/unicode.txt)
-
-### 成对符号
-
-写作的正文和选项文字、演出的可编辑原文、翻译的译文和译文名支持 `（）`、`「」`、`『』`、`“”`、`【】`、`《》`、`〈〉`、`()`、`[]`、`{}` 和直双引号 `"`。说话人栏、查找栏和中文单引号 `‘’` 沿用普通编辑。配对限于当前可编辑栏，收尾符号与最近的同类开头配对，中间未配对的开头作废。直双引号在栈顶也是直双引号时收尾。
-
-- 输入依次尝试包选区、跨过收尾、自动补全。包起来后仍选中原来的文字。无选区时，开头后面紧邻 Unicode 字母或数字便按原样输入，直双引号前面紧邻字母或数字时也一样。补全或包选区都可一次撤销。
-- 光标紧邻已配对的收尾时，输入同一个符号会跨过去，手打的收尾也适用。`)` 和 `）` 互认，`"` 可跨过 `”`，`]` 可跨过 `」`、`』`、`】`，`>` 可跨过 `》`、`〉`。前面有与输入符号同类且未配上的开头时，等价写法按原样输入。
-- 组字期间保留原文与选区。输入法上屏单个开头符号可包选区，多字提交可跨过末尾已有的收尾，或给首字补上缺失的收尾。微软拼音的单个 `“` 或 `”` 会根据光标位置和未配对的开头纠正方向。
-- `Tab` 跳出最内层的一对，跨过收尾和 `Tab` 跳出都只移动光标。非空的一对里，光标距收尾 4 字以内且在同一视觉行时，停手 500 ms 后显示虚线和 `Tab` 键帽。方向键、`Home`、`End` 和点击落在符合条件的位置时立即显示，跳出内层后落在外层收尾前也立即显示。
-- 无选区时，紧邻符号按 `Backspace` 或 `Delete`，空的一对一次删掉。有字的一对先框住两边，并在按键的一侧显示危险色键帽。松开后再按同一键才删除两边，按住自动连发只保留确认。中间文字保留，光标留在原来那一侧，一次撤销可恢复。按 `Esc` 只取消确认，其他键、点击、开始组字、离开栏位或切换看法也会取消确认。用 `Shift+Backspace` 或 `Shift+Delete` 可直接删除一侧字符。
-
-### 用舞台试读
-
-点试读区标题行右端的「舞台」，或在「显示」菜单里选「试读区：舞台」。也可按 `Ctrl+Shift+\` 来回切换。点画面、按空格或回车继续读，打字中再点一下会显示整句。点选项或按数字键选择，按 `Esc` 回稿纸。点「文字」可随时回到同一处的阅读记录。下次打开会记住显示模式和静音设置。
-
-先保存剧本。在剧本旁建 `backgrounds` 放背景、`portraits` 放立绘、`audio` 放声音。配乐也可以放在 `bgm`，音效也可以放在 `se`。例如，把夜海图片放在 `backgrounds/night_sea.webp`，在演出看法里写 `#.bg(night_sea)` 就能换背景。可以直接打开 `samples/phosphorescence/phosphorescence.ktr` 试读带立绘和配乐的《磷光》。缺少素材时，点画面下方的提示能看到要找的文件。
-
-舞台识别十一个固定标签，名称不分大小写。用 `bg` 换背景，默认交叉淡化 0.5 秒，新背景静止。可以用 `transition=black` 或 `transition=white` 经全黑或全白切换，也可以写 `#.bg(cliff, transition=wipe, from=right)` 让新背景从右侧扫入。`#.bg(cliff).bgPan(down, seconds=40)` 让悬崖图在 40 秒内向下移。省略 `bgPan` 的 `seconds` 时，全程也是 40 秒。可选方向有 `down`、`up`、`left`、`right`，`bgPan(none)` 停在当前位置。移动光标、改字或切语言时，同一张图的同一段移动会继续。`#.bgClear(seconds=1.5)` 在 1.5 秒内淡出背景，默认 0.5 秒，等同于用 `bg(none, seconds)` 交叉淡化到空画面。
-
-用 `portrait` 放立绘。把默认标签写在 `@speaker` 声明下一行，角色说话时就会使用这个位置。某一句可以用自己的 `portrait` 覆盖默认值。
-
-```ktr
-@speaker phos: zh="磷光" | ja="燐光" | en="Phosphorescence"
-  .portrait(phos, right, y=4, scale=105)
-```
-
-可选位置有 `left`、`center`、`right`。`x` 和 `y` 是相对画面宽、高的百分比，正值向右、向下。`scale=100` 是默认大小。配乐用 `playBgm`、`setBgmVolume`、`pauseBgm`、`stopBgm` 控制，音效用 `playSe`，晃动和闪白用 `shake`、`flash`。标签名或参数有误时，可点状态条查看原因和行号。
-
-试读区右下角从上到下是「素材文件夹」「画面比例」「声音」。文件夹按剧本所在目录填写，多个用逗号隔开，按顺序查找。画面可选 16:9、16:10 或 4:3。文件夹和比例立即生效，换剧本时沿用，重开编辑器后恢复默认。点喇叭切换静音。
-
-## 试读核心
-
-MyGo 将 Rust 试读核心以 WebAssembly 内嵌在可执行文件里，通过 wazero 在后台运行。普通 `go build` 直接使用仓库里的 `cmd/ktorium/ktory_core.wasm`。 [试读协议](PROTOCOL.md)
-
-修改核心后，在本目录运行 `./scripts/build-core.sh`（macOS）或 `.\scripts\build-core.ps1`（Windows），再构建编辑器。脚本使用 Rust 的 `wasm32-unknown-unknown` 目标生成并更新内嵌文件。
-
-有两种或更多语言时，试读顶部第二行用分段按钮或下拉菜单选择主语言，右侧可打开「对照」。主语言默认是剧本默认语言。切到当前对照语言时，主语言与对照互换。没有对照译文的台词或选项会省去对照行。主语言回退到默认语言时，台词和选项末尾按 Core 回复的 `actualLocale` 显示「未译」。可在「设置 → 试读与舞台」关掉标记。
-
-进入翻译时，试读暂用「译成」语言为主语言、「从」语言为对照。切换翻译语言对时试读同步改变，离开翻译后恢复原来的试读设置。说话人卡片里的编辑会保留试读目标。
-
-剧本报错时，试读历史保留并淡化，底部错误栏显示行号和摘要。点击可展开或收起，长消息可在错误栏内滚动。点击「复制」可将行号、列号和完整消息复制到剪贴板，按钮显示「已复制」1.5 秒。错误修复后，错误栏自动收起，历史恢复原来的高度。
-
-在 macOS 交叉编译 Windows 发布产物，或从仓库根目录运行检查。
+Run the checks from the repository root:
 
 ```sh
 go vet ./...
 go test ./...
-(cd cmd/ktorium && go test ./...)
-mkdir -p dist
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui" -o dist/ktorium.exe ./cmd/ktorium
 ```
 
-Ktorium 以 [AGPL-3.0-only](LICENSE) 开源；用它写的剧本不受 AGPL 约束，修改版分发须开源并改名。所用第三方组件的许可文本位于 [data/licenses/](data/licenses/)，与 `LICENSE` 一起随发布包和发布页提供。
+The preview engine is the Rust Ktory core compiled to WebAssembly and embedded as `cmd/ktorium/ktory_core.wasm`, so a normal build does not need Rust. To change the core, see [core/README.md](core/README.md).
 
-## 开发
+A detailed handbook in Chinese is in [docs/guide.zh-CN.md](docs/guide.zh-CN.md). The design spec is in [docs/spec.md](docs/spec.md).
 
-新增或修改界面文字时编辑根目录的 `locales/zh-Hans.json`。根目录 `mygo.json` 将 `zh-Hans` 设为源语言。已有 MyGo CLI 时，在根目录运行 `mygo generate`。也可用仓库里的 MyGo 从根目录运行以下命令。
+## License
 
-```sh
-(cd third_party/mygo && go run ./cmd/mygo generate ../..)
-```
+Ktorium is licensed under [AGPL-3.0-only](LICENSE). Scripts you write with Ktorium are yours; the AGPL does not apply to them.
 
-源码控制中须同步更新 `locales/catalog_gen.go`。普通 `go build` 和 `go test` 直接使用生成的 Go 文件。以 `en.json`、`ja.json` 追加翻译时保留同一批消息键，缺少的翻译会回落到简体中文。
+Third-party license texts are in [data/licenses](data/licenses). The sample story *Phosphorescence* in `samples/phosphorescence` (script text, portraits, backgrounds and music) is © its author and included for demonstration only.
 
-## 验证
-
-- 两份原样保存测试对比文件的 SHA-256。混合换行、BOM、行尾空白和无末尾换行另有编辑后保存测试。
-- 写作看法下，编辑、剪切和删除只接收当前投影的可编辑栏和可删除拍。随机回归每个样例运行 2,500 段，逐次比较保护内容，段末撤销到底并逐字节比对原文。
-- 翻译回归覆盖说话人名、拍和选项译文的增改删，检查动到的原文范围、Core 语法、空译文清理、随机按键保护和撤销后的逐字节复原。
-- 成对符号测试覆盖三种看法下的补全、包选区、等价跨越、`Tab` 优先级、四种删除位置、按键释放与自动连发、单字删除和撤销。无窗口事件测试验证输入法上屏、提示延时、视觉换行、键帽摆放和提示动画。
-- 无窗口 `ui.Tester` 走实际窗口事件入口，覆盖文件确认、菜单、三种查找范围、翻译联动、跳转装饰、缩放锚点、剪贴板、组字和长行布局。文件测试使用临时目录和可替换的文件对话框。纯 Go 单元测试覆盖弹簧、滚轮、视口滑动和光标呼吸。
-- 内嵌核心测试覆盖试读协议、长请求和语言回退。客户端测试覆盖请求去重、旧回复丢弃和传输恢复。目标位置计算测试使用原样例验证选项路径、节起点和退出节后回到根。试读区保留共同历史前缀的排版和动画状态，核心报错时保留上次成功的历史。
-
-## MyGo 本地改动
-
-以下路径相对于 `third_party/mygo/`。上游基线为 v0.11.1（提交 `a6b1443931c10e6308c5fec726ec9544ee54bba5`）。
-
-| 文件 | 改动与原因 |
-| --- | --- |
-| `internal/platform/surface.go`、`ui/text_input_client.go`、`ui/input.go` | 自定义文本客户端可声明当前输入范围，焦点和栏位更新时把它传到平台。 |
-| `ui/text_input_client_test.go` | 验证说话人范围、正文恢复及组字时的输入状态。 |
-| `internal/darwin/surface.go` | 说话人栏向 AppKit 提示罗马字输入源，切回正文时恢复系统默认。 |
-| `internal/windows/surface_input.go`、`internal/windows/surface.go` | 设置半角英数 `InputScope`，并用 `ImmSetConversionStatus` 在半角英数栏里关掉输入法的中文／假名模式、离开时恢复（只设输入范围时微软拼音仍会组字）；回应 IMM 字符位置查询，将稿纸组字坐标换算到屏幕。 |
-| `internal/windows/surface.go` | 候选框打开和光标移动时更新位置。保留第一版独立组字光标通知和负偏移处理。 |
-| `internal/windows/pointer.go` | 使用系统报告的触控板来源，旧系统和未报告来源的驱动仍按滚动增量推断。 |
-| `ui/text_layout.go` | 提供指定文字范围的字形墨迹边界，供成对符号确认框定位。 |
-| `ui/editor/` | 恢复 `build.go`、`commands.go`、`display.go`、`edit.go`、`editor.go`、`input.go`、`line_styles.go`、`lineends.go`、`paint.go`、`replace.go`、`state.go`、`syntax.go`、`view.go`，删除第一版新增的 `interaction.go`、`interaction_test.go`、`presentation.go`。目录与 v0.11.1 一致。 |
-
-## 平台验证与偏离
-
-- Windows 说话人栏：在 Windows 10 实测，只设输入范围时微软拼音仍会组字（2026-12-03），所以同时关掉输入法的中文／假名模式，离开时恢复；实测说话人栏直接打出英文、回到正文恢复中文。若作者手动切回中文继续组字，说话人候选按组字串实时过滤，组字期间的按键归输入法。macOS 使用 AppKit 的输入源提示。
-- MyGo 的滚动事件提供精确增量和惯性标志，触控板松手以 60 ms 无新精确增量判定，随后按规格的 550 ms 弹簧周期回弹。看法切换时逐帧按展开和收起的实际高度补偿滚动位置，以保持拍的屏幕锚点。打字机滚动与回到视野使用视口滑动公式。
-- 长组字在当前栏临时覆盖画面，跟随候选位置滚动。后续拍的排版与原文在提交前保持稳定。
-- 选项文字显示引号内的原文拼写，反斜杠转义可见，光标与删除把一个转义序列作为整体。这样可保留原始引号边界。
-- 写作中的内联选项用第一个 `]` 结束选项文字。没有选区时，`[` 按原样输入。选中文字后按 `[` 会保留原文与选区。单独输入会提前结束文字栏的 `]` 也会被拦下。独占一行的选项文字支持正常使用 `[]`。
-- 跟随稿纸时，试读区按核心返回的 `currentIndex` 定位。继续读时定位到本次播放的最后一项，让越过稿纸目标后的新拍和待选项进入视野。
-- 演出查找扫描完整原文。匹配到对白的缩进或冒号等分隔符时，光标回到相邻可编辑栏的边界。稿纸缩窄时给左侧按钮及章节线、试读指示留出空间。
-- 同一行写有 `->` 或 `=>` 的简写选项使用内联译文，保留原分支写法。Core 会把内联的第一个 `]` 当作标签结束，因此这类译文不能输入 `]`。独立译文行允许 `]` 和引号。
-- 第四版通过假核心验证行协议、试读语言联动和回退标记，并用无窗口渲染检查了浅色及深色界面。当前的内嵌 Core 测试执行样例及编辑器写回的剧本。
-- Windows x64 产物在 macOS 交叉编译。系统窗口按钮、文件对话框、系统级拖放和 Windows 输入法候选窗仍需 Windows 实机复核。
-
-以下是第三版在 macOS 原生窗口的历史截图，展示基础稿纸排版。当前版的顶部控件、菜单和翻译栏见上文。
-
-| 看法 | 浅色 | 深色 |
-| --- | --- | --- |
-| 写作 | [截图](docs/screenshots/writing-light.png) | [截图](docs/screenshots/writing-dark.png) |
+See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.

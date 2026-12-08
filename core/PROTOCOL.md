@@ -1,9 +1,6 @@
 # 试读到光标 · 接口约定
 
-两版编辑器的试读区都用这份约定取得试读结果。C# 实现在 `editor-lab/core-host/`，Rust 实现在 `editor-lab/core-host-rs/`，各自调用对应的 Ktory Core。
-
-- Avalonia 版：在本进程里引用 `core-host/src/KtoryLab.Preview/KtoryLab.Preview.csproj`，调用 `PreviewEngine.Run(PreviewRequest)`。
-- MyGo 版：在本进程后台调用内嵌的 Rust WebAssembly 核心。WASM 接口和供验证使用的原生 `ktory-core-host` 命令都收发 UTF-8 JSON 行（每条以 `\n` 结尾）。
+Ktorium 的试读区用这份约定取得试读结果，实现在本目录（Rust，调用 Ktory Core）。编辑器在本进程后台调用内嵌的 WebAssembly 核心。WASM 接口和供验证使用的原生 `ktory-core-host` 命令都收发 UTF-8 JSON 行（每条以 `\n` 结尾）。
 
 每次请求都从头计算、彼此独立（没有会话状态），所以宿主可以随时丢弃旧请求的结果，只用最新一次。
 
@@ -15,7 +12,7 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `id` | 整数 | 宿主自增的请求编号，原样回传。（Avalonia 进程内调用时不用。） |
+| `id` | 整数 | 宿主自增的请求编号，原样回传。 |
 | `text` | 字符串 | 编辑中的完整原文（不含草稿拍）。 |
 | `entryBlock` | 字符串或 null | 光标所在的节名（历史从这一节开始显示）；null 表示光标在根层级。执行本身总是从根开始，见推进规则。 |
 | `targetLine` | 整数 | 目标行号（从 1 起）。自动推进到出现目标那一拍为止：行号正好等于它，或者和它同属一节（`entryBlock`，为空时是根）且行号更大。别的节里的拍（调用、跳转进去的）不算到达。目标行是跳转、调用、`-> return`／`end`／`break` 时不执行它：改用同一层里它前面最近的拍或选择的行号；它是选项分支的第一条时改用这一组 `#choice` 的行号；前面什么都没有时保持原行号。目标是 `#choice` 行时停在这个选择上。 |

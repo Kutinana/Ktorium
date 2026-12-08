@@ -159,9 +159,9 @@ func nativePreviewPath(t testing.TB) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	path := filepath.Join("..", "..", "..", "core-host-rs", "target", "release", name)
+	path := filepath.Join("..", "..", "core", "target", "release", name)
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		t.Skipf("native Core host missing at %s. Run cargo build --release in editor-lab/core-host-rs", path)
+		t.Skipf("native Core host missing at %s. Run cargo build --release in core", path)
 	} else if err != nil {
 		t.Fatal(err)
 	}

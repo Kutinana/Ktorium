@@ -2,7 +2,7 @@
 set -eu
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-core_dir=$(CDPATH= cd -- "$project_dir/../core-host-rs" && pwd)
+core_dir="$project_dir/core"
 target_dir="$core_dir/target"
 
 cd "$core_dir"

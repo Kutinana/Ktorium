@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
 $ProjectDir = Split-Path -Parent $PSScriptRoot
-$CoreDir = (Resolve-Path -LiteralPath (Join-Path $ProjectDir '../core-host-rs')).ProviderPath
+$CoreDir = Join-Path $ProjectDir 'core'
 $TargetDir = Join-Path $CoreDir 'target'
 
 Push-Location -LiteralPath $CoreDir
