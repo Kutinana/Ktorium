@@ -1,11 +1,13 @@
 package main
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/project"
 	"ktorium/motion"
 )
 
@@ -18,6 +20,13 @@ type paletteCommand struct {
 	id, name, matchName, group, keywords, shortcut string
 	disabled                                       bool
 	run                                            func()
+}
+
+// The action closures are rebuilt by the menus. Their searchable and
+// selectable state determines whether the open list needs to be ranked again.
+func samePaletteCommand(a, b paletteCommand) bool {
+	return a.id == b.id && a.name == b.name && a.matchName == b.matchName && a.group == b.group &&
+		a.keywords == b.keywords && a.shortcut == b.shortcut && a.disabled == b.disabled
 }
 
 type paletteResult struct {
@@ -36,6 +45,11 @@ type commandPaletteState struct {
 	selected            int
 	resultQuery         string
 	results             []paletteResult
+	menuCommands        []paletteCommand
+	editor              *ktory.Editor
+	revision            uint64
+	firstFile           *project.Script
+	path                string
 	scroll              panelScroll
 	appearance          overlayMotion
 	highlight           motion.Spring
@@ -44,7 +58,7 @@ type commandPaletteState struct {
 
 func (a *lab) openCommandPalette() {
 	p := &a.commandPalette
-	if p.open || a.overlayComposing() || a.files.confirm != nil {
+	if p.open || a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.overlayComposing() || a.files.confirm != nil {
 		return
 	}
 	a.menu.open = false
@@ -69,6 +83,7 @@ func (a *lab) toggleCommandPalette() {
 func (a *lab) closeCommandPalette() {
 	p := &a.commandPalette
 	p.open, p.preedit = false, ""
+	p.menuCommands, p.editor, p.firstFile = nil, nil, nil
 	p.input.CancelFocus()
 	if p.returnFocus != nil {
 		p.returnFocus.Focus()
@@ -113,6 +128,31 @@ func (a *lab) paletteCommands() []paletteCommand {
 	return commands
 }
 
+// Project paths join the results only during a search. Keep the relative path
+// visible so identically named chapters remain distinguishable.
+func (a *lab) projectPaletteCommands(commands []paletteCommand) []paletteCommand {
+	if a.project.workspace == nil {
+		return commands
+	}
+	paths := make(map[string]bool, len(a.project.scripts))
+	for _, file := range a.project.scripts {
+		paths[file.Path] = true
+	}
+	commands = slices.DeleteFunc(slices.Clone(commands), func(cmd paletteCommand) bool {
+		path, recent := strings.CutPrefix(cmd.id, "recent.")
+		return recent && paths[path]
+	})
+	group := messages().CommandFileProjectFiles()
+	for _, file := range a.project.scripts {
+		commands = append(commands, paletteCommand{
+			id: "recent." + file.Path, name: file.Relative, matchName: filepath.Base(file.Path),
+			group: group, disabled: sameFilePath(file.Path, a.doc.Path),
+			run: func() { a.requestProjectFile(file.Path) },
+		})
+	}
+	return commands
+}
+
 func paletteMatchRank(command paletteCommand, query string) int {
 	name := strings.ToLower(command.name)
 	matchName := strings.ToLower(command.matchName)
@@ -123,7 +163,7 @@ func paletteMatchRank(command paletteCommand, query string) int {
 		return 3
 	case ktory.PhoneticPrefix(matchName, query) || ktory.PhoneticPrefix(name, query) || ktory.PhoneticPrefix(command.group, query):
 		return 2
-	case strings.Contains(strings.ToLower(command.group+" "+command.keywords), query):
+	case strings.Contains(strings.ToLower(command.group+" "+command.keywords+" "+command.shortcut), query):
 		return 1
 	default:
 		return 0
@@ -142,15 +182,25 @@ func paletteResults(commands []paletteCommand, query string, recent []string) []
 		top += paletteRowHeight
 	}
 	if query == "" {
-		for _, id := range recent[:min(5, len(recent))] {
-			if i := slices.IndexFunc(commands, func(command paletteCommand) bool { return command.id == id }); i >= 0 {
+		for _, id := range recent {
+			if i := slices.IndexFunc(commands, func(command paletteCommand) bool { return command.id == id && !command.disabled }); i >= 0 {
 				appendResult(commands[i], true)
+				if len(results) == 5 {
+					break
+				}
 			}
 		}
-		top += paletteRecentHeight
-		for i, command := range commands {
+		first := true
+		for _, command := range commands {
+			if command.disabled {
+				continue
+			}
+			if first {
+				top += paletteRecentHeight
+			}
 			appendResult(command, false)
-			results[len(results)-1].allHeading = i == 0
+			results[len(results)-1].allHeading = first
+			first = false
 		}
 		return results
 	}
@@ -160,8 +210,19 @@ func paletteResults(commands []paletteCommand, query string, recent []string) []
 		lastUse int
 	}
 	var matches []match
+	terms := strings.Fields(query)
 	for _, command := range commands {
-		if rank := paletteMatchRank(command, query); rank > 0 {
+		rank := paletteMatchRank(command, query)
+		if rank == 0 && len(terms) > 1 {
+			rank = 1
+			for _, term := range terms {
+				if paletteMatchRank(command, term) == 0 {
+					rank = 0
+					break
+				}
+			}
+		}
+		if rank > 0 {
 			last := slices.Index(recent, command.id)
 			if last < 0 {
 				last = len(recent)
@@ -184,8 +245,24 @@ func paletteResults(commands []paletteCommand, query string, recent []string) []
 func (a *lab) updatePaletteResults() {
 	p := &a.commandPalette
 	query := searchQuery(p.query, p.preedit)
-	p.results = paletteResults(a.paletteCommands(), query, p.recent)
-	if p.resultQuery != query || p.selected >= len(p.results) {
+	commands := a.paletteCommands()
+	e := a.doc.Editor
+	var first *project.Script
+	if len(a.project.scripts) != 0 {
+		// Project discovery replaces the slice when the directory is rescanned.
+		first = &a.project.scripts[0]
+	}
+	if query == p.resultQuery && e == p.editor && e.ProjectionRevision() == p.revision &&
+		a.doc.Path == p.path && first == p.firstFile && slices.EqualFunc(p.menuCommands, commands, samePaletteCommand) {
+		return
+	}
+	p.menuCommands, p.editor, p.revision = commands, e, e.ProjectionRevision()
+	p.firstFile, p.path = first, a.doc.Path
+	if strings.TrimSpace(query) != "" {
+		commands = a.projectPaletteCommands(commands)
+	}
+	p.results = paletteResults(commands, query, p.recent)
+	if p.resultQuery != query || p.selected >= len(p.results) || (p.selected >= 0 && p.results[p.selected].command.disabled) {
 		p.selected = -1
 		p.scroll.reset()
 		p.resultQuery = query
@@ -280,17 +357,22 @@ func (a *lab) renderCommandPalette(c *ui.Context, width, height float32, pal pal
 			headerHeight += paletteRecentHeight
 		}
 	}
-	listHeight := min(contentHeight, 10*paletteRowHeight+headerHeight, max(0, height-72-45-6-24))
+	const footerHeight = 30
+	listHeight := min(contentHeight, 10*paletteRowHeight+headerHeight, max(0, height-72-45-footerHeight-24))
+	placeholder := messages().PalettePlaceholder()
+	if a.project.workspace != nil {
+		placeholder = messages().PaletteProjectPlaceholder()
+	}
 	ui.Overlay(c, func() {
 		applicationBackdrop(c, width, height, ui.Color{}, p.open, a.closeCommandPalette).Children(func() {
 			panel := ui.Column(c).Key("command-palette").Absolute().Left((width-w)/2).Top(72).Translate(0, offset).
-				Size(w, 45+listHeight+6).Radius(12).Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).
+				Size(w, 45+listHeight+footerHeight).Radius(12).Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).
 				Shadow(0, 2, 24, 0, ui.RGBA(0, 0, 0, .14)).Opacity(alpha).IgnoreInput(!p.open).AccessHidden(!p.open).
 				Role(ui.RoleDialog).Label(messages().PaletteTitle()).HandleInput(a.handleApplicationOverlayKey)
 			panel.Children(func() {
 				c.Key("palette-input")
 				input := ui.TextInputBase(c, &p.query).Label(messages().PaletteTitle()).
-					Placeholder(messages().PalettePlaceholder()).PlaceholderColor(pal.speaker.Alpha(.60)).FontSize(15).
+					Placeholder(placeholder).PlaceholderColor(pal.speaker.Alpha(.60)).FontSize(15).
 					TextColor(pal.text).Height(44).Width(w).Shrink(0).PaddingX(16).FocusRing(false).Bind(&p.input).
 					HandleInput(a.applicationShortcut).ObserveInput(func(ev ui.InputEvent) { trackSearchPreedit(ev, &p.preedit) }).
 					OnTextKey(func(key ui.TextKey) bool {
@@ -312,17 +394,31 @@ func (a *lab) renderCommandPalette(c *ui.Context, width, height float32, pal pal
 					p.focus = false
 				}
 				ui.Box(c).Width(w).Height(1).Shrink(0).Background(pal.text.Alpha(.10))
-				a.renderPaletteResults(c, w, listHeight, contentHeight, pal)
+				a.renderPaletteResults(c, input, w, listHeight, contentHeight, pal)
+				ui.Row(c).Width(w).Height(footerHeight).Shrink(0).AlignItems(ui.Center).PaddingX(16).
+					BorderWidth(1, 0, 0, 0).BorderColor(pal.text.Alpha(.08)).Children(func() {
+					hint := messages().PaletteKeys()
+					if p.selected < 0 {
+						hint = messages().PaletteRefine()
+					}
+					ui.Text(c, hint).FontSize(11).TextColor(pal.speaker).SingleLine()
+				})
 			})
 		})
 	})
 }
 
-func (a *lab) renderPaletteResults(c *ui.Context, width, height, contentHeight float32, pal palette) {
+func (a *lab) renderPaletteResults(c *ui.Context, input ui.Element, width, height, contentHeight float32, pal palette) {
 	p := &a.commandPalette
 	if len(p.results) == 0 {
 		ui.Row(c).Width(width).Height(height).AlignItems(ui.Center).PaddingX(16).Children(func() {
-			ui.Text(c, messages().PaletteNoResults()).FontSize(13).TextColor(pal.speaker)
+			ui.Text(c, messages().PaletteNoResults()).Role(ui.RoleStatus).FontSize(13).TextColor(pal.speaker).Grow(1)
+			barButton(c, messages().PaletteClear(), pal, false, func() {
+				if p.preedit == "" {
+					p.query, p.focus = "", true
+					c.AnimationFrame()
+				}
+			}).Disabled(p.preedit != "")
 		})
 		return
 	}
@@ -344,12 +440,13 @@ func (a *lab) renderPaletteResults(c *ui.Context, width, height, contentHeight f
 		p.reveal = false
 	}
 	scroll.update(c, a.now, a.frameDelta(), reduced)
-	list := ui.Box(c).Key("palette-results").Size(width, height).Shrink(0).Clip().HandleInput(func(ev ui.InputEvent) bool {
+	list := ui.Box(c).Key("palette-results").Role(ui.RoleListBox).Label(messages().PaletteTitle()).Size(width, height).Shrink(0).Clip().HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Kind == ui.InputScroll {
 			p.pointer = ui.Point{X: ev.X, Y: ev.Y + float32(p.appearance.offset.Value)}
 		}
 		return scroll.input(ev)
 	})
+	input.Controls(list)
 	x, y, over := list.PointerPosition()
 	point := ui.Point{X: x, Y: y + float32(p.appearance.offset.Value)}
 	moved := over && point != p.pointer
@@ -370,6 +467,12 @@ func (a *lab) renderPaletteResults(c *ui.Context, width, height, contentHeight f
 				})
 			}
 			for i, result := range p.results {
+				if result.top+paletteRowHeight < float32(scroll.viewport.Value) {
+					continue
+				}
+				if result.top-paletteRecentHeight > float32(scroll.viewport.Value)+height {
+					break
+				}
 				command := result.command
 				key := command.id
 				if result.recent {
@@ -382,7 +485,8 @@ func (a *lab) renderPaletteResults(c *ui.Context, width, height, contentHeight f
 					})
 				}
 				prefix := messages().PaletteGroupPrefix(command.group)
-				row := ui.ButtonBase(c).Key(key).Label(prefix+command.name).
+				row := ui.ButtonBase(c).Key(key).Label(prefix+command.name).Role(ui.RoleOption).
+					AccessSelected(i == p.selected).PositionInSet(i+1, len(p.results)).
 					Absolute().Top(result.top).Left(0).Size(width, paletteRowHeight).PaddingX(16).
 					KeepFocus().Disabled(!p.open || command.disabled).Row().AlignItems(ui.Center).
 					HandleInput(a.handleApplicationOverlayKey)
@@ -393,6 +497,9 @@ func (a *lab) renderPaletteResults(c *ui.Context, width, height, contentHeight f
 					// leave the keyboard's selection alone as the list moves.
 					p.selected = i
 					c.AnimationFrame()
+				}
+				if i == p.selected {
+					input.ActiveDescendant(row)
 				}
 				row.OnClick(func() { a.runPaletteCommand(result) }).Children(func() {
 					ui.RichText(c, ui.Span{Text: prefix, Size: 12, Color: pal.speaker.Alpha(.60)},

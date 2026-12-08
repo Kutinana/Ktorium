@@ -11,10 +11,11 @@ import (
 )
 
 type projectSession struct {
-	workspace *project.Workspace
-	scripts   []project.Script
-	sidebar   bool
-	scroll    panelScroll
+	workspace    *project.Workspace
+	scripts      []project.Script
+	sidebar      bool
+	scroll       panelScroll
+	revealedPath string
 
 	diskSymbols   map[string]project.FileSymbols
 	symbols       *project.Symbols
@@ -132,7 +133,8 @@ func (a *lab) requestProjectLocation(path string, line int) {
 		a.files.state.keepLine(a.doc.Path, fileCursorLine(a.doc.Editor))
 		if line == 0 {
 			line = a.files.state.recentLine(doc.Path)
-		} else if a.settingsPage.open {
+		}
+		if a.settingsPage.open {
 			a.closeSettingsPage()
 		}
 		a.replaceDocument(doc, line, true)
@@ -241,6 +243,7 @@ func (a *lab) toggleProjectFiles() {
 		return
 	}
 	a.project.sidebar = !a.project.sidebar
+	a.project.revealedPath = ""
 	a.ui.Invalidate()
 }
 

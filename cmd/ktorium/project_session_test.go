@@ -246,7 +246,9 @@ func TestEmptyProjectSaveAndSaveAsOutside(t *testing.T) {
 	root := a.project.workspace.Root()
 	dialogs := &testFileDialogs{savePath: filepath.Join(root, "intro.ktr")}
 	a.files.dialogs = dialogs
-	a.saveFile()
+	if err := tt.Click(messages().ProjectSaveFirstScript()); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	if len(dialogs.saveCalls) != 1 || filepath.Dir(dialogs.saveCalls[0].DefaultPath) != root ||
 		a.doc.Path != dialogs.savePath || len(a.project.scripts) != 1 || !tt.HasText("intro.ktr") {

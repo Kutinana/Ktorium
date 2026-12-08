@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -267,5 +268,57 @@ func TestRemovedShortcutLeavesFocusAndHelpMenu(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("help menu commands = %v, want %v", got, want)
+	}
+}
+
+func TestProjectPaletteOpensByPathAndRevealsFile(t *testing.T) {
+	a, tt := openTestLab(t, ": standalone", 950)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	root := t.TempDir()
+	for i := range 24 {
+		writeOverviewFile(t, root, fmt.Sprintf("act%02d/scene.ktr", i), ": scene")
+	}
+	a.requestProjectPath(root)
+	a.toggleProjectFiles()
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyP)
+	tt.Type("scene act23")
+	p := &a.commandPalette
+	if len(p.results) != 1 || p.results[0].command.name != "act23/scene.ktr" {
+		t.Fatalf("expected a unique project path, got %v", p.results)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if p.open || a.relativeProjectPath(a.doc.Path) != "act23/scene.ktr" {
+		t.Fatalf("palette did not open the selected scene: %q", a.doc.Path)
+	}
+	a.toggleProjectFiles()
+	tt.Frame()
+	if a.project.scroll.viewport.Value == 0 || !tt.HasText("act23/scene.ktr") {
+		t.Fatal("the active script is outside the visible sidebar")
+	}
+}
+
+func TestPaletteEmptyAndUnavailableResults(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 800)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.KeyP)
+	p := &a.commandPalette
+	if slices.ContainsFunc(p.results, func(row paletteResult) bool { return row.command.disabled }) {
+		t.Fatal("unavailable commands cluttered the initial list")
+	}
+	tt.Type("==no-such-command==")
+	tt.Key(0, ui.KeyEnter)
+	if !p.open || p.selected != -1 || !tt.HasText(messages().PaletteNoResults()) {
+		t.Fatal("empty results must leave the palette open")
+	}
+	if err := tt.Click(messages().PaletteClear()); err != nil {
+		t.Fatal(err)
+	}
+	if p.query != "" || !tt.Focused(messages().PaletteTitle()) || !tt.HasText(messages().PaletteAllCommands()) {
+		t.Fatal("clearing the query did not restore the list and input focus")
+	}
+	tt.Type(messages().CommandEditRedo())
+	if !slices.ContainsFunc(p.results, func(r paletteResult) bool { return r.command.id == "edit.redo" && r.command.disabled }) {
+		t.Fatal("explicit search should still find an unavailable command")
 	}
 }

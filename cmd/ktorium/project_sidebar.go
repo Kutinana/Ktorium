@@ -35,14 +35,36 @@ func (a *lab) renderProjectFiles(c *ui.Context, height float32, pal palette) {
 		})
 		ui.Box(c).Height(1).FillWidth().Background(pal.text.Alpha(.09))
 		if len(p.scripts) == 0 {
-			ui.Text(c, messages().ProjectNoScripts()).Padding(10, 8).FontSize(12).TextColor(pal.speaker)
+			ui.Column(c).FillWidth().Padding(10, 8).Gap(6).AlignItems(ui.Start).Children(func() {
+				ui.Text(c, messages().ProjectNoScripts()).FontSize(12).TextColor(pal.speaker)
+				if a.doc.Path == "" {
+					barButton(c, messages().ProjectSaveFirstScript(), pal, false, a.saveAs)
+				}
+			})
 			return
 		}
 		viewport := max(0, height-toolbarHeight-37)
 		p.scroll.height = viewport
 		p.scroll.limit = float64(max(0, projectFileHeight*float32(len(p.scripts))-viewport))
 		p.scroll.clampEdges = true
-		p.scroll.update(c, a.now, a.frameDelta(), a.reduceMotion(c))
+		reduced := a.reduceMotion(c)
+		if p.revealedPath != a.doc.Path {
+			p.revealedPath = a.doc.Path
+			for i, file := range p.scripts {
+				if sameFilePath(file.Path, a.doc.Path) {
+					top := float64(i) * float64(projectFileHeight)
+					want := min(p.scroll.limit, top, max(p.scroll.viewport.Value, top+float64(projectFileHeight-viewport)))
+					p.scroll.wheel.Reset()
+					if reduced {
+						p.scroll.viewport.Snap(want)
+					} else {
+						p.scroll.viewport.Retarget(want)
+					}
+					break
+				}
+			}
+		}
+		p.scroll.update(c, a.now, a.frameDelta(), reduced)
 		top := float32(p.scroll.viewport.Value)
 		start := max(0, int(top/projectFileHeight))
 		end := min(len(p.scripts), int(math.Ceil(float64((top+viewport)/projectFileHeight))))

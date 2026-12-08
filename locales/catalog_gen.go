@@ -1444,6 +1444,16 @@ func (msgs Messages) CommandFileSnapshotKeywords() string {
 	return Catalog.Format(msgs.locale, "commandFileSnapshotKeywords", nil)
 }
 
+// ProjectSaveFirstScript says "保存第一份剧本…"
+// in the language the app shows.
+func ProjectSaveFirstScript() string { return In(i18n.Locale()).ProjectSaveFirstScript() }
+
+// ProjectSaveFirstScript says "保存第一份剧本…"
+// in the language of msgs.
+func (msgs Messages) ProjectSaveFirstScript() string {
+	return Catalog.Format(msgs.locale, "projectSaveFirstScript", nil)
+}
+
 // ProjectRefresh says "刷新"
 // in the language the app shows.
 func ProjectRefresh() string { return In(i18n.Locale()).ProjectRefresh() }
@@ -3150,6 +3160,46 @@ func (msgs Messages) OverviewUsed(count int) string {
 	return Catalog.Format(msgs.locale, "overviewUsed", map[string]any{"count": count})
 }
 
+// PaletteClear says "清除搜索"
+// in the language the app shows.
+func PaletteClear() string { return In(i18n.Locale()).PaletteClear() }
+
+// PaletteClear says "清除搜索"
+// in the language of msgs.
+func (msgs Messages) PaletteClear() string {
+	return Catalog.Format(msgs.locale, "paletteClear", nil)
+}
+
+// PaletteRefine says "修改搜索词，或按 Esc 关闭"
+// in the language the app shows.
+func PaletteRefine() string { return In(i18n.Locale()).PaletteRefine() }
+
+// PaletteRefine says "修改搜索词，或按 Esc 关闭"
+// in the language of msgs.
+func (msgs Messages) PaletteRefine() string {
+	return Catalog.Format(msgs.locale, "paletteRefine", nil)
+}
+
+// PaletteKeys says "↑ ↓ 选择\u3000 Enter 执行\u3000 Esc 关闭"
+// in the language the app shows.
+func PaletteKeys() string { return In(i18n.Locale()).PaletteKeys() }
+
+// PaletteKeys says "↑ ↓ 选择\u3000 Enter 执行\u3000 Esc 关闭"
+// in the language of msgs.
+func (msgs Messages) PaletteKeys() string {
+	return Catalog.Format(msgs.locale, "paletteKeys", nil)
+}
+
+// PaletteProjectPlaceholder says "查找命令、设置、节名或项目文件"
+// in the language the app shows.
+func PaletteProjectPlaceholder() string { return In(i18n.Locale()).PaletteProjectPlaceholder() }
+
+// PaletteProjectPlaceholder says "查找命令、设置、节名或项目文件"
+// in the language of msgs.
+func (msgs Messages) PaletteProjectPlaceholder() string {
+	return Catalog.Format(msgs.locale, "paletteProjectPlaceholder", nil)
+}
+
 // PaletteAllCommands says "全部命令"
 // in the language the app shows.
 func PaletteAllCommands() string { return In(i18n.Locale()).PaletteAllCommands() }
@@ -3170,11 +3220,11 @@ func (msgs Messages) PaletteGroupPrefix(name string) string {
 	return Catalog.Format(msgs.locale, "paletteGroupPrefix", map[string]any{"name": name})
 }
 
-// PaletteNoResults says "没有找到相关命令"
+// PaletteNoResults says "没有匹配结果"
 // in the language the app shows.
 func PaletteNoResults() string { return In(i18n.Locale()).PaletteNoResults() }
 
-// PaletteNoResults says "没有找到相关命令"
+// PaletteNoResults says "没有匹配结果"
 // in the language of msgs.
 func (msgs Messages) PaletteNoResults() string {
 	return Catalog.Format(msgs.locale, "paletteNoResults", nil)
@@ -3200,11 +3250,11 @@ func (msgs Messages) PaletteOutlineSection(name string) string {
 	return Catalog.Format(msgs.locale, "paletteOutlineSection", map[string]any{"name": name})
 }
 
-// PalettePlaceholder says "查找命令"
+// PalettePlaceholder says "查找命令、设置或节名"
 // in the language the app shows.
 func PalettePlaceholder() string { return In(i18n.Locale()).PalettePlaceholder() }
 
-// PalettePlaceholder says "查找命令"
+// PalettePlaceholder says "查找命令、设置或节名"
 // in the language of msgs.
 func (msgs Messages) PalettePlaceholder() string {
 	return Catalog.Format(msgs.locale, "palettePlaceholder", nil)
