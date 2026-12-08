@@ -322,6 +322,8 @@
   "paperExitLoop": "Exit Loop",
   "paperLoop": "Loop",
   "paperLoopLimit": "{count, plural, one {Loop · Up to # time} other {Loop · Up to # times}}",
+  "paperFirstLine": "Write the first line. Press Enter for the next beat.",
+  "paperFirstSpeaker": "Type a speaker name, or press Tab to write narration.",
   "paperNarration": "Narration",
   "paperRepeatOption": "Repeatable",
   "paperReturn": "Return",

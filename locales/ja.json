@@ -322,6 +322,8 @@
   "paperExitLoop": "ループを抜ける",
   "paperLoop": "ループ",
   "paperLoopLimit": "ループ · 最大{count, number}回",
+  "paperFirstLine": "最初の一文を書き、Enter で次の台詞へ進みます。",
+  "paperFirstSpeaker": "話者名を入力するか、Tab で地の文を書き始めます。",
   "paperNarration": "地の文",
   "paperRepeatOption": "繰り返し選択可",
   "paperReturn": "呼び出し元に戻る",

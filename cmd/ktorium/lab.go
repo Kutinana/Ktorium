@@ -358,6 +358,7 @@ func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32
 		a.paper.problemAlpha.Snap(0)
 	}
 	surface.Draw(a.paper.draw).DrawOver(a.drawManuscriptOverlay)
+	a.renderFirstLineHint(c, surface, active, pal)
 	x, y, over := surface.PointerPosition()
 	pointer, hit := a.paperPointer(x, y, over, c.Modifiers())
 	if pointer != ui.CursorText {
@@ -371,6 +372,31 @@ func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32
 	if a.paper.updateTransferHover(transfer, a.frameDelta()) {
 		c.AnimationFrame()
 	}
+}
+
+func (a *lab) renderFirstLineHint(c *ui.Context, surface ui.Element, active bool, pal palette) {
+	e := a.doc.Editor
+	if !active || e.Mode != ktory.Writing || e.Text != "" || e.SpeakerTyping || a.client.marked != nil ||
+		a.search.open || a.menu.open || a.applicationOverlayOpen() {
+		return
+	}
+	row := a.paper.byID[e.Cursor.Block]
+	if row == nil {
+		return
+	}
+	var hint string
+	switch e.Cursor.Field {
+	case ktory.SpeakerField:
+		hint = messages().PaperFirstSpeaker()
+	case ktory.BodyField:
+		hint = messages().PaperFirstLine()
+	default:
+		return
+	}
+	surface.Children(func() {
+		ui.Text(c, hint).Absolute().Left(row.body + row.shiftX()).Top(row.y - a.paper.scrollY() + row.height + 4).
+			Width(max(0, row.right-row.body)).FontSize(12).TextColor(pal.speaker).IgnoreInput(true)
+	})
 }
 
 func (a *lab) renderManuscriptStatus(c *ui.Context, contentWidth float32, pal palette) {

@@ -545,3 +545,19 @@ func TestLabModePreservesCaretAnchor(t *testing.T) {
 	tt.Key(ui.Ctrl, ui.Key1)
 	requireSource(t, a, source)
 }
+
+func TestFirstLineHintFollowsTheEmptyField(t *testing.T) {
+	a, tt := openTestLab(t, "", 780)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if !tt.HasText(messages().PaperFirstSpeaker()) {
+		t.Fatal("the empty manuscript did not explain how to start")
+	}
+	tt.Key(0, ui.KeyTab)
+	if !tt.HasText(messages().PaperFirstLine()) || tt.HasText(messages().PaperFirstSpeaker()) {
+		t.Fatal("Tab did not switch to the narration hint")
+	}
+	tt.Type("The pier was empty.")
+	if tt.HasText(messages().PaperFirstLine()) || !strings.Contains(a.doc.Editor.Text, "The pier was empty.") {
+		t.Fatal("the empty-field hint persisted after typing")
+	}
+}

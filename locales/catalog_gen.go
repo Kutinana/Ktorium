@@ -3330,6 +3330,26 @@ func (msgs Messages) PaperLoopLimit(count int) string {
 	return Catalog.Format(msgs.locale, "paperLoopLimit", map[string]any{"count": count})
 }
 
+// PaperFirstLine says "写下第一句，按 Enter 另起一拍。"
+// in the language the app shows.
+func PaperFirstLine() string { return In(i18n.Locale()).PaperFirstLine() }
+
+// PaperFirstLine says "写下第一句，按 Enter 另起一拍。"
+// in the language of msgs.
+func (msgs Messages) PaperFirstLine() string {
+	return Catalog.Format(msgs.locale, "paperFirstLine", nil)
+}
+
+// PaperFirstSpeaker says "输入说话人，或按 Tab 直接写旁白。"
+// in the language the app shows.
+func PaperFirstSpeaker() string { return In(i18n.Locale()).PaperFirstSpeaker() }
+
+// PaperFirstSpeaker says "输入说话人，或按 Tab 直接写旁白。"
+// in the language of msgs.
+func (msgs Messages) PaperFirstSpeaker() string {
+	return Catalog.Format(msgs.locale, "paperFirstSpeaker", nil)
+}
+
 // PaperNarration says "旁白"
 // in the language the app shows.
 func PaperNarration() string { return In(i18n.Locale()).PaperNarration() }

@@ -322,6 +322,8 @@
   "paperExitLoop": "退出循环",
   "paperLoop": "循环",
   "paperLoopLimit": "循环 · 最多 {count, number} 次",
+  "paperFirstLine": "写下第一句，按 Enter 另起一拍。",
+  "paperFirstSpeaker": "输入说话人，或按 Tab 直接写旁白。",
   "paperNarration": "旁白",
   "paperRepeatOption": "可重复",
   "paperReturn": "返回",
