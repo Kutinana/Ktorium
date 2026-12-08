@@ -102,7 +102,7 @@ func (e *Editor) OriginalStoryLines() []string {
 			visitBeatText(e.Text, e.Script.Lines, i, part)
 		case line.Kind == Option:
 			option, found := e.structure.options[i]
-			if !found || option.textLine == i && option.textStart == line.BodyStart && option.textEnd == line.BodyEnd && !line.Multiline {
+			if !found || option.usesMarkerBody(i, line) {
 				part(e.Text[line.BodyStart:line.BodyEnd])
 			} else {
 				e.visitOptionText(i, part)
@@ -124,7 +124,8 @@ func (e *Editor) originalOptionWords(index int) int {
 func (e *Editor) visitOptionText(index int, visit func(string)) {
 	if option, ok := e.structure.options[index]; ok {
 		if option.textLine >= 0 {
-			text := e.localizedText(&localizedSpan{line: option.textLine, start: option.textStart, end: option.textEnd})
+			start, end := option.textRange(e.Script.Lines)
+			text := e.localizedText(&localizedSpan{line: option.textLine, start: start, end: end})
 			visitTextWithoutFences(text, 0, visit)
 		}
 		return

@@ -93,23 +93,31 @@ type choiceGroup struct {
 }
 
 type choiceOption struct {
-	group     int
-	textLine  int
-	textStart int
-	textEnd   int
-	afterText int
-	end       int
+	group, textLine        int
+	startInLine, endInLine int // Label byte range relative to textLine.
+	afterText, end         int
+}
+
+func (option choiceOption) textRange(lines []Line) (start, end int) {
+	base := lines[option.textLine].Start
+	return base + option.startInLine, base + option.endInLine
+}
+
+func (option choiceOption) usesMarkerBody(marker int, line Line) bool {
+	return option.textLine == marker && !line.Multiline &&
+		option.startInLine == line.BodyStart-line.Start && option.endInLine == line.BodyEnd-line.Start
 }
 
 type structure struct {
-	groups     []choiceGroup
-	options    map[int]choiceOption
-	depth      []int
-	groupAt    []int
-	optionAt   []int
-	lastOwned  []int
-	protected  []bool
-	sectionEnd map[int]int // Exclusive index after the last source line owned by a section.
+	groups          []choiceGroup
+	options         map[int]choiceOption
+	depth           []int
+	groupAt         []int
+	optionAt        []int
+	lastOwned       []int
+	protected       []bool
+	sectionEnd      map[int]int // Exclusive index after the last source line owned by a section.
+	optionWordDelta int         // Replace raw option bodies in Script.WordCount with their original labels.
 }
 
 func isChoice(source string, line Line) bool {
@@ -210,6 +218,13 @@ func buildStructure(source string, sc Script) structure {
 			s.options[i] = optionFields(source, sc, i, len(lines), -1)
 		}
 	}
+	view := Editor{Text: source, Script: sc, structure: s}
+	for marker, option := range s.options {
+		line := lines[marker]
+		if !option.usesMarkerBody(marker, line) {
+			s.optionWordDelta += view.originalOptionWords(marker) - storyRunes(source[line.BodyStart:line.BodyEnd])
+		}
+	}
 	return s
 }
 
@@ -218,12 +233,12 @@ func optionFields(source string, sc Script, index, end, group int) choiceOption 
 	originalLocale := line.OriginalLocale
 	option := choiceOption{group: group, textLine: -1, afterText: index, end: end}
 	if line.Language == "" || strings.EqualFold(line.Language, originalLocale) {
-		option.textLine, option.textStart, option.textEnd = index, line.BodyStart, line.BodyEnd
+		option.textLine, option.startInLine, option.endInLine = index, line.BodyStart-line.Start, line.BodyEnd-line.Start
 	}
 	labels, _ := inlineOptionLabels(source, line)
 	for _, label := range labels {
 		if strings.EqualFold(label.language, originalLocale) {
-			option.textLine, option.textStart, option.textEnd = index, label.start, label.end
+			option.textLine, option.startInLine, option.endInLine = index, label.start-line.Start, label.end-line.Start
 		}
 	}
 	for i := index + 1; i < end; i++ {
@@ -235,9 +250,9 @@ func optionFields(source string, sc Script, index, end, group int) choiceOption 
 			break
 		}
 		option.afterText = i
-		if (option.textLine < 0 || option.textLine == index && option.textStart == option.textEnd) &&
+		if (option.textLine < 0 || option.textLine == index && option.startInLine == option.endInLine) &&
 			(line.Language == "" || strings.EqualFold(line.Language, originalLocale)) {
-			option.textLine, option.textStart, option.textEnd = i, line.BodyStart, line.BodyEnd
+			option.textLine, option.startInLine, option.endInLine = i, line.BodyStart-line.Start, line.BodyEnd-line.Start
 		}
 	}
 	return option
@@ -281,7 +296,8 @@ func (e *Editor) OriginalOption(block Block) (text string, start, end int) {
 	if !ok || option.textLine < 0 {
 		return "", block.Line.BodyStart, block.Line.BodyEnd
 	}
-	return e.Text[option.textStart:option.textEnd], option.textStart, option.textEnd
+	start, end = option.textRange(e.Script.Lines)
+	return e.Text[start:end], start, end
 }
 
 // SourceChoice describes an option independently of the current editor view.
@@ -314,7 +330,8 @@ func (e *Editor) SourceChoices() ([]SourceChoice, []int) {
 			}
 		}
 		if option.textLine >= 0 {
-			choice.Text = e.Text[option.textStart:option.textEnd]
+			start, end := option.textRange(e.Script.Lines)
+			choice.Text = e.Text[start:end]
 		} else {
 			choice.Text = e.Text[line.BodyStart:line.BodyEnd]
 		}
@@ -435,7 +452,8 @@ func (e *Editor) project() {
 			if translation != nil {
 				translation.option(&block, option)
 			} else if option.textLine >= 0 {
-				block.Fields = []Cell{e.cell(OptionField, option.textStart, option.textEnd)}
+				start, end := option.textRange(e.Script.Lines)
+				block.Fields = []Cell{e.cell(OptionField, start, end)}
 			} else {
 				block.Fields = []Cell{{Field: StopField, Start: line.Start, End: line.End}}
 			}
@@ -512,16 +530,7 @@ func (e *Editor) PaperBlocks() []Block {
 
 // WordCount counts only visible story text and the default-language options.
 func (e *Editor) WordCount() int {
-	count := e.Script.WordCount
-	for marker := range e.structure.options {
-		line := e.Script.Lines[marker]
-		option := e.structure.options[marker]
-		if option.textLine == marker && option.textStart == line.BodyStart && option.textEnd == line.BodyEnd && !line.Multiline {
-			continue
-		}
-		count += e.originalOptionWords(marker) - storyRunes(e.Text[line.BodyStart:line.BodyEnd])
-	}
-	return count
+	return e.Script.WordCount + e.structure.optionWordDelta
 }
 
 func storyRunes(value string) int {

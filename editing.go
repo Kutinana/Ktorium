@@ -431,8 +431,9 @@ func (e *Editor) SetMode(mode Mode) {
 	}
 	if mode == Writing {
 		for marker, option := range e.structure.options {
-			if option.textLine == oldBlock.LineIndex {
-				e.place(Position{Block: e.ids[marker], Field: OptionField, Offset: source - option.textStart}, false)
+			if option.textLine >= 0 && option.textLine == oldBlock.LineIndex {
+				start, _ := option.textRange(e.Script.Lines)
+				e.place(Position{Block: e.ids[marker], Field: OptionField, Offset: source - start}, false)
 				return
 			}
 		}
