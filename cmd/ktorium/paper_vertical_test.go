@@ -176,6 +176,7 @@ func TestVerticalEdgesRespectInputOwners(t *testing.T) {
 		a, tt := openTestLab(t, ": 正文", 860)
 		place(t, a, tt, 0, ktory.BodyField, -1)
 		tt.Key(0, ui.KeyEnter)
+		tt.Key(ui.Shift, ui.KeyTab)
 		tt.Type("/")
 		e := a.doc.Editor
 		before := e.Cursor

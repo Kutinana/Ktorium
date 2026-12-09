@@ -38,7 +38,7 @@ func (e *Editor) blankSpacing(index int) bool {
 		after < len(lines)-1 && lines[after].Kind == Blank
 }
 
-func (e *Editor) makeDraft(atLine int, indent string, depth, option int) *draftBeat {
+func (e *Editor) makeDraft(atLine int, indent string, depth, option int, initialField Field) *draftBeat {
 	lines := e.Script.Lines
 	eol := e.eol(atLine - 1)
 	var id int
@@ -75,7 +75,7 @@ func (e *Editor) makeDraft(atLine int, indent string, depth, option int) *draftB
 	}
 	e.draft = d
 	e.project()
-	e.place(Position{Block: d.id, Field: SpeakerField}, false)
+	e.place(Position{Block: d.id, Field: initialField}, false)
 	return d
 }
 
@@ -85,10 +85,15 @@ func (e *Editor) commitDraft(speaker, body string, discrete bool, at time.Time) 
 		return
 	}
 	e.record(0, at, !discrete)
-	e.materializeDraft(speaker, body, e.Cursor.Field)
+	field := e.Cursor.Field
+	offset := len(speaker)
+	if field == BodyField {
+		offset = len(body)
+	}
+	e.materializeDraft(speaker, body, field, offset)
 }
 
-func (e *Editor) materializeDraft(speaker, body string, field Field) {
+func (e *Editor) materializeDraft(speaker, body string, field Field, offset int) {
 	d := e.draft
 	e.draft = nil
 	separator := d.separator
@@ -100,10 +105,6 @@ func (e *Editor) materializeDraft(speaker, body string, field Field) {
 		e.separators[d.id] = len(separator) - width
 	}
 	e.apply(e.draftSourceEdit(d, speaker+separator+body))
-	offset := len(speaker)
-	if field == BodyField {
-		offset = len(body)
-	}
 	e.place(Position{Block: d.id, Field: field, Offset: offset}, false)
 }
 
@@ -116,13 +117,13 @@ func (e *Editor) draftSourceEdit(d *draftBeat, content string) sourceEdit {
 		beforeLine: true, newID: d.id, newStart: start}
 }
 
-func (e *Editor) draftForBeat(block Block, before bool) {
+func (e *Editor) draftForBeat(block Block, before bool, initialField Field) {
 	index := block.LineIndex
 	at := e.structure.lastOwned[index] + 1
 	if before {
 		at = index
 	}
-	d := e.makeDraft(at, e.lineIndent(index), block.Depth, e.structure.optionAt[index])
+	d := e.makeDraft(at, e.lineIndent(index), block.Depth, e.structure.optionAt[index], initialField)
 	d.shorthand = block.Line.shorthandNarration()
 	if !e.blankSpacing(index) {
 		return
@@ -137,15 +138,25 @@ func (e *Editor) draftForBeat(block Block, before bool) {
 	}
 }
 
-func (e *Editor) splitBeat(block Block) {
+func (e *Editor) splitBeat(block Block, keepSpeaker bool) {
 	body, _ := block.Cell(BodyField)
-	if e.Cursor.Offset == 0 && body.Start != body.End {
-		e.draftForBeat(block, true)
-		return
+	speaker := block.Line.Speaker
+	field := SpeakerField
+	if keepSpeaker || speaker == "" {
+		field = BodyField
+	}
+	if !keepSpeaker {
+		speaker = ""
 	}
 	pos := body.Start + e.Cursor.Offset
-	if pos == body.End {
-		e.draftForBeat(block, false)
+	if pos == body.Start || pos == body.End {
+		if speaker != "" {
+			e.record(0, time.Time{}, false)
+		}
+		e.draftForBeat(block, pos < body.End, field)
+		if speaker != "" {
+			e.materializeDraft(speaker, "", field, 0)
+		}
 		return
 	}
 	suffix := e.Text[pos:body.End]
@@ -161,8 +172,57 @@ func (e *Editor) splitBeat(block Block) {
 	e.keepSeparator(block)
 	e.apply(edit)
 	block, _ = e.block(block.ID)
-	e.draftForBeat(block, false)
-	e.materializeDraft("", suffix, SpeakerField)
+	e.draftForBeat(block, false, field)
+	e.materializeDraft(speaker, suffix, field, 0)
+}
+
+// GhostSpeaker returns the previous beat's source speaker ID in the
+// current section and branch, when the cursor is in an idle empty speaker field.
+func (e *Editor) GhostSpeaker() string {
+	if !e.Mode.editsBeats() || e.Cursor.Field != SpeakerField || e.SpeakerTyping || e.Candidate >= 0 {
+		return ""
+	}
+	block, ok := e.CursorBlock()
+	if !ok || !block.Draft && !block.Line.IsBeat() {
+		return ""
+	}
+	if cell, ok := block.Cell(SpeakerField); !ok || cell.Start != cell.End {
+		return ""
+	}
+	option := -1
+	if block.Draft {
+		option = e.draft.option
+	} else {
+		option = e.structure.optionAt[block.LineIndex]
+	}
+	for i := block.LineIndex - 1; i >= 0; i-- {
+		line := e.Script.Lines[i]
+		// These lines have no section ownership or structural indentation.
+		if skippedSectionLine(line, e.Text[line.ContentStart:line.End]) {
+			continue
+		}
+		if line.Kind == Section || line.SectionStart != block.Line.SectionStart ||
+			line.Kind == Option || line.Indent < block.Line.Indent {
+			break
+		}
+		if line.IsBeat() {
+			if e.structure.optionAt[i] == option {
+				return line.Speaker
+			}
+			break
+		}
+	}
+	return ""
+}
+
+func (e *Editor) acceptGhostSpeaker() bool {
+	speaker := e.GhostSpeaker()
+	if speaker == "" {
+		return false
+	}
+	e.finishSpeaker(speaker, false)
+	e.SetCursor(Position{Block: e.Cursor.Block, Field: BodyField}, false)
+	return true
 }
 
 func (e *Editor) optionIndent(option choiceOption) string {
@@ -218,7 +278,7 @@ func (e *Editor) emptyChoiceBranch(d *draftBeat) bool {
 func (e *Editor) exitChoice() {
 	option := e.structure.options[e.draft.option]
 	group := e.structure.groups[option.group]
-	e.makeDraft(group.end, e.lineIndent(group.start), group.depth-1, e.structure.optionAt[group.start])
+	e.makeDraft(group.end, e.lineIndent(group.start), group.depth-1, e.structure.optionAt[group.start], SpeakerField)
 }
 
 func (e *Editor) exitDraftScope() bool {
@@ -226,7 +286,7 @@ func (e *Editor) exitDraftScope() bool {
 	if e.atBranchEnd(d) && e.structure.options[d.option].group >= 0 {
 		e.exitChoice()
 	} else if d.option < 0 && d.sectionStart >= 0 && d.atLine >= e.structure.sectionEnd[d.sectionStart] {
-		e.makeDraft(e.structure.sectionEnd[d.sectionStart], e.lineIndent(d.sectionStart), 0, -1)
+		e.makeDraft(e.structure.sectionEnd[d.sectionStart], e.lineIndent(d.sectionStart), 0, -1, SpeakerField)
 	} else {
 		return false
 	}
@@ -236,7 +296,7 @@ func (e *Editor) exitDraftScope() bool {
 
 func (e *Editor) draftAfterStop(block Block, before bool) {
 	site := e.stopDraftSite(block, before)
-	e.makeDraft(site.atLine, site.indent, site.depth, site.option)
+	e.makeDraft(site.atLine, site.indent, site.depth, site.option, SpeakerField)
 }
 
 func (e *Editor) stopDraftSite(block Block, before bool) draftBeat {

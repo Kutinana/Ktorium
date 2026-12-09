@@ -47,6 +47,7 @@ func TestPerformanceContinueChoice(t *testing.T) {
 	if draftIndex < 0 || draftIndex >= boundaryIndex {
 		t.Fatal("branch-end draft is outside its choice background")
 	}
+	e.Handle(KeyInput{Key: Tab, Shift: true})
 	typed(e, "＊")
 	wantText(t, e, strings.Replace(source, ": 外面", "  * \r\n: 外面", 1))
 	if block := activeBlock(t, e); block.Kind != Option || block.Line.Indent != 2 || e.Cursor.Offset != 4 {
@@ -195,9 +196,8 @@ func TestPerformanceIndentBeatRawAndDraft(t *testing.T) {
 	if e.Undo() {
 		t.Fatal("an empty draft entered undo history")
 	}
-	key(e, Tab)
 	if e.Cursor.Field != BodyField {
-		t.Fatalf("Tab in speaker cell should enter body: %+v", e.Cursor)
+		t.Fatalf("draft indentation changed the body caret: %+v", e.Cursor)
 	}
 	e.Handle(KeyInput{Key: Tab, Shift: true})
 	e.Handle(KeyInput{Key: Tab, Shift: true})

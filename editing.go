@@ -163,7 +163,7 @@ func (e *Editor) prepareEmptyDraft() bool {
 	if e.Mode != Writing || e.Text != "" {
 		return false
 	}
-	e.makeDraft(len(e.Script.Lines), "", 0, -1)
+	e.makeDraft(len(e.Script.Lines), "", 0, -1, SpeakerField)
 	return true
 }
 
@@ -1060,13 +1060,15 @@ func (e *Editor) eraseProjectedSelection(start, end Position, keepStart bool) bo
 		start = e.nearest(startLine)
 	}
 	e.emptyBeat = 0
-	e.place(start, false)
-	e.markEmpty(e.Cursor.Block)
 	if keepTyping {
-		if cell, ok := e.positionCell(e.Cursor); ok {
+		cell, ok := e.positionCell(start)
+		e.SpeakerTyping = ok && cell.Start < cell.End
+		if e.SpeakerTyping {
 			e.candidates(e.Text[cell.Start:cell.End], false)
 		}
 	}
+	e.place(start, false)
+	e.markEmpty(e.Cursor.Block)
 	return true
 }
 
@@ -1220,7 +1222,7 @@ func (e *Editor) insertText(text string, at time.Time, paste bool) {
 		return
 	}
 	if e.Cursor.Block == 0 && len(e.slots) == 0 && e.Mode == Writing {
-		e.makeDraft(len(e.Script.Lines), "", 0, -1)
+		e.makeDraft(len(e.Script.Lines), "", 0, -1, SpeakerField)
 	}
 	e.flowNotice = ""
 	if e.insertFlowText(text, at, paste) {
@@ -1235,24 +1237,10 @@ func (e *Editor) insertText(text string, at time.Time, paste bool) {
 	}
 	first, last := e.orderedSelection()
 	if first.Block != last.Block || first.Field != last.Field {
-		before := e.state()
-		count := len(e.past)
-		// Keep both steps available until they can be replaced by one snapshot.
-		wasReplacing := e.replacingSelection
-		e.replacingSelection = true
-		defer func() {
-			e.replacingSelection = wasReplacing
-			if !wasReplacing {
-				e.past = limitEditorHistory(e.past)
-			}
-		}()
-		e.eraseSelectionKeepingStart(true)
-		e.insertText(text, at, paste)
-		if e.Text != before.text {
-			clear(e.past[count:])
-			e.past = append(e.past[:count], before)
-			e.future, e.typing = nil, typingRun{}
-		}
+		e.replaceSelectionInOneUndo(func() {
+			e.eraseSelectionKeepingStart(true)
+			e.insertText(text, at, paste)
+		})
 		return
 	}
 	cell, ok := e.positionCell(e.Cursor)

@@ -34,6 +34,7 @@ func TestWritingCreatesSectionAndKeepsBeatsInside(t *testing.T) {
 	}
 	gotoField(t, e, 0, BodyField, len("前一拍"))
 	key(e, Enter)
+	e.Handle(KeyInput{Key: Tab, Shift: true})
 	draftID := e.Cursor.Block
 	for _, prefix := range []string{"＝", "=", "＝"} {
 		typed(e, prefix)
@@ -69,7 +70,6 @@ func TestWritingCreatesSectionAndKeepsBeatsInside(t *testing.T) {
 	key(e, Tab)
 	typed(e, "第一句。")
 	key(e, Enter)
-	key(e, Tab)
 	typed(e, "第二句。")
 	if err := d.Save(); err != nil {
 		t.Fatal(err)
@@ -108,6 +108,7 @@ func TestWritingFlowValidatesNamesAndCancels(t *testing.T) {
 			e := NewEditor(source)
 			gotoField(t, e, 2, BodyField, len("根"))
 			key(e, Enter)
+			e.Handle(KeyInput{Key: Tab, Shift: true})
 			typed(e, "===")
 			typed(e, test.name)
 			assertFlow(t, e, FlowSection, test.name)
@@ -162,6 +163,7 @@ func TestWritingFlowValidatesNamesAndCancels(t *testing.T) {
 			}
 			gotoField(t, e, 1, BodyField, len("你好"))
 			key(e, Enter)
+			e.Handle(KeyInput{Key: Tab, Shift: true})
 			draftID := e.Cursor.Block
 			typed(e, "===")
 			if action != "backspace" {
@@ -220,6 +222,7 @@ func TestWritingSectionHoistsOnlyAtTheEndOfEveryScope(t *testing.T) {
 			e := NewEditor(test.source)
 			gotoField(t, e, test.bodyLine, BodyField, len("before"))
 			key(e, Enter)
+			e.Handle(KeyInput{Key: Tab, Shift: true})
 			before := activeBlock(t, e)
 			typed(e, "===")
 			wantText(t, e, test.source)
@@ -266,6 +269,7 @@ func TestWritingFlowListInputsAndAdoption(t *testing.T) {
 		e := NewEditor(source)
 		gotoField(t, e, 0, BodyField, len("根"))
 		key(e, Enter)
+		e.Handle(KeyInput{Key: Tab, Shift: true})
 		return e
 	}
 	e := newDraft(t)
@@ -548,6 +552,7 @@ func TestWritingBackspaceCancelsNewEmptyJump(t *testing.T) {
 			e := NewEditor(source)
 			gotoField(t, e, 0, BodyField, len("Before"))
 			key(e, Enter)
+			e.Handle(KeyInput{Key: Tab, Shift: true})
 			draft := e.Cursor
 			typed(e, prefix)
 			if prefix == "/" {
@@ -620,6 +625,7 @@ func TestWritingFlowKeepsBOMAndLineEndings(t *testing.T) {
 	beforeID, afterID := e.SourceLineID(0), e.SourceLineID(2)
 	gotoField(t, e, 0, BodyField, len("Before"))
 	key(e, Enter)
+	e.Handle(KeyInput{Key: Tab, Shift: true})
 	typed(e, "===")
 	typed(e, "Between")
 	key(e, Enter)
@@ -686,9 +692,9 @@ func TestWritingDraftStructuresPreserveBlankSpacing(t *testing.T) {
 				gotoField(t, e, strings.Count(before, "\n"), BodyField, len("进了房间。"))
 				key(e, Enter)
 				if insertion.kind == 0 {
-					key(e, Tab)
 					typed(e, "desk")
 				} else {
+					e.Handle(KeyInput{Key: Tab, Shift: true})
 					typed(e, "/")
 					rows, _ := e.FlowCandidates()
 					index := slices.IndexFunc(rows, func(row FlowCandidate) bool { return row.Kind == insertion.kind })
@@ -729,6 +735,7 @@ func TestWritingHoistedSectionPreservesBlankSpacing(t *testing.T) {
 			e := NewEditor(before + site.following)
 			gotoField(t, e, 3, BodyField, len("前一拍"))
 			key(e, Enter)
+			e.Handle(KeyInput{Key: Tab, Shift: true})
 			typed(e, "===")
 			typed(e, "Desk")
 			key(e, Enter)

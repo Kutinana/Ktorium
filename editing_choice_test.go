@@ -51,6 +51,7 @@ func TestWritingChoiceGroupAndBranches(t *testing.T) {
 	}
 	typed(e, "让他登船。")
 	key(e, Enter)
+	e.Handle(KeyInput{Key: Tab, Shift: true})
 	typed(e, "*")
 	sibling := choiceDraft(t, e, FlowChoiceOption, "")
 	if sibling.Line.Indent != 2 || sibling.Depth != 1 || e.Blocks[e.blockIndex[sibling.ID]-1].Choice != ChoiceGap {
@@ -104,6 +105,7 @@ func TestWritingChoiceShortcutsAndSharedInsertionList(t *testing.T) {
 	e := NewEditor(source)
 	gotoField(t, e, 2, BodyField, len("一"))
 	key(e, Enter)
+	e.Handle(KeyInput{Key: Tab, Shift: true})
 	typed(e, "*")
 	if e.choiceInput() || e.Cursor.Field != SpeakerField {
 		t.Fatalf("star in the middle opened a choice: %#v", e.Cursor)
@@ -124,6 +126,7 @@ func TestWritingChoiceShortcutsAndSharedInsertionList(t *testing.T) {
 	e = NewEditor(source)
 	gotoField(t, e, 2, BodyField, len("一"))
 	key(e, Enter)
+	e.Handle(KeyInput{Key: Tab, Shift: true})
 	typed(e, "＊")
 	if e.choiceInput() || activeBlock(t, e).Line.Speaker != "＊" {
 		t.Fatalf("ordinary speaker input in the branch middle = %#v", activeBlock(t, e))
@@ -132,6 +135,7 @@ func TestWritingChoiceShortcutsAndSharedInsertionList(t *testing.T) {
 	gotoField(t, e, 3, BodyField, len("二"))
 	menu := e.InsertionCandidates()
 	key(e, Enter)
+	e.Handle(KeyInput{Key: Tab, Shift: true})
 	typed(e, "/")
 	popup, selected := e.FlowCandidates()
 	if selected != 0 || !slices.Equal(menu, popup) || !slices.Equal(popup, []FlowCandidate{
@@ -207,6 +211,7 @@ func TestWritingChoiceUndoFinishesPendingValueBeforeOlderEdits(t *testing.T) {
 	typed(e, "先写一句")
 	before := e.Text
 	key(e, Enter)
+	e.Handle(KeyInput{Key: Tab, Shift: true})
 	typed(e, "*")
 	typed(e, "再加选项")
 	if !e.Undo() || e.Text != before {
@@ -262,6 +267,7 @@ func TestWritingChoiceFollowsMajorityStyleAndSectionLanguage(t *testing.T) {
 			e := NewEditor(source)
 			gotoField(t, e, len(e.Script.Lines)-1, BodyField, len("前"))
 			key(e, Enter)
+			e.Handle(KeyInput{Key: Tab, Shift: true})
 			typed(e, "*")
 			typed(e, "新しい")
 			key(e, Enter)
@@ -304,6 +310,7 @@ func TestWritingChoicePreservesInitialBOMAndMixedLineEndings(t *testing.T) {
 	e := NewEditor(src)
 	gotoField(t, e, 0, BodyField, 0)
 	key(e, Enter)
+	e.Handle(KeyInput{Key: Tab, Shift: true})
 	typed(e, "*")
 	typed(e, `"一"`)
 	key(e, Enter)

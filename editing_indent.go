@@ -12,6 +12,10 @@ func (e *Editor) handleIndentKey(input KeyInput) bool {
 	if input.Key != Indent && input.Key != Outdent && (input.Key != Tab || input.Alt || input.Ctrl) {
 		return false
 	}
+	if e.Mode == Performance && input.Key == Tab && input.Shift &&
+		(e.Cursor.Field == BodyField || e.Cursor.Field == SpeakerField) {
+		return false
+	}
 	start, end := e.orderedSelection()
 	first, haveFirst := e.block(start.Block)
 	last, haveLast := e.block(end.Block)
@@ -60,7 +64,7 @@ func (e *Editor) shiftDraftIndent(delta int) {
 		}
 	}
 	cursor := e.Cursor
-	changed := e.makeDraft(draft.atLine, indent, depth, owner)
+	changed := e.makeDraft(draft.atLine, indent, depth, owner, SpeakerField)
 	changed.prefix, changed.suffix, changed.shorthand = draft.prefix, draft.suffix, draft.shorthand
 	e.place(cursor, false)
 }

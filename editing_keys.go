@@ -9,10 +9,25 @@ import (
 	"github.com/go-text/typesetting/segmenter"
 )
 
+func (m Mode) editsBeats() bool {
+	return m == Writing || m == Performance
+}
+
 func (e *Editor) Handle(input KeyInput) bool {
 	if input.Composing {
-		e.CancelDeletionConfirmation()
 		return false
+	}
+	if e.Mode.editsBeats() {
+		if input.Key == Enter {
+			switch {
+			case input.Alt, input.Ctrl && (input.Shift || e.Cursor.Field != BodyField),
+				input.Shift && (e.Cursor.Field == SpeakerField || e.Cursor.Field == BodyField):
+				return true
+			}
+		}
+		if input.Key == Tab && (input.Ctrl || input.Alt) {
+			return true
+		}
 	}
 	if e.handleIndentKey(input) {
 		return true
@@ -56,8 +71,19 @@ func (e *Editor) Handle(input KeyInput) bool {
 		}
 		return true
 	case Enter, Tab:
-		if input.Key == Enter && e.Mode != ScriptMode && e.Anchor != e.Cursor {
-			e.eraseSelection()
+		if input.Key == Enter && e.Mode.editsBeats() && e.Anchor != e.Cursor {
+			switch e.Cursor.Field {
+			case BodyField:
+				e.replaceSelectionInOneUndo(func() {
+					e.eraseSelection()
+					e.enterKey(input)
+				})
+				return true
+			case SpeakerField:
+				// The speaker candidate or selected name stays intact.
+			default:
+				e.eraseSelection()
+			}
 		}
 		e.enterKey(input)
 		return true
@@ -68,10 +94,14 @@ func (e *Editor) Handle(input KeyInput) bool {
 }
 
 func (e *Editor) enterKey(input KeyInput) {
+	// Erasing a selection may have moved the caret out of the body.
+	if e.Mode.editsBeats() && input.Ctrl && e.Cursor.Field != BodyField {
+		return
+	}
 	block, ok := e.block(e.Cursor.Block)
 	if !ok {
 		if input.Key == Enter && e.Mode == Writing {
-			e.makeDraft(len(e.Script.Lines), "", 0, -1)
+			e.makeDraft(len(e.Script.Lines), "", 0, -1, SpeakerField)
 		}
 		return
 	}
@@ -80,18 +110,21 @@ func (e *Editor) enterKey(input KeyInput) {
 		return
 	}
 	if block.Draft {
-		exitOnEnter := input.Key == Enter && e.Candidate < 0 && (e.Mode != Writing || !e.emptyChoiceBranch(e.draft))
-		if (exitOnEnter || input.Key == Tab && input.Shift) && e.exitDraftScope() {
+		exitOnEnter := input.Key == Enter && !input.Ctrl && !input.Shift && !input.Alt && e.Candidate < 0 &&
+			(e.Mode != Writing || !e.emptyChoiceBranch(e.draft))
+		exitOnTab := input.Key == Tab && input.Shift && e.Cursor.Field == SpeakerField
+		if (exitOnEnter || exitOnTab) && e.exitDraftScope() {
 			return
 		}
 	}
 	if e.Cursor.Field == SpeakerField {
-		if input.Key == Tab && input.Shift {
+		switch {
+		case input.Shift:
 			return
-		}
-		if e.Candidate >= 0 {
+		case e.Candidate >= 0:
 			e.AcceptCandidate(e.Candidate)
-		} else {
+		case input.Key == Tab && e.acceptGhostSpeaker():
+		default:
 			e.SetCursor(Position{Block: e.Cursor.Block, Field: BodyField}, false)
 		}
 		return
@@ -121,14 +154,14 @@ func (e *Editor) enterKey(input KeyInput) {
 		e.place(e.positionAt(at+len(newline), RawField), false)
 	case BodyField:
 		if !block.Draft {
-			e.splitBeat(block)
+			e.splitBeat(block, input.Ctrl)
 		}
 	case OptionField:
 		if e.Cursor != e.atEnd(e.Cursor) {
 			return
 		}
 		if option, exists := e.structure.options[block.LineIndex]; exists && option.group >= 0 {
-			e.makeDraft(option.afterText+1, e.optionIndent(option), block.Depth, block.LineIndex)
+			e.makeDraft(option.afterText+1, e.optionIndent(option), block.Depth, block.LineIndex, SpeakerField)
 		}
 	case StopField:
 		e.draftAfterStop(block, input.Shift && (block.Kind == Command || block.Line.IsTransfer()))
@@ -400,11 +433,15 @@ func (e *Editor) eraseSpeaker(block Block, cell Cell, input KeyInput) {
 	}
 	e.record(input.Key, input.At, wasTyping)
 	e.keepSeparator(block)
-	e.SpeakerTyping = true
+	e.SpeakerTyping = raw != ""
 	e.apply(sourceEdit{start: cell.Start + start, end: cell.Start + end})
 	e.place(Position{Block: block.ID, Field: SpeakerField, Offset: start}, false)
 	e.markEmpty(block.ID)
-	e.candidates(raw, false)
+	if e.SpeakerTyping {
+		e.candidates(raw, false)
+	} else {
+		e.closeCandidates()
+	}
 }
 
 func (e *Editor) eraseBoundary(block Block, input KeyInput) {

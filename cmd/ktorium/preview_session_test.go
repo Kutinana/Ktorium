@@ -142,6 +142,7 @@ func TestPreviewSessionFollowsDraftExitWithTheSameCursorPosition(t *testing.T) {
 		t.Fatalf("initial section request = %+v", first)
 	}
 	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Shift, ui.KeyTab)
 	cursor := a.doc.Editor.Cursor
 	if client.latest() != first {
 		t.Fatal("an in-section draft changed the request")

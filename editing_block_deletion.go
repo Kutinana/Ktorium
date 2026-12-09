@@ -199,7 +199,7 @@ func (e *Editor) deleteLineRanges(ranges []LineRange, key Key) {
 	e.closeCandidates()
 	e.apply(edits...)
 	if strings.TrimSpace(strings.TrimPrefix(e.Text, "\ufeff")) == "" {
-		e.makeDraft(0, "", 0, -1)
+		e.makeDraft(0, "", 0, -1, SpeakerField)
 		return
 	}
 	e.place(landing, false)

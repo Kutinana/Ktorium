@@ -78,20 +78,19 @@ func TestEnterOnBeat(t *testing.T) {
 	tests := []struct {
 		name       string
 		offset     int
-		shift      bool
 		draft      bool
 		want       string
 		afterInput string
 	}{
-		{"middle", len("甲"), false, false, "a: 甲 .voice(聲)\r\n  @ja: 訳\r\n  .wait(1)\r\n: 乙\r\n#.next\r\nb: 終", ""},
-		{"end", len("甲乙"), false, true, text, "a: 甲乙 .voice(聲)\r\n  @ja: 訳\r\n  .wait(1)\r\n: 新\r\n#.next\r\nb: 終"},
-		{"start", 0, true, true, text, ": 新\r\n" + text},
+		{"middle", len("甲"), false, "a: 甲 .voice(聲)\r\n  @ja: 訳\r\n  .wait(1)\r\n: 乙\r\n#.next\r\nb: 終", ""},
+		{"end", len("甲乙"), true, text, "a: 甲乙 .voice(聲)\r\n  @ja: 訳\r\n  .wait(1)\r\n: 新\r\n#.next\r\nb: 終"},
+		{"start", 0, true, text, ": 新\r\n" + text},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			e := NewEditor(text)
 			gotoField(t, e, 0, BodyField, test.offset)
-			e.Handle(KeyInput{Key: Enter, Shift: test.shift})
+			key(e, Enter)
 			wantText(t, e, test.want)
 			if block := activeBlock(t, e); block.Draft != test.draft || e.Cursor.Field != SpeakerField {
 				t.Fatalf("unexpected new beat %+v and cursor %+v", block, e.Cursor)
@@ -100,7 +99,7 @@ func TestEnterOnBeat(t *testing.T) {
 				if e.Undo() {
 					t.Fatal("empty draft entered undo history")
 				}
-				key(e, Tab)
+				key(e, Enter)
 				typed(e, "新")
 				wantText(t, e, test.afterInput)
 			}
@@ -165,9 +164,10 @@ func TestSplitMergeAndClearShorthandNarration(t *testing.T) {
 	gotoField(t, e, 1, BodyField, len("甲"))
 	key(e, Enter)
 	wantText(t, e, "=== Watch ===\n  甲\n    @ja: 訳\n  : #乙\n  丙")
-	if e.Cursor.Field != SpeakerField || activeBlock(t, e).LineIndex != 3 {
+	if e.Cursor.Field != BodyField || e.Cursor.Offset != 0 || activeBlock(t, e).LineIndex != 3 {
 		t.Fatalf("wrong split cursor: %+v", e.Cursor)
 	}
+	key(e, Backspace)
 	key(e, Backspace)
 	wantText(t, e, before)
 	key(e, End)
@@ -262,7 +262,7 @@ func TestDraftAndStops(t *testing.T) {
 			wantText(t, e, text)
 			e.Handle(KeyInput{Key: Enter, Shift: test.shift})
 			wantText(t, e, text)
-			key(e, Tab)
+			key(e, Enter)
 			typed(e, "新")
 			wantText(t, e, strings.Replace(text, test.anchor, test.insertion+test.anchor, 1))
 		})
@@ -394,6 +394,7 @@ func TestBothMergeDirectionsAndBarriers(t *testing.T) {
 	gotoField(t, e, 0, BodyField, len("前"))
 	key(e, Enter)
 	key(e, Backspace)
+	key(e, Backspace)
 	wantText(t, e, ": 前\n")
 	if e.Cursor.Field != BodyField || e.Cursor.Offset != len("前") {
 		t.Fatalf("draft did not return to previous body: %+v", e.Cursor)
@@ -439,6 +440,9 @@ func TestChoiceBranchAndDefaultLanguage(t *testing.T) {
 		e = NewEditor(text)
 		gotoField(t, e, 6, BodyField, len("次"))
 		key(e, Enter)
+		if command.Shift {
+			e.Handle(command)
+		}
 		e.Handle(command)
 		block := activeBlock(t, e)
 		if !block.Draft || block.Depth != 0 || block.LineIndex != 7 {
@@ -666,6 +670,9 @@ func TestExitSectionDraftAtEnd(t *testing.T) {
 			if !inside.Draft || inside.Line.Section != "Watch" || inside.LineIndex != 3 {
 				t.Fatalf("draft should follow the translation inside the section: %+v", inside)
 			}
+			if exit.key.Shift {
+				e.Handle(exit.key)
+			}
 			e.Handle(exit.key)
 			outside := activeBlock(t, e)
 			if !outside.Draft || outside.ID != inside.ID || outside.Line.SectionStart != -1 || outside.Line.Indent != 3 {
@@ -695,6 +702,7 @@ func TestDraftExitsOneChoiceOrSectionAtATime(t *testing.T) {
 	gotoField(t, e, 5, BodyField, len("inside"))
 	key(e, Enter)
 	id := e.Cursor.Block
+	e.Handle(KeyInput{Key: Tab, Shift: true})
 	path := []int{2, 4}
 	for depth := 2; depth >= 0; depth-- {
 		draft := activeBlock(t, e)

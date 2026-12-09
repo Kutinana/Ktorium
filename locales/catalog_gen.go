@@ -7408,6 +7408,26 @@ func (msgs Messages) ShortcutWriteAcceptCandidate() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteAcceptCandidate", nil)
 }
 
+// ShortcutWriteKeepSpeaker says "断开或新建一拍并保留说话人"
+// in the language the app shows.
+func ShortcutWriteKeepSpeaker() string { return In(i18n.Locale()).ShortcutWriteKeepSpeaker() }
+
+// ShortcutWriteKeepSpeaker says "断开或新建一拍并保留说话人"
+// in the language of msgs.
+func (msgs Messages) ShortcutWriteKeepSpeaker() string {
+	return Catalog.Format(msgs.locale, "shortcutWriteKeepSpeaker", nil)
+}
+
+// ShortcutWriteAcceptGhost says "在空说话人栏采纳上一位说话人"
+// in the language the app shows.
+func ShortcutWriteAcceptGhost() string { return In(i18n.Locale()).ShortcutWriteAcceptGhost() }
+
+// ShortcutWriteAcceptGhost says "在空说话人栏采纳上一位说话人"
+// in the language of msgs.
+func (msgs Messages) ShortcutWriteAcceptGhost() string {
+	return Catalog.Format(msgs.locale, "shortcutWriteAcceptGhost", nil)
+}
+
 // ShortcutWriteAddBeat says "断开此拍或新建一拍"
 // in the language the app shows.
 func ShortcutWriteAddBeat() string { return In(i18n.Locale()).ShortcutWriteAddBeat() }
@@ -7498,11 +7518,11 @@ func (msgs Messages) ShortcutWriteEditJump() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteEditJump", nil)
 }
 
-// ShortcutWriteLeaveBranch says "在空拍退出选项组或节"
+// ShortcutWriteLeaveBranch says "在空草稿拍按 Enter 退出选项组或节，Shift+Tab 仅在说话人栏退出"
 // in the language the app shows.
 func ShortcutWriteLeaveBranch() string { return In(i18n.Locale()).ShortcutWriteLeaveBranch() }
 
-// ShortcutWriteLeaveBranch says "在空拍退出选项组或节"
+// ShortcutWriteLeaveBranch says "在空草稿拍按 Enter 退出选项组或节，Shift+Tab 仅在说话人栏退出"
 // in the language of msgs.
 func (msgs Messages) ShortcutWriteLeaveBranch() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteLeaveBranch", nil)

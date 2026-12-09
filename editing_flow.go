@@ -191,9 +191,9 @@ func (e *Editor) BeginFlow(kind FlowKind) {
 		site := e.flowInsertionSite()
 		if block, ok := e.CursorBlock(); ok && block.Line.IsBeat() {
 			// Keep the site's normal blank-line spacing when insertion is canceled.
-			e.draftForBeat(block, false)
+			e.draftForBeat(block, false, SpeakerField)
 		} else {
-			e.makeDraft(site.atLine, site.indent, site.depth, site.option)
+			e.makeDraft(site.atLine, site.indent, site.depth, site.option, SpeakerField)
 		}
 	}
 	e.startFlow(kind)
@@ -225,7 +225,7 @@ func (e *Editor) startFlow(kind FlowKind) {
 			return
 		}
 		if origin.columns != 0 || origin.depth != 0 || at != origin.atLine {
-			draft := e.makeDraft(at, "", 0, -1)
+			draft := e.makeDraft(at, "", 0, -1, SpeakerField)
 			if draft.at == origin.at {
 				draft.prefix, draft.suffix = origin.prefix, origin.suffix
 			}
@@ -545,7 +545,7 @@ func (e *Editor) commitFlowName() {
 	if f.kind == FlowSection {
 		indent = "  "
 	}
-	e.makeDraft(index+1, indent, d.depth, e.structure.optionAt[index])
+	e.makeDraft(index+1, indent, d.depth, e.structure.optionAt[index], SpeakerField)
 }
 
 func (e *Editor) ensureSectionSpacing(d *draftBeat) {
@@ -605,7 +605,7 @@ func (e *Editor) commitFlowReplacement(f *flowInput, direction int) {
 		}
 		e.apply(sourceEdit{start: line.BodyStart, end: line.BodyEnd, text: replacement})
 	}
-	e.makeDraft(at, indent, depth, option)
+	e.makeDraft(at, indent, depth, option, SpeakerField)
 }
 
 func (e *Editor) flowDraftBlock(block Block) Block {

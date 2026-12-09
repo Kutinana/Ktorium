@@ -672,7 +672,7 @@ func (p *paper) updateCaret(geom ui.Rect, dt time.Duration, visible, resizing bo
 func (p *paper) updatePlaceholder(c *ui.Context, e *ktory.Editor, now time.Time, dt time.Duration) bool {
 	row := p.byID[e.Cursor.Block]
 	empty := p.focused && row != nil && e.Cursor.Field == ktory.SpeakerField &&
-		len(row.texts) > 0 && row.texts[0].value == "" && p.composed == nil
+		len(row.texts) > 0 && row.texts[0].value == "" && p.composed == nil && !e.SpeakerTyping && e.Candidate < 0
 	if !empty {
 		p.enteredSpeaker = time.Time{}
 		p.placeholder.Snap(0)
@@ -682,13 +682,20 @@ func (p *paper) updatePlaceholder(c *ui.Context, e *ktory.Editor, now time.Time,
 		p.enteredSpeaker = now
 		p.placeholder.Snap(0)
 	}
-	wait := p.enteredSpeaker.Add(motion.PlaceholderDelay).Sub(now)
-	if wait > 0 {
+	ghost := e.GhostSpeaker()
+	label := messages().PaperNarration()
+	if ghost != "" {
+		label = e.SpeakerDisplayName(ghost)
+		if p.placeholderText.value != label {
+			p.placeholder.Snap(0)
+		}
+	} else if wait := p.enteredSpeaker.Add(motion.PlaceholderDelay).Sub(now); wait > 0 {
+		p.placeholder.Snap(0)
 		c.After(wait)
 		return false
 	}
 	name := row.texts[0]
-	p.placeholderText = p.text(messages().PaperNarration(), styled(name.font, 14*name.font.Size/paperFontSize, name.font.LineHeight*name.font.Size, 400),
+	p.placeholderText = p.text(label, styled(name.font, 14*name.font.Size/paperFontSize, name.font.LineHeight*name.font.Size, 400),
 		name.room, name.x+row.shiftX(), row.y, ui.End,
 		p.palette.speaker.Alpha(.43), ktory.SpeakerField)
 	return step(&p.placeholder, 1, dt, motion.Control, true, p.reduced)

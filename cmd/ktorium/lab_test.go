@@ -4,12 +4,14 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/motion"
 )
 
 func openTestLab(t testing.TB, source string, width int) (*lab, *ui.Tester) {
@@ -62,9 +64,10 @@ func TestLabRealKeyboardCreatesAndEditsBeat(t *testing.T) {
 	place(t, a, tt, 1, ktory.BodyField, len("海"))
 	tt.Key(0, ui.KeyEnter)
 	requireSource(t, a, "@speaker yue: zh=月岛\n: 海\n: 潮\n#.wait(2)")
-	if a.doc.Editor.Cursor.Field != ktory.SpeakerField {
-		t.Fatal("Enter did not enter the new speaker cell")
+	if a.doc.Editor.Cursor.Field != ktory.BodyField || a.doc.Editor.Cursor.Offset != 0 {
+		t.Fatal("Enter did not enter the new narration's body at its start")
 	}
+	tt.Key(ui.Shift, ui.KeyTab)
 	tt.Type("yu")
 	tt.Key(0, ui.KeyTab)
 	tt.Type("风")
@@ -559,5 +562,72 @@ func TestFirstLineHintFollowsTheEmptyField(t *testing.T) {
 	tt.Type("The pier was empty.")
 	if tt.HasText(messages().PaperFirstLine()) || !strings.Contains(a.doc.Editor.Text, "The pier was empty.") {
 		t.Fatal("the empty-field hint persisted after typing")
+	}
+}
+
+func TestBeatKeyboardGhostAndSameSpeaker(t *testing.T) {
+	const source = "@speaker a: zh=月岛\na: 甲乙"
+	modifier := ui.Ctrl
+	if runtime.GOOS == "darwin" {
+		modifier = ui.Super
+	}
+	a, tt := openTestLab(t, source, 900)
+	e := a.doc.Editor
+	place(t, a, tt, 1, ktory.BodyField, -1)
+	tt.Key(0, ui.KeyEnter)
+	if e.Cursor.Field != ktory.SpeakerField || a.paper.placeholder.Value >= 1 || a.paper.placeholder.Target != 1 ||
+		a.paper.placeholderText.value != "月岛" || a.paper.placeholderText.align != ui.End {
+		t.Fatalf("the localized ghost did not start fading in immediately: %q, alpha=%g",
+			a.paper.placeholderText.value, a.paper.placeholder.Value)
+	}
+	tt.Advance(2 * motion.Control)
+	if a.paper.placeholder.Value != 1 {
+		t.Fatal("ghost fade did not settle")
+	}
+	tt.Compose("yu", 2)
+	if a.paper.placeholder.Value != 0 {
+		t.Fatal("ghost remained visible during composition")
+	}
+	tt.Key(modifier, ui.KeyEnter)
+	requireSource(t, a, source)
+	tt.Compose("", 0)
+	tt.Key(0, ui.KeyTab)
+	requireSource(t, a, source+"\na: ")
+	if e.Cursor.Field != ktory.BodyField || e.Cursor.Offset != 0 {
+		t.Fatalf("Tab did not accept the ghost and enter the text: %+v", e.Cursor)
+	}
+	tt.Key(modifier, ui.KeyZ)
+	requireSource(t, a, source)
+
+	for _, command := range shortcutCommands {
+		for _, chord := range command.Defaults {
+			if chord == (shortcutChord{ui.Ctrl, ui.KeyEnter}) {
+				t.Fatalf("command %s conflicts with the same-speaker chord", command.ID)
+			}
+		}
+	}
+	// A saved global shortcut can still work in other contexts. The manuscript
+	// owns this chord while writing or editing performance.
+	a.files.state.Settings.Keybindings = map[string][]string{"view.focus": {"Ctrl+Enter"}}
+	place(t, a, tt, 1, ktory.BodyField, len("甲"))
+	tt.Key(modifier, ui.KeyEnter)
+	requireSource(t, a, "@speaker a: zh=月岛\na: 甲\na: 乙")
+	if e.Cursor.Field != ktory.BodyField || e.Cursor.Offset != 0 || a.focus {
+		t.Fatalf("the same-speaker chord did not reach the manuscript: %+v", e.Cursor)
+	}
+	tt.Key(modifier, ui.KeyZ)
+	requireSource(t, a, source)
+}
+
+func TestNarrationPlaceholderRetainsItsDelay(t *testing.T) {
+	a, tt := openTestLab(t, ": 动作", 900)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	place(t, a, tt, 0, ktory.SpeakerField, 0)
+	if a.paper.placeholder.Value != 0 {
+		t.Fatal("narration placeholder appeared before the delay")
+	}
+	tt.Advance(motion.PlaceholderDelay)
+	if a.paper.placeholder.Value != 1 || a.paper.placeholderText.value != messages().PaperNarration() {
+		t.Fatalf("missing narration placeholder after the delay: %q", a.paper.placeholderText.value)
 	}
 }

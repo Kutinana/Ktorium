@@ -17,6 +17,7 @@ func TestV6WritingNameFieldPresentationAndCancellation(t *testing.T) {
 		t.Helper()
 		place(t, a, tt, 0, ktory.BodyField, -1)
 		tt.Key(0, ui.KeyEnter)
+		tt.Key(ui.Shift, ui.KeyTab)
 		tt.Type("=")
 		tt.Type("＝")
 		requireSource(t, a, source)
@@ -76,6 +77,7 @@ func TestV6WritingNameFieldPresentationAndCancellation(t *testing.T) {
 	tt.Key(ui.Ctrl, ui.Key1)
 	place(t, a, tt, 2, ktory.BodyField, -1)
 	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Shift, ui.KeyTab)
 	tt.Type("===")
 	if a.files.toast.Text != "不可插入中间位置，请前往剧本末尾新建节。" || e.Cursor.Field != ktory.SpeakerField {
 		t.Fatal("a middle insertion did not show the bottom notice and restore the draft")
@@ -85,6 +87,7 @@ func TestV6WritingNameFieldPresentationAndCancellation(t *testing.T) {
 	e.SetCursor(lastBeat, false)
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Shift, ui.KeyTab)
 	tt.Type("===")
 	tt.Type("LowerLadder")
 	tt.Key(0, ui.KeyEnter)
@@ -102,6 +105,7 @@ func TestV6InsertionPopupAndEditMenu(t *testing.T) {
 	e := a.doc.Editor
 	place(t, a, tt, 0, ktory.BodyField, -1)
 	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Shift, ui.KeyTab)
 	tt.Type("/")
 	popup := &a.paper.popup
 	if !popup.open || !popup.flow || len(popup.items) != 5 {

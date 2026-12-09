@@ -245,7 +245,7 @@ func (e *Editor) commitChoiceInput(enterBranch bool) bool {
 	e.place(position, false)
 	if enterBranch {
 		index := e.SourceLineIndex(d.id)
-		e.makeDraft(e.structure.options[index].afterText+1, optionIndent+"  ", e.structure.depth[index], index)
+		e.makeDraft(e.structure.options[index].afterText+1, optionIndent+"  ", e.structure.depth[index], index, SpeakerField)
 	}
 	return true
 }

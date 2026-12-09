@@ -292,7 +292,9 @@ func (a *lab) key(ev ui.InputEvent) bool {
 	contextual := mods == 0 && ev.Key == ui.KeyF2 ||
 		ev.Key == ui.KeyF8 && e.Mode == ktory.TranslationMode && (mods == 0 || mods == ui.Shift) ||
 		ev.Key == ui.KeyDown && mods == ui.Alt && e.Cursor.Field == ktory.SpeakerField
-	if !contextual && a.applicationShortcut(ev) {
+	beatKey := (e.Mode == ktory.Writing || e.Mode == ktory.Performance) &&
+		(ev.Key == ui.KeyEnter && mods&(ui.Ctrl|ui.Alt) != 0 || ev.Key == ui.KeyTab && mods&ui.Ctrl != 0)
+	if !beatKey && !contextual && a.applicationShortcut(ev) {
 		return true
 	}
 	if a.speakerManagementKey(ev) {

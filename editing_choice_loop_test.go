@@ -31,6 +31,7 @@ func TestLoopChoiceAndRepeatOptionInsertion(t *testing.T) {
 			e := NewEditor(source)
 			gotoField(t, e, 2, BodyField, len("分支"))
 			key(e, Enter)
+			e.Handle(KeyInput{Key: Tab, Shift: true})
 			typed(e, entry)
 			if entry == "/" {
 				key(e, Down)
@@ -52,6 +53,7 @@ func TestLoopChoiceAndRepeatOptionInsertion(t *testing.T) {
 		e := NewEditor(source + "\n    : 还有一拍")
 		gotoField(t, e, 2, BodyField, len("分支"))
 		key(e, Enter)
+		e.Handle(KeyInput{Key: Tab, Shift: true})
 		typed(e, prefix)
 		if e.choiceInput() || e.Cursor.Field != SpeakerField {
 			t.Fatal("a plus in the middle must follow the normal speaker rules")
@@ -120,6 +122,7 @@ func TestChoiceTogglesOnUncommittedOptions(t *testing.T) {
 	e = NewEditor(original)
 	gotoField(t, e, 2, BodyField, len("分支"))
 	key(e, Enter)
+	e.Handle(KeyInput{Key: Tab, Shift: true})
 	typed(e, "*")
 	typed(e, "新选项")
 	if !e.ToggleRepeatOption() || !e.ToggleChoiceLoop() {

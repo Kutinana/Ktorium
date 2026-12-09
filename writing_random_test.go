@@ -381,7 +381,7 @@ func (op writingOperation) perform(e *Editor, deletion *randomBlockDeletion) int
 		if len(options) > 0 {
 			index := options[op.a%len(options)]
 			option := e.structure.options[index]
-			e.makeDraft(option.end, e.optionIndent(option), e.structure.groups[option.group].depth, index)
+			e.makeDraft(option.end, e.optionIndent(option), e.structure.groups[option.group].depth, index, SpeakerField)
 			if op.action == exitWritingLoop {
 				id := e.draft.id
 				e.BeginFlow(FlowBreak)

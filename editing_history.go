@@ -14,6 +14,25 @@ func (e *Editor) recordPast(state editorState) {
 	}
 }
 
+// Keep both steps available until they can be replaced by one snapshot.
+func (e *Editor) replaceSelectionInOneUndo(change func()) {
+	before, count := e.state(), len(e.past)
+	wasReplacing := e.replacingSelection
+	e.replacingSelection = true
+	defer func() {
+		e.replacingSelection = wasReplacing
+		if !wasReplacing {
+			e.past = limitEditorHistory(e.past)
+		}
+	}()
+	change()
+	if e.Text != before.text {
+		clear(e.past[count:])
+		e.past = append(e.past[:count], before)
+		e.future, e.typing = nil, typingRun{}
+	}
+}
+
 // Limit each stack by steps and estimated snapshot storage. A single large
 // snapshot remains undoable. Clear discarded entries so the backing slice
 // doesn't keep their strings, line IDs or maps alive.

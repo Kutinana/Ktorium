@@ -179,6 +179,7 @@ func TestCoreReadsBeatsInSectionCreatedInWriting(t *testing.T) {
 	moveCoreCursor(t, editor, 2, ktory.BodyField)
 	editor.Handle(ktory.KeyInput{Key: ktory.End})
 	editor.Handle(ktory.KeyInput{Key: ktory.Enter})
+	editor.Handle(ktory.KeyInput{Key: ktory.Tab, Shift: true})
 	editor.Type("===", time.Time{})
 	editor.Type("LowerLadder", time.Time{})
 	editor.Handle(ktory.KeyInput{Key: ktory.Enter})
@@ -186,8 +187,9 @@ func TestCoreReadsBeatsInSectionCreatedInWriting(t *testing.T) {
 	for i, text := range want {
 		if i > 0 {
 			editor.Handle(ktory.KeyInput{Key: ktory.Enter})
+		} else {
+			editor.Handle(ktory.KeyInput{Key: ktory.Tab})
 		}
-		editor.Handle(ktory.KeyInput{Key: ktory.Tab})
 		editor.Type(text, time.Time{})
 	}
 	path := filepath.Join(t.TempDir(), "section.ktr")
@@ -226,6 +228,7 @@ func TestCoreReadsChoicesCreatedInWriting(t *testing.T) {
 	for i, option := range options {
 		if i > 0 {
 			enter()
+			editor.Handle(ktory.KeyInput{Key: ktory.Tab, Shift: true})
 			typeText("*")
 		}
 		typeText(option)

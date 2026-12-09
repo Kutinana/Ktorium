@@ -367,6 +367,7 @@ func TestPreviewDebouncesUncommittedChoiceInput(t *testing.T) {
 	e := a.doc.Editor
 	place(t, a, tt, 0, ktory.BodyField, -1)
 	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Shift, ui.KeyTab)
 	tt.Type("*")
 	tt.Type("First")
 	tt.Advance(previewEditDelay)

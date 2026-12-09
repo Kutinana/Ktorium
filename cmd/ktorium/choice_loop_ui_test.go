@@ -207,6 +207,7 @@ func TestChoiceMenuAndShortcutsShareWritingScope(t *testing.T) {
 
 	place(t, a, tt, 2, ktory.BodyField, -1)
 	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Shift, ui.KeyTab)
 	tt.Type("/")
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)

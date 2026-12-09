@@ -19,7 +19,7 @@ func (e *Editor) continuePerformance(block Block) bool {
 	index := block.LineIndex
 	switch {
 	case line.Kind == Section:
-		draft := e.makeDraft(e.sectionDraftLine(index), e.sectionBodyIndent(index), 0, -1)
+		draft := e.makeDraft(e.sectionDraftLine(index), e.sectionBodyIndent(index), 0, -1, SpeakerField)
 		draft.shorthand = true
 	case line.Kind == Option:
 		option := e.structure.options[index]
@@ -31,9 +31,9 @@ func (e *Editor) continuePerformance(block Block) bool {
 				break
 			}
 		}
-		e.makeDraft(option.afterText+1, indent, e.structure.depth[index], index)
+		e.makeDraft(option.afterText+1, indent, e.structure.depth[index], index, SpeakerField)
 	case isChoice(e.Text, line):
-		e.makeDraft(index+1, e.lineIndent(index)+"  ", 0, -1)
+		e.makeDraft(index+1, e.lineIndent(index)+"  ", 0, -1, SpeakerField)
 		e.materializePerformanceRaw("* ", time.Time{}, false, false)
 	default:
 		return false

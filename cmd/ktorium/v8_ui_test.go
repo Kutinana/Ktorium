@@ -16,6 +16,7 @@ func TestV8SlashKeyOpensChoiceFieldOnPaper(t *testing.T) {
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			place(t, a, tt, 0, ktory.BodyField, -1)
 			tt.Key(0, ui.KeyEnter)
+			tt.Key(ui.Shift, ui.KeyTab)
 			tt.KeyDown(ui.KeySlash)
 			tt.Type(text)
 			tt.KeyUp(ui.KeySlash)
@@ -55,6 +56,7 @@ func TestV8InsertionMenuMatchesSlashAtBranchEnd(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	place(t, a, tt, 2, ktory.BodyField, -1)
 	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Shift, ui.KeyTab)
 	tt.Type("/")
 	rows, _ := a.doc.Editor.FlowCandidates()
 	if len(rows) != 7 || rows[0].Label != "添加新选项" || rows[0].Hint != "*" || rows[2].Label != "新建选项组" || rows[2].Hint != "" {
@@ -102,6 +104,7 @@ func TestV8ChoiceFieldFinishesOnOutsideClickAndFileActions(t *testing.T) {
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			place(t, a, tt, 0, ktory.BodyField, -1)
 			tt.Key(0, ui.KeyEnter)
+			tt.Key(ui.Shift, ui.KeyTab)
 			tt.Type("＊")
 			if test.label != "" {
 				tt.Type(test.label)
@@ -139,6 +142,7 @@ func TestV8EmptyChoiceShakesInPlace(t *testing.T) {
 	a, tt := openTestLab(t, ": 前一拍", 940)
 	place(t, a, tt, 0, ktory.BodyField, -1)
 	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Shift, ui.KeyTab)
 	tt.Type("*")
 	id := a.doc.Editor.Cursor.Block
 	tt.Key(0, ui.KeyEnter)
