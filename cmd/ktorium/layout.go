@@ -456,7 +456,7 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 			font := p.style(p.font, 14, 25, 500)
 			available := max(1, width-p.s(88))
 			var suffix paperText
-			if e.Mode == ktory.Writing && !strings.EqualFold(line.OriginalLocale, e.Script.Language) {
+			if e.Mode == ktory.Writing && !locale.Equal(line.OriginalLocale, e.Script.Language) {
 				language := " · " + previewLanguageLabel(line.OriginalLocale)
 				suffix = p.text(language, p.style(p.font, 12, 25, 400), 0, 0, p.s(28), ui.Start, pal.speaker.Alpha(.60), ktory.StopField)
 				available = max(1, available-suffix.width)

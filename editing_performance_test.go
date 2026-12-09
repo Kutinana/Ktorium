@@ -67,16 +67,26 @@ func TestPerformanceContinueChoice(t *testing.T) {
 
 func TestPerformanceDraftStartsRawAndClassifiesWhenLeft(t *testing.T) {
 	const source = "=== Watch ===\n  : Inside\n: Outside"
-	for i, marker := range []rune("＃＊＋．＠／［＝－？") {
+	for i, marker := range []rune("＃＊＋．＠／［＝－") {
 		e := NewEditor(source)
 		e.SetMode(Performance)
 		gotoField(t, e, 0, RawField, len("=== Watch ==="))
 		key(e, Enter)
 		e.CommitText(string(marker), time.Unix(1, 0))
 		block := activeBlock(t, e)
-		want := "  " + string("#*+.@/[=-?"[i])
+		want := "  " + string("#*+.@/[=-"[i])
 		if cell, ok := block.Cell(RawField); !ok || cell.Text != want || block.Kind != Unknown || block.Draft {
 			t.Fatalf("typing %q left %+v, want pinned raw row %q", marker, block, want)
+		}
+	}
+	for _, marker := range []string{"?", "？"} {
+		e := NewEditor(source)
+		e.SetMode(Performance)
+		gotoField(t, e, 0, RawField, len("=== Watch ==="))
+		key(e, Enter)
+		e.CommitText(marker, time.Unix(1, 0))
+		if e.Cursor.Field != SpeakerField || e.performanceRaw != 0 {
+			t.Fatalf("typing %q switched to raw editing: %+v", marker, e.Cursor)
 		}
 	}
 	e := NewEditor(source)

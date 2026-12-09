@@ -42,7 +42,7 @@ func (e *Editor) continuePerformance(block Block) bool {
 }
 
 func (e *Editor) startPerformanceRaw(text string, at time.Time, paste bool) bool {
-	const ascii, fullwidth = "#*+.@/[=-?", "＃＊＋．＠／［＝－？"
+	const ascii, fullwidth = "#*+.@/[=-", "＃＊＋．＠／［＝－"
 	first, size := utf8.DecodeRuneInString(text)
 	if index := strings.IndexRune(fullwidth, first); index >= 0 {
 		first = rune(ascii[utf8.RuneCountInString(fullwidth[:index])])
