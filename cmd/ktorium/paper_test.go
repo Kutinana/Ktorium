@@ -15,7 +15,8 @@ func TestPaperChoiceLayoutAndRhythmStop(t *testing.T) {
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	outer := a.paper.byID[positionAt(t, a, 1, ktory.BodyField, 0).Block]
 	marker := a.paper.byID[positionAt(t, a, 0, ktory.StopField, 0).Block]
-	if marker.height != 20 || marker.texts[0].value != "#" || marker.texts[1].value != "stopBgm · wait · next" {
+	if marker.height != rhythmLine+2*rhythmPadding || marker.texts[0].y != rhythmPadding ||
+		marker.texts[1].y != rhythmPadding || marker.texts[0].value != "#" || marker.texts[1].value != "stopBgm · wait · next" {
 		t.Fatalf("rhythm marker geometry or text: %+v", marker.paperRowLayout)
 	}
 	for _, spec := range []struct {

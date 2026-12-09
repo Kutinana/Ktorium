@@ -17,6 +17,7 @@ const (
 	branchLine    float32 = 28
 	branchSpacing float32 = 6
 	rhythmLine    float32 = 20
+	rhythmPadding float32 = 8
 	choiceIndent  float32 = 32
 	choiceInset   float32 = 14
 	choicePad     float32 = 16
@@ -478,8 +479,10 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 			p.addMarker(&row, "#", rhythmLine)
 			font := p.style(p.font, 12, 20, 400)
 			label = p.ellipsize(label, font, room)
-			row.texts = append(row.texts, p.text(label, font, 0, row.body, 0, ui.Start, pal.speaker.Alpha(.60), ktory.StopField))
-			row.height = p.s(rhythmLine)
+			padding := p.s(rhythmPadding)
+			row.texts[0].y = padding
+			row.texts = append(row.texts, p.text(label, font, 0, row.body, padding, ui.Start, pal.speaker.Alpha(.60), ktory.StopField))
+			row.height = p.s(rhythmLine) + 2*padding
 		default:
 			row.height = p.s(rhythmLine)
 		}
