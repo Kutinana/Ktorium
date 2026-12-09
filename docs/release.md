@@ -12,7 +12,7 @@ Pushing a tag such as `v0.1.0-alpha.2` starts the [Release workflow](../.github/
 
 ## Apple signing setup
 
-Set the following Actions secrets on `Kutinana/Ktorium`. The runner imports the signing certificate into a temporary keychain and verifies the signing identity. The packaging step signs the native helper and app with Hardened Runtime, then signs, notarizes and staples the final DMG before upload. Apple generates tickets for the signed app and its helper as part of notarizing the DMG. [GitHub keychain setup](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications) · [Apple packaging guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
+Set the following Actions secrets on `Kutinana/Ktorium`. The runner imports the signing certificate into a temporary keychain and verifies the signing identity. The packaging step signs the native helper and app with Hardened Runtime, then signs the DMG. The release workflow staples and validates the DMG after Apple accepts the submission. Apple generates tickets for the signed app and its helper as part of notarizing the DMG. [GitHub keychain setup](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications) · [Apple packaging guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
 
 | Secret | Value |
 | --- | --- |
@@ -24,7 +24,11 @@ Set the following Actions secrets on `Kutinana/Ktorium`. The runner imports the 
 
 Use a Team API key from App Store Connect for notarization. Once the five secrets are set, use **Run workflow** on **Release** with a version such as `v0.1.0-alpha.1` to check signing, notarization and stapling. A manual run uploads the macOS DMG as a workflow artifact. Tag pushes publish the release with the Windows packages and add the DMG once notarization succeeds. [App Store Connect API keys](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)
 
-The packaging log prints Apple's submission UUID as soon as the upload succeeds. The runner waits up to two hours for a result. If that wait times out, Apple continues processing. Use **Run workflow** with the submission UUID to check its status without uploading another package.
+For a tag release, Actions stores the signed DMG before submitting it to Apple. It saves the submission UUID, originating run, commit and DMG checksum in a separate artifact. Both artifacts expire after 30 days. Once the GitHub Release exists, the notarization workflow checks Apple for up to 15 minutes. If Apple is still processing, a scheduled run checks again at minutes 7, 22, 37 and 52 of each hour.
+
+A check with no ready submissions succeeds. When Apple accepts a DMG, a macOS job verifies the original checksum, staples and validates it, and uploads it to the original tag. It deletes the temporary artifacts after verifying the uploaded attachment. When Apple rejects a submission, the workflow records the notarization log and clears the pending artifacts before reporting the failure.
+
+For local builds and manual test packages, the packaging script waits up to two hours. Use **Run workflow** with an existing submission UUID to read its status.
 
 The bundle identifier is `ink.ktory.ktorium`. This Developer ID build uses the identifier in `Info.plist` and has no provisioning-profile dependency. The macOS package includes the arm64 `ktory-core-host` preview helper and signs it inside `Contents/Helpers` before signing the app. If the helper fails to start, the editor uses the embedded WASM interpreter. [Apple nested code signing](https://developer.apple.com/library/archive/technotes/tn2206/)
 

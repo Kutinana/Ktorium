@@ -8,8 +8,13 @@ valid_tag() {
     printf '%s\n' "$1" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
 }
 
+prepare_notarization=0
+if [ "${1:-}" = "--prepare-notarization" ]; then
+    prepare_notarization=1
+    shift
+fi
 if [ "$#" -ne 2 ] || ! valid_tag "$1"; then
-    printf 'Usage: sh %s vMAJOR.MINOR.PATCH[-PRERELEASE] OUTPUT_DIRECTORY\n' "$0" >&2
+    printf 'Usage: sh %s [--prepare-notarization] vMAJOR.MINOR.PATCH[-PRERELEASE] OUTPUT_DIRECTORY\n' "$0" >&2
     exit 2
 fi
 
@@ -24,6 +29,10 @@ fi
 signing_identity=${MACOS_SIGNING_IDENTITY:-}
 notary_profile=${MACOS_NOTARY_PROFILE:-}
 keychain=${MACOS_SIGNING_KEYCHAIN:-}
+if [ "$prepare_notarization" -eq 1 ] && [ -z "$signing_identity" ]; then
+    printf '%s\n' 'Preparing a DMG for notarization requires a Developer ID signing identity.' >&2
+    exit 2
+fi
 if { [ -n "$signing_identity" ] && [ -z "$notary_profile" ]; } ||
    { [ -z "$signing_identity" ] && [ -n "$notary_profile" ]; }; then
     printf '%s\n' 'Set both MACOS_SIGNING_IDENTITY and MACOS_NOTARY_PROFILE for Developer ID distribution.' >&2
@@ -125,9 +134,11 @@ done
 cat "$work/hdiutil.log"
 if [ -n "$signing_identity" ]; then
     sign --timestamp "$work/$dmg_name"
-    notarize "$work/$dmg_name"
-    xcrun stapler staple "$work/$dmg_name"
-    xcrun stapler validate "$work/$dmg_name"
+    if [ "$prepare_notarization" -eq 0 ]; then
+        notarize "$work/$dmg_name"
+        xcrun stapler staple "$work/$dmg_name"
+        xcrun stapler validate "$work/$dmg_name"
+    fi
 fi
 hdiutil verify -quiet "$work/$dmg_name"
 

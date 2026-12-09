@@ -1,0 +1,73 @@
+name: Finalize macOS notarization
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_call:
+    inputs:
+      source_run_id:
+        type: string
+        required: true
+    secrets:
+      MACOS_NOTARY_KEY:
+        required: true
+      MACOS_NOTARY_KEY_ID:
+        required: true
+      MACOS_NOTARY_ISSUER_ID:
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  scan:
+    name: Check pending macOS submissions
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      entries: ${{ steps.scan.outputs.entries }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Apple notarization and look for the corresponding Release
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: node scripts/macos-notary.mjs scan
+
+  finalize:
+    name: Finalize ${{ matrix.entry.tag }} (${{ matrix.entry.status }})
+    needs: scan
+    if: needs.scan.outputs.entries != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.scan.outputs.entries) }}
+    concurrency:
+      group: macos-notary-finalize-${{ matrix.entry.tag }}
+      cancel-in-progress: false
+    permissions:
+      actions: write
+      contents: write
+    runs-on: ${{ matrix.entry.status == 'Accepted' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Publish a validated DMG or record the rejection, then clean up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTARY_ENTRY: ${{ toJSON(matrix.entry) }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: node scripts/macos-notary.mjs finish

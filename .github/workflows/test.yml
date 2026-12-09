@@ -10,6 +10,17 @@ permissions:
   contents: read
 
 jobs:
+  notarization:
+    name: macOS notarization workflow tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: sh -n scripts/package-macos.sh
+      - run: node --test scripts/macos-notary.test.mjs
+
   core:
     name: Preview core
     runs-on: ubuntu-latest

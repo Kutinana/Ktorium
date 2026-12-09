@@ -138,7 +138,44 @@ jobs:
           xcrun notarytool store-credentials "$MACOS_NOTARY_PROFILE" --keychain "$MACOS_SIGNING_KEYCHAIN" \
             --key "$credentials/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID"
           printf 'MACOS_SIGNING_IDENTITY=%s\n' "$identity" >> "$GITHUB_ENV"
-      - name: Build, sign and notarize the Apple silicon DMG
+      - name: Build and sign the Apple silicon DMG
+        if: github.event_name == 'push'
+        run: sh scripts/package-macos.sh --prepare-notarization "$TAG" dist/release
+      - name: Preserve the signed DMG before submitting to Apple
+        if: github.event_name == 'push'
+        id: signed-dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-notary-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/release/Ktorium-${{ env.TAG }}-macos-arm64.dmg
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'push'
+        with:
+          node-version: '22'
+      - name: Submit the preserved DMG to Apple
+        if: github.event_name == 'push'
+        env:
+          DMG_ARTIFACT_ID: ${{ steps.signed-dmg.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          export RELEASE_COMMIT="$(git rev-parse HEAD)"
+          xcrun notarytool submit "dist/release/Ktorium-$TAG-macos-arm64.dmg" \
+            --keychain-profile "$MACOS_NOTARY_PROFILE" --keychain "$MACOS_SIGNING_KEYCHAIN" \
+            --output-format json > "$RUNNER_TEMP/ktorium-submission.json"
+          node scripts/macos-notary.mjs record "$RUNNER_TEMP/ktorium-submission.json"
+      - name: Preserve the notarization request
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-notary-submission-${{ github.run_id }}-${{ github.run_attempt }}
+          path: submission.json
+          retention-days: 30
+          if-no-files-found: error
+      - name: Build and notarize a manual test package
+        if: github.event_name == 'workflow_dispatch'
         run: sh scripts/package-macos.sh "$TAG" dist/release
       - name: Remove signing keychain
         if: always()
@@ -147,6 +184,7 @@ jobs:
             security delete-keychain "$RUNNER_TEMP/ktorium-release.keychain-db"
           fi
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: release-macos-arm64
           path: dist/release/Ktorium-${{ env.TAG }}-macos-arm64.dmg
@@ -243,23 +281,19 @@ jobs:
             "dist/release/Ktorium-$TAG-windows-amd64-setup.exe" "$feed"
 
   publish-macos:
-    name: Add the macOS package to the release
+    name: Finalize macOS notarization
     if: github.event_name == 'push'
     needs: [macos, publish]
-    runs-on: ubuntu-latest
+    uses: ./.github/workflows/macos-notarization.yml
     permissions:
+      actions: write
       contents: write
-    env:
-      TAG: ${{ github.ref_name }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-macos-arm64
-          path: dist/release
-      - name: Upload the notarized DMG
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "dist/release/Ktorium-$TAG-macos-arm64.dmg" --repo "$GITHUB_REPOSITORY"
+    with:
+      source_run_id: ${{ github.run_id }}
+    secrets:
+      MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+      MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+      MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
 
   publish-linux:
     name: Add the experimental Linux packages to the release
