@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -54,31 +53,8 @@ func (w *Workspace) Root() string {
 // including version-control metadata. An explicitly opened dot directory
 // still works as the project root.
 func (w *Workspace) Scripts() ([]Script, error) {
-	root, err := w.openRoot()
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	var scripts []Script
-	err = fs.WalkDir(root.FS(), ".", func(relative string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if relative != "." && entry.IsDir() && strings.HasPrefix(entry.Name(), ".") {
-			return fs.SkipDir
-		}
-		if entry.Type().IsRegular() && isScript(relative) {
-			scripts = append(scripts, Script{Path: filepath.Join(w.root, filepath.FromSlash(relative)), Relative: relative})
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	slices.SortFunc(scripts, func(a, b Script) int {
-		return strings.Compare(a.Relative, b.Relative)
-	})
-	return scripts, nil
+	listing, err := w.explore(false)
+	return listing.Scripts, err
 }
 
 // Script resolves an existing manuscript. It accepts an absolute path or a

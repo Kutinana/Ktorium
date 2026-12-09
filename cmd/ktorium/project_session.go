@@ -1,21 +1,37 @@
 package main
 
 import (
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
+	"github.com/egoist/mygo"
 	ktory "ktorium"
 	"ktorium/internal/project"
+	"ktorium/motion"
 )
 
 type projectSession struct {
-	workspace    *project.Workspace
-	scripts      []project.Script
-	sidebar      bool
-	scroll       panelScroll
-	revealedPath string
+	workspace               *project.Workspace
+	scripts                 []project.Script
+	entries                 []project.Entry
+	rows                    []project.Entry
+	expanded                map[string]bool
+	sidebar                 bool
+	showAllFiles            bool
+	sidebarSlide            motion.Spring
+	scroll                  panelScroll
+	revealedPath            string
+	selectedFile            string
+	scriptInfo              map[string]fs.FileInfo
+	nextScan                time.Time
+	scan                    <-chan projectScanResult
+	refreshing              bool
+	refreshAt, refreshUntil time.Time
+	refreshPress            motion.Spring
 
 	diskSymbols   map[string]project.FileSymbols
 	symbols       *project.Symbols
@@ -63,20 +79,23 @@ func loadProject(folder, preferred string) (projectSession, *ktory.Document, err
 	if err != nil {
 		return projectSession{}, nil, err
 	}
-	scripts, err := workspace.Scripts()
+	listing, err := workspace.Explore()
 	if err != nil {
 		return projectSession{}, nil, err
 	}
 	session := projectSession{
-		workspace: workspace, scripts: scripts, sidebar: true,
-		diskSymbols: workspace.ReadFileSymbols(scripts), indexChanged: true,
+		workspace: workspace, sidebar: true, expanded: make(map[string]bool),
+		scripts: listing.Scripts, entries: listing.Entries, scriptInfo: listing.ScriptInfo,
+		diskSymbols: workspace.ReadFileSymbols(listing.Scripts), indexChanged: true,
 	}
+	session.sidebarSlide.Snap(1)
+	session.rebuildProjectRows()
 	if file, err := workspace.Script(preferred); err == nil {
 		if doc, err := ktory.OpenDocument(file.Path); err == nil {
 			return session, doc, nil
 		}
 	}
-	for _, file := range scripts {
+	for _, file := range listing.Scripts {
 		if doc, err := ktory.OpenDocument(file.Path); err == nil {
 			return session, doc, nil
 		}
@@ -88,7 +107,7 @@ func (a *lab) requestOpenProject() {
 	if a.files.selecting || a.files.confirm != nil {
 		return
 	}
-	a.pickPath(messages().CommandFileOpenProject(), "", nil, true, func(path string, err error) {
+	a.pickPath(mygo.OpenDialogOptions{Title: messages().CommandFileOpenProject(), Directory: true}, "", func(path string, err error) {
 		if err != nil {
 			a.showFileToast(openErrorMessage(err))
 		} else if path != "" {
@@ -105,6 +124,7 @@ func (a *lab) requestProjectPath(path string) {
 			return
 		}
 		a.files.state.keepLine(a.doc.Path, fileCursorLine(a.doc.Editor))
+		a.closingProjectSidebar = nil
 		a.project = session
 		a.replaceDocument(doc, a.files.state.recentLine(doc.Path), doc.Path != "")
 	})
@@ -158,17 +178,17 @@ func (a *lab) refreshProjectFiles(reportError bool) {
 	if p.workspace == nil {
 		return
 	}
-	scripts, err := p.workspace.Scripts()
+	p.scan = nil
+	p.finishRefresh(a.now)
+	p.nextScan = a.now.Add(projectScanInterval)
+	listing, err := p.workspace.Explore()
 	if err != nil {
 		if reportError {
 			a.showFileToast(openErrorMessage(err))
 		}
 		return
 	}
-	p.scripts = scripts
-	p.diskSymbols = p.workspace.ReadFileSymbols(scripts)
-	p.indexChanged = true
-	a.previewSession.recalculate = true
+	a.applyProjectScan(listing, p.workspace.ReadFileSymbols(listing.Scripts))
 	a.ui.Invalidate()
 }
 
@@ -180,6 +200,11 @@ func (a *lab) rememberProjectDocument(doc *ktory.Document) {
 	symbols := project.CollectSymbols(doc.Path, doc.Editor)
 	if old, ok := p.diskSymbols[doc.Path]; !ok || !old.Equal(symbols) {
 		p.diskSymbols[doc.Path] = symbols
+		if p.refreshing {
+			a.startProjectScan(true)
+		} else {
+			p.scan = nil
+		}
 		p.indexChanged = true
 	}
 }
@@ -222,6 +247,14 @@ func (a *lab) withCoreProject(request coreRequest) coreRequest {
 }
 
 func (a *lab) resetProject(editor *ktory.Editor) {
+	if a.project.workspace != nil && a.project.sidebarSlide.Value > 0 {
+		// Keep the departing sidebar drawable while the document and
+		// commands return to single-file mode immediately.
+		closing := a.project
+		closing.sidebar, closing.scan = false, nil
+		closing.finishRefresh(a.now)
+		a.closingProjectSidebar = &closing
+	}
 	a.project = projectSession{}
 	if editor.SetSharedSpeakers(nil) {
 		a.paper.ready = false
@@ -243,17 +276,19 @@ func (a *lab) toggleProjectFiles() {
 		return
 	}
 	a.project.sidebar = !a.project.sidebar
-	a.project.revealedPath = ""
+	if a.project.sidebar {
+		a.project.revealedPath = ""
+	}
 	a.ui.Invalidate()
 }
 
-func (a *lab) projectName() string {
-	return filepath.Base(a.project.workspace.Root())
+func (a *lab) relativeProjectPath(path string) string {
+	return a.project.relativePath(path)
 }
 
-func (a *lab) relativeProjectPath(path string) string {
-	if p := a.project.workspace; p != nil {
-		if relative, err := filepath.Rel(p.Root(), path); err == nil {
+func (p *projectSession) relativePath(path string) string {
+	if p.workspace != nil {
+		if relative, err := filepath.Rel(p.workspace.Root(), path); err == nil {
 			return filepath.ToSlash(relative)
 		}
 	}

@@ -2,8 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -17,7 +15,7 @@ import (
 type assetBrowser struct {
 	editor               *ktory.Editor
 	base, text, category string
-	folders              [len(stageFolders)]string
+	folderRevision       uint64
 	poll, referencesAt   time.Time
 	pages                map[string][]scriptAsset
 	references           scriptReferences
@@ -76,11 +74,11 @@ func (a *lab) syncScriptOverview(c *ui.Context) {
 }
 
 func (b *assetBrowser) checkReferences(e *ktory.Editor, base string, config *stageConfig, now time.Time, poll bool) bool {
-	same := b.editor == e && b.text == e.Text && b.base == base && b.folders == config.folderText
+	same := b.editor == e && b.text == e.Text && b.base == base && b.folderRevision == config.folderRevision
 	if same && (b.referencesAt == now || !poll && now.Before(b.referencesAt.Add(stagePoll))) {
 		return false
 	}
-	b.editor, b.text, b.base, b.folders = e, e.Text, base, config.folderText
+	b.editor, b.text, b.base, b.folderRevision = e, e.Text, base, config.folderRevision
 	b.referencesAt = now
 	b.references = collectScriptReferences(e, base, config)
 	return true
@@ -198,15 +196,8 @@ func (a *lab) assetSummary() string {
 	return result
 }
 
-func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *settingsContent) {
+func (a *lab) assetToolbar(c *ui.Context, pal palette, left, top, width float32) {
 	s, b := a.settingsPage, &a.assetBrowser
-	if !s.paintingOutgoing {
-		s.assetRows = nil
-	}
-	if a.projectContext().root() == "" {
-		a.centerAssetState(c, pal, width, content, tr("assetsNeedsSave"), settingAction{})
-		return
-	}
 	category := b.categoryName()
 	choices := settingRow{id: "asset-category"}
 	for _, option := range []settingOption{{"background", "assetsBackground"}, {"portrait", "assetsPortrait"}, {"audio", "assetsAudio"}} {
@@ -215,13 +206,35 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 			s.scroll.reset()
 		}})
 	}
-	content.add("assets-toolbar", 28, func() {
-		ui.Row(c).Width(width).Height(28).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			a.settingControl(c, pal, choices, measureSettingControl(c, choices), false)
-			a.settingTextButton(c, pal, "assets-open-folder", tr("assetsOpenFolder"), func() { a.openAssetFolder(category, false) })
+	ui.Row(c).Key("assets-toolbar").Absolute().Left(left).Top(top).Size(width, 28).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		a.settingControl(c, pal, choices, measureSettingControl(c, choices), false)
+		ui.Row(c).Height(28).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, tr("assetsManage")).FontSize(12).TextColor(pal.speaker).SingleLine()
+			a.settingToggle(c, pal, settingRow{id: "assets-manage-folders", name: tr("assetsManageFolders"), on: s.assetManaging, toggle: func() {
+				s.assetManaging = !s.assetManaging
+				s.assetPreedit = ""
+				s.scroll.reset()
+			}})
 		})
 	})
-	content.space(8)
+}
+
+func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *settingsContent) {
+	s, b := a.settingsPage, &a.assetBrowser
+	if !s.paintingOutgoing {
+		s.assetRows = nil
+	}
+	base := a.projectContext().root()
+	if base == "" {
+		a.centerAssetState(c, pal, width, content, tr("assetsNeedsSave"))
+		return
+	}
+	category := b.categoryName()
+	if s.assetManaging {
+		a.assetFolderSettings(c, pal, width, content, base, category)
+		return
+	}
 	if n := a.missingAssetCount(); n > 0 {
 		a.assetMissingSection(c, pal, width, content, n)
 	}
@@ -256,10 +269,11 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 		overviewNote(c, pal, width, content, a.assetDialogueHint())
 	}
 	if len(b.pages[category]) == 0 {
-		folder := a.assetCreationFolder(category)
-		a.centerAssetState(c, pal, width, content,
-			speakerMessage("assetsEmpty", map[string]any{"kind": tr("assetsPlace" + defaultAssetFolder(category)), "folder": folder}),
-			settingAction{name: tr("assetsCreateFolder"), run: func() { a.openAssetFolder(category, true) }})
+		label := tr("assetsNoFolders")
+		if folders := assetFolders(a.stageConfig, category); len(folders) != 0 {
+			label = speakerMessage("assetsEmpty", map[string]any{"kind": tr("assetsPlace" + defaultAssetFolder(category)), "folder": folders[0]})
+		}
+		a.centerAssetState(c, pal, width, content, label)
 		return
 	}
 	query := searchQuery(s.assetQuery, s.assetPreedit)
@@ -275,7 +289,7 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 		}
 	}
 	if len(filtered) == 0 {
-		a.centerAssetState(c, pal, width, content, tr("assetsNoResults"), settingAction{})
+		a.centerAssetState(c, pal, width, content, tr("assetsNoResults"))
 		return
 	}
 	columns, rowHeight, cellWidth, imageHeight := assetGrid(category, width)
@@ -313,11 +327,11 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 	}
 }
 
-func (a *lab) centerAssetState(c *ui.Context, pal palette, width float32, content *settingsContent, label string, action settingAction) {
+func (a *lab) centerAssetState(c *ui.Context, pal palette, width float32, content *settingsContent, label string) {
 	_, windowHeight := c.Size()
 	available := min(float32(560), windowHeight-24) - settingsHeaderHeight - 24 - content.height
 	content.space(max(0, (available-90)/2))
-	a.overviewEmpty(c, pal, width, content, label, action)
+	a.overviewEmpty(c, pal, width, content, label, settingAction{})
 }
 
 func assetGrid(category string, width float32) (columns int, rowHeight, cellWidth, imageHeight float32) {
@@ -398,40 +412,6 @@ func defaultAssetFolder(category string) string {
 	default:
 		return "audio"
 	}
-}
-
-func (a *lab) assetCreationFolder(category string) string {
-	if folders := assetFolders(a.stageConfig, category); len(folders) != 0 {
-		return folders[0]
-	}
-	return defaultAssetFolder(category)
-}
-
-func (a *lab) openAssetFolder(category string, create bool) {
-	base := a.projectContext().root()
-	if base == "" {
-		return
-	}
-	path := base
-	folders := assetFolders(a.stageConfig, category)
-	if create {
-		path = filepath.Join(base, a.assetCreationFolder(category))
-		if err := os.MkdirAll(path, 0755); err != nil {
-			a.showAssetFileError("assetsCreateFolderError", err)
-			return
-		}
-		a.assetBrowser.poll = time.Time{}
-		a.ui.Invalidate()
-	} else {
-		for _, folder := range folders {
-			candidate := filepath.Join(base, folder)
-			if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-				path = candidate
-				break
-			}
-		}
-	}
-	a.openOverviewPath(path, false)
 }
 
 func (a *lab) openOverviewPath(path string, reveal bool) {

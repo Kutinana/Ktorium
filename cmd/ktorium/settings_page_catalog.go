@@ -113,6 +113,12 @@ func (a *lab) settingsCatalog() []settingsCategory {
 	phonetic.disabled = !s.SpeakerSuggestions
 	backup := toggle("Backup", &s.Backup)
 	backup.footer = settingAction{name: messages().SettingsOpenBackups(), run: a.openBackups}
+	aspectRatio := settingRow{id: "StageAspectRatio"}
+	for i, aspect := range stageAspects {
+		aspectRatio.options = append(aspectRatio.options, settingChoice{aspect.label, a.stageConfig.aspect == i, func() {
+			a.setStageAspect(i)
+		}})
+	}
 	categories := []settingsCategory{
 		{id: "speakers", label: "settingsScriptSpeakers", keywords: "commandScriptSpeakersKeywords"},
 		{id: "languages", label: "settingsScriptLanguages", keywords: "commandScriptLanguagesKeywords"},
@@ -148,6 +154,7 @@ func (a *lab) settingsCatalog() []settingsCategory {
 			}},
 			{heading: "settingsWindowSection", rows: []settingRow{
 				toggle("HideChrome", &a.hideChrome),
+				toggle("ShowAllProjectFiles", &s.ShowAllProjectFiles),
 				choice("ReduceMotion", &s.ReduceMotion, settingOption{"system", "settingsSystem"}, settingOption{"on", "settingsOn"}, settingOption{"off", "settingsOff"}),
 			}},
 		}},
@@ -183,7 +190,7 @@ func (a *lab) settingsCatalog() []settingsCategory {
 				volume("MusicVolume", &s.MusicVolume),
 				volume("EffectsVolume", &s.EffectsVolume),
 			}},
-			{heading: "settingsPreviewSection", rows: []settingRow{toggle("MarkUntranslated", &s.MarkUntranslated)}},
+			{heading: "settingsPreviewSection", rows: []settingRow{aspectRatio, toggle("MarkUntranslated", &s.MarkUntranslated)}},
 		}},
 		{id: "files", label: "settingsFiles", keywords: "settingsFilesKeywords", sections: []settingsSection{
 			{heading: "settingsSaveSection", rows: []settingRow{
@@ -281,6 +288,7 @@ func (a *lab) resetSettingsCategory(id string) {
 	case "appearance":
 		s.PaperFont, s.LineSpacing, s.PaperWidth = d.Settings.PaperFont, d.Settings.LineSpacing, d.Settings.PaperWidth
 		s.ReduceMotion = d.Settings.ReduceMotion
+		s.ShowAllProjectFiles = d.Settings.ShowAllProjectFiles
 		a.hideChrome, a.zoomPercent = d.HideChrome, d.Zoom
 		a.applyAppearance(d.Appearance)
 		if a.typewriter != d.Typewriter {
@@ -293,6 +301,7 @@ func (a *lab) resetSettingsCategory(id string) {
 	case "stage":
 		s.StageSpeed, s.AutoPlayHold, s.MarkUntranslated = d.Settings.StageSpeed, d.Settings.AutoPlayHold, d.Settings.MarkUntranslated
 		s.MusicVolume, s.EffectsVolume = d.Settings.MusicVolume, d.Settings.EffectsVolume
+		a.setStageAspect(0)
 	case "files":
 		s.AutoSave, s.Backup = d.Settings.AutoSave, d.Settings.Backup
 	}

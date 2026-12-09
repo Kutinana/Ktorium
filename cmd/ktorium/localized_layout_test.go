@@ -85,23 +85,41 @@ func TestEnglishStageControlsFitTranslatedLabels(t *testing.T) {
 	if got := rect(stageMode); !a.stageMode || got != mode {
 		t.Fatalf("switching to the stage moved the mode control: %+v, want %+v", got, mode)
 	}
-	click(messages().StageAssetFolders())
-	var fieldX float32
-	for i, folder := range stageFolders {
-		label := tr(folder.label)
-		box, field := rect(label), rect(messages().StageFolderField(label))
-		want := newPreviewText(label, interfaceFont(13, 18, 400), 0, 0, 0).box.W
-		if box.W+.01 < want || box.X+box.W > field.X {
-			t.Fatalf("folder label %q did not fit alongside its field: %+v vs %+v", label, box, field)
-		}
-		if i == 0 {
-			fieldX = field.X
-		} else if !nearStage(field.X, fieldX) {
-			t.Fatalf("folder field %q shifted to %.1f, want %.1f", label, field.X, fieldX)
-		}
+	a.openSettingsPage("assets", "")
+	tt.Frame()
+	switchLabel := messages().AssetsManageFolders()
+	before := rect(switchLabel)
+	click(switchLabel)
+	if after := rect(switchLabel); !a.settingsPage.assetManaging || before != after {
+		t.Fatalf("management changed the toolbar position: %+v vs %+v", before, after)
 	}
-	hint, panel := rect(messages().StageFolderListHint()), a.menu.box
-	if hint.H <= 16 || hint.Y+hint.H > panel.Y+panel.H-folderPadding {
-		t.Fatalf("the translated folder hint did not wrap inside the popup: %+v vs %+v", hint, panel)
+	rect(messages().AssetsAddFolder())
+}
+
+func TestEditorTitlebarKeepsSpaceAfterNativeWindowControls(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 1600)
+	t.Cleanup(a.closePreview)
+	previous := locales.InterfaceChoice()
+	t.Cleanup(func() { locales.SetInterfaceChoice(previous) })
+	a.files.state.Settings.Language = "en"
+	a.refreshLanguage()
+	tt.Frame()
+	label := messages().ViewWriting()
+	before, ok := tt.Find(label)
+	if !ok {
+		t.Fatal("view switcher is missing")
+	}
+	const inset = 72
+	tt.SetTitleBar(ui.TitleBar{Left: inset, Bottom: 30, Height: 32})
+	tt.Frame()
+	after, ok := tt.Find(label)
+	name := a.menu.fileAnchor
+	if !ok || after.X <= before.X || name.X < inset+12 || name.X+name.W > after.X {
+		t.Fatalf("title bar did not clear the controls: filename=%+v, switcher=%+v (was %+v)", name, after, before)
+	}
+	tt.SetSize(1020, 640)
+	tt.Frame()
+	if compact, ok := tt.Find(label); !ok || compact.X < inset+12 {
+		t.Fatalf("compact view switcher overlaps native controls: %+v", compact)
 	}
 }

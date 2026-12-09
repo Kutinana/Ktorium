@@ -143,13 +143,63 @@ func TestAssetPageInsertionSearchAndReferenceCycle(t *testing.T) {
 func TestAssetPageFolderRefreshAndKeyboard(t *testing.T) {
 	a, tt := openTestLab(t, ": text", 1050)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	a.openSettingsPage("assets", "")
-	tt.Frame()
-	clickOverview(t, tt, tr("assetsCreateFolder"))
+	scriptMenu := a.chromeButtonRect(chromeScript)
+	tt.ClickAt(scriptMenu.X+scriptMenu.W/2, scriptMenu.Y+scriptMenu.H/2)
+	clickOverview(t, tt, messages().CommandScriptAssets())
+	manage := tr("assetsManageFolders")
+	navigation := a.settingsPage.navigation
+	clickOverview(t, tt, manage)
+	if !a.settingsPage.assetManaging || a.settingsPage.child != 0 || a.settingsPage.navigation != navigation ||
+		tt.HasText(tr("assetsSearch")) || tt.HasText(messages().SettingsRestoreDefault()) {
+		t.Fatal("management should replace the browser inside the current assets page")
+	}
 	base := filepath.Dir(a.doc.Path)
+	folderAction := func(key, folder string) string { return messages().AssetsFolderAction(tr(key), folder) }
+	clickOverview(t, tt, folderAction("assetsCreateFolder", "backgrounds"))
 	if info, err := os.Stat(filepath.Join(base, "backgrounds")); err != nil || !info.IsDir() {
 		t.Fatalf("folder not created: %v", err)
 	}
+	alternate := "art, alternate"
+	asset := writeOverviewFile(t, base, filepath.Join(alternate, "harbor.png"), "")
+	dialogs := &testFileDialogs{openPath: filepath.Dir(asset)}
+	a.files.dialogs = dialogs
+	for range 2 {
+		clickOverview(t, tt, tr("assetsAddFolder"))
+	}
+	if len(dialogs.openCalls) != 2 || !dialogs.openCalls[0].Directory || !dialogs.openCalls[0].CreateDirectories ||
+		dialogs.openCalls[0].DefaultPath != base || !slices.Equal(a.stageConfig.Folders["background"], []string{"backgrounds", alternate}) {
+		t.Fatalf("folder picker or search order: %+v, %v", dialogs.openCalls, a.stageConfig.Folders)
+	}
+	if len(a.assetBrowser.pages["background"]) != 1 || a.assetBrowser.pages["background"][0].file.path != asset {
+		t.Fatalf("folder addition did not refresh the asset browser: %+v", a.assetBrowser.pages)
+	}
+	clickOverview(t, tt, folderAction("assetsOpenFolder", alternate))
+	lastFolder, lastFound := tt.Find(folderAction("assetsRemoveFolder", alternate))
+	add, addFound := tt.Find(tr("assetsAddFolder"))
+	if !lastFound || !addFound || add.Y < lastFolder.Y+lastFolder.H {
+		t.Fatal("add action should be the last row in the folder list")
+	}
+	clickOverview(t, tt, folderAction("assetsRemoveFolder", alternate))
+	if _, err := os.Stat(asset); err != nil || len(a.assetBrowser.pages["background"]) != 0 {
+		t.Fatalf("removing a search entry should keep its files and refresh the browser: %v, %+v", err, a.assetBrowser.pages)
+	}
+	clickOverview(t, tt, tr("assetsAudio"))
+	if tt.HasText(tr("assetsMusic")) || tt.HasText(tr("assetsSound")) ||
+		!slices.Equal(assetFolders(a.stageConfig, "audio"), []string{"audio", "bgm", "se"}) {
+		t.Fatal("audio management should show one deduplicated list")
+	}
+	dialogs.openPath = filepath.Join(base, alternate)
+	clickOverview(t, tt, tr("assetsAddFolder"))
+	clickOverview(t, tt, folderAction("assetsRemoveFolder", "audio"))
+	if !slices.Equal(a.stageConfig.Folders["sound"], []string{"se", alternate}) ||
+		!slices.Equal(a.stageConfig.Folders["music"], []string{"bgm", alternate}) {
+		t.Fatalf("adding or removing a folder did not update both audio search paths: %+v", a.stageConfig.Folders)
+	}
+	clickOverview(t, tt, manage)
+	if a.settingsPage.assetManaging || !tt.HasText(tr("assetsSearch")) || tt.HasText(tr("assetsAddFolder")) {
+		t.Fatal("switching off management should restore the assets browser")
+	}
+	clickOverview(t, tt, tr("assetsBackground"))
 	for i := range 12 {
 		path := filepath.Join(base, "backgrounds", fmt.Sprintf("image-%02d.png", i))
 		f, err := os.Create(path)

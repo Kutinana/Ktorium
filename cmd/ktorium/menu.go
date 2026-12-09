@@ -136,13 +136,9 @@ func (a *lab) refreshDropdown(id string, entries []menuItem, anchors ...ui.Rect)
 	}
 }
 
-func (m *popupMenu) stagePopup() bool {
-	return m.id == folderMenu || m.id == aspectMenu
-}
-
 func (m *popupMenu) start(chrome int, id string, anchor ui.Rect, entries []menuItem) {
 	if !m.open && m.fade.Value == 0 {
-		if chrome == chromeHelp || id == folderMenu || id == aspectMenu {
+		if chrome == chromeHelp {
 			m.slide.Snap(4)
 		} else {
 			m.slide.Snap(-4)
@@ -258,10 +254,6 @@ func (m *popupMenu) place(c *ui.Context, width, height float32) {
 	}
 	maxHeight := max(0, height-2*menuMargin)
 	w, h := min(wantedWidth, limit), min(top+2*menuPadding, maxHeight)
-	if m.id == folderMenu {
-		w = min(folderPanelWidth, maxWidth)
-		h = min(folderPanelHeight(c, w), maxHeight)
-	}
 	x, y := m.anchor.X, m.anchor.Y+m.anchor.H+6
 	if m.settings && y+h > height-menuMargin {
 		above := m.anchor.Y - 6 - menuMargin
@@ -275,9 +267,6 @@ func (m *popupMenu) place(c *ui.Context, width, height float32) {
 	}
 	if m.id == "preview-secondary" {
 		x = m.anchor.X + m.anchor.W - w
-	}
-	if m.stagePopup() {
-		x, y = m.anchor.X-w-8, m.anchor.Y+m.anchor.H-h
 	}
 	if m.chrome >= 0 {
 		x, y = m.anchor.X+m.anchor.W+8, m.anchor.Y
@@ -477,15 +466,6 @@ func (a *lab) menuPanel(c *ui.Context, pal palette, dt time.Duration) {
 	panel := ui.Box(c).Key(key).Absolute().Left(m.box.X).Top(m.box.Y).Size(m.box.W, m.box.H).
 		Translate(x, y).Opacity(max(.001, float32(m.fade.Value))).Background(popupFill(pal)).Radius(11).
 		Border(1, pal.text.Alpha(.10)).Shadow(0, 2, 10, 0, ui.Hex("#000000").Alpha(.14))
-	if m.id == folderMenu {
-		if m.open {
-			panel.Focusable().AutoFocus().FocusRing(false).OnShortcut(0, ui.KeyEscape, func() { m.open = false })
-		} else {
-			panel.IgnoreInput(true).AccessHidden(true)
-		}
-		a.folderPanel(c, panel, pal)
-		return
-	}
 	if m.open {
 		panel.Role(ui.RoleMenu).Focusable().AutoFocus().FocusRing(false).KeepFocus().HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputScroll {

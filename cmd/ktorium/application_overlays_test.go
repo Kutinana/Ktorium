@@ -293,7 +293,7 @@ func TestProjectPaletteOpensByPathAndRevealsFile(t *testing.T) {
 	}
 	a.toggleProjectFiles()
 	tt.Frame()
-	if a.project.scroll.viewport.Value == 0 || !tt.HasText("act23/scene.ktr") {
+	if _, ok := tt.Find("act23/scene.ktr"); a.project.scroll.viewport.Value == 0 || !ok {
 		t.Fatal("the active script is outside the visible sidebar")
 	}
 }

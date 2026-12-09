@@ -41,6 +41,21 @@ func TestWorkspaceDiscoversAndRefreshesManuscripts(t *testing.T) {
 		}
 	}
 	checkFiles("scenes/extra.KTR", "scenes/first.ktr", "z-last.ktr")
+	listing, err := w.Explore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, entry := range listing.Entries {
+		paths = append(paths, entry.Relative)
+	}
+	if !slices.Equal(paths, []string{
+		".git", ".git/hidden.ktr", "folder.ktr", "folder.ktr/content.txt",
+		"scenes", "scenes/.history", "scenes/.history/hidden.ktr",
+		"scenes/extra.KTR", "scenes/first.ktr", "scenes/readme.txt", "z-last.ktr",
+	}) || len(listing.Scripts) != 3 {
+		t.Fatalf("explorer entries or manuscript discovery = %v, %v", paths, listing.Scripts)
+	}
 	if err := os.Remove(filepath.Join(root, "scenes", "extra.KTR")); err != nil {
 		t.Fatal(err)
 	}

@@ -987,53 +987,37 @@ func TestPreviewCirclesAndPopups(t *testing.T) {
 		tt.Key(0, ui.KeyEscape)
 	}
 	secondary()
+	setRatio := func(label string) {
+		t.Helper()
+		a.openSettingsPage("stage", "")
+		tt.Frame()
+		click(label)
+		a.closeSettingsPage()
+		tt.Frame()
+	}
+	setRatio("16:10")
 	click("舞台")
 	if rect("舞台") != mode || rect("文字") != textMode {
 		t.Fatal(mode, rect("舞台"))
 	}
+	if f := a.preview.stage.frame; !nearStage(f.W/f.H, 16./10) {
+		t.Fatalf("stage did not use the ratio set in text mode: %+v", f)
+	}
 	secondary()
-	for i, label := range []string{"播放", "从头播放", "自动播放：关", "素材文件夹", "画面比例", "声音：开"} {
-		want := ui.Rect{X: 1800 - 14 - 32, Y: 680 - 12 - 32 - float32(5-i)*40, W: 32, H: 32}
+	for _, label := range []string{"素材文件夹", "画面比例"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("%s is still in the stage controls", label)
+		}
+	}
+	for i, label := range []string{"播放", "从头播放", "自动播放：关", "声音：开"} {
+		want := ui.Rect{X: 1800 - 14 - 32, Y: 680 - 12 - 32 - float32(3-i)*40, W: 32, H: 32}
 		if got := rect(label); got != want {
 			t.Fatal(label, got, want)
 		}
 	}
-	click("画面比例")
-	m := &a.menu
-	if !m.open || m.id != aspectMenu || m.box.X+m.box.W != m.anchor.X-8 || m.box.Y+m.box.H != m.anchor.Y+m.anchor.H || !m.entries[0].checked {
-		t.Fatal(m)
-	}
-	click("4:3")
+	setRatio("4:3")
 	if a.stageConfig.aspect != 2 || !nearStage(a.preview.stage.frame.W/a.preview.stage.frame.H, 4./3) {
 		t.Fatal(a.preview.stage.frame)
-	}
-	click("素材文件夹")
-	folder := rect("素材文件夹面板")
-	if folder.W != 320 || folder.X+folder.W != m.anchor.X-8 || folder.Y+folder.H != m.anchor.Y+m.anchor.H {
-		t.Fatal(folder, m.anchor)
-	}
-	field := rect("背景文件夹")
-	if field.H != 28 || field.X+field.W != folder.X+folder.W-13 {
-		t.Fatal(field, folder)
-	}
-	tt.ClickAt(field.X+12, field.Y+14)
-	tt.Key(0, ui.KeyEnd)
-	tt.Type(", art")
-	if !slices.Equal(a.stageConfig.Folders["background"], []string{"backgrounds", "art"}) {
-		t.Fatal(a.stageConfig.Folders)
-	}
-	tt.Key(0, ui.KeyEscape)
-	if m.open {
-		t.Fatal("focused field ignored Escape")
-	}
-	click("素材文件夹")
-	click("恢复默认")
-	if !slices.Equal(a.stageConfig.Folders["background"], []string{"backgrounds"}) || a.stageConfig.aspect != 2 {
-		t.Fatal(a.stageConfig)
-	}
-	tt.ClickAt(folder.X-6, folder.Y+8)
-	if m.open {
-		t.Fatal("outside click ignored")
 	}
 	click("声音：开")
 	rect("已静音")
@@ -1109,7 +1093,7 @@ func TestPreviewCirclesTypingAndHover(t *testing.T) {
 	labels := func() int {
 		n := 0
 		for _, label := range tt.Texts() {
-			if label == "素材文件夹" {
+			if label == "声音：开" {
 				n++
 			}
 		}
@@ -1122,14 +1106,6 @@ func TestPreviewCirclesTypingAndHover(t *testing.T) {
 	if labels() != 2 {
 		t.Fatal("missing tooltip")
 	}
-	if err := tt.Click("画面比例"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Move(800, 300)
-	if a.chrome.previewOpacity.Value != 1 {
-		t.Fatal("open popup faded")
-	}
-	tt.Key(0, ui.KeyEscape)
 	a.hideChrome = false
 	tt.Frame()
 	if a.chrome.previewOpacity.Value != 1 {

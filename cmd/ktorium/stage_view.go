@@ -367,7 +367,7 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 		s.locate()
 	}
 	s.updateBackgroundMotion(p.backgroundAt, wallTime)
-	aspect := stageAspects[s.cfg.aspect]
+	aspect := stageAspects[s.cfg.aspect].ratio
 	s.frame = stageFrame(p.width, p.height, p.historyY, p.height-p.historyBottom, aspect, stageButtonColumn(p.width, p.historyBottom))
 	s.hoverX, s.hoverY, s.over = x, y, over
 	s.updateTyping(now, p.settings.stageTypeSpeed(), p.reduced)

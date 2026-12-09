@@ -447,10 +447,10 @@ func (a *lab) chooseFile(save bool, done func(string, error)) {
 
 // An empty suggested name selects an open dialog.
 func (a *lab) pickFile(title, fileName string, filters []mygo.FileFilter, done func(string, error)) {
-	a.pickPath(title, fileName, filters, false, done)
+	a.pickPath(mygo.OpenDialogOptions{Title: title, Filters: filters}, fileName, done)
 }
 
-func (a *lab) pickPath(title, fileName string, filters []mygo.FileFilter, directory bool, done func(string, error)) {
+func (a *lab) pickPath(options mygo.OpenDialogOptions, fileName string, done func(string, error)) {
 	dialogs := a.files.dialogs
 	if dialogs == nil {
 		if a.window == nil {
@@ -460,7 +460,7 @@ func (a *lab) pickPath(title, fileName string, filters []mygo.FileFilter, direct
 		dialogs = mygo.Dialog
 	}
 	dir := a.files.state.LastDirectory
-	if a.project.workspace != nil && (directory || a.doc.Path == "") {
+	if a.project.workspace != nil && (options.Directory || a.doc.Path == "") {
 		dir = a.project.workspace.Root()
 	} else if a.doc.Path != "" {
 		dir = filepath.Dir(a.doc.Path)
@@ -469,13 +469,14 @@ func (a *lab) pickPath(title, fileName string, filters []mygo.FileFilter, direct
 		dir, _ = mygo.App.Path(mygo.PathDocuments)
 	}
 	parent := a.window
+	options.Parent, options.DefaultPath = parent, dir
 	a.files.selecting = true
 	choose := func() (string, error) {
 		if fileName != "" {
-			return dialogs.Save(mygo.SaveDialogOptions{Parent: parent, Title: title, Filters: filters,
+			return dialogs.Save(mygo.SaveDialogOptions{Parent: parent, Title: options.Title, Filters: options.Filters,
 				DefaultPath: filepath.Join(dir, fileName), CreateDirectories: true})
 		}
-		paths, err := dialogs.Open(mygo.OpenDialogOptions{Parent: parent, Title: title, Filters: filters, DefaultPath: dir, Directory: directory})
+		paths, err := dialogs.Open(options)
 		if len(paths) == 0 {
 			return "", err
 		}

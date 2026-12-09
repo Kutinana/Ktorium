@@ -104,6 +104,7 @@ type settingsPage struct {
 	tags                                tagSettingsPage
 	history                             historySettingsPage
 	assetQuery, assetPreedit            string
+	assetManaging                       bool
 	assetFilter                         int
 	assetsMissing                       bool
 	assetRows                           []assetFocusRow
@@ -327,6 +328,7 @@ func (a *lab) navigateSettings(target settingsTarget, direction float32, returnK
 	if target.category != s.category {
 		if target.category == "assets" {
 			a.assetBrowser.poll = time.Time{}
+			s.assetManaging = false
 		}
 		if target.category == "tags" {
 			a.tagPoll = time.Time{}
@@ -507,7 +509,7 @@ func (a *lab) settingsPageKey(ev ui.InputEvent) bool {
 		case s.category == "shortcuts" && s.shortcutQuery != "":
 			s.shortcutQuery = ""
 			s.scroll.reset()
-		case s.category == "assets" && s.assetQuery != "":
+		case s.category == "assets" && !s.assetManaging && s.assetQuery != "":
 			s.assetQuery = ""
 			s.scroll.reset()
 		case s.category == "tags" && s.child == 0 && s.tags.query != "":
@@ -1090,6 +1092,10 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 		case "languages":
 			a.scriptLanguageSettings(c, pal, contentWidth, &content)
 		case "assets":
+			if a.projectContext().root() != "" {
+				a.assetToolbar(c, pal, left, top, contentWidth)
+				top += 36
+			}
 			a.assetSettings(c, pal, contentWidth, &content)
 		case "statistics":
 			a.statisticsSettings(c, pal, contentWidth, &content)

@@ -12,6 +12,7 @@ import (
 	"ktorium/internal/preview"
 	"ktorium/internal/project"
 	"ktorium/locales"
+	"ktorium/motion"
 )
 
 func TestProjectFolderDialogSwitchSaveAndStartup(t *testing.T) {
@@ -35,6 +36,7 @@ func TestProjectFolderDialogSwitchSaveAndStartup(t *testing.T) {
 	}
 	place(t, a, tt, 0, ktory.BodyField, -1)
 	tt.Type("!")
+	clickOverview(t, tt, "scenes")
 	if err := tt.Click("scenes/chapter.ktr"); err != nil {
 		t.Fatal(err)
 	}
@@ -60,9 +62,134 @@ func TestProjectFolderDialogSwitchSaveAndStartup(t *testing.T) {
 		t.Fatalf("startup did not reopen the project and its last manuscript: %q, %+v, %v", doc.Path, session.workspace, err)
 	}
 	a.closeProject()
+	tt.Frame()
 	if a.doc.Path != second || a.project.workspace != nil || a.files.state.ProjectRoot != "" ||
-		a.projectContext().root() != filepath.Dir(second) {
+		a.projectContext().root() != filepath.Dir(second) || a.projectSidebarWidth() != 0 || a.closingProjectSidebar != nil {
 		t.Fatal("closing the project did not leave the active manuscript open as a standalone file")
+	}
+}
+
+func TestProjectExplorerTracksExternalChanges(t *testing.T) {
+	root := t.TempDir()
+	writeOverviewFile(t, root, "opening.ktr", "moon: Intro")
+	writeOverviewFile(t, root, "assets/backgrounds/cliff.webp", "")
+	alternate := writeOverviewFile(t, root, "assets/backgrounds/longer-name.png", "")
+	writeOverviewFile(t, root, "assets/audio/theme.ogg", "")
+	writeOverviewFile(t, root, "notes.txt", "")
+	cast := writeOverviewFile(t, root, "cast.ktr", "@speaker moon: zh=初月")
+
+	a, tt := openTestLab(t, "", 1120)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(root)
+	a.requestProjectFile(filepath.Join(a.project.workspace.Root(), "opening.ktr"))
+	tt.Frame()
+	if !tt.HasText("opening.ktr") || tt.HasText("assets") || tt.HasText("notes.txt") {
+		t.Fatal("only manuscripts and their parent folders should appear by default")
+	}
+	a.files.location = filepath.Join(t.TempDir(), "project-settings.json")
+	toggleFiles := func() {
+		t.Helper()
+		a.openSettingsPage("appearance", "ShowAllProjectFiles")
+		tt.Frame()
+		control, ok := tt.AccessByRole(ui.RoleSwitch, messages().SettingsShowAllProjectFiles())
+		if !ok {
+			t.Fatal("show all project files switch is missing")
+		}
+		box := control.Bounds
+		tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+		a.closeSettingsPage()
+		tt.Frame()
+	}
+	toggleFiles()
+	state, err := loadFileState(a.files.location)
+	if err != nil || !state.Settings.ShowAllProjectFiles {
+		t.Fatalf("show all files preference was not saved: %v", err)
+	}
+	if !tt.HasText("assets") || !tt.HasText("notes.txt") || tt.HasText("cliff.webp") {
+		t.Fatal("the explorer did not show root files and collapsed directories")
+	}
+	refresh, ok := tt.Find(messages().ProjectRefresh())
+	if !ok || refresh.W != 24 || refresh.H != 24 {
+		t.Fatalf("refresh is not an icon-size button: %+v", refresh)
+	}
+	clickOverview(t, tt, "assets")
+	clickOverview(t, tt, "assets/backgrounds")
+	short, foundShort := tt.Find("cliff.webp")
+	long, foundLong := tt.Find("longer-name.png")
+	if !foundShort || !foundLong || short.X != long.X {
+		t.Fatalf("asset names are not left aligned: %+v, %+v", short, long)
+	}
+	clickOverview(t, tt, "assets/backgrounds/cliff.webp")
+	if a.project.selectedFile != "assets/backgrounds/cliff.webp" || filepath.Base(a.doc.Path) != "opening.ktr" {
+		t.Fatal("selecting a resource should leave the active manuscript open")
+	}
+
+	writeOverviewFile(t, root, "assets/backgrounds/fresh.png", "")
+	writeOverviewFile(t, root, "new.KTR", ": another script")
+	writeOverviewFile(t, root, "cast.ktr", "@speaker moon: zh=满月改名")
+	if err := os.Rename(alternate, filepath.Join(filepath.Dir(alternate), "renamed.png")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(projectScanInterval + time.Millisecond)
+	waitForProjectScan(t, tt, func() bool {
+		return tt.HasText("fresh.png") && tt.HasText("renamed.png") && tt.HasText("new.KTR") &&
+			!tt.HasText("longer-name.png") && a.doc.Editor.SpeakerDisplayName("moon") == "满月改名"
+	})
+	if err := os.Remove(cast); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "assets/backgrounds/fresh.png")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(projectScanInterval + time.Millisecond)
+	waitForProjectScan(t, tt, func() bool {
+		return !tt.HasText("cast.ktr") && !tt.HasText("fresh.png") && len(a.doc.Editor.UndeclaredSpeakers()) == 1
+	})
+	toggleFiles()
+	if !tt.HasText("new.KTR") || tt.HasText("assets") || tt.HasText("notes.txt") {
+		t.Fatal("turning off the setting did not restore manuscript-only mode")
+	}
+}
+
+func waitForProjectScan(t *testing.T, tt *ui.Tester, done func() bool) {
+	t.Helper()
+	until := time.Now().Add(2 * time.Second)
+	for !done() {
+		if time.Now().After(until) {
+			t.Fatalf("project scan did not reflect external changes: %v", tt.Texts())
+		}
+		time.Sleep(time.Millisecond)
+		tt.Frame()
+	}
+}
+
+func TestProjectRefreshPressAndSpinTrackTheScan(t *testing.T) {
+	a, tt := openTestLab(t, ": original", 1120)
+	t.Cleanup(a.closePreview)
+	root := filepath.Dir(a.doc.Path)
+	a.requestProjectPath(root)
+	tt.Frame()
+	button, ok := tt.Find(messages().ProjectRefresh())
+	if !ok {
+		t.Fatal("refresh button not available")
+	}
+	x, y := button.X+button.W/2, button.Y+button.H/2
+	writeOverviewFile(t, root, "added.ktr", ": new")
+	tt.Press(x, y)
+	tt.Advance(motion.Press / 2)
+	if a.project.refreshPress.Value <= 0 {
+		t.Fatal("the refresh button does not respond to pointer down")
+	}
+	tt.Release(x, y)
+	waitForProjectScan(t, tt, func() bool { return tt.HasText("added.ktr") && !a.project.refreshing })
+	tt.Advance(projectRefreshTurn / 2)
+	if angle, turning := a.project.refreshAngle(tt.Now()); angle <= 0 || !turning {
+		t.Fatal("a fast refresh skipped its first rotation")
+	}
+	tt.Advance(projectRefreshTurn)
+	if angle, turning := a.project.refreshAngle(tt.Now()); angle != 0 || turning || a.project.refreshPress.Value != 0 {
+		t.Fatal("refresh feedback did not settle once the scan finished")
 	}
 }
 

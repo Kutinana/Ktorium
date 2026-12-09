@@ -36,6 +36,28 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// AssetsAddFolder says "新增文件夹"
+// in the language the app shows.
+func AssetsAddFolder() string { return In(i18n.Locale()).AssetsAddFolder() }
+
+// AssetsAddFolder says "新增文件夹"
+// in the language of msgs.
+func (msgs Messages) AssetsAddFolder() string {
+	return Catalog.Format(msgs.locale, "assetsAddFolder", nil)
+}
+
+// AssetsAddFolderError says "未能添加文件夹：{reason}"
+// in the language the app shows.
+func AssetsAddFolderError(reason string) string {
+	return In(i18n.Locale()).AssetsAddFolderError(reason)
+}
+
+// AssetsAddFolderError says "未能添加文件夹：{reason}"
+// in the language of msgs.
+func (msgs Messages) AssetsAddFolderError(reason string) string {
+	return Catalog.Format(msgs.locale, "assetsAddFolderError", map[string]any{"reason": reason})
+}
+
 // AssetsAll says "全部"
 // in the language the app shows.
 func AssetsAll() string { return In(i18n.Locale()).AssetsAll() }
@@ -132,6 +154,18 @@ func (msgs Messages) AssetsFilter() string {
 	return Catalog.Format(msgs.locale, "assetsFilter", nil)
 }
 
+// AssetsFolderAction says "{action} {folder}"
+// in the language the app shows.
+func AssetsFolderAction(action string, folder string) string {
+	return In(i18n.Locale()).AssetsFolderAction(action, folder)
+}
+
+// AssetsFolderAction says "{action} {folder}"
+// in the language of msgs.
+func (msgs Messages) AssetsFolderAction(action string, folder string) string {
+	return Catalog.Format(msgs.locale, "assetsFolderAction", map[string]any{"action": action, "folder": folder})
+}
+
 // AssetsFolderError says "未能打开文件夹：{reason}"
 // in the language the app shows.
 func AssetsFolderError(reason string) string { return In(i18n.Locale()).AssetsFolderError(reason) }
@@ -212,6 +246,26 @@ func (msgs Messages) AssetsListen() string {
 	return Catalog.Format(msgs.locale, "assetsListen", nil)
 }
 
+// AssetsManage says "管理"
+// in the language the app shows.
+func AssetsManage() string { return In(i18n.Locale()).AssetsManage() }
+
+// AssetsManage says "管理"
+// in the language of msgs.
+func (msgs Messages) AssetsManage() string {
+	return Catalog.Format(msgs.locale, "assetsManage", nil)
+}
+
+// AssetsManageFolders says "管理文件夹"
+// in the language the app shows.
+func AssetsManageFolders() string { return In(i18n.Locale()).AssetsManageFolders() }
+
+// AssetsManageFolders says "管理文件夹"
+// in the language of msgs.
+func (msgs Messages) AssetsManageFolders() string {
+	return Catalog.Format(msgs.locale, "assetsManageFolders", nil)
+}
+
 // AssetsMissing says "缺失素材（{count}）"
 // in the language the app shows.
 func AssetsMissing(count string) string { return In(i18n.Locale()).AssetsMissing(count) }
@@ -262,6 +316,16 @@ func (msgs Messages) AssetsNoCurrentDialogue() string {
 	return Catalog.Format(msgs.locale, "assetsNoCurrentDialogue", nil)
 }
 
+// AssetsNoFolders says "此类别暂无素材文件夹。"
+// in the language the app shows.
+func AssetsNoFolders() string { return In(i18n.Locale()).AssetsNoFolders() }
+
+// AssetsNoFolders says "此类别暂无素材文件夹。"
+// in the language of msgs.
+func (msgs Messages) AssetsNoFolders() string {
+	return Catalog.Format(msgs.locale, "assetsNoFolders", nil)
+}
+
 // AssetsNoResults says "未找到匹配素材"
 // in the language the app shows.
 func AssetsNoResults() string { return In(i18n.Locale()).AssetsNoResults() }
@@ -280,6 +344,16 @@ func AssetsNoSpeakers() string { return In(i18n.Locale()).AssetsNoSpeakers() }
 // in the language of msgs.
 func (msgs Messages) AssetsNoSpeakers() string {
 	return Catalog.Format(msgs.locale, "assetsNoSpeakers", nil)
+}
+
+// AssetsNotFolder says "此路径不是文件夹。"
+// in the language the app shows.
+func AssetsNotFolder() string { return In(i18n.Locale()).AssetsNotFolder() }
+
+// AssetsNotFolder says "此路径不是文件夹。"
+// in the language of msgs.
+func (msgs Messages) AssetsNotFolder() string {
+	return Catalog.Format(msgs.locale, "assetsNotFolder", nil)
 }
 
 // AssetsOpenFolder says "打开文件夹"
@@ -330,6 +404,16 @@ func AssetsPortrait() string { return In(i18n.Locale()).AssetsPortrait() }
 // in the language of msgs.
 func (msgs Messages) AssetsPortrait() string {
 	return Catalog.Format(msgs.locale, "assetsPortrait", nil)
+}
+
+// AssetsRemoveFolder says "移除"
+// in the language the app shows.
+func AssetsRemoveFolder() string { return In(i18n.Locale()).AssetsRemoveFolder() }
+
+// AssetsRemoveFolder says "移除"
+// in the language of msgs.
+func (msgs Messages) AssetsRemoveFolder() string {
+	return Catalog.Format(msgs.locale, "assetsRemoveFolder", nil)
 }
 
 // AssetsReplacePortrait says "替换为该立绘"
@@ -6280,6 +6364,28 @@ func (msgs Messages) SettingsShortcutsKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsShortcutsKeywords", nil)
 }
 
+// SettingsShowAllProjectFiles says "显示所有项目文件"
+// in the language the app shows.
+func SettingsShowAllProjectFiles() string { return In(i18n.Locale()).SettingsShowAllProjectFiles() }
+
+// SettingsShowAllProjectFiles says "显示所有项目文件"
+// in the language of msgs.
+func (msgs Messages) SettingsShowAllProjectFiles() string {
+	return Catalog.Format(msgs.locale, "settingsShowAllProjectFiles", nil)
+}
+
+// SettingsShowAllProjectFilesKeywords says "侧栏 项目 文件 素材 目录"
+// in the language the app shows.
+func SettingsShowAllProjectFilesKeywords() string {
+	return In(i18n.Locale()).SettingsShowAllProjectFilesKeywords()
+}
+
+// SettingsShowAllProjectFilesKeywords says "侧栏 项目 文件 素材 目录"
+// in the language of msgs.
+func (msgs Messages) SettingsShowAllProjectFilesKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsShowAllProjectFilesKeywords", nil)
+}
+
 // SettingsSpeakerEnglishInput says "说话人栏自动切换英文输入"
 // in the language the app shows.
 func SettingsSpeakerEnglishInput() string { return In(i18n.Locale()).SettingsSpeakerEnglishInput() }
@@ -6332,6 +6438,28 @@ func SettingsStage() string { return In(i18n.Locale()).SettingsStage() }
 // in the language of msgs.
 func (msgs Messages) SettingsStage() string {
 	return Catalog.Format(msgs.locale, "settingsStage", nil)
+}
+
+// SettingsStageAspectRatio says "画面比例"
+// in the language the app shows.
+func SettingsStageAspectRatio() string { return In(i18n.Locale()).SettingsStageAspectRatio() }
+
+// SettingsStageAspectRatio says "画面比例"
+// in the language of msgs.
+func (msgs Messages) SettingsStageAspectRatio() string {
+	return Catalog.Format(msgs.locale, "settingsStageAspectRatio", nil)
+}
+
+// SettingsStageAspectRatioKeywords says "画面 舞台 宽高比 16:9 16:10 4:3"
+// in the language the app shows.
+func SettingsStageAspectRatioKeywords() string {
+	return In(i18n.Locale()).SettingsStageAspectRatioKeywords()
+}
+
+// SettingsStageAspectRatioKeywords says "画面 舞台 宽高比 16:9 16:10 4:3"
+// in the language of msgs.
+func (msgs Messages) SettingsStageAspectRatioKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsStageAspectRatioKeywords", nil)
 }
 
 // SettingsStageKeywords says "预览 播放 preview stage playback"
@@ -7442,36 +7570,6 @@ func (msgs Messages) StageArgumentString(name string) string {
 	return Catalog.Format(msgs.locale, "stageArgumentString", map[string]any{"name": name})
 }
 
-// StageAspect says "画面比例"
-// in the language the app shows.
-func StageAspect() string { return In(i18n.Locale()).StageAspect() }
-
-// StageAspect says "画面比例"
-// in the language of msgs.
-func (msgs Messages) StageAspect() string {
-	return Catalog.Format(msgs.locale, "stageAspect", nil)
-}
-
-// StageAssetFolders says "素材文件夹"
-// in the language the app shows.
-func StageAssetFolders() string { return In(i18n.Locale()).StageAssetFolders() }
-
-// StageAssetFolders says "素材文件夹"
-// in the language of msgs.
-func (msgs Messages) StageAssetFolders() string {
-	return Catalog.Format(msgs.locale, "stageAssetFolders", nil)
-}
-
-// StageAssetFoldersPanel says "素材文件夹面板"
-// in the language the app shows.
-func StageAssetFoldersPanel() string { return In(i18n.Locale()).StageAssetFoldersPanel() }
-
-// StageAssetFoldersPanel says "素材文件夹面板"
-// in the language of msgs.
-func (msgs Messages) StageAssetFoldersPanel() string {
-	return Catalog.Format(msgs.locale, "stageAssetFoldersPanel", nil)
-}
-
 // StageAutoOff says "自动播放：关"
 // in the language the app shows.
 func StageAutoOff() string { return In(i18n.Locale()).StageAutoOff() }
@@ -7522,66 +7620,6 @@ func StageExtraArguments() string { return In(i18n.Locale()).StageExtraArguments
 // in the language of msgs.
 func (msgs Messages) StageExtraArguments() string {
 	return Catalog.Format(msgs.locale, "stageExtraArguments", nil)
-}
-
-// StageFolderBackground says "背景"
-// in the language the app shows.
-func StageFolderBackground() string { return In(i18n.Locale()).StageFolderBackground() }
-
-// StageFolderBackground says "背景"
-// in the language of msgs.
-func (msgs Messages) StageFolderBackground() string {
-	return Catalog.Format(msgs.locale, "stageFolderBackground", nil)
-}
-
-// StageFolderField says "{name}文件夹"
-// in the language the app shows.
-func StageFolderField(name string) string { return In(i18n.Locale()).StageFolderField(name) }
-
-// StageFolderField says "{name}文件夹"
-// in the language of msgs.
-func (msgs Messages) StageFolderField(name string) string {
-	return Catalog.Format(msgs.locale, "stageFolderField", map[string]any{"name": name})
-}
-
-// StageFolderListHint says "相对于剧本所在目录，多个路径以逗号分隔"
-// in the language the app shows.
-func StageFolderListHint() string { return In(i18n.Locale()).StageFolderListHint() }
-
-// StageFolderListHint says "相对于剧本所在目录，多个路径以逗号分隔"
-// in the language of msgs.
-func (msgs Messages) StageFolderListHint() string {
-	return Catalog.Format(msgs.locale, "stageFolderListHint", nil)
-}
-
-// StageFolderMusic says "配乐"
-// in the language the app shows.
-func StageFolderMusic() string { return In(i18n.Locale()).StageFolderMusic() }
-
-// StageFolderMusic says "配乐"
-// in the language of msgs.
-func (msgs Messages) StageFolderMusic() string {
-	return Catalog.Format(msgs.locale, "stageFolderMusic", nil)
-}
-
-// StageFolderPortrait says "立绘"
-// in the language the app shows.
-func StageFolderPortrait() string { return In(i18n.Locale()).StageFolderPortrait() }
-
-// StageFolderPortrait says "立绘"
-// in the language of msgs.
-func (msgs Messages) StageFolderPortrait() string {
-	return Catalog.Format(msgs.locale, "stageFolderPortrait", nil)
-}
-
-// StageFolderSound says "音效"
-// in the language the app shows.
-func StageFolderSound() string { return In(i18n.Locale()).StageFolderSound() }
-
-// StageFolderSound says "音效"
-// in the language of msgs.
-func (msgs Messages) StageFolderSound() string {
-	return Catalog.Format(msgs.locale, "stageFolderSound", nil)
 }
 
 // StageFromValues says "from 参数仅支持 left、right、up 或 down"

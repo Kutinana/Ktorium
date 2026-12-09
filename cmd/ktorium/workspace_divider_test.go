@@ -79,6 +79,72 @@ func TestWorkspaceDividersDragAndPersistProjectWidth(t *testing.T) {
 	tt.Release(1499, y)
 }
 
+func TestProjectSidebarUsesOneProgressForAllPanes(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		width int
+	}{{"preview fits in both layouts", 1500}, {"preview fits when sidebar is closed", 1040}} {
+		t.Run(test.name, func(t *testing.T) {
+			a, tt := openTestLab(t, ": text", test.width)
+			t.Cleanup(a.closePreview)
+			a.requestProjectPath(filepath.Dir(a.doc.Path))
+			tt.Advance(time.Second)
+			width := float32(test.width)
+			fullSidebar := a.clampProjectWidth(a.projectWidth)
+			closedEditor, _ := a.editorSplitTarget(width, 0)
+			openEditor, _ := a.editorSplitTarget(width, fullSidebar)
+			progress := func() float64 {
+				if sidebar := a.visibleProjectSidebar(); sidebar != nil {
+					return sidebar.sidebarSlide.Value
+				}
+				return 0
+			}
+			for _, transition := range []struct {
+				destination  float64
+				closeProject bool
+			}{{0, false}, {1, false}, {0, true}} {
+				before := a.projectSidebarWidth()
+				if transition.closeProject {
+					doc := a.doc
+					a.closeProject()
+					if a.project.workspace != nil || a.files.state.ProjectRoot != "" || a.doc != doc {
+						t.Fatal("closing did not immediately leave the project with the document open")
+					}
+				} else {
+					a.toggleProjectFiles()
+				}
+				tt.Frame()
+				if got := a.projectSidebarWidth(); got != before {
+					t.Fatalf("sidebar jumped at the start: %g → %g", before, got)
+				}
+				midTransition := false
+				for range 50 {
+					tt.Advance(time.Second / 60)
+					current := progress()
+					if current == transition.destination {
+						break
+					}
+					midTransition = true
+					editor := closedEditor + (openEditor-closedEditor)*float32(current)
+					sidebar := fullSidebar * float32(current)
+					if !nearStage(a.editorWidth, editor) || !nearStage(a.projectSidebarWidth(), sidebar) ||
+						!nearStage(a.preview.width+dividerWidth, width-sidebar-editor) && width-sidebar-editor > dividerWidth ||
+						a.split.Value != a.split.Target || !a.paper.splitResizing {
+						t.Fatalf("pane geometry trails sidebar progress %g: sidebar=%g editor=%g preview=%g",
+							current, a.projectSidebarWidth(), a.editorWidth, a.preview.width)
+					}
+				}
+				if !midTransition || progress() != transition.destination {
+					t.Fatalf("sidebar didn't slide to %g, ended at %g", transition.destination, progress())
+				}
+			}
+			if a.closingProjectSidebar != nil {
+				t.Fatal("closing retained a sidebar after the transition finished")
+			}
+		})
+	}
+}
+
 func TestScriptDividerKeepsVisibleLayoutOnRelease(t *testing.T) {
 	a, tt := openTestLab(t, benchmarkScript(t, 5000), 1280)
 	t.Cleanup(a.closePreview)

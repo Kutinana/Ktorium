@@ -21,45 +21,47 @@ const (
 )
 
 type lab struct {
-	doc                  *ktory.Document
-	window               *mygo.Window
-	paper                paper
-	client               textClient
-	ui                   ui.Services
-	preview              previewPane
-	previewSession       previewSession
-	previewSource        previewSourcePosition
-	manuscriptCounts     manuscriptCounts
-	paperRef, previewRef ui.Handle
-	files                fileController
-	project              projectSession
-	recovery             *draftRecovery
-	menu                 popupMenu
-	search               searchState
-	problems             problemState
-	diagnostics          coreDiagnosticSession
-	structure            structureViewState
-	statistics           scriptStatisticsState
-	assetBrowser         assetBrowser
-	tagCatalog           tagCatalogState
-	tagCatalogs          map[string]tagCatalogState
-	tagPoll              time.Time
-	overviewJumpEditor   *ktory.Editor
-	overviewJumpText     string
-	overviewJumps        map[string]int
-	appearance           mygo.ThemeSource
-	hideChrome           bool
-	zoomPercent          int
-	chrome               editorChrome
-	settingsPage         *settingsPage
-	update               editorUpdate
-	commandPalette       commandPaletteState
-	overlayFocus         *ui.Handle
+	doc                   *ktory.Document
+	window                *mygo.Window
+	paper                 paper
+	client                textClient
+	ui                    ui.Services
+	preview               previewPane
+	previewSession        previewSession
+	previewSource         previewSourcePosition
+	manuscriptCounts      manuscriptCounts
+	paperRef, previewRef  ui.Handle
+	files                 fileController
+	project               projectSession
+	closingProjectSidebar *projectSession
+	recovery              *draftRecovery
+	menu                  popupMenu
+	search                searchState
+	problems              problemState
+	diagnostics           coreDiagnosticSession
+	structure             structureViewState
+	statistics            scriptStatisticsState
+	assetBrowser          assetBrowser
+	tagCatalog            tagCatalogState
+	tagCatalogs           map[string]tagCatalogState
+	tagPoll               time.Time
+	overviewJumpEditor    *ktory.Editor
+	overviewJumpText      string
+	overviewJumps         map[string]int
+	appearance            mygo.ThemeSource
+	hideChrome            bool
+	zoomPercent           int
+	chrome                editorChrome
+	settingsPage          *settingsPage
+	update                editorUpdate
+	commandPalette        commandPaletteState
+	overlayFocus          *ui.Handle
 
 	split                          motion.Spring
 	previewFraction, projectWidth  float32
 	windowWidth, editorWidth       float32
 	previewClosed, splitShown      bool
+	sidebarMoving                  bool
 	previewFocused                 bool
 	projectDivider, previewDivider workspaceDivider
 
@@ -146,6 +148,7 @@ func (a *lab) view(c *ui.Context) {
 	if runtime.GOOS == "darwin" && a.window == nil {
 		a.windowShortcuts(c, ui.Ctrl)
 	}
+	a.syncProjectFiles(c)
 	a.syncProjectSymbols()
 	a.syncStructure(c)
 	a.syncSearch()
@@ -204,14 +207,12 @@ func (a *lab) renderWorkspace(c *ui.Context, width, height float32, pal palette)
 	ui.Row(c).Size(width, height).Children(func() {
 		sidebar := a.projectSidebarWidth()
 		if sidebar > 0 {
-			ui.Box(c).Size(chromeWorkspaceInset, height).Shrink(0)
-			a.renderProjectFiles(c, sidebar-chromeWorkspaceInset-dividerWidth, height, pal)
-			ui.Box(c).Size(dividerWidth, height).Shrink(0)
+			a.renderProjectSidebar(c, sidebar, height, pal)
 		}
 		ui.Row(c).Size(width-sidebar, height).Shrink(0).Children(func() {
 			a.renderDocumentWorkspace(c, width-sidebar, height, pal)
 		})
-		if sidebar > 0 {
+		if sidebar > chromeWorkspaceInset {
 			a.renderDivider(c, &a.projectDivider, sidebar-dividerWidth/2, height, pal)
 		}
 		if a.splitShown {
@@ -244,41 +245,73 @@ func (a *lab) renderDocumentWorkspace(c *ui.Context, width, height float32, pal 
 // splitResizing reports frames where the editor width changes continuously:
 // a divider drag, or the split animating after a pane is shown or hidden.
 func (a *lab) splitResizing() bool {
-	return a.projectDivider.dragging || a.previewDivider.dragging || a.split.Value != a.split.Target
+	return a.sidebarMoving || a.projectDivider.dragging || a.previewDivider.dragging || a.split.Value != a.split.Target
 }
 
 func (a *lab) layoutSplit(c *ui.Context, width float32) {
 	resized := a.windowWidth != width
 	a.windowWidth = width
+	reduced := a.reduceMotion(c) || a.previousFrame.IsZero()
+	dt := a.frameDelta()
+	a.sidebarMoving = false
+	sidebarProject := a.visibleProjectSidebar()
+	if sidebarProject != nil {
+		slide := &sidebarProject.sidebarSlide
+		before := slide.Value
+		target := 0.
+		if sidebarProject.sidebar {
+			target = 1
+		}
+		moving := advanceSettingsSpring(slide, target, dt, motion.Layout, true, reduced)
+		a.sidebarMoving = moving || before != slide.Value
+		if a.sidebarMoving {
+			c.AnimationFrame()
+		}
+	}
 	sidebar := a.projectSidebarWidth()
 	contentWidth := width - sidebar
-	threshold := previewThreshold
-	if sidebar > 0 {
-		threshold = editorMinimum + previewMinimum + dividerWidth
-	}
-	shown := contentWidth >= threshold && !a.previewClosed
-	target := contentWidth
-	if shown {
-		target = min(contentWidth-previewMinimum-dividerWidth, max(editorMinimum, contentWidth*(1-a.previewFraction)-dividerWidth))
+	target, shown := a.editorSplitTarget(width, sidebar)
+	if a.sidebarMoving {
+		// All three widths use the sidebar's current progress. Interpolating
+		// the endpoints also handles a preview that only fits at one end.
+		fullSidebar := a.clampProjectWidth(a.projectWidth)
+		closedEditor, _ := a.editorSplitTarget(width, 0)
+		openEditor, _ := a.editorSplitTarget(width, fullSidebar)
+		target = closedEditor + (openEditor-closedEditor)*float32(sidebarProject.sidebarSlide.Value)
+		shown = contentWidth-target > dividerWidth
 	}
 	changed := a.splitShown != shown
 	a.paper.splitWidthChanged = !resized && a.split.Target != float64(target)
 	if changed && !shown && a.previewRef.Focused(c) {
 		a.paperRef.Focus(c)
 	}
-	dt := a.frameDelta()
 	if changed {
 		dt = min(dt, time.Second/60)
 	}
 	resized = resized && !changed && a.split.Value == a.split.Target
 	if step(&a.split, float64(target), dt, motion.Layout, false,
-		a.reduceMotion(c) || a.previousFrame.IsZero() || a.projectDivider.dragging || a.previewDivider.dragging || resized) {
+		reduced || a.sidebarMoving || a.projectDivider.dragging || a.previewDivider.dragging || resized) {
 		c.AnimationFrame()
 	}
 	a.editorWidth, a.splitShown = min(contentWidth, float32(a.split.Value)), shown
+	if a.closingProjectSidebar != nil && a.closingProjectSidebar.sidebarSlide.Value == 0 {
+		a.closingProjectSidebar = nil
+	}
 }
 
-func (a *lab) modeSwitcherLayout(c *ui.Context) (total float32, widths [5]float32) {
+func (a *lab) editorSplitTarget(width, sidebar float32) (float32, bool) {
+	contentWidth := width - sidebar
+	threshold := previewThreshold
+	if sidebar > 0 {
+		threshold = editorMinimum + previewMinimum + dividerWidth
+	}
+	if contentWidth < threshold || a.previewClosed {
+		return contentWidth, false
+	}
+	return min(contentWidth-previewMinimum-dividerWidth, max(editorMinimum, contentWidth*(1-a.previewFraction)-dividerWidth)), true
+}
+
+func (a *lab) modeSwitcherLayout(c *ui.Context, available float32) (total, gap float32, widths [5]float32) {
 	labels := [5]string{
 		messages().ViewWriting(),
 		messages().ViewPerformance(),
@@ -290,9 +323,15 @@ func (a *lab) modeSwitcherLayout(c *ui.Context) (total float32, widths [5]float3
 		widths[i] = max(52, settingLabelWidth(c, label, 13)+24)
 		total += widths[i]
 	}
-	// Four 1px dividers and eight 8px gaps between the 9 row children.
-	total += 4 + 8*8
-	return total, widths
+	// Four 1px dividers and eight gaps between the nine row children.
+	gap = min(8, max(3, (available-total-4)/8))
+	if room := max(0, available-4-8*gap); room < total {
+		for i := range widths {
+			widths[i] *= room / total
+		}
+		total = room
+	}
+	return total + 4 + 8*gap, gap, widths
 }
 
 func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
@@ -300,18 +339,20 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 	top := ui.Box(c).Width(width).Height(toolbarHeight).Shrink(0)
 	top.Children(func() {
 		bar := c.TitleBar()
-		right := float32(0)
-		if !a.splitShown {
-			right = bar.Right
+		right := max(0, bar.Right-(a.windowWidth-a.projectSidebarWidth()-width))
+		left := float32(0)
+		if bar.Left > 0 {
+			left = max(0, bar.Left+12-a.projectSidebarWidth())
 		}
-		left := max(0, bar.Left-a.projectSidebarWidth())
 		if ui.Box(c).Absolute().Top(0).Left(left).Size(max(0, width-left-right), 44).DragWindow().WindowDoubleClicked() {
 			a.toggleWindowMaximize()
 		}
-		switcherWidth, buttonWidths := a.modeSwitcherLayout(c)
-		a.renderFileName(c, width, switcherWidth, pal)
-		ui.Row(c).Absolute().Left((width-switcherWidth)/2).Top((toolbarHeight-30)/2).
-			Size(switcherWidth, 30).AlignItems(ui.Center).Justify(ui.Center).Gap(8).Children(func() {
+		available := max(0, width-left-right)
+		switcherWidth, gap, buttonWidths := a.modeSwitcherLayout(c, available)
+		switcherX := left + max(0, (available-switcherWidth)/2)
+		a.renderFileName(c, left, switcherX, pal)
+		ui.Row(c).Absolute().Left(switcherX).Top((toolbarHeight-30)/2).
+			Size(switcherWidth, 30).AlignItems(ui.Center).Justify(ui.Center).Gap(gap).Children(func() {
 			a.modeButton(c, messages().ViewWriting(), ktory.Writing, 0, buttonWidths[0], pal.text)
 			ui.Box(c).Size(1, 13).Background(pal.rule)
 			a.modeButton(c, messages().ViewPerformance(), ktory.Performance, 1, buttonWidths[1], pal.text)
@@ -486,7 +527,8 @@ func (a *lab) modeButton(c *ui.Context, label string, mode ktory.Mode, index int
 		b.Background(color.Alpha(float32(m.Value) * .10))
 	}
 	b.Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(color.Alpha(.62 + .38*float32(m.Value)))
+		ui.Text(c, label).FontSize(13).TextColor(color.Alpha(.62 + .38*float32(m.Value))).
+			MinWidth(0).SingleLine().Ellipsis("…")
 	})
 }
 

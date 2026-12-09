@@ -56,8 +56,8 @@ func TestStageFrame(t *testing.T) {
 
 func TestStageFrameStatusAloneNeedsClearance(t *testing.T) {
 	// The centered picture clears the buttons at this height, but its strip doesn't.
-	buttons := stageButtonColumn(1134, 1100)
-	f := stageFrame(1134, 1100, 72, 0, 16./9, buttons)
+	buttons := stageButtonColumn(1134, 940)
+	f := stageFrame(1134, 940, 72, 0, 16./9, buttons)
 	if f.X != 28 || f.W != 1078 || f.Y != 80 || f.Y+f.H+28 > buttons.Y-8 {
 		t.Fatal(f, buttons)
 	}

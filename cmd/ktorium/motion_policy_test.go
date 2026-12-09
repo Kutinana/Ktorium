@@ -26,6 +26,8 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 		{"preview_error.go", "previewCopiedFor", "1500*time.Millisecond"}:       "已复制提示的停留时长",
 		{"preview_pane.go", "input", "60*time.Millisecond"}:                     "精确滚动事件之间暂缓回弹",
 		{"preview_session.go", "previewEditDelay", "250*time.Millisecond"}:      "等待输入稳定后再启动试读",
+		{"project_scan.go", "projectScanInterval", "2*time.Second"}:             "后台检查项目目录和剧本索引的间隔",
+		{"project_scan.go", "projectRefreshTurn", "480*time.Millisecond"}:       "手动刷新图标旋转一圈的时长",
 		{"panel_scroll.go", "input", "60*time.Millisecond"}:                     "精确滚动事件之间暂缓回弹",
 		{"stage_draw.go", "stageEndingFade", "1200*time.Millisecond"}:           "舞台结尾的黑场时长",
 		{"stage_draw.go", "stageEndingTitleAt", "300*time.Millisecond"}:         "舞台在黑场后显示结尾字幕的等待",

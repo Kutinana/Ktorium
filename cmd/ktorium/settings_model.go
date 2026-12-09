@@ -13,6 +13,7 @@ type programSettings struct {
 	LineSpacing         string              `json:"lineSpacing"`
 	PaperWidth          string              `json:"paperWidth"`
 	ReduceMotion        string              `json:"reduceMotion"`
+	ShowAllProjectFiles bool                `json:"showAllProjectFiles,omitempty"`
 	AutoPair            bool                `json:"autoPair"`
 	SpeakerSuggestions  bool                `json:"speakerSuggestions"`
 	PhoneticSpeakers    bool                `json:"phoneticSpeakers"`
@@ -100,6 +101,7 @@ func (a *lab) resetProgramSettings() {
 	a.files.state.Settings = defaults.Settings
 	a.typewriter, a.focus, a.hideChrome, a.zoomPercent = defaults.Typewriter, defaults.Focus, defaults.HideChrome, defaults.Zoom
 	a.applyAppearance(defaults.Appearance)
+	a.setStageAspect(0)
 	a.programSettingsChanged()
 }
 

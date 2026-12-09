@@ -25,15 +25,6 @@ func stageFixture(t *testing.T, name string) []byte {
 	}
 	return data
 }
-func TestStageFolderList(t *testing.T) {
-	cfg := defaultStageConfig()
-	cfg.folderText[0] = " 场景, art/bg 、 backgrounds ， , "
-	cfg.updateFolders()
-	if !slices.Equal(cfg.Folders["background"], []string{"场景", "art/bg", "backgrounds"}) {
-		t.Fatal(cfg.Folders)
-	}
-}
-
 func TestStageFolderPrecedence(t *testing.T) {
 	dir := t.TempDir()
 	cfg := defaultStageConfig()

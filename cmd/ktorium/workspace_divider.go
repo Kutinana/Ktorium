@@ -35,7 +35,7 @@ func (a *lab) renderDivider(c *ui.Context, d *workspaceDivider, center, height f
 		key = "project-divider"
 	}
 	grip := ui.Box(c).Key(key).Absolute().Left(center-dividerGrip/2).Top(0).Size(dividerGrip, height).
-		Role(ui.RoleNone).KeepFocus().Cursor(ui.CursorResizeEW).HandleInput(func(ev ui.InputEvent) bool {
+		Role(ui.RoleNone).KeepFocus().IgnoreInput(a.sidebarMoving).Cursor(ui.CursorResizeEW).HandleInput(func(ev ui.InputEvent) bool {
 		return a.dividerInput(d, ev)
 	})
 	if highlighted := grip.Hovered() || d.dragging; highlighted != d.highlighted {

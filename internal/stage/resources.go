@@ -3,7 +3,6 @@ package stage
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -56,14 +55,4 @@ func Locate(root string, folders []string, kind, id string) (File, []string) {
 		}
 	}
 	return File{}, paths
-}
-
-func FolderList(value string) []string {
-	var names []string
-	for _, part := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == '、' || r == '，' }) {
-		if name := strings.TrimSpace(part); name != "" {
-			names = append(names, name)
-		}
-	}
-	return names
 }

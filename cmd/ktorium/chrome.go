@@ -294,14 +294,10 @@ func (a *lab) renderTooltip(c *ui.Context, tip *tooltipMotion, show bool, x, y, 
 	})
 }
 
-func (a *lab) renderFileName(c *ui.Context, width, switcherWidth float32, pal palette) {
-	x := chromeWorkspaceInset
-	if bar := c.TitleBar(); runtime.GOOS == "darwin" && bar.Left != 0 {
-		x = max(x, bar.Left)
-	}
+func (a *lab) renderFileName(c *ui.Context, leftInset, switcherX float32, pal palette) {
 	sidebar := a.projectSidebarWidth()
-	x = max(12, x-sidebar)
-	room := min(200, (width-switcherWidth)/2-x-20)
+	x := max(12, chromeWorkspaceInset-sidebar, leftInset)
+	room := min(200, switcherX-x-20)
 	a.chrome.nameVisible = room >= 56
 	a.chrome.nameHint = false
 	a.menu.fileAnchor = ui.Rect{}
@@ -376,12 +372,6 @@ func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
 			CubeTo(x+10.3, y+7.5, x+8, y+7.4, x+8, y+9.4)
 		p.StrokePath(&path, 1.5, ink)
 		p.Fill(ui.Rect{X: x + 7.2, Y: y + 10.9, W: 1.6, H: 1.6}, ink, .8)
-	case folderIcon:
-		var path ui.Path
-		path.MoveTo(x+1, y+4).LineTo(x+6, y+4).LineTo(x+8, y+6).LineTo(x+15, y+6).LineTo(x+15, y+13).LineTo(x+1, y+13).Close()
-		p.StrokePath(&path, 1.5, ink)
-	case aspectIcon:
-		p.Stroke(ui.Rect{X: x + 1, Y: y + 3, W: 14, H: 10}, ink, 2, 1.5)
 	case soundIcon, mutedIcon:
 		var path ui.Path
 		path.MoveTo(x+1, y+6).LineTo(x+4, y+6).LineTo(x+8, y+2).LineTo(x+8, y+14).LineTo(x+4, y+10).LineTo(x+1, y+10).Close()

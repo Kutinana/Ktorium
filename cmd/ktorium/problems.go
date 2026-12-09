@@ -44,7 +44,7 @@ type problemState struct {
 	text, language         string
 	project                projectContext
 	symbols                *project.Symbols
-	folders                [len(stageFolders)]string
+	folderRevision         uint64
 	editedAt               time.Time
 	editedLine             int
 	scanPending, forceScan bool
@@ -93,8 +93,8 @@ func (a *lab) syncProblems(c *ui.Context) {
 	if s.editedLine >= 0 {
 		c.After(s.editedAt.Add(problemLineDelay).Sub(now))
 	}
-	if s.project != workspace || s.folders != a.stageConfig.folderText || languageChanged {
-		s.project, s.folders, s.language = workspace, a.stageConfig.folderText, language
+	if s.project != workspace || s.folderRevision != a.stageConfig.folderRevision || languageChanged {
+		s.project, s.folderRevision, s.language = workspace, a.stageConfig.folderRevision, language
 		s.scanPending = true
 	}
 	// The stage already polls for file changes. Refresh local assets on the

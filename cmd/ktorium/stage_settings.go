@@ -10,6 +10,17 @@ func (a *lab) setStageMode(stage bool) {
 	a.ui.Invalidate()
 }
 
+func (a *lab) setStageAspect(aspect int) {
+	if a.stageConfig.aspect == aspect {
+		return
+	}
+	a.stageConfig.aspect = aspect
+	if stage := a.preview.stage; stage != nil {
+		stage.settingsChanged = true
+	}
+	a.ui.Invalidate()
+}
+
 func (a *lab) syncStageVisibility() {
 	if !a.stageMode || !a.splitShown {
 		a.closeStage()
@@ -32,9 +43,6 @@ func (a *lab) syncStageVisibility() {
 
 func (a *lab) closeStage() {
 	if s := a.preview.stage; s != nil {
-		if a.menu.stagePopup() {
-			a.menu.open = false
-		}
 		s.audio.close()
 		if s.assets.cancel != nil {
 			s.assets.cancel()
