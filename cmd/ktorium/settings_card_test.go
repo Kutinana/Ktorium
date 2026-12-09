@@ -305,8 +305,8 @@ func TestSettingsCardScrollAndSpeakerNavigation(t *testing.T) {
 		t.Fatal("speaker list did not focus its search")
 	}
 	clickSpeakerSetting(t, tt, "Voice0")
-	if a.settingsPage.child == 0 || !tt.Focused(tr("scriptSpeakerID")) {
-		t.Fatalf("speaker detail %d did not focus the identifier (index %d, controls %d, search focused %v, reverse focused %v)", a.settingsPage.child, a.settingsPage.focusIndex, len(a.settingsPage.focusOrder), tt.Focused(tr("scriptSpeakerSearch")), tt.Focused(tr("settingsBack")))
+	if a.settingsPage.child == 0 || !tt.Focused(tr("scriptSpeakerNameLanguage")+" · "+speakerLanguageLabel("zh")) {
+		t.Fatalf("speaker detail %d did not focus the display name language (index %d, controls %d, search focused %v, reverse focused %v)", a.settingsPage.child, a.settingsPage.focusIndex, len(a.settingsPage.focusOrder), tt.Focused(tr("scriptSpeakerSearch")), tt.Focused(tr("settingsBack")))
 	}
 	tt.Key(ui.Alt, ui.KeyDown)
 	if a.settingsPage.speakers.id.value != "voice1" {

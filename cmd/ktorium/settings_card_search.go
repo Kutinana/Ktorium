@@ -268,7 +268,6 @@ func (a *lab) settingsSearchResults(category settingsCategory, query string) []s
 				{"scriptSpeakerDisplayName", "script-speaker-display-names"},
 				{"scriptSpeakerDefaultPortrait", "script-speaker-portrait"},
 				{"scriptSpeakerModifiers", "script-speaker-modifiers"},
-				{"scriptSpeakerAppearances", "script-speaker-appearances"},
 				{"scriptSpeakerDelete", "script-speaker-delete"},
 			} {
 				add(tr(field.label), field.item, key)

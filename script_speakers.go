@@ -6,16 +6,17 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"ktorium/internal/locale"
+	"unicode"
 )
 
 // ScriptSpeaker is a settings view of one physical declaration. Key is its
 // editor line ID. Line, LastLine, ErrorLine and FirstLine are zero-based source indices.
 type ScriptSpeaker struct {
 	ID, Group, Raw, Modifiers, PortraitID, PortraitSide, Error string
-	Reference                                                  string // A prefix that can be used to address this speaker.
+	Reference, NameReference                                   string // Dialogue prefixes with and without the identifier.
+	NameLanguages                                              []string
 	Names                                                      map[string]string
 	Aliases                                                    []string // All literal dialogue prefixes accepted by the declaration.
 	Key, Line, LastLine, ErrorLine, Count, IDCount, FirstLine  int
@@ -41,6 +42,8 @@ var (
 	ErrSpeakerReadOnly     = errors.New("the declaration is missing or contains an error")
 	ErrSpeakerDeclaration  = errors.New("expected a speaker declaration with language=name entries")
 	ErrSpeakerNameRequired = errors.New("a declaration without an identifier needs a localized name")
+	ErrSpeakerReference    = errors.New("the speaker needs a display name that can be used in dialogue")
+	ErrSpeakerLocaleExists = errors.New("this language already has a display name")
 )
 
 type speakerSource struct {
@@ -128,16 +131,21 @@ func (e *Editor) speakerDeclarations() ([]speakerSource, map[string]int) {
 				if !slices.Contains(item.Aliases, name) {
 					item.Aliases = append(item.Aliases, name)
 				}
-				if item.Reference == "" {
+				if len(parts) == 1 && IsSpeakerFallbackName(id, part.language, name) {
+					continue
+				}
+				if item.NameReference == "" {
 					probe := name + ":"
 					if prefix, ok := findSpeakerOccurrence(probe, 0, classifyLine(probe, 0, len(probe), len(probe))); ok && prefix.name == name {
-						item.Reference = name
+						item.NameReference = name
 					}
 				}
-				if len(parts) != 1 || !IsSpeakerFallbackName(id, part.language, name) {
-					item.Names[locale.Normalize(part.language)] = name
-				}
+				item.Names[locale.Normalize(part.language)] = name
+				item.NameLanguages = addLanguage(item.NameLanguages, part.language)
 			}
+		}
+		if item.Reference == "" {
+			item.Reference = item.NameReference
 		}
 		if err == nil {
 			for _, alias := range item.Aliases {
@@ -285,12 +293,25 @@ func validateSpeakerID(declarations []speakerSource, key int, id string) error {
 	return nil
 }
 
+func (item speakerSource) validateID(declarations []speakerSource, id string) error {
+	if id != "" {
+		return validateSpeakerID(declarations, item.Key, id)
+	}
+	if len(item.Names) == 0 {
+		return ErrSpeakerNameRequired
+	}
+	if item.IDCount > 0 && item.NameReference == "" {
+		return ErrSpeakerReference
+	}
+	return nil
+}
+
 func (e *Editor) ValidateSpeakerID(key int, id string) error {
-	_, declarations, err := e.speakerSource(key)
+	item, declarations, err := e.speakerSource(key)
 	if err != nil {
 		return err
 	}
-	return validateSpeakerID(declarations, key, id)
+	return item.validateID(declarations, id)
 }
 
 func (e *Editor) RenameScriptSpeaker(key int, id string) error {
@@ -298,14 +319,18 @@ func (e *Editor) RenameScriptSpeaker(key int, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := validateSpeakerID(declarations, key, id); err != nil || id == item.ID {
+	if err := item.validateID(declarations, id); err != nil || id == item.ID {
 		return err
 	}
-	replace := id
-	if item.ID == "" && item.idStart == e.Script.Lines[item.Line].ContentStart+len("@speaker") {
-		replace = " " + id
+	head := e.Script.Lines[item.Line].ContentStart + len("@speaker")
+	start, value, reference := item.idStart, id, id
+	switch {
+	case id == "":
+		start, reference = head, item.NameReference
+	case item.ID == "" && item.idStart == head:
+		value = " " + id
 	}
-	edits := []sourceEdit{{start: item.idStart, end: item.idStart + len(item.ID), text: replace}}
+	edits := []sourceEdit{{start: start, end: item.idStart + len(item.ID), text: value}}
 	for _, part := range item.parts {
 		if len(item.parts) == 1 && IsSpeakerFallbackName(item.ID, part.language, part.name(e.Text)) {
 			edits = append(edits, sourceEdit{start: part.valueStart, end: part.valueEnd, text: id})
@@ -313,7 +338,42 @@ func (e *Editor) RenameScriptSpeaker(key int, id string) error {
 	}
 	for _, use := range item.usage {
 		if use.name == item.ID {
-			edits = append(edits, sourceEdit{start: use.start, end: use.end, text: id})
+			edits = append(edits, sourceEdit{start: use.start, end: use.end, text: reference})
+		}
+	}
+	e.applyScriptSettings(edits...)
+	return nil
+}
+
+// ValidSpeakerLanguage checks the tag after accepting legacy separators.
+func ValidSpeakerLanguage(code string) bool {
+	return validLanguage(code)
+}
+
+// RenameScriptSpeakerLanguage changes the language of a name in place.
+func (e *Editor) RenameScriptSpeakerLanguage(key int, from, to string) error {
+	item, _, err := e.speakerSource(key)
+	if err != nil {
+		return err
+	}
+	from, to = locale.Normalize(from), locale.Normalize(to)
+	if from == to {
+		return nil
+	}
+	if !ValidSpeakerLanguage(to) {
+		return ErrSpeakerLanguage
+	}
+	if _, exists := item.Names[to]; exists {
+		return ErrSpeakerLocaleExists
+	}
+	if _, exists := item.Names[from]; !exists {
+		return nil
+	}
+	var edits []sourceEdit
+	for _, part := range item.parts {
+		if locale.Equal(part.language, from) {
+			start := skipSpace(e.Text, part.start, part.literalStart)
+			edits = append(edits, sourceEdit{start: start, end: start + len(part.language), text: to})
 		}
 	}
 	e.applyScriptSettings(edits...)
@@ -325,7 +385,7 @@ func (e *Editor) SetScriptSpeakerName(key int, language, value string) error {
 	if err != nil {
 		return err
 	}
-	if !validLanguage(language) {
+	if !ValidSpeakerLanguage(language) {
 		return ErrSpeakerLanguage
 	}
 	language = locale.Normalize(language)

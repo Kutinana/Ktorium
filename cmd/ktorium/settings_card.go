@@ -273,7 +273,6 @@ func (s *settingsPage) outgoingPage() *settingsPage {
 	old := *s
 	old.outgoing, old.controls, old.focusOrder, old.targets = nil, nil, nil, nil
 	old.closingCatPane, old.closingChildPane = settingsClosingPane{}, settingsClosingPane{}
-	old.speakers.focusID = false
 	old.paintingOutgoing = true
 	return &old
 }

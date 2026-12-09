@@ -4434,28 +4434,6 @@ func (msgs Messages) ScriptManageSpeakers() string {
 	return Catalog.Format(msgs.locale, "scriptManageSpeakers", nil)
 }
 
-// ScriptSpeakerAppearances says "出场"
-// in the language the app shows.
-func ScriptSpeakerAppearances() string { return In(i18n.Locale()).ScriptSpeakerAppearances() }
-
-// ScriptSpeakerAppearances says "出场"
-// in the language of msgs.
-func (msgs Messages) ScriptSpeakerAppearances() string {
-	return Catalog.Format(msgs.locale, "scriptSpeakerAppearances", nil)
-}
-
-// ScriptSpeakerAppearancesCount says "共 {count, number} 句，首次出现于第 {line} 行"
-// in the language the app shows.
-func ScriptSpeakerAppearancesCount(count int, line string) string {
-	return In(i18n.Locale()).ScriptSpeakerAppearancesCount(count, line)
-}
-
-// ScriptSpeakerAppearancesCount says "共 {count, number} 句，首次出现于第 {line} 行"
-// in the language of msgs.
-func (msgs Messages) ScriptSpeakerAppearancesCount(count int, line string) string {
-	return Catalog.Format(msgs.locale, "scriptSpeakerAppearancesCount", map[string]any{"count": count, "line": line})
-}
-
 // ScriptSpeakerCount says "{count, number} 句"
 // in the language the app shows.
 func ScriptSpeakerCount(count int) string { return In(i18n.Locale()).ScriptSpeakerCount(count) }
@@ -4654,6 +4632,16 @@ func (msgs Messages) ScriptSpeakerIDForName(name string) string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerIDForName", map[string]any{"name": name})
 }
 
+// ScriptSpeakerIDOptional says "代号（可选）"
+// in the language the app shows.
+func ScriptSpeakerIDOptional() string { return In(i18n.Locale()).ScriptSpeakerIDOptional() }
+
+// ScriptSpeakerIDOptional says "代号（可选）"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerIDOptional() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerIDOptional", nil)
+}
+
 // ScriptSpeakerInvalidDeclaration says "说话人声明语法有误。"
 // in the language the app shows.
 func ScriptSpeakerInvalidDeclaration() string {
@@ -4706,16 +4694,6 @@ func (msgs Messages) ScriptSpeakerInvalidName() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerInvalidName", nil)
 }
 
-// ScriptSpeakerJump says "跳转"
-// in the language the app shows.
-func ScriptSpeakerJump() string { return In(i18n.Locale()).ScriptSpeakerJump() }
-
-// ScriptSpeakerJump says "跳转"
-// in the language of msgs.
-func (msgs Messages) ScriptSpeakerJump() string {
-	return Catalog.Format(msgs.locale, "scriptSpeakerJump", nil)
-}
-
 // ScriptSpeakerLanguageCode says "语言代码"
 // in the language the app shows.
 func ScriptSpeakerLanguageCode() string { return In(i18n.Locale()).ScriptSpeakerLanguageCode() }
@@ -4724,6 +4702,16 @@ func ScriptSpeakerLanguageCode() string { return In(i18n.Locale()).ScriptSpeaker
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerLanguageCode() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerLanguageCode", nil)
+}
+
+// ScriptSpeakerLanguageUsed says "这位说话人已有该语言的显示名。"
+// in the language the app shows.
+func ScriptSpeakerLanguageUsed() string { return In(i18n.Locale()).ScriptSpeakerLanguageUsed() }
+
+// ScriptSpeakerLanguageUsed says "这位说话人已有该语言的显示名。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerLanguageUsed() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerLanguageUsed", nil)
 }
 
 // ScriptSpeakerLineError says "第 {line} 行语法有误：{reason}"
@@ -4792,6 +4780,26 @@ func ScriptSpeakerNameForLanguage(language string) string {
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerNameForLanguage(language string) string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerNameForLanguage", map[string]any{"language": language})
+}
+
+// ScriptSpeakerNameLanguage says "显示名语言"
+// in the language the app shows.
+func ScriptSpeakerNameLanguage() string { return In(i18n.Locale()).ScriptSpeakerNameLanguage() }
+
+// ScriptSpeakerNameLanguage says "显示名语言"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerNameLanguage() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerNameLanguage", nil)
+}
+
+// ScriptSpeakerNameRequired says "请先添加至少一个显示名，再删除代号。"
+// in the language the app shows.
+func ScriptSpeakerNameRequired() string { return In(i18n.Locale()).ScriptSpeakerNameRequired() }
+
+// ScriptSpeakerNameRequired says "请先添加至少一个显示名，再删除代号。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerNameRequired() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerNameRequired", nil)
 }
 
 // ScriptSpeakerNew says "新建说话人"
@@ -4882,6 +4890,28 @@ func ScriptSpeakerReassignLines() string { return In(i18n.Locale()).ScriptSpeake
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerReassignLines() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerReassignLines", nil)
+}
+
+// ScriptSpeakerReferenceRequired says "请先添加一个可以在对白里引用的显示名。"
+// in the language the app shows.
+func ScriptSpeakerReferenceRequired() string {
+	return In(i18n.Locale()).ScriptSpeakerReferenceRequired()
+}
+
+// ScriptSpeakerReferenceRequired says "请先添加一个可以在对白里引用的显示名。"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerReferenceRequired() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerReferenceRequired", nil)
+}
+
+// ScriptSpeakerRemoveID says "移除代号"
+// in the language the app shows.
+func ScriptSpeakerRemoveID() string { return In(i18n.Locale()).ScriptSpeakerRemoveID() }
+
+// ScriptSpeakerRemoveID says "移除代号"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerRemoveID() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerRemoveID", nil)
 }
 
 // ScriptSpeakerRename says "重命名"
@@ -4992,16 +5022,6 @@ func ScriptSpeakerUnsetPortrait() string { return In(i18n.Locale()).ScriptSpeake
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerUnsetPortrait() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerUnsetPortrait", nil)
-}
-
-// ScriptSpeakerUnused says "正文中未使用"
-// in the language the app shows.
-func ScriptSpeakerUnused() string { return In(i18n.Locale()).ScriptSpeakerUnused() }
-
-// ScriptSpeakerUnused says "正文中未使用"
-// in the language of msgs.
-func (msgs Messages) ScriptSpeakerUnused() string {
-	return Catalog.Format(msgs.locale, "scriptSpeakerUnused", nil)
 }
 
 // ScriptTranslationSettings says "语言设置…"

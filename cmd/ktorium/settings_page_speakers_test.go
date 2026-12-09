@@ -106,8 +106,8 @@ func TestSpeakerSettingsRenameAndNewFocus(t *testing.T) {
 	tt.Key(ui.Alt, ui.KeyLeft)
 	clickSpeakerSetting(t, tt, tr("scriptSpeakerNew"))
 	if list := a.doc.Editor.ScriptSpeakers(); len(list) != 2 || list[1].ID != "speaker" ||
-		!tt.Focused(tr("scriptSpeakerID")) {
-		t.Fatalf("new speaker must be inserted and focused: %+v, %v", list, tt.Texts())
+		!tt.Focused(speakerMessage("scriptSpeakerNameForLanguage", map[string]any{"language": speakerLanguageLabel("zh")})) {
+		t.Fatalf("new speaker must be inserted and focus its name: %+v, %v", list, tt.Texts())
 	}
 }
 
@@ -149,7 +149,7 @@ func TestSpeakerSettingsPortraitPickerWriteback(t *testing.T) {
 	clickSpeakerSetting(t, tt, "Pilot")
 	portraitLabel := tr("scriptSpeakerUnsetPortrait")
 	picker, hasPicker := tt.Find(portraitLabel)
-	nameLabel := speakerMessage("scriptSpeakerNameForLanguage", map[string]any{"language": scriptLanguageLabel("zh")})
+	nameLabel := speakerMessage("scriptSpeakerNameForLanguage", map[string]any{"language": speakerLanguageLabel("zh")})
 	name, hasName := tt.Find(nameLabel)
 	right := name.X + name.W
 	if edge := picker.X + picker.W; !hasPicker || !hasName || edge < right-.5 || edge > right+.5 {
@@ -264,4 +264,44 @@ func TestSpeakerPortraitWheelStaysInPicker(t *testing.T) {
 	if s.portraitOpen || !a.settingsPage.open || a.settingsPage.child == 0 {
 		t.Fatal("Escape should close the portrait picker and keep the detail page")
 	}
+}
+
+func TestSpeakerDetailsLanguagePickerAndOptionalID(t *testing.T) {
+	const source = "@defaultLang: zh\n@speaker pilot: zh='领航员' | en=Pilot\n\npilot: 你好"
+	a, tt := openTestLab(t, source, 980)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openSettingsPage("speakers", "")
+	tt.Frame()
+	clickSpeakerSetting(t, tt, "领航员")
+	locale := speakerLanguageLabel("zh")
+	menuLabel := tr("scriptSpeakerNameLanguage") + " · " + locale
+	language, hasLanguage := tt.Find(menuLabel)
+	id, hasID := tt.AccessByRole(ui.RoleTextField, tr("scriptSpeakerID"))
+	if !hasLanguage || !hasID || id.Bounds.Y <= language.Y ||
+		!tt.HasText("zh · "+tr("scriptSpeakerSimplifiedChinese")) || !tt.HasText(tr("scriptSpeakerIDOptional")) {
+		t.Fatalf("wrong order or labels in speaker details: %v", tt.Texts())
+	}
+	clickSpeakerSetting(t, tt, menuLabel)
+	for _, item := range a.menu.entries {
+		if item.label == speakerLanguageLabel("en") && !item.disabled {
+			t.Fatal("picker can overwrite an existing display name")
+		}
+	}
+	clickSpeakerSetting(t, tt, speakerLanguageLabel("ja"))
+	const retagged = "@defaultLang: zh\n@speaker pilot: ja='领航员' | en=Pilot\n\npilot: 你好"
+	requireSource(t, a, retagged)
+	if _, found := tt.Find(tr("scriptSpeakerNameLanguage") + " · " + speakerLanguageLabel("ja")); !found {
+		t.Fatal("retagging did not replace the picker in the edited row")
+	}
+
+	clickSpeakerSetting(t, tt, tr("scriptSpeakerID"))
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Key(0, ui.KeyEnter)
+	clickSpeakerSetting(t, tt, tr("scriptSpeakerRemoveID"))
+	requireSource(t, a, "@defaultLang: zh\n@speaker: ja='领航员' | en=Pilot\n\n领航员: 你好")
+	if !a.doc.Editor.Undo() {
+		t.Fatal("clearing the ID and updating references should be undoable")
+	}
+	requireSource(t, a, retagged)
 }

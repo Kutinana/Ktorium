@@ -29,7 +29,7 @@ type speakerSettingsState struct {
 	selected                          int
 	query, queryPreedit, fieldPreedit string
 	queryInput                        ui.Handle
-	focusID, rename                   bool
+	rename                            bool
 	id, modifiers                     speakerDraft
 	names                             map[string]*speakerDraft
 	extraCodes                        []string
@@ -102,7 +102,11 @@ func (a *lab) newScriptSpeaker() {
 	key := a.doc.Editor.NewSpeaker()
 	s.query, s.queryPreedit = "", ""
 	a.navigateSettings(settingsTarget{category: "speakers", child: key}, 1, speakerListKey(key))
-	s.focusID = true
+	original := a.doc.Editor.Script.Language
+	if original == "" {
+		original = "zh"
+	}
+	a.settingsPage.pendingFocus = a.settingsPage.control("script-speaker-name-input-" + strings.ToLower(original))
 }
 
 func speakerMessage(key string, params map[string]any) string {
@@ -165,7 +169,13 @@ func speakerEditError(err error) string {
 		return tr("scriptSpeakerInvalidID")
 	case errors.Is(err, ktory.ErrSpeakerDuplicate):
 		return tr("scriptSpeakerDuplicateID")
-	case errors.Is(err, ktory.ErrSpeakerName), errors.Is(err, ktory.ErrSpeakerNameRequired), errors.Is(err, ktory.ErrSpeakerLanguage):
+	case errors.Is(err, ktory.ErrSpeakerNameRequired):
+		return tr("scriptSpeakerNameRequired")
+	case errors.Is(err, ktory.ErrSpeakerReference):
+		return tr("scriptSpeakerReferenceRequired")
+	case errors.Is(err, ktory.ErrSpeakerLocaleExists):
+		return tr("scriptSpeakerLanguageUsed")
+	case errors.Is(err, ktory.ErrSpeakerName), errors.Is(err, ktory.ErrSpeakerLanguage):
 		return tr("scriptSpeakerInvalidName")
 	case errors.Is(err, ktory.ErrSpeakerModifiers):
 		return tr("scriptSpeakerInvalidModifiers")
@@ -283,7 +293,10 @@ func (a *lab) speakerSettings(c *ui.Context, pal palette, width float32, content
 			if name == "" {
 				name = tr("scriptSpeakerInvalidDeclaration")
 			}
-			detail := speakerMessage("scriptSpeakerRowDetail", map[string]any{"id": entry.ID, "count": entry.Count})
+			detail := speakerCount(entry.Count)
+			if entry.ID != "" {
+				detail = speakerMessage("scriptSpeakerRowDetail", map[string]any{"id": entry.ID, "count": entry.Count})
+			}
 			line, _ := a.speakerEntryError(entry)
 			button := ui.ButtonBase(c).Key(key).Label(name).
 				Size(width, speakerRowHeight).Radius(6).PaddingX(8).Row().AlignItems(ui.Center).
@@ -400,26 +413,42 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 
 	s.id.sync(entry.ID)
 	s.modifiers.sync(entry.Modifiers)
-	content.heading(c, pal, tr("scriptSpeakerID"))
+	content.heading(c, pal, tr("scriptSpeakerDisplayName")).id = "script-speaker-display-names"
+	codes := appendSpeakerLanguages(slices.Clone(entry.NameLanguages), s.extraCodes...)
+	if len(codes) == 0 {
+		codes = []string{original}
+	}
+	langWidth := float32(136)
+	for _, code := range codes {
+		langWidth = max(langWidth, settingLabelWidth(c, speakerLanguageLabel(code), 13)+42)
+	}
+	for _, code := range codes {
+		a.speakerNameRow(c, pal, s, width, langWidth, content, entry, code, codes, languages)
+	}
+	content.add("script-speaker-add-language", 24, func() {
+		a.speakerLanguageMenu(c, pal, s, codes, languages)
+	})
+
+	content.space(20)
+	content.heading(c, pal, tr("scriptSpeakerIDOptional"))
 	content.add("script-speaker-identifier", 30, func() {
-		input := a.speakerInput(c, pal, "script-speaker-id-input", tr("scriptSpeakerID"), width, 30,
+		a.speakerInput(c, pal, "script-speaker-id-input", tr("scriptSpeakerID"), width, 30,
 			&s.id, false, func() { a.submitSpeakerID(s, entry.Key) })
-		if s.focusID {
-			input.Focus()
-			input.SetTextSelection(0, len(s.id.value))
-			s.focusID = false
-		}
 	})
 	speakerFieldError(c, pal, content, &s.id)
 	if s.rename {
-		label := speakerMessage("scriptSpeakerRenameNotice", map[string]any{"count": entry.IDCount, "name": s.id.value})
+		action, reference := tr("scriptSpeakerRename"), s.id.value
+		if reference == "" {
+			action, reference = tr("scriptSpeakerRemoveID"), entry.NameReference
+		}
+		label := speakerMessage("scriptSpeakerRenameNotice", map[string]any{"count": entry.IDCount, "name": reference})
 		text := newPreviewText(label, interfaceFont(12, 18, 400), width, 0, 0)
 		content.add("script-speaker-rename", text.box.H+34, func() {
 			settingsFormText(c, label, text, width, pal.speaker)
 			ui.Box(c).Height(6)
 			ui.Row(c).Width(width).Height(28).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
 				a.settingButton(c, pal, "script-speaker-rename-confirm", settingAction{
-					name: tr("scriptSpeakerRename"), run: func() { a.renameSpeaker(s, entry.Key) },
+					name: action, run: func() { a.renameSpeaker(s, entry.Key) },
 				})
 				a.settingTextButton(c, pal, "script-speaker-rename-cancel", tr("settingsCancel"), func() {
 					s.rename = false
@@ -429,50 +458,6 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 			})
 		})
 	}
-
-	content.space(20)
-	content.heading(c, pal, tr("scriptSpeakerDisplayName")).id = "script-speaker-display-names"
-	codes := appendSpeakerLanguages(nil, original)
-	codes = appendSpeakerLanguages(codes, languages...)
-	codes = appendSpeakerLanguages(codes, s.extraCodes...)
-	for _, code := range codes {
-		lang := strings.ToLower(code)
-		draft := s.names[lang]
-		if draft == nil {
-			draft = new(speakerDraft)
-			s.names[lang] = draft
-		}
-		draft.sync(entry.Names[lang])
-		height := float32(36)
-		if width < 320 {
-			height = 56
-		}
-		content.add("script-speaker-name-"+lang, height, func() {
-			label := scriptLanguageLabel(code)
-			field := func(fieldWidth float32) {
-				a.speakerInput(c, pal, "script-speaker-name-input-"+lang,
-					speakerMessage("scriptSpeakerNameForLanguage", map[string]any{"language": label}),
-					fieldWidth, 30, draft, false, func() {
-						a.commitSpeakerDraft(entry.Key, draft, func(value string) error {
-							return a.doc.Editor.SetScriptSpeakerName(entry.Key, code, value)
-						})
-					})
-			}
-			if width < 320 {
-				ui.Text(c, label).Height(20).FontSize(13).TextColor(pal.text)
-				field(width)
-			} else {
-				ui.Row(c).Size(width, 30).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, label).Width(96).Shrink(0).FontSize(13).TextColor(pal.text).SingleLine()
-					field(width - 104)
-				})
-			}
-		})
-		speakerFieldError(c, pal, content, draft)
-	}
-	content.add("script-speaker-add-language", 24, func() {
-		a.speakerLanguageMenu(c, pal, s, codes)
-	})
 
 	content.space(20)
 	content.heading(c, pal, tr("scriptSpeakerDefaultPortrait"))
@@ -496,25 +481,6 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 			})
 	})
 	speakerFieldError(c, pal, content, &s.modifiers)
-	content.space(20)
-	content.heading(c, pal, tr("scriptSpeakerAppearances"))
-	firstUseID := a.doc.Editor.SourceLineID(entry.FirstLine)
-	content.add("script-speaker-appearances", 28, func() {
-		label := tr("scriptSpeakerUnused")
-		if entry.Count > 0 {
-			label = speakerMessage("scriptSpeakerAppearancesCount",
-				map[string]any{"count": entry.Count, "line": entry.FirstLine + 1})
-		}
-		ui.Row(c).Width(width).Height(24).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(13).TextColor(pal.text).MinWidth(0).SingleLine()
-			if entry.Count > 0 {
-				a.settingTextButton(c, pal, "script-speaker-jump", tr("scriptSpeakerJump"), func() {
-					a.jumpToSpeakerLine(firstUseID)
-				})
-			}
-		})
-	})
-
 	content.space(20)
 	content.add("script-speaker-delete", 28, func() {
 		a.settingButton(c, pal, "script-speaker-delete-button", settingAction{
@@ -548,7 +514,103 @@ func speakerLanguageListed(codes []string, code string) bool {
 	return slices.ContainsFunc(codes, func(prior string) bool { return locale.Equal(prior, code) })
 }
 
-func (a *lab) speakerLanguageMenu(c *ui.Context, pal palette, s *speakerSettingsState, codes []string) {
+func (a *lab) speakerNameRow(c *ui.Context, pal palette, s *speakerSettingsState, width, langWidth float32, content *settingsContent,
+	entry ktory.ScriptSpeaker, code string, codes, languages []string) {
+	lang := strings.ToLower(code)
+	draft := s.names[lang]
+	if draft == nil {
+		draft = new(speakerDraft)
+		s.names[lang] = draft
+	}
+	draft.sync(entry.Names[locale.Normalize(code)])
+	label := speakerLanguageLabel(code)
+	stacked := width < max(320, langWidth+128)
+	height := float32(36)
+	if stacked {
+		height = 66
+	}
+	content.add("script-speaker-name-"+lang, height, func() {
+		field := func(fieldWidth float32) {
+			a.speakerInput(c, pal, "script-speaker-name-input-"+lang,
+				speakerMessage("scriptSpeakerNameForLanguage", map[string]any{"language": label}),
+				fieldWidth, 30, draft, false, func() {
+					a.commitSpeakerDraft(entry.Key, draft, func(value string) error {
+						err := a.doc.Editor.SetScriptSpeakerName(entry.Key, code, value)
+						if err == nil && strings.TrimSpace(value) != "" {
+							s.extraCodes = slices.DeleteFunc(s.extraCodes, func(extra string) bool { return locale.Equal(extra, code) })
+						}
+						return err
+					})
+				})
+		}
+		dropdown := func(room float32) {
+			key := "script-speaker-name-language-" + lang
+			a.settingsPage.registerFocus(a.settingsPage.control(key))
+			button := a.scriptLanguageButton(c, pal, key, tr("scriptSpeakerNameLanguage"), label, room, true, false, false).
+				HasPopup(ui.PopupMenu).Tooltip(label)
+			if button.Clicked() || (a.menu.open && a.menu.id == key) {
+				items := a.speakerLanguageOptions(s, code, codes, languages, func(next string) {
+					a.changeSpeakerNameLanguage(s, entry.Key, code, next, draft)
+				})
+				a.bindSettingsMenu(key, button, items)
+			}
+		}
+		if stacked {
+			ui.Column(c).Gap(4).Children(func() {
+				dropdown(width)
+				field(width)
+			})
+		} else {
+			ui.Row(c).Size(width, 30).Gap(8).AlignItems(ui.Center).Children(func() {
+				dropdown(langWidth)
+				field(width - langWidth - 8)
+			})
+		}
+	})
+	speakerFieldError(c, pal, content, draft)
+}
+
+func (a *lab) changeSpeakerNameLanguage(s *speakerSettingsState, key int, from, to string, draft *speakerDraft) {
+	if locale.Equal(from, to) {
+		return
+	}
+	a.finishSpeakerSettingsInput()
+	entry, valid := a.editableSpeaker(key)
+	if !valid {
+		return
+	}
+	if err := a.doc.Editor.RenameScriptSpeakerLanguage(key, from, to); err != nil {
+		draft.errorText = speakerEditError(err)
+		return
+	}
+	s.extraCodes = slices.DeleteFunc(s.extraCodes, func(code string) bool { return locale.Equal(code, from) })
+	if entry.Names[locale.Normalize(from)] == "" {
+		s.extraCodes = appendSpeakerLanguages(s.extraCodes, to)
+	}
+	a.settingsPage.pendingFocus = a.settingsPage.control("script-speaker-name-language-" + strings.ToLower(to))
+	a.ui.Invalidate()
+}
+
+func (a *lab) speakerLanguageOptions(s *speakerSettingsState, current string, codes, languages []string, choose func(string)) []menuItem {
+	options := appendSpeakerLanguages(slices.Clone(commonLanguages), languages...)
+	options = appendSpeakerLanguages(options, codes...)
+	var entries []menuItem
+	for _, code := range options {
+		checked := locale.Equal(code, current)
+		entries = append(entries, menuItem{label: speakerLanguageLabel(code), radio: current != "", checked: checked,
+			disabled: !checked && speakerLanguageListed(codes, code), action: func() { choose(code) }})
+	}
+	return append(entries, menuItem{label: tr("scriptSpeakerCustomLanguage"), action: func() {
+		doc, key := a.doc, s.selected
+		a.openScriptLanguageDialog(tr("scriptSpeakerLanguageCode"), "", func(code string) {
+			if a.doc == doc && s.selected == key {
+				choose(code)
+			}
+		})
+	}})
+}
+
+func (a *lab) speakerLanguageMenu(c *ui.Context, pal palette, s *speakerSettingsState, codes, languages []string) {
 	const id = "script-speaker-language-menu"
 	label := tr("scriptSpeakerOtherLanguage")
 	button := ui.ButtonBase(c).Key(id).Label(label).Height(24).AlignSelf(ui.Start).HasPopup(ui.PopupMenu).
@@ -559,23 +621,9 @@ func (a *lab) speakerLanguageMenu(c *ui.Context, pal palette, s *speakerSettings
 			text.Underline()
 		}
 	})
-	items := func() []menuItem {
-		var entries []menuItem
-		for _, code := range commonScriptLanguages {
-			entries = append(entries, menuItem{label: scriptLanguageLabel(code), disabled: speakerLanguageListed(codes, code), action: func() {
-				s.extraCodes = appendSpeakerLanguages(s.extraCodes, code)
-			}})
-		}
-		return append(entries, menuItem{label: tr("scriptSpeakerCustomLanguage"), action: func() {
-			doc, key := a.doc, s.selected
-			a.openScriptLanguageDialog(tr("scriptSpeakerLanguageCode"), "", func(code string) {
-				if a.doc == doc && s.selected == key {
-					s.extraCodes = appendSpeakerLanguages(s.extraCodes, code)
-				}
-			})
-		}})
-	}
-	a.bindSettingsMenu(id, button, items())
+	a.bindSettingsMenu(id, button, a.speakerLanguageOptions(s, "", codes, languages, func(code string) {
+		s.extraCodes = appendSpeakerLanguages(s.extraCodes, code)
+	}))
 }
 
 func (a *lab) speakerInput(c *ui.Context, pal palette, key, label string, width, height float32,

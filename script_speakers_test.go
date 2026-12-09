@@ -261,3 +261,38 @@ func TestScriptSpeakerReassignmentToDisplayNameOnlyDeclaration(t *testing.T) {
 	}
 	checkSpeakerEdit(t, e, source, "@speaker: en=New Name\nNew Name: test")
 }
+
+func TestRemovingOptionalSpeakerIDRenamesOnlyItsDialoguePrefixes(t *testing.T) {
+	const before = "@speaker pilot: zh=领航员 | en=Pilot\r\n  .voice(pilot)\r\n\r\npilot: pilot\r\nPilot: 保留\r\n? {active} pilot : 继续"
+	const after = "@speaker: zh=领航员 | en=Pilot\r\n  .voice(pilot)\r\n\r\n领航员: pilot\r\nPilot: 保留\r\n? {active} 领航员 : 继续"
+	e := NewEditor(before)
+	key := e.ScriptSpeakers()[0].Key
+	if err := e.RenameScriptSpeaker(key, ""); err != nil {
+		t.Fatal(err)
+	}
+	checkSpeakerEdit(t, e, before, after)
+	if speaker := e.ScriptSpeakers()[0]; speaker.ID != "" || speaker.Reference != "领航员" || speaker.Count != 3 {
+		t.Fatalf("id-less speaker lost a reference: %+v", speaker)
+	}
+	e = NewEditor("@speaker pilot: und=pilot")
+	if err := e.RenameScriptSpeaker(e.ScriptSpeakers()[0].Key, ""); !errors.Is(err, ErrSpeakerNameRequired) || e.CanUndo() {
+		t.Fatalf("a declaration with no real display name was changed: %v", err)
+	}
+}
+
+func TestChangingSpeakerLanguageEditsOnlyTheSourceKey(t *testing.T) {
+	const before = "@speaker pilot：  zh = '领航员'  | en=Pilot  // 船员\r\n  .voice(soft)\r\n\r\n领航员：你好"
+	const after = "@speaker pilot：  zh-CN = '领航员'  | en=Pilot  // 船员\r\n  .voice(soft)\r\n\r\n领航员：你好"
+	e := NewEditor(before)
+	key := e.ScriptSpeakers()[0].Key
+	if err := e.RenameScriptSpeakerLanguage(key, "zh", "EN"); !errors.Is(err, ErrSpeakerLocaleExists) || e.CanUndo() {
+		t.Fatalf("changing to an occupied language should be rejected: %v", err)
+	}
+	if err := e.RenameScriptSpeakerLanguage(key, "zh", "zh_cn"); err != nil {
+		t.Fatal(err)
+	}
+	checkSpeakerEdit(t, e, before, after)
+	if names := e.ScriptSpeakers()[0].Names; names["zh-CN"] != "领航员" || names["zh"] != "" {
+		t.Fatalf("the display name did not move: %v", names)
+	}
+}

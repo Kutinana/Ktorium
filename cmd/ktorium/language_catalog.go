@@ -45,6 +45,18 @@ func previewLanguageLabel(code string) string {
 	return scriptLanguageLabel(code)
 }
 
+func speakerLanguageLabel(code string) string {
+	code = locale.Normalize(code)
+	name := scriptLanguageName(code)
+	if code == "zh" {
+		name = tr("scriptSpeakerSimplifiedChinese")
+	}
+	if name == code {
+		return code
+	}
+	return code + " · " + name
+}
+
 func interfaceLanguageLabel(code string) string {
 	if code == "system" {
 		return tr("settingsSystem")

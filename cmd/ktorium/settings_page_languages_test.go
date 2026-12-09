@@ -265,5 +265,5 @@ func TestLegacyLocaleUsesOneMenuItemAndRestoresTranslationPreferences(t *testing
 	restoreTranslationPreferences(e, "en", "zh_tw")
 	assertOneChecked(a.translationMenu("target", true), previewLanguageLabel("zh-TW"))
 	assertOneChecked(a.scriptLanguageMenu(0, scriptPrimaryLanguage, "zh_tw", ""), scriptLanguageLabel("zh-TW"))
-
+	assertOneChecked(a.speakerLanguageOptions(new(speakerSettingsState), "zh_tw", []string{"zh-TW"}, e.Script.Languages, func(string) {}), speakerLanguageLabel("zh-TW"))
 }
