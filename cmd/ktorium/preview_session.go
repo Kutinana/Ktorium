@@ -23,6 +23,13 @@ type previewSession struct {
 	due      time.Time
 	editing  bool
 
+	// Cache the provisional request across paint-only frames; an option draft
+	// can require parsing a temporary source snapshot.
+	requestEditor   *ktory.Editor
+	requestRevision uint64
+	requestCursor   ktory.Position
+	currentRequest  coreRequest
+
 	locale, secondaryLocale  string
 	savedLocales             [2]string
 	translationPair          [2]string
@@ -68,11 +75,21 @@ func (s *previewSession) targetAtSpeaker(e *ktory.Editor) coreRequest {
 	return req
 }
 
+func (s *previewSession) requestAt(e *ktory.Editor) coreRequest {
+	revision := e.ProjectionRevision()
+	if s.requestEditor != e || s.requestRevision != revision || s.requestCursor != e.Cursor {
+		s.currentRequest = coreRequestAt(e)
+		s.requestEditor, s.requestRevision, s.requestCursor = e, revision, e.Cursor
+	}
+	return s.currentRequest
+}
+
 func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	s := &a.previewSession
 	e := a.doc.Editor
+	next := s.requestAt(e)
 	if !visible {
-		if s.observed && (s.cursor != e.Cursor || s.base.Text != e.Text) {
+		if s.observed && (s.cursor != e.Cursor || s.base.Text != next.Text) {
 			a.setPreviewActive(false, c.Now())
 		}
 		return
@@ -90,9 +107,8 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	if atSpeaker {
 		anchor = s.anchor
 	}
-	if !s.observed || e.Text != s.base.Text || anchor != s.anchor || cursorMoved {
+	if !s.observed || next.Text != s.base.Text || anchor != s.anchor || cursorMoved {
 		a.setPreviewActive(false, c.Now())
-		next := coreRequestAt(e)
 		if atSpeaker {
 			next = s.targetAtSpeaker(e)
 		}
@@ -318,7 +334,7 @@ func (a *lab) submitPreview() {
 		req = *s.replay
 	}
 	// The next view reconciles stale targets after a source edit.
-	if req.Text != a.doc.Editor.Text {
+	if req.Text != s.requestAt(a.doc.Editor).Text {
 		return
 	}
 	s.due = time.Time{}
@@ -441,6 +457,7 @@ func (a *lab) resetPreview() {
 	}
 	s.resetTiming()
 	s.observed, s.editing, s.recalculate = false, false, false
+	s.requestEditor, s.currentRequest = nil, coreRequest{}
 	s.base, s.replay, s.anchor, s.due = coreRequest{}, nil, previewAnchor{}, time.Time{}
 	s.lineID, s.targetLineID, s.extraSteps = 0, 0, 0
 	s.targetChoiceIDs, s.choicePath = nil, nil

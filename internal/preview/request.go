@@ -4,6 +4,15 @@ import ktory "ktorium"
 
 // RequestAt builds a request for the source line and choices at the editor caret.
 func RequestAt(editor *ktory.Editor) Request {
+	if source, line, ok := editor.PreviewChoiceInput(); ok {
+		snapshot := ktory.NewEditor(source)
+		for _, block := range snapshot.Blocks {
+			if block.LineIndex == line && block.Kind == ktory.Option {
+				snapshot.SetCursor(ktory.Position{Block: block.ID, Field: ktory.OptionField}, false)
+				return RequestAt(snapshot)
+			}
+		}
+	}
 	req := Request{Text: editor.Text, TargetLine: 1, ChoicePath: []int{}}
 	block, ok := editor.CursorBlock()
 	if !ok {

@@ -34,6 +34,13 @@ func (a *lab) previewTarget() paperPreviewTarget {
 	if !ok {
 		return paperPreviewTarget{}
 	}
+	// A newly typed choice can exist in the preview snapshot before the
+	// manuscript commits it. Its provisional line has no source ID yet.
+	if pending {
+		if source, draftLine, ok := e.PreviewChoiceInput(); ok && source == p.appliedRequest.Text && line == draftLine+1 {
+			return paperPreviewTarget{ktory.Position{Block: e.Cursor.Block, Field: ktory.OptionField}, true}
+		}
+	}
 	key := previewSourceKey{editor: e, revision: e.ProjectionRevision(), line: line}
 	if p.appliedRequest.Text != e.Text {
 		key.line, key.lineID = 0, a.previewSession.lineID

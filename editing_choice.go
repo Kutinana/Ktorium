@@ -161,13 +161,13 @@ func (e *Editor) FinishWritingInput() {
 	e.CancelFlow()
 }
 
-func (e *Editor) commitChoiceInput(enterBranch bool) bool {
+func (e *Editor) choiceInputEdits() (edits []sourceEdit, optionIndent string) {
 	f, d := e.flow, e.draft
 	text := strings.TrimSpace(f.text)
 	if text == "" {
-		return false
+		return nil, ""
 	}
-	optionIndent := d.indent + "  "
+	optionIndent = d.indent + "  "
 	if f.choiceID == 0 {
 		optionIndent = e.lineIndent(d.option)
 	}
@@ -190,9 +190,6 @@ func (e *Editor) commitChoiceInput(enterBranch bool) bool {
 	}
 	optionEdit := sourceEdit{start: d.at, end: d.at, text: optionPrefix + optionIndent + optionSource + suffix,
 		beforeLine: true, newID: d.id, newStart: d.at + len(optionPrefix)}
-	e.finishChoiceUndo(f.id)
-	e.record(0, time.Time{}, false)
-	e.flow, e.draft = nil, nil
 	if f.choiceID != 0 {
 		start := d.at + len(prefix)
 		if d.at == len("\ufeff") && strings.HasPrefix(e.Text, "\ufeff") {
@@ -206,10 +203,44 @@ func (e *Editor) commitChoiceInput(enterBranch bool) bool {
 			beforeLine: true, newID: f.choiceID, newStart: start}
 		// Both insert at the same offset. Insert the option first so adding
 		// the group opener shifts its line and its ID into place together.
-		e.apply(optionEdit, groupEdit)
+		return []sourceEdit{optionEdit, groupEdit}, optionIndent
 	} else {
-		e.apply(optionEdit)
+		return []sourceEdit{optionEdit}, optionIndent
 	}
+}
+
+// PreviewChoiceInput returns a serialized snapshot without committing the draft,
+// changing the caret, or affecting undo. The option line is zero-based.
+func (e *Editor) PreviewChoiceInput() (string, int, bool) {
+	if !e.choiceInput() {
+		return "", 0, false
+	}
+	edits, _ := e.choiceInputEdits()
+	if len(edits) == 0 {
+		return "", 0, false
+	}
+	source := e.Text
+	for _, edit := range edits {
+		source = source[:edit.start] + edit.text + source[edit.end:]
+	}
+	offset := edits[0].newStart
+	if len(edits) == 2 {
+		offset += len(edits[1].text)
+	}
+	return source, strings.Count(source[:offset], "\n"), true
+}
+
+func (e *Editor) commitChoiceInput(enterBranch bool) bool {
+	edits, optionIndent := e.choiceInputEdits()
+	if len(edits) == 0 {
+		return false
+	}
+	f, d := e.flow, e.draft
+	text := strings.TrimSpace(f.text)
+	e.finishChoiceUndo(f.id)
+	e.record(0, time.Time{}, false)
+	e.flow, e.draft = nil, nil
+	e.apply(edits...)
 	position := Position{Block: d.id, Field: OptionField, Offset: len(text)}
 	e.place(position, false)
 	if enterBranch {

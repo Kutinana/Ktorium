@@ -361,3 +361,34 @@ func TestDirectiveStopMarkerAndJumpAcrossViews(t *testing.T) {
 		}
 	}
 }
+func TestPreviewDebouncesUncommittedChoiceInput(t *testing.T) {
+	a, tt := openTestLab(t, ": Alpha", benchmarkViewport)
+	client := attachPositionTestClient(a, tt)
+	e := a.doc.Editor
+	place(t, a, tt, 0, ktory.BodyField, -1)
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("*")
+	tt.Type("First")
+	tt.Advance(previewEditDelay)
+	tt.Frame()
+	req := client.latest()
+	if req == nil || !strings.Contains(req.Text, "#choice\n  * [First]") || len(req.ChoicePath) != 0 {
+		t.Fatalf("draft choice request = %+v", req)
+	}
+	if e.Text != ": Alpha" {
+		t.Fatalf("preview committed the draft: %q", e.Text)
+	}
+	real := realCoreClient(t)
+	real.submit(*req)
+	reply := waitCoreReply(t, real)
+	if !reply.OK || reply.CurrentIndex < 0 || !reply.Items[reply.CurrentIndex].Pending {
+		t.Fatalf("draft choice was not pending: %+v", reply)
+	}
+	tt.Type("!")
+	tt.Advance(previewEditDelay)
+	tt.Frame()
+	req = client.latest()
+	if req == nil || !strings.Contains(req.Text, "[First!]") || e.Text != ": Alpha" {
+		t.Fatalf("draft update = %+v; document = %q", req, e.Text)
+	}
+}
