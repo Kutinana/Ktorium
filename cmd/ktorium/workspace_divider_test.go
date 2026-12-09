@@ -210,6 +210,113 @@ func TestScriptDividerKeepsVisibleLayoutOnRelease(t *testing.T) {
 	}
 }
 
+func TestWindowResizeDefersScriptLayout(t *testing.T) {
+	a, tt := openTestLab(t, strings.Repeat(": "+strings.Repeat("绕过灯塔之后继续向前走", 8)+"\n", 600), 1500)
+	t.Cleanup(a.closePreview)
+	a.previewSession = previewSession{started: true}
+	a.setMode(ktory.ScriptMode)
+	tt.Frame()
+	tt.Advance(time.Second)
+	p := &a.paper
+	for _, width := range []int{1450, 1400, 1350, 1500, 1420} {
+		tt.SetSize(width, 800)
+		tt.Advance(time.Second / 60)
+		if !p.splitResizing || !p.widthLayout.pending || a.split.Value != a.split.Target {
+			t.Fatalf("native window width %d did not snap and defer offscreen rows", width)
+		}
+		for _, row := range p.rowsInViewport(-p.scrollY(), 0, p.viewportHeight) {
+			run := row.texts[0]
+			want := run
+			shapeScript(&want, run.script.spans)
+			if row.widthRevision != p.widthLayout.version ||
+				run.room != max(1, p.left+p.width-run.x) || !slices.Equal(run.lines, want.lines) ||
+				!slices.Equal(run.wraps, want.wraps) {
+				t.Fatalf("visible line %d has stale geometry at width %d", row.lineIndex+1, width)
+			}
+		}
+	}
+	tt.Advance(windowResizeQuiet)
+	if p.splitResizing {
+		t.Fatal("window resize did not settle without another input")
+	}
+	for range len(p.rows) {
+		if !p.widthLayout.pending {
+			break
+		}
+		tt.Advance(time.Second / 60)
+	}
+	if p.widthLayout.pending {
+		t.Fatal("offscreen layout did not finish")
+	}
+	for _, row := range p.rows {
+		if row.widthRevision != p.widthLayout.version {
+			t.Fatalf("line %d was not rewrapped", row.lineIndex+1)
+		}
+	}
+}
+
+func TestWindowResizeDefersPreviewHistory(t *testing.T) {
+	a, tt, client := stageLab(t)
+	items := make([]coreItem, 100)
+	for i := range items {
+		items[i] = coreItem{Kind: "line", Text: strings.Repeat("绕过灯塔之后继续向前走", 2+i%5), LineNumber: i + 1}
+	}
+	deliverStage(t, tt, client, coreReply{OK: true, Locale: "zh", Items: items, CurrentIndex: 50})
+	tt.Advance(time.Second)
+	p := &a.preview
+	visible := func() {
+		t.Helper()
+		if !p.manual {
+			row := p.rows[p.current]
+			mid := p.historyY + row.y + row.height/2 - float32(p.scroll.Value)
+			if !nearStage(mid, .6*p.historyBottom) {
+				t.Fatalf("reading anchor moved to %g, want %g", mid, .6*p.historyBottom)
+			}
+		}
+		for _, row := range p.rows {
+			y := p.historyY + row.y - float32(p.scroll.Value)
+			if y < p.historyBottom && y+row.height > p.historyY && row.width != p.columnWidth {
+				t.Fatalf("visible history row %d has stale wrapping", row.item.LineNumber)
+			}
+		}
+	}
+	for _, width := range []int{1100, 1160, 1050} {
+		tt.SetSize(width, 820)
+		tt.Advance(time.Second / 60)
+		if !p.historyWidthPending {
+			t.Fatal("distant history was rewrapped during resize")
+		}
+		visible()
+	}
+	tt.Advance(windowResizeQuiet)
+	for range len(items) {
+		visible()
+		if !p.historyWidthPending {
+			break
+		}
+		tt.Advance(time.Second / 60)
+	}
+	visible()
+	if p.historyWidthPending {
+		t.Fatal("history did not settle")
+	}
+	for _, row := range p.rows {
+		if row.width != p.columnWidth {
+			t.Fatalf("history row %d remains stale", row.item.LineNumber)
+		}
+	}
+	tt.SetSize(1160, 820)
+	tt.Frame()
+	if !p.historyWidthPending {
+		t.Fatal("fixture needs unfinished history before navigation")
+	}
+	tt.Scroll(a.previewOrigin()+30, 400, 0, -200)
+	if p.historyWidthPending {
+		t.Fatal("manual scroll did not finish layout before showing distant history")
+	}
+	visible()
+}
+
 func TestDeferredScriptLayoutHandlesNavigation(t *testing.T) {
 	source := strings.Repeat(": "+strings.Repeat("绕过灯塔之后继续向前走", 13)+"\n", 900) + ": distant match"
 	for _, action := range []string{"scroll", "jump", "search"} {

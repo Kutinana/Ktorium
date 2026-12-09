@@ -40,7 +40,7 @@ func (p *paper) resizeScriptRow(row *paperRow) {
 	room := max(1, row.right-row.body)
 	if run.room != room && !run.script.fits(room) {
 		run.room = room
-		shapeScript(run, run.script.spans)
+		shapeScriptLayout(run, run.script.spans, true)
 	}
 	run.room = room
 	row.height = max(run.font.Size*run.font.LineHeight, run.height)
@@ -140,7 +140,12 @@ func (s *scriptTextLayout) fits(width float32) bool {
 }
 
 func shapeScript(run *paperText, spans []ui.Span) {
+	shapeScriptLayout(run, spans, false)
+}
+
+func shapeScriptLayout(run *paperText, spans []ui.Span, widthOnly bool) {
 	value, font, room := run.value, run.font, run.room
+	previous, previousWraps := run.script, run.wraps
 	content := strings.TrimPrefix(value, "\ufeff")
 	body := strings.TrimLeft(content, " \t")
 	indent := content[:len(content)-len(body)]
@@ -163,6 +168,13 @@ func shapeScript(run *paperText, spans []ui.Span) {
 			for _, line := range wrapped[1:] {
 				at := prefix + ui.UTF16ByteOffset(body, line.Start)
 				run.wraps = append(run.wraps, scriptWrap{at: at, index: prefixUnits + line.Start, units: indentUnits + 1})
+			}
+			// Wrapped indented source is laid out at unlimited width
+			// with explicit line breaks. If the width probe found the
+			// same breaks, the rich layout (including caret positions
+			// and the faded paint variant) is still exact.
+			if widthOnly && previous != nil && previous.shape.Width == 0 && slices.Equal(previousWraps, run.wraps) {
+				return
 			}
 			state.display = withScriptWraps(spans, run.wraps, indent)
 			state.shape.Width = 0

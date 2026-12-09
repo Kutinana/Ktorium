@@ -11,6 +11,7 @@ import (
 )
 
 const toolbarHeight, statusHeight float32 = 52, 30
+const windowResizeQuiet = 120 * time.Millisecond
 
 const (
 	previewThreshold float32 = 980
@@ -60,6 +61,8 @@ type lab struct {
 	split                          motion.Spring
 	previewFraction, projectWidth  float32
 	windowWidth, editorWidth       float32
+	windowHeight                   float32
+	windowResizeUntil              time.Time
 	previewClosed, splitShown      bool
 	sidebarMoving                  bool
 	previewFocused                 bool
@@ -137,6 +140,17 @@ func (a *lab) view(c *ui.Context) {
 		}
 	}
 	width, height := c.Size()
+	// A native resize has no divider press/release. Snap the split to the
+	// new size as before, but give continuous changes the same incremental
+	// layout path as a divider drag. Wake once they stop so offscreen rows
+	// can finish wrapping, even if the window is otherwise idle.
+	if a.windowWidth > 0 && (a.windowWidth != width || a.windowHeight != height) {
+		a.windowResizeUntil = a.now.Add(windowResizeQuiet)
+	}
+	if a.now.Before(a.windowResizeUntil) {
+		c.After(a.windowResizeUntil.Sub(a.now))
+	}
+	a.windowHeight = height
 	a.layoutSplit(c, width)
 	a.previewFocused = a.splitShown && a.previewRef.Focused(c)
 	mods := ui.Ctrl
@@ -243,9 +257,9 @@ func (a *lab) renderDocumentWorkspace(c *ui.Context, width, height float32, pal 
 }
 
 // splitResizing reports frames where the editor width changes continuously:
-// a divider drag, or the split animating after a pane is shown or hidden.
+// a window resize, a divider drag, or the split animating after a pane is shown or hidden.
 func (a *lab) splitResizing() bool {
-	return a.sidebarMoving || a.projectDivider.dragging || a.previewDivider.dragging || a.split.Value != a.split.Target
+	return a.now.Before(a.windowResizeUntil) || a.sidebarMoving || a.projectDivider.dragging || a.previewDivider.dragging || a.split.Value != a.split.Target
 }
 
 func (a *lab) layoutSplit(c *ui.Context, width float32) {

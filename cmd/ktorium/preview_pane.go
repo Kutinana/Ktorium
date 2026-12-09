@@ -93,6 +93,7 @@ type previewPane struct {
 	focused, hintFocused       bool
 	active                     bool
 	splitResizing              bool
+	historyWidthPending        bool
 	reflow, transition         bool
 	pointerDown                previewAction
 	palette                    palette
@@ -414,18 +415,53 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 	}
 }
 
-func (p *previewPane) layoutHistory() {
+func (p *previewPane) layoutHistory(deferWidth bool) {
 	p.hint, p.footer = previewText{}, previewText{}
 	font := scriptFont(p.locale)
-	for _, row := range p.rows {
-		p.layoutRow(row, font)
+	zoom := p.contentZoom()
+	p.historyWidthPending = false
+	if deferWidth {
+		// The reading row stays at the reading anchor. Lay out enough
+		// neighbours on both sides to cover the viewport, regardless of
+		// the as yet unknown heights of distant history.
+		p.layoutRow(p.rows[0], font)
+		p.layoutRow(p.rows[p.current], font)
+		margin := 2 * previewSpacing * zoom
+		above := max(0, .6*p.historyBottom-p.historyY) + margin
+		below := .4*p.historyBottom + margin
+		for i, y := p.current-1, float32(0); i >= 0 && y < above; i-- {
+			row := p.rows[i]
+			p.layoutRow(row, font)
+			y += row.height + previewSpacing*zoom
+		}
+		for i, y := p.current+1, float32(0); i < len(p.rows) && y < below; i++ {
+			row := p.rows[i]
+			p.layoutRow(row, font)
+			y += row.height + previewSpacing*zoom
+		}
+		// Finish distant history in small slices after the size settles.
+		// Until then, the reader's visible text and choices have their
+		// exact new wrapping; only the distant scroll extent is provisional.
+		deadline := time.Now().Add(paperWidthBudget)
+		for _, row := range p.rows {
+			if row.width != p.columnWidth {
+				if !p.splitResizing && time.Now().Before(deadline) {
+					p.layoutRow(row, font)
+				} else {
+					p.historyWidthPending = true
+				}
+			}
+		}
+	} else {
+		for _, row := range p.rows {
+			p.layoutRow(row, font)
+		}
 	}
 	y := float32(0)
 	if len(p.rows) != 0 {
 		// Reserve space for the first row to reach the reading position.
 		y = max(0, p.historyBottom*.6-p.historyY-p.rows[0].height/2)
 	}
-	zoom := p.contentZoom()
 	labelFont := interfaceFont(12*zoom, 16*zoom, 400)
 	for i, row := range p.rows {
 		row.y = y
@@ -485,6 +521,7 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 		p.choiceFill = .05
 	}
 	zoom := p.contentZoom()
+	oldColumn, requested := p.columnWidth, p.reflow
 	reflow := p.reflow || width != p.width || height != p.height || p.lastInset != p.titleRightInset
 	if reflow {
 		p.width, p.height = width, height
@@ -508,18 +545,33 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 	moving := p.animateToolbarLayout(dt)
 	moving = p.errorBar.animate(c, height, dt, p.reduced) || moving
 	mark := p.settings.showUntranslated()
+	// Only pure geometry changes in auto-follow can defer history. A
+	// reply, changed text settings or manual navigation needs a complete
+	// layout immediately.
+	deferWidth := !requested && p.lastZoom == zoom && p.markUntranslated == mark &&
+		!p.manual && !p.waiting && !p.errorBar.active && !p.wheel.Active() && p.edge.Value == 0 &&
+		p.current >= 0 && p.current < len(p.rows) &&
+		(p.historyWidthPending || p.splitResizing && oldColumn != p.columnWidth)
+	historyWidthFrame := false
 	if bottom := p.errorBar.rect(width, height).Y; bottom != p.historyBottom || reflow ||
-		p.lastZoom != zoom || p.hintFocused != p.focused || p.markUntranslated != mark || toolbarHeight != p.toolbar.height.Value {
+		p.lastZoom != zoom || p.hintFocused != p.focused || p.markUntranslated != mark || toolbarHeight != p.toolbar.height.Value ||
+		p.historyWidthPending && (!p.splitResizing || !deferWidth) {
 		p.historyBottom = bottom
 		p.lastZoom, p.hintFocused = zoom, p.focused
 		p.markUntranslated = mark
 		if p.stage == nil {
-			p.layoutHistory()
+			p.layoutHistory(deferWidth)
+			if p.historyWidthPending && !p.splitResizing {
+				c.After(time.Second / 60)
+			}
+			historyWidthFrame = deferWidth
+		} else {
+			p.historyWidthPending = false
 		}
 	}
 	if p.stage == nil {
 		moving = p.animateRows(dt) || moving
-		moving = p.animateScroll(c, now, dt) || moving
+		moving = p.animateScroll(c, now, dt, historyWidthFrame) || moving
 	}
 	x, y, over := surface.PointerPosition()
 	over = over && interactive
@@ -616,10 +668,10 @@ func (p *previewPane) animateChoiceHover(dt time.Duration, hovered int) bool {
 	return moving
 }
 
-func (p *previewPane) animateScroll(c *ui.Context, now time.Time, dt time.Duration) bool {
+func (p *previewPane) animateScroll(c *ui.Context, now time.Time, dt time.Duration, historyWidthFrame bool) bool {
 	if !p.waiting && !p.manual && p.current >= 0 && p.current < len(p.rows) {
 		target := min(p.limit, max(0, p.offsetFor(p.rows[p.current])))
-		if p.reduced || p.splitResizing {
+		if p.reduced || p.splitResizing || historyWidthFrame {
 			p.scroll.Snap(target)
 		} else {
 			p.scroll.Retarget(target)
@@ -811,6 +863,21 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 			return previewAction{}, true
 		}
 		if ev.DY != 0 && len(p.rows) != 0 {
+			if p.historyWidthPending {
+				// A scroll can expose distant rows immediately. Finish
+				// them first and preserve the reading anchor before the
+				// user's delta is applied to the final scroll extent.
+				var anchor *previewRow
+				var before float64
+				if !p.reflow && p.current >= 0 && p.current < len(p.rows) {
+					anchor = p.rows[p.current]
+					before = p.offsetFor(anchor)
+				}
+				p.layoutHistory(false)
+				if anchor != nil {
+					p.scroll.Snap(min(p.limit, max(0, p.scroll.Value+p.offsetFor(anchor)-before)))
+				}
+			}
 			p.manual = true
 			p.transition = true
 			p.scroll.Snap(p.scroll.Value)

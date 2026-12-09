@@ -88,7 +88,7 @@ func (p *previewPane) stageSpeakerName(item *coreItem) string {
 }
 
 func (s *stageView) captionText(value string, font ui.Font, width, x, y float32) previewText {
-	h := s.frame.H
+	h := s.overlaySize().H
 	span := ui.Span{Text: value, Shadow: ui.NewTextShadow(0, .002*h, .006*h, ui.RGB(0, 0, 0).Alpha(.55))}
 	if font.Weight == 600 {
 		span.LetterSpacing = font.Size * nameTrackingEm
@@ -114,7 +114,8 @@ func (s *stageView) secondaryText(value string, font ui.Font, width float32) pre
 }
 
 func (s *stageView) layoutCaption(p *previewPane) {
-	w, h := s.frame.W, s.frame.H
+	ref := s.overlaySize()
+	w, h := ref.W, ref.H
 	c, item := &s.caption, s.line
 	if item == nil {
 		*c = stageCaption{}
@@ -172,7 +173,8 @@ func (s *stageView) layoutCaption(p *previewPane) {
 }
 
 func (s *stageView) layoutOptions(p *previewPane) {
-	w, h := s.frame.W, s.frame.H
+	ref := s.overlaySize()
+	w, h := ref.W, ref.H
 	width := s.pixel(w * optionWidthW)
 	showSecondary := p.secondaryLocale != nil
 	area := ui.Rect{X: s.pixel((w - width) / 2), W: width, H: s.dialogueRect(showSecondary).Y}
@@ -225,6 +227,13 @@ func (s *stageView) musicLabel() string {
 }
 
 func (s *stageView) layout(p *previewPane, dt time.Duration) bool {
+	// Stage overlays have proportional geometry. While the viewport is
+	// changing, keep their shaped text and scale it with the stage; a new
+	// line, choice or setting can still update at the reference size.
+	if !p.splitResizing || s.overlayDPI != s.scale || s.overlayFrame.W <= 0 || s.overlayFrame.H <= 0 {
+		s.overlayFrame = ui.Rect{W: s.frame.W, H: s.frame.H}
+		s.overlayDPI = s.scale
+	}
 	s.layoutCaption(p)
 	s.layoutOptions(p)
 	frame := s.frame
@@ -288,8 +297,16 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 			alpha := smoothstep(2 * min(s.backgroundProgress, 1-s.backgroundProgress))
 			out.Fill(frame, ink.Alpha(alpha), 0)
 		}
-		s.drawDialogue(out, frame)
-		s.drawOptions(out, frame)
+		sx, sy := s.overlayScale()
+		if sx == 1 && sy == 1 {
+			s.drawDialogue(out, frame)
+			s.drawOptions(out, frame)
+		} else {
+			out.Transform(ui.Scaling(sx, sy), frame.X, frame.Y, func() {
+				s.drawDialogue(out, frame)
+				s.drawOptions(out, frame)
+			})
+		}
 		if s.flash > 0 {
 			out.Fill(frame, ui.RGB(255, 255, 255).Alpha(s.flash), 0)
 		}
@@ -336,8 +353,11 @@ func (s *stageView) drawBackground(out *ui.Painter, p *previewPane, frame ui.Rec
 		// Composite the picture and its matte before masking, so transparent
 		// pixels and missing images cover the old background as one layer.
 		scale := out.Scale()
-		w := max(1, int(math.Round(float64(frame.W*scale))))
-		h := max(1, int(math.Round(float64(frame.H*scale))))
+		// Keep the same intermediate render target during live resize,
+		// mapping the current crop into it and scaling its output.
+		ref := s.overlaySize()
+		w := max(1, int(math.Round(float64(ref.W*scale))))
+		h := max(1, int(math.Round(float64(ref.H*scale))))
 		canvasW, canvasH := 0, 0
 		if s.wipeCanvas != nil {
 			canvasW, canvasH = s.wipeCanvas.Size()
@@ -423,7 +443,7 @@ func (s *stageView) drawDialogue(out *ui.Painter, frame ui.Rect) {
 }
 
 func (s *stageView) animateOptions(p *previewPane, dt time.Duration) bool {
-	x, y := s.hoverX-s.frame.X, s.hoverY-s.frame.Y+s.scroll
+	x, y := s.overlayPoint(s.hoverX, s.hoverY+s.scroll)
 	shown := s.choice != nil && len(s.choice.Options) > 0
 	if shown && s.optionsFade.Target == 0 && s.optionsFade.Value == 0 {
 		s.optionsOffset.Snap(6)

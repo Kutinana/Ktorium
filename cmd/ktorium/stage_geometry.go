@@ -89,12 +89,33 @@ func (s *stageView) pixelScale() float32 {
 }
 
 func (s *stageView) dialogueRect(showSecondary bool) ui.Rect {
+	frame := s.overlaySize()
 	height := float32(.42)
 	if showSecondary {
 		height = .52
 	}
-	h := s.pixel(s.frame.H * height)
-	return ui.Rect{Y: s.frame.H - h, W: s.frame.W, H: h}
+	h := s.pixel(frame.H * height)
+	return ui.Rect{Y: frame.H - h, W: frame.W, H: h}
+}
+
+func (s *stageView) overlaySize() ui.Rect {
+	if s.overlayFrame.W > 0 && s.overlayFrame.H > 0 {
+		return s.overlayFrame
+	}
+	return s.frame
+}
+
+func (s *stageView) overlayScale() (float32, float32) {
+	ref := s.overlaySize()
+	if ref.W <= 0 || ref.H <= 0 || s.frame.W <= 0 || s.frame.H <= 0 {
+		return 1, 1
+	}
+	return s.frame.W / ref.W, s.frame.H / ref.H
+}
+
+func (s *stageView) overlayPoint(x, y float32) (float32, float32) {
+	sx, sy := s.overlayScale()
+	return (x - s.frame.X) / sx, (y - s.frame.Y) / sy
 }
 
 func portraitRect(frame ui.Rect, side int, aspect float32, pos stagePlacement) ui.Rect {

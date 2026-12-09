@@ -85,6 +85,27 @@ type stageAssets struct {
 	recovery   *draftRecovery
 }
 
+// getPicture reuses a decode that already covers the requested bounds.
+// Backgrounds and portraits retain their source aspect ratio, so a larger
+// decode is also suitable for a smaller stage. The file identity includes
+// its revision: an edited image must still be loaded again.
+func (a *stageAssets) getPicture(key stageAssetKey) (*stageAsset, bool) {
+	best := key
+	var recent *stageAsset
+	for cached, entry := range a.cache {
+		if cached.file != key.file || cached.kind != key.kind ||
+			cached.width < key.width || cached.height < key.height {
+			continue
+		}
+		// Prefer the currently used picture over an older adequate one:
+		// shrinking must not replace the live texture with an older size.
+		if recent == nil || entry.used > recent.used {
+			best, recent = cached, entry
+		}
+	}
+	return a.get(best)
+}
+
 func (a *stageAssets) get(key stageAssetKey) (*stageAsset, bool) {
 	if a.cache == nil {
 		a.ctx, a.cancel = context.WithCancel(context.Background())

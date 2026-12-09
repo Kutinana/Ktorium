@@ -38,6 +38,7 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 	}
 	allowed[occurrence{"internal/history/store.go", "autoBackupInterval", "5*time.Minute"}] = "自动保存备份的最短间隔"
 	allowed[occurrence{"paper_width.go", "paperWidthBudget", "2*time.Millisecond"}] = "每帧补排稿件非可见行的耗时预算"
+	allowed[occurrence{"lab.go", "windowResizeQuiet", "120*time.Millisecond"}] = "窗口尺寸停止变化后恢复非可见行补排和舞台图片解码的防抖等待"
 	allowed[occurrence{"settings_card.go", "settingsRevealDuration", "1200*time.Millisecond"}] = "设置目标行提示的停留时长"
 	allowed[occurrence{"settings_card.go", "settingsHoverCatDelay", "220*time.Millisecond"}] = "悬停设置分类后向右展开子窗口的等待"
 	allowed[occurrence{"chrome.go", "hoverOpenDelay", "260*time.Millisecond"}] = "悬停侧栏按钮后自动展开菜单或设置的等待"

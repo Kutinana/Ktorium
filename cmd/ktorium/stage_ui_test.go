@@ -267,6 +267,72 @@ func TestStageReloadsAssetsWithoutCoreReply(t *testing.T) {
 
 }
 
+func TestStageResizeReusesBackground(t *testing.T) {
+	a, tt, client := stageLab(t)
+	a.setStageMode(true)
+	writeStageBackground(t, a, "sea", color.RGBA{R: 20, G: 80, B: 100, A: 255})
+	a.doc.Editor = ktory.NewEditor("#.bg(sea)")
+	tt.Frame()
+	tt.Advance(previewEditDelay + time.Millisecond)
+	deliverStage(t, tt, client, stageJSON(t, `{"ok":true,"currentIndex":-1,"stage":{"events":[{"kind":"directive","name":"bg","positionalArgs":["sea"],"lineNumber":1,"afterItem":-1,"reached":true}]}}`))
+	s := a.preview.stage
+	waitStageFrame(t, tt, func() bool { return s.layers[0].target.bitmap != nil })
+	original := s.layers[0].target.bitmap
+	entries := len(s.assets.cache)
+	initialFrame := s.frame
+	for _, width := range []int{1300, 1460, 1560, 1300} {
+		tt.SetSize(width, 960)
+		tt.Advance(time.Second / 60)
+		if a.preview.stage != s || s.layers[0].target.bitmap != original || len(s.assets.cache) != entries {
+			t.Fatal("live resize replaced or decoded the displayed picture")
+		}
+	}
+	if s.frame == initialFrame {
+		t.Fatal("stage frame did not follow the window")
+	}
+	// The larger size is only requested after the final size is stable.
+	tt.Advance(windowResizeQuiet)
+	waitStageFrame(t, tt, func() bool { return s.layers[0].target.bitmap != original })
+	larger := s.layers[0].target.bitmap
+	entries = len(s.assets.cache)
+	if larger == nil {
+		t.Fatal("settled stage lost its image")
+	}
+	tt.SetSize(1200, 960)
+	tt.Advance(windowResizeQuiet + time.Second/60)
+	if s.layers[0].target.bitmap != larger || len(s.assets.cache) != entries {
+		t.Fatal("shrinking requested or substituted another background")
+	}
+}
+
+func TestStageResizeScalesCaptionAndChoice(t *testing.T) {
+	a, tt, client := stageLab(t)
+	a.setStageMode(true)
+	deliverStage(t, tt, client, stageJSON(t, `{"ok":true,"locale":"zh","currentIndex":1,"items":[
+		{"kind":"line","speakerName":"薄明","text":"去灯塔吧。"},
+		{"kind":"choice","pending":true,"options":[{"text":"海边","canSelect":true,"lineNumber":7}]}
+	]}`))
+	tt.Advance(time.Second)
+	s := a.preview.stage
+	caption, option, ref := s.caption.body.layout, s.options[0].main.layout, s.overlayFrame
+	tt.SetSize(1400, 960)
+	tt.Advance(time.Second / 60)
+	if s.frame.W == ref.W || s.overlayFrame != ref || s.caption.body.layout != caption || s.options[0].main.layout != option {
+		t.Fatal("stage resize did not reuse the caption and choice layout")
+	}
+	b := s.options[0].box
+	sx, sy := s.overlayScale()
+	x := s.frame.X + sx*(b.X+b.W/2)
+	y := s.frame.Y + sy*(b.Y+b.H/2-s.optionScroll+float32(s.optionsOffset.Value)) - s.scroll
+	if action := s.action(&a.preview, x, y); action.choiceLine != 7 {
+		t.Fatalf("scaled choice hit test returned %+v", action)
+	}
+	tt.Advance(windowResizeQuiet)
+	if s.overlayFrame.W != s.frame.W || s.overlayFrame.H != s.frame.H || s.caption.body.layout == caption || s.options[0].main.layout == option {
+		t.Fatal("stage did not restore exact-size overlay layout after resize")
+	}
+}
+
 func writeStageBackground(t *testing.T, a *lab, id string, ink color.RGBA) {
 	t.Helper()
 	dir := filepath.Join(filepath.Dir(a.doc.Path), "backgrounds")

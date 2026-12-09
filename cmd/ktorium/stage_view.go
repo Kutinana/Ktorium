@@ -176,6 +176,10 @@ type stageView struct {
 	muted, expanded       bool
 	playCurrent           bool
 
+	pictureWidth, pictureHeight int
+	overlayFrame                ui.Rect // settled dimensions for caption and choice layout
+	overlayDPI                  float32
+
 	lineIndex                    int
 	readNext, typing             bool
 	typedAt                      time.Time
@@ -379,7 +383,7 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	}
 	resources := sortedStageResources(s.locations)
 
-	picturesMoving, pictureIssues := s.updatePictures(now, p.reduced, !p.active)
+	picturesMoving, pictureIssues := s.updatePictures(now, p.reduced, !p.active, p.splitResizing)
 	audioMoving, audioIssues := s.updateAudio(now, resources, !p.waiting && !p.errorBar.active, !p.active, p.settings)
 	issues = append(issues, pictureIssues...)
 	issues = append(issues, audioIssues...)
@@ -423,7 +427,7 @@ func (s *stageView) updateBackgroundMotion(start, wallTime time.Time) {
 	s.backgroundProgress = float32(wallTime.Sub(start).Seconds() / s.target.BackgroundSeconds)
 }
 
-func (s *stageView) updatePictures(now time.Time, reduced, frozen bool) (bool, []stageIssue) {
+func (s *stageView) updatePictures(now time.Time, reduced, frozen, resizing bool) (bool, []stageIssue) {
 	var issues []stageIssue
 	transitioning := !s.backgroundAt.IsZero()
 	moving := transitioning
@@ -436,6 +440,12 @@ func (s *stageView) updatePictures(now time.Time, reduced, frozen bool) (bool, [
 		return n
 	}
 	width, height := limit(s.frame.W), limit(s.frame.H)
+	// The frame and crop follow the divider/window on every frame, but
+	// decoding and uploading a different bitmap at every size bucket is
+	// unnecessary. Choose the new decode bounds once resizing settles.
+	if !resizing || s.pictureWidth == 0 {
+		s.pictureWidth, s.pictureHeight = width, height
+	}
 	picture := func(r stageResource, previous bool, layer *stageLayer) (stagePicture, bool) {
 		pic := stagePicture{id: r.id}
 		locations := s.locations
@@ -443,7 +453,7 @@ func (s *stageView) updatePictures(now time.Time, reduced, frozen bool) (bool, [
 			locations = s.beforeLocations
 		}
 		if file := locations[r].file; file.path != "" {
-			entry, ok := s.assets.get(stageAssetKey{file, r.kind, width, height})
+			entry, ok := s.assets.getPicture(stageAssetKey{file, r.kind, s.pictureWidth, s.pictureHeight})
 			if !ok {
 				moving = true
 				if r.id == layer.target.id {
@@ -613,9 +623,14 @@ func (s *stageView) animatePulses(now time.Time, height float32, reduced bool) {
 }
 
 func (s *stageView) inputScroll(ev ui.InputEvent) {
-	x, y := ev.X-s.frame.X, ev.Y-s.frame.Y+s.scroll
-	if s.choice != nil && s.optionView.Contains(x, y) && s.optionsScroll.input(ev) {
-		return
+	x, y := s.overlayPoint(ev.X, ev.Y+s.scroll)
+	if s.choice != nil && s.optionView.Contains(x, y) {
+		local := ev
+		_, sy := s.overlayScale()
+		local.DY /= sy
+		if s.optionsScroll.input(local) {
+			return
+		}
 	}
 	s.stageScroll.input(ev)
 }
@@ -632,9 +647,10 @@ func (s *stageView) action(p *previewPane, x, y float32) previewAction {
 		if p.waiting || p.errorBar.active {
 			return previewAction{activate: !p.active}
 		}
-		if s.choice != nil && s.choice.Pending && s.optionView.Contains(x-s.frame.X, y-s.frame.Y) {
+		x, y := s.overlayPoint(x, y)
+		if s.choice != nil && s.choice.Pending && s.optionView.Contains(x, y) {
 			for i, b := range s.options {
-				if b.box.Contains(x-s.frame.X, y-s.frame.Y+s.optionScroll-float32(s.optionsOffset.Value)) && s.choice.Options[i].CanSelect {
+				if b.box.Contains(x, y+s.optionScroll-float32(s.optionsOffset.Value)) && s.choice.Options[i].CanSelect {
 					return previewAction{choiceLine: s.choice.Options[i].LineNumber}
 				}
 			}
