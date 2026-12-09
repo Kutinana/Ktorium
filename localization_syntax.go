@@ -2,10 +2,13 @@ package ktory
 
 import (
 	"strings"
+
+	"ktorium/internal/locale"
 	"unicode/utf8"
 )
 
 func addLanguage(languages []string, language string) []string {
+	language = locale.Normalize(language)
 	for _, current := range languages {
 		if strings.EqualFold(current, language) {
 			return languages
@@ -202,7 +205,7 @@ func bracketLabel(text string, start, end int) (optionLabel, bool) {
 			lang := strings.TrimSpace(text[from+1 : colon])
 			if validLanguage(lang) {
 				_, size := utf8.DecodeRuneInString(text[colon:to])
-				label.language = lang
+				label.language = locale.Normalize(lang)
 				from = colon + size
 			}
 		}

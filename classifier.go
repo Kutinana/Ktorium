@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"ktorium/internal/locale"
 )
 
 // Go classifies lines in real time and incrementally projects the editor.
@@ -133,10 +135,10 @@ func (script Script) DisplayName(id string) string {
 func (script Script) displayName(id, language string) string {
 	for _, speaker := range script.Speakers {
 		if speaker.ID == id {
-			if name := speaker.Names[strings.ToLower(language)]; name != "" {
+			if name := speaker.Names[locale.Normalize(language)]; name != "" {
 				return name
 			}
-			if name := speaker.Names[strings.ToLower(script.Language)]; name != "" {
+			if name := speaker.Names[locale.Normalize(script.Language)]; name != "" {
 				return name
 			}
 			break
@@ -379,7 +381,7 @@ func classifyLine(text string, start, end, next int) Line {
 	case strings.HasPrefix(content, "//"), header == "tagCheck":
 		line.Kind = Header
 	case header != "":
-		line.Kind, line.Language = LanguageDeclaration, value
+		line.Kind, line.Language = LanguageDeclaration, locale.Normalize(value)
 	case strings.HasPrefix(content, "@speaker"):
 		line.Kind = SpeakerDeclaration
 	case strings.HasPrefix(content, "#"):
@@ -456,7 +458,7 @@ func classifyLine(text string, start, end, next int) Line {
 		case strings.HasPrefix(prefix, "@"):
 			if language := strings.TrimSpace(prefix[1:]); validLanguage(language) {
 				line.Kind = Translation
-				line.Language = language
+				line.Language = locale.Normalize(language)
 				line.BodyEnd, line.Tags = trailingTags(text, afterColon, scriptSyntaxEnd(text, afterColon, end))
 				line.BodyStart = skipSpace(text, afterColon, line.BodyEnd)
 			}
@@ -565,9 +567,10 @@ func parseSpeaker(text string, line Line) (Speaker, []string) {
 	languages := make([]string, 0, len(parts))
 	for _, part := range parts {
 		name := part.name(text)
-		speaker.Names[strings.ToLower(part.language)] = name
-		if len(parts) != 1 || !IsSpeakerFallbackName(id, part.language, name) {
-			languages = append(languages, part.language)
+		tag := locale.Normalize(part.language)
+		speaker.Names[tag] = name
+		if len(parts) != 1 || !IsSpeakerFallbackName(id, tag, name) {
+			languages = append(languages, tag)
 		}
 	}
 	return speaker, languages
@@ -582,7 +585,7 @@ func trimSpaceEnd(text string, start, end int) int {
 }
 
 func validLanguage(language string) bool {
-	return ValidScriptLanguage(language)
+	return ValidScriptLanguage(locale.Normalize(language))
 }
 
 func trailingTags(text string, start, end int) (int, []Tag) {

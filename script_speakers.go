@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"ktorium/internal/locale"
 )
 
 // ScriptSpeaker is a settings view of one physical declaration. Key is its
@@ -133,7 +135,7 @@ func (e *Editor) speakerDeclarations() ([]speakerSource, map[string]int) {
 					}
 				}
 				if len(parts) != 1 || !IsSpeakerFallbackName(id, part.language, name) {
-					item.Names[strings.ToLower(part.language)] = name
+					item.Names[locale.Normalize(part.language)] = name
 				}
 			}
 		}
@@ -326,6 +328,7 @@ func (e *Editor) SetScriptSpeakerName(key int, language, value string) error {
 	if !validLanguage(language) {
 		return ErrSpeakerLanguage
 	}
+	language = locale.Normalize(language)
 	value = strings.TrimSpace(value)
 	if strings.ContainsAny(value, "|\r\n") {
 		return ErrSpeakerName
@@ -339,7 +342,7 @@ func (e *Editor) SetScriptSpeakerName(key int, language, value string) error {
 	var matches []int
 	fallback := -1
 	for i, part := range item.parts {
-		if strings.EqualFold(part.language, language) {
+		if locale.Equal(part.language, language) {
 			matches = append(matches, i)
 		}
 		if len(item.parts) == 1 && IsSpeakerFallbackName(item.ID, part.language, part.name(e.Text)) {

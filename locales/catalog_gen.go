@@ -4950,6 +4950,18 @@ func (msgs Messages) ScriptSpeakerSelectReplacement() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerSelectReplacement", nil)
 }
 
+// ScriptSpeakerSimplifiedChinese says "简体中文"
+// in the language the app shows.
+func ScriptSpeakerSimplifiedChinese() string {
+	return In(i18n.Locale()).ScriptSpeakerSimplifiedChinese()
+}
+
+// ScriptSpeakerSimplifiedChinese says "简体中文"
+// in the language of msgs.
+func (msgs Messages) ScriptSpeakerSimplifiedChinese() string {
+	return Catalog.Format(msgs.locale, "scriptSpeakerSimplifiedChinese", nil)
+}
+
 // ScriptSpeakerUndeclared says "未声明"
 // in the language the app shows.
 func ScriptSpeakerUndeclared() string { return In(i18n.Locale()).ScriptSpeakerUndeclared() }

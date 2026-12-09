@@ -59,7 +59,7 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 	}
 	original := p.manuscript(block.Original, originalFont, room, row.body, 0, pal.speaker.Alpha(.85), originalField)
 	if block.SourceFallback && block.SourceLocale != "" {
-		original, row.sourceBadge = p.translationSourceBadge(original, previewLanguageName(block.SourceLocale))
+		original, row.sourceBadge = p.translationSourceBadge(original, previewLanguageLabel(block.SourceLocale))
 	}
 	row.texts = append(row.texts, original)
 	row.height = max(row.height, original.height)
@@ -78,7 +78,7 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 		row.stop = true
 	case block.TargetIsOriginal:
 		row.stop = true
-		hint := p.text(messages().TranslationSameAsOriginal(previewLanguageName(block.Line.OriginalLocale)), interfaceFont(p.s(12), p.s(21), 400),
+		hint := p.text(messages().TranslationSameAsOriginal(previewLanguageLabel(block.Line.OriginalLocale)), interfaceFont(p.s(12), p.s(21), 400),
 			room, row.body, next, ui.Start, pal.speaker.Alpha(.60), ktory.StopField)
 		row.texts = append(row.texts, hint)
 		row.height = max(row.height, next+hint.height)

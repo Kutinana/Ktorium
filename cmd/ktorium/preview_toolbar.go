@@ -2,10 +2,10 @@ package main
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"ktorium/internal/locale"
 	"ktorium/motion"
 )
 
@@ -24,8 +24,6 @@ const (
 )
 
 type previewMenu uint8
-
-var commonPreviewLocales = []string{"zh", "zh-Hant", "ja", "en", "ko", "fr", "de", "es"}
 
 type previewLocaleEntry struct {
 	locale, label, detail string
@@ -49,29 +47,6 @@ type previewToolbar struct {
 	slider                        rectangleMotion
 	slideInitialized              bool
 	visibility, height, closeFade motion.Spring
-}
-
-func previewLanguageName(locale string) string {
-	switch strings.ToLower(locale) {
-	case "zh":
-		return messages().ScriptLanguageChinese()
-	case "zh-hant":
-		return messages().ScriptLanguageTraditionalChinese()
-	case "ja":
-		return messages().ScriptLanguageJapanese()
-	case "en":
-		return messages().ScriptLanguageEnglish()
-	case "ko":
-		return messages().ScriptLanguageKorean()
-	case "fr":
-		return messages().PreviewLanguageFrench()
-	case "de":
-		return messages().PreviewLanguageGerman()
-	case "es":
-		return messages().PreviewLanguageSpanish()
-	default:
-		return locale
-	}
 }
 
 func (p *previewPane) activeLocale() string {
@@ -133,7 +108,7 @@ func (p *previewPane) layoutToolbar() {
 	secondaryArrow := secondary != "" && len(p.languages) > 2
 	closeSpace := float32(0)
 	if secondary != "" {
-		secondaryLabel = messages().PreviewSecondaryLanguage(previewLanguageName(secondary))
+		secondaryLabel = messages().PreviewSecondaryLanguage(previewLanguageLabel(secondary))
 		closeSpace = 25
 		hit := ui.Rect{X: right - closeSpace, Y: previewControlY + 3, W: 22, H: 22}
 		label := newPreviewText("×", interfaceFont(10, 14, 400), 0, 0, 0)
@@ -145,7 +120,7 @@ func (p *previewPane) layoutToolbar() {
 	if main == "" {
 		main = p.languages[0]
 	}
-	mainLabel := previewLanguageName(main)
+	mainLabel := previewLanguageLabel(main)
 	mainControl := newPreviewLanguage(mainLabel, main, true, p.left, 0, 0, dropdownPadding)
 	label := newPreviewLanguage(secondaryLabel, secondary, secondaryArrow, 0, 0, 0, dropdownPadding)
 	needed := mainControl.hit.W + label.hit.W + closeSpace + previewLanguageGap
@@ -167,7 +142,7 @@ func (p *previewPane) layoutToolbar() {
 	if len(p.languages) <= 3 && p.columnWidth >= 420 && slices.Contains(p.languages, activeMain) {
 		x := p.left + 2
 		for _, locale := range p.languages {
-			segment := newPreviewLanguage(previewLanguageName(locale), locale, false, x, 48, 0, dropdownPadding)
+			segment := newPreviewLanguage(previewLanguageLabel(locale), locale, false, x, 48, 0, dropdownPadding)
 			segment.hit.Y, segment.hit.H = previewControlY+2, dropdownHeight-4
 			for _, previous := range old.segments {
 				if previous.locale == locale {
@@ -350,12 +325,12 @@ func (p *previewPane) drawToolbar(out *ui.Painter, viewport ui.Rect) {
 func (p *previewPane) localeEntries(kind previewMenu) []previewLocaleEntry {
 	main, secondary := p.activeLocale(), p.activeSecondaryLocale()
 	entries := make([]previewLocaleEntry, 0, len(p.languages))
-	for _, locale := range p.languages {
-		entry := previewLocaleEntry{locale: locale, label: previewLanguageName(locale)}
+	for _, tag := range p.languages {
+		entry := previewLocaleEntry{locale: tag, label: previewLanguageLabel(tag)}
 		if kind == previewMainMenu {
-			entry.checked = locale == main
+			entry.checked = locale.Equal(tag, main)
 		} else {
-			entry.checked, entry.disabled = locale == secondary, locale == main
+			entry.checked, entry.disabled = locale.Equal(tag, secondary), locale.Equal(tag, main)
 			if entry.disabled {
 				entry.detail = messages().PreviewMainLanguage()
 			}

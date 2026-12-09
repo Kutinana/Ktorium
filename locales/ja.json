@@ -477,6 +477,7 @@
   "scriptSpeakerRowDetail": "{id} · セリフ{count, number}件",
   "scriptSpeakerSearch": "話者を検索",
   "scriptSpeakerSelectReplacement": "話者を選択",
+  "scriptSpeakerSimplifiedChinese": "簡体字中国語",
   "scriptSpeakerUndeclared": "未宣言",
   "scriptSpeakerUndeclaredNotice": "本文に未宣言の話者が{count, number}人います：{names}",
   "scriptSpeakerUnsetPortrait": "未設定",

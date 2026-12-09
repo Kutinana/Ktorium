@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/locale"
 )
 
 const (
@@ -102,8 +103,11 @@ func (p palette) choiceFill() ui.Color {
 
 func scriptFont(language string) ui.Font {
 	family := "Noto Serif SC, Source Han Serif SC, Source Han Serif, Yu Mincho, SimSun, Songti SC, serif"
-	base, _, _ := strings.Cut(language, "-")
-	if strings.EqualFold(base, "ja") {
+	language = locale.Normalize(language)
+	switch {
+	case locale.IsTraditionalChinese(language):
+		family = "Noto Serif TC, Source Han Serif TC, Source Han Serif, PingFang TC, PMingLiU, Songti TC, serif"
+	case locale.Primary(language) == "ja":
 		family = "Noto Serif JP, Source Han Serif, Yu Mincho, SimSun, serif"
 	}
 	return ui.Font{Family: family, Lang: language, Size: paperFontSize, Weight: 400, LineHeight: beatLine / paperFontSize}
@@ -113,8 +117,10 @@ func (p *paper) manuscriptFont(language string) ui.Font {
 	font := scriptFont(language)
 	if p.settings.PaperFont == "sans" {
 		font.Family = "Noto Sans SC, Source Han Sans SC, Microsoft YaHei UI, PingFang SC, sans-serif"
-		base, _, _ := strings.Cut(language, "-")
-		if strings.EqualFold(base, "ja") {
+		switch {
+		case locale.IsTraditionalChinese(font.Lang):
+			font.Family = "Noto Sans TC, Source Han Sans TC, Microsoft JhengHei UI, PingFang TC, sans-serif"
+		case locale.Primary(font.Lang) == "ja":
 			font.Family = "Noto Sans JP, Source Han Sans, Yu Gothic UI, Meiryo, sans-serif"
 		}
 	}
@@ -451,7 +457,7 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 			available := max(1, width-p.s(88))
 			var suffix paperText
 			if e.Mode == ktory.Writing && !strings.EqualFold(line.OriginalLocale, e.Script.Language) {
-				language := " · " + previewLanguageName(line.OriginalLocale)
+				language := " · " + previewLanguageLabel(line.OriginalLocale)
 				suffix = p.text(language, p.style(p.font, 12, 25, 400), 0, 0, p.s(28), ui.Start, pal.speaker.Alpha(.60), ktory.StopField)
 				available = max(1, available-suffix.width)
 			}

@@ -1,9 +1,8 @@
 package main
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/ui"
+	"ktorium/internal/locale"
 )
 
 type previewBadge struct {
@@ -13,7 +12,7 @@ type previewBadge struct {
 }
 
 func untranslatedLocale(actual, requested string) bool {
-	return requested != "" && !strings.EqualFold(actual, requested)
+	return requested != "" && !locale.MatchesPrimary(actual, requested)
 }
 
 func untranslatedColor(dark bool) ui.Color {

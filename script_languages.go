@@ -1,12 +1,15 @@
 package ktory
 
-import "strings"
+import (
+	tags "ktorium/internal/locale"
+	"strings"
+)
 
 // TranslationProgressFor applies the translation view's counting rules to a
 // target without changing the manuscript's active view or language choices.
 func (e *Editor) TranslationProgressFor(locale string) (translated, total int) {
 	view := e.tableProjection()
-	view.translationTo = locale
+	view.translationTo = tags.Normalize(locale)
 	view.project()
 	return view.TranslationProgress()
 }
@@ -61,6 +64,7 @@ func (e *Editor) translationRemoval(locale string, excludedLine int) (edits []so
 	if locale == "" {
 		return nil, 0
 	}
+	locale = tags.Normalize(locale)
 	lines := e.Script.Lines
 	for index, line := range lines {
 		if index+1 == excludedLine {
@@ -108,7 +112,7 @@ func (e *Editor) translationRemoval(locale string, excludedLine int) (edits []so
 		id, mappingStart, parts := speaker.ID, speaker.mappingStart, speaker.parts
 		var matches []int
 		for i, part := range parts {
-			if strings.EqualFold(locale, part.language) && (len(parts) != 1 || !IsSpeakerFallbackName(id, part.language, part.name(e.Text))) {
+			if tags.Equal(locale, part.language) && (len(parts) != 1 || !IsSpeakerFallbackName(id, part.language, part.name(e.Text))) {
 				matches = append(matches, i)
 			}
 		}

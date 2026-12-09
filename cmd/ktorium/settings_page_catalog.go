@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo"
 	ktory "ktorium"
+	"ktorium/locales"
 )
 
 type settingsCommand struct {
@@ -27,11 +28,19 @@ type settingRow struct {
 	disabled           bool
 	dropdown, stepped  bool
 	options            []settingChoice
+	choiceLabel        func(string) string
 	toggle             func()
 	on                 bool
 	slider             *settingRange
 	buttons            []settingAction
 	footer             settingAction
+}
+
+func (row settingRow) optionLabel(name string) string {
+	if row.choiceLabel != nil {
+		return row.choiceLabel(name)
+	}
+	return tr(name)
 }
 
 type settingChoice struct {
@@ -108,6 +117,12 @@ func (a *lab) settingsCatalog() []settingsCategory {
 			}
 		}})
 	}
+	languageOptions := []settingOption{{"system", "system"}}
+	for _, tag := range locales.SupportedInterfaceLanguages() {
+		languageOptions = append(languageOptions, settingOption{tag, tag})
+	}
+	language := dropdownChoice("Language", &s.Language, languageOptions...)
+	language.choiceLabel = interfaceLanguageLabel
 	standard := settingOption{"standard", "settingsStandard"}
 	phonetic := toggle("PhoneticSpeakers", &s.PhoneticSpeakers)
 	phonetic.disabled = !s.SpeakerSuggestions
@@ -129,12 +144,7 @@ func (a *lab) settingsCatalog() []settingsCategory {
 		{id: "history", label: "commandFileHistory", keywords: "commandFileHistoryKeywords"},
 		{id: "general", label: "settingsGeneral", keywords: "settingsGeneralKeywords", sections: []settingsSection{
 			{heading: "settingsLanguageSection", rows: []settingRow{
-				dropdownChoice("Language", &s.Language,
-					settingOption{"system", "settingsSystem"},
-					settingOption{"zh-Hans", "settingsLanguageSimplifiedChinese"},
-					settingOption{"en", "settingsLanguageEnglish"},
-					settingOption{"ja", "settingsLanguageJapanese"},
-				),
+				language,
 			}},
 			{heading: "settingsStartupSection", rows: startup},
 			{heading: "settingsAdvancedSection", rows: []settingRow{

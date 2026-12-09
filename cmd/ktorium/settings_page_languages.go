@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/locale"
 	"ktorium/locales"
 )
 
@@ -61,7 +62,7 @@ func (a *lab) refreshScriptLanguagePage() {
 	s.model = readScriptLanguageModel(e, a.scriptSettingsDiagnostic)
 	s.translations = s.translations[:0]
 	for _, code := range codes {
-		if strings.EqualFold(code, original) || strings.EqualFold(code, s.model.file.value(scriptOriginalLanguage)) {
+		if locale.Equal(code, original) || locale.Equal(code, s.model.file.value(scriptOriginalLanguage)) {
 			continue
 		}
 		translated, total := e.TranslationProgressFor(code)
@@ -164,7 +165,7 @@ func (a *lab) scriptLanguageRow(c *ui.Context, pal palette, width float32, conte
 	value := scope.value(field)
 	key := "script-language-file-" + scriptLanguageFields[field].name
 	implicit := sectionID == 0 && field == scriptOriginalLanguage && value == "" && !a.doc.Editor.Script.HasDefaultLanguage &&
-		strings.EqualFold(a.doc.Editor.Script.Language, "zh")
+		locale.Equal(a.doc.Editor.Script.Language, "zh")
 	if sectionID != 0 {
 		key = fmt.Sprintf("script-language-section-%d-%s", sectionID, scriptLanguageFields[field].name)
 	}
@@ -257,7 +258,7 @@ func (a *lab) scriptLanguageButton(c *ui.Context, pal palette, key, name, label 
 func (a *lab) scriptLanguageMenu(sectionID int, field scriptLanguageField, value, resolved string) []menuItem {
 	choose := func(code string) { a.writeScriptLanguage(sectionID, field, code) }
 	item := func(label, code string) menuItem {
-		return menuItem{label: label, checked: strings.EqualFold(value, code), radio: true, action: func() { choose(code) }}
+		return menuItem{label: label, checked: locale.Equal(value, code), radio: true, action: func() { choose(code) }}
 	}
 	unset := scriptLanguageUnset(sectionID != 0, field)
 	if sectionID != 0 && resolved != "" {
@@ -267,14 +268,14 @@ func (a *lab) scriptLanguageMenu(sectionID int, field scriptLanguageField, value
 	if field == scriptSecondaryLanguage {
 		items = append(items, item(tr("scriptLanguageOff"), "off"))
 	}
-	for _, code := range scriptCommonLanguages {
+	for _, code := range commonScriptLanguages {
 		items = append(items, item(scriptLanguageLabel(code), code))
 	}
 	_, other := a.scriptSettingsLanguages()
-	other = append(other, value)
-	seen := slices.Clone(scriptCommonLanguages)
+	other = append(other, locale.Normalize(value))
+	seen := slices.Clone(commonScriptLanguages)
 	for _, code := range other {
-		if validScriptLanguage(code) && !slices.ContainsFunc(seen, func(known string) bool { return strings.EqualFold(known, code) }) {
+		if validScriptLanguage(code) && !slices.ContainsFunc(seen, func(known string) bool { return locale.Equal(known, code) }) {
 			seen = append(seen, code)
 			items = append(items, item(scriptLanguageLabel(code), code))
 		}
@@ -331,8 +332,8 @@ func (a *lab) scriptTranslationRow(c *ui.Context, pal palette, width float32, co
 func (a *lab) scriptAddTranslationMenu() []menuItem {
 	original, _ := a.scriptSettingsLanguages()
 	var items []menuItem
-	for _, code := range scriptCommonLanguages {
-		if !strings.EqualFold(code, original) {
+	for _, code := range commonScriptLanguages {
+		if !locale.Equal(code, original) {
 			items = append(items, menuItem{label: scriptLanguageLabel(code), action: func() { a.goToScriptTranslation(code) }})
 		}
 	}
@@ -342,7 +343,8 @@ func (a *lab) scriptAddTranslationMenu() []menuItem {
 }
 
 func (a *lab) goToScriptTranslation(code string) {
-	if !validScriptLanguage(code) || a.client.marked != nil || strings.EqualFold(code, a.doc.Editor.Script.Language) {
+	code = locale.Normalize(code)
+	if !validScriptLanguage(code) || a.client.marked != nil || locale.Equal(code, a.doc.Editor.Script.Language) {
 		return
 	}
 	a.closeSettingsPage()
@@ -400,7 +402,7 @@ func (a *lab) renderScriptLanguageDialog(c *ui.Context, _, _ float32, pal palett
 		if !dialog.open || dialog.preedit != "" {
 			return
 		}
-		value := strings.TrimSpace(dialog.value)
+		value := locale.Normalize(strings.TrimSpace(dialog.value))
 		if !validScriptLanguage(value) {
 			dialog.invalid = true
 			a.ui.Invalidate()

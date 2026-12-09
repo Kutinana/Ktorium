@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/locales"
 )
 
 func main() {
@@ -65,6 +66,7 @@ func main() {
 	})
 	mygo.App.OnReady(func() {
 		defer recovery.recoverPanic("application startup")
+		locales.SetSystemLanguageSource(mygo.App.PreferredLanguages)
 		doc, workspace, openError := startupWorkspace(requested, state, defaultScriptPath())
 		editor = newLab(doc)
 		editor.project = workspace

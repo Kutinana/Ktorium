@@ -477,6 +477,7 @@
   "scriptSpeakerRowDetail": "{id} · {count, number} 句",
   "scriptSpeakerSearch": "搜索说话人",
   "scriptSpeakerSelectReplacement": "选择说话人",
+  "scriptSpeakerSimplifiedChinese": "简体中文",
   "scriptSpeakerUndeclared": "未声明",
   "scriptSpeakerUndeclaredNotice": "正文中有 {count, number} 个未声明的说话人：{names}",
   "scriptSpeakerUnsetPortrait": "未设置",

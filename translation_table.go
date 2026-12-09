@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
+	"ktorium/internal/locale"
 	"ktorium/locales"
 )
 
@@ -62,7 +64,7 @@ func (e *Editor) tableItems(fileLocale string) []tableItem {
 	ordinals := make(map[int]int)
 	names := make(map[string]string, len(e.Script.Speakers))
 	for _, speaker := range e.Script.Speakers {
-		names[speaker.ID] = speaker.Names[strings.ToLower(fileLocale)]
+		names[speaker.ID] = speaker.Names[locale.Normalize(fileLocale)]
 	}
 	for _, block := range e.Blocks {
 		item := tableItem{block: block.ID, sectionStart: block.Line.SectionStart, locale: block.Line.OriginalLocale, original: block.Original}
@@ -185,19 +187,20 @@ func (e *Editor) ImportTranslationTable(text string) (TranslationImportResult, e
 		case "id", "type", "section", "speaker":
 			continue
 		}
-		primary, _, _ := strings.Cut(name, "-")
+		primary, _, _ := strings.Cut(strings.ReplaceAll(name, "_", "-"), "-")
 		if !validLanguage(name) || primary != strings.ToLower(primary) {
 			continue
 		}
-		// Keep ignoring arbitrary extra columns while recognizing custom
-		// long language codes already in the script.
-		if len(primary) > 3 && !slices.ContainsFunc(e.Script.Languages, func(code string) bool { return strings.EqualFold(name, code) }) {
+		tag := locale.Normalize(name)
+		// Legacy locale columns are valid, but unrelated underscore-separated
+		// column names are only accepted if used as a locale in the script.
+		known := slices.Contains(e.Script.Languages, tag)
+		if !known && (len(primary) > 3 || strings.Contains(name, "_") && i18n.Normalize(tag) == "") {
 			continue
 		}
-		key := strings.ToLower(name)
-		if _, exists := columnByLocale[key]; !exists {
-			columnByLocale[key] = i
-			columns = append(columns, tableColumn{i, name})
+		if _, exists := columnByLocale[tag]; !exists {
+			columnByLocale[tag] = i
+			columns = append(columns, tableColumn{i, tag})
 		}
 	}
 	if idColumn < 0 || len(columns) == 0 {
@@ -210,7 +213,7 @@ func (e *Editor) ImportTranslationTable(text string) (TranslationImportResult, e
 		byID[item.id] = item
 	}
 	originalMatches := func(item tableItem, cells []string) bool {
-		i, ok := columnByLocale[strings.ToLower(item.locale)]
+		i, ok := columnByLocale[item.locale]
 		return ok && strings.TrimSpace(item.original) == strings.TrimSpace(tableCell(cells, i))
 	}
 	type sectionType struct {

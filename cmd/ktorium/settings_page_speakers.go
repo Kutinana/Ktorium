@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/locale"
 	"ktorium/locales"
 )
 
@@ -149,7 +150,7 @@ func speakerDisplayName(entry ktory.ScriptSpeaker, original string) string {
 	if original == "" {
 		original = "zh"
 	}
-	if name := entry.Names[strings.ToLower(original)]; name != "" {
+	if name := entry.Names[locale.Normalize(original)]; name != "" {
 		return name
 	}
 	if entry.ID == "" && len(entry.Names) > 0 {
@@ -532,6 +533,7 @@ func (a *lab) jumpToSpeakerLine(sourceID int) {
 
 func appendSpeakerLanguages(codes []string, add ...string) []string {
 	for _, code := range add {
+		code = locale.Normalize(code)
 		if code == "" {
 			continue
 		}
@@ -543,7 +545,7 @@ func appendSpeakerLanguages(codes []string, add ...string) []string {
 }
 
 func speakerLanguageListed(codes []string, code string) bool {
-	return slices.ContainsFunc(codes, func(prior string) bool { return strings.EqualFold(prior, code) })
+	return slices.ContainsFunc(codes, func(prior string) bool { return locale.Equal(prior, code) })
 }
 
 func (a *lab) speakerLanguageMenu(c *ui.Context, pal palette, s *speakerSettingsState, codes []string) {
@@ -559,7 +561,7 @@ func (a *lab) speakerLanguageMenu(c *ui.Context, pal palette, s *speakerSettings
 	})
 	items := func() []menuItem {
 		var entries []menuItem
-		for _, code := range scriptCommonLanguages {
+		for _, code := range commonScriptLanguages {
 			entries = append(entries, menuItem{label: scriptLanguageLabel(code), disabled: speakerLanguageListed(codes, code), action: func() {
 				s.extraCodes = appendSpeakerLanguages(s.extraCodes, code)
 			}})

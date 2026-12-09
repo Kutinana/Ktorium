@@ -3,7 +3,8 @@ package ktory
 import (
 	"maps"
 	"slices"
-	"strings"
+
+	"ktorium/internal/locale"
 )
 
 // SetSharedSpeakers supplies declarations from other project files. It reports
@@ -65,10 +66,10 @@ func (e *Editor) speakerDisplayName(id, language string) string {
 	if index, ok := e.sharedSpeakerAliases[id]; ok {
 		shared := e.sharedSpeakers[index]
 		if !e.localSpeakerAlias(id) && !e.localSpeakerAlias(shared.ID) {
-			if name := shared.Names[strings.ToLower(language)]; name != "" {
+			if name := shared.Names[locale.Normalize(language)]; name != "" {
 				return name
 			}
-			if name := shared.Names[strings.ToLower(e.Script.Language)]; name != "" {
+			if name := shared.Names[locale.Normalize(e.Script.Language)]; name != "" {
 				return name
 			}
 		}

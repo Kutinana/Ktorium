@@ -1,6 +1,10 @@
 package ktory
 
-import "strings"
+import (
+	"strings"
+
+	"ktorium/internal/locale"
+)
 
 // TranslationLanguages returns the pair used by the translation projection.
 // An empty source shows each beat or option in its own original language.
@@ -44,7 +48,7 @@ func (e *Editor) SetTranslationLanguages(from, to string) {
 		to = ""
 	}
 	e.finishTranslation()
-	e.translationFrom, e.translationTo = from, to
+	e.translationFrom, e.translationTo = locale.Normalize(from), locale.Normalize(to)
 	e.translationDefaultTo = ""
 	if e.Mode == TranslationMode {
 		_, e.translationDefaultTo = e.TranslationLanguages()
@@ -148,14 +152,14 @@ func (e *Editor) newTranslationProjection(appendBlock func(Block)) *translationP
 		line := e.Script.Lines[index]
 		block := Block{ID: e.ids[index], Kind: SpeakerDeclaration, Line: line, LineIndex: index, SpeakerName: speaker.ID}
 		block.SourceLocale = from
-		if speaker.Names[strings.ToLower(from)] == "" {
+		if speaker.Names[locale.Normalize(from)] == "" {
 			block.SourceLocale = e.Script.Language
 		}
 		block.Original = e.Script.displayName(speaker.ID, from)
 		_, head, parts := speakerParts(e.Text, line)
 		slot := translationSlot{speakerHead: head, insertAfter: index}
 		for _, part := range parts {
-			if strings.EqualFold(part.language, to) {
+			if locale.Equal(part.language, to) {
 				slot.speaker = &part
 				slot.target = &localizedSpan{line: index, start: part.valueStart, end: part.valueEnd}
 			}

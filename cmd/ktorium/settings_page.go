@@ -233,10 +233,10 @@ func settingsFormText(c *ui.Context, label string, text previewText, width float
 func activeSettingChoice(row settingRow) string {
 	for _, choice := range row.options {
 		if choice.active {
-			return tr(choice.name)
+			return row.optionLabel(choice.name)
 		}
 	}
-	return tr(row.options[0].name)
+	return row.optionLabel(row.options[0].name)
 }
 
 func settingsDropdownWidth(c *ui.Context, label string) float32 {
@@ -247,7 +247,7 @@ func (a *lab) settingChoiceDropdown(c *ui.Context, pal palette, row settingRow, 
 	key := "setting-choice-" + row.id
 	entries := make([]menuItem, 0, len(row.options))
 	for _, choice := range row.options {
-		entries = append(entries, menuItem{label: tr(choice.name), checked: choice.active, action: choice.choose})
+		entries = append(entries, menuItem{label: row.optionLabel(choice.name), checked: choice.active, action: choice.choose})
 	}
 	a.settingsDropdown(c, pal, key, row.name, activeSettingChoice(row), width, false, row.disabled, entries)
 }
@@ -319,7 +319,7 @@ func (a *lab) settingControl(c *ui.Context, pal palette, row settingRow, width f
 		ui.Row(c).Size(width, 28).Shrink(0).Padding(2).Radius(8).Background(pal.text.Alpha(.06)).
 			Children(func() {
 				for i, choice := range row.options {
-					name := tr(choice.name)
+					name := row.optionLabel(choice.name)
 					button := ui.ButtonBase(c).Key(choice.name).Label(name).Role(ui.RoleRadio).
 						Checked(choice.active).Size(settingLabelWidth(c, name, 12.5)+24, 24).Radius(6).
 						Bind(a.settingsPage.focusControl(fmt.Sprintf("%s.option.%d", row.id, i), row.disabled)).HandleInput(a.handleApplicationOverlayKey)

@@ -3,11 +3,11 @@ package main
 import (
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/locale"
 	"ktorium/motion"
 )
 
@@ -284,21 +284,25 @@ func (a *lab) translationDropdown(c *ui.Context, target bool, locale string, pal
 func (a *lab) translationMenu(id string, target bool) []menuItem {
 	e := a.doc.Editor
 	from, to := e.TranslationLanguages()
-	items := make([]menuItem, 0, len(e.Script.Languages)+len(commonPreviewLocales)+1)
+	items := make([]menuItem, 0, len(e.Script.Languages)+len(commonLanguages)+1)
 	if !target {
 		items = append(items, a.translationMenuItem(id, false, "", from, to))
 	}
 	seen := make(map[string]bool)
-	for _, code := range e.Script.Languages {
-		seen[strings.ToLower(code)] = true
-		if !target || !strings.EqualFold(code, from) {
+	for _, tag := range e.Script.Languages {
+		code := locale.Normalize(tag)
+		if seen[code] {
+			continue
+		}
+		seen[code] = true
+		if !target || !locale.Equal(code, from) {
 			items = append(items, a.translationMenuItem(id, target, code, from, to))
 		}
 	}
 	if target {
 		hasCommon := false
-		for _, code := range commonPreviewLocales {
-			if seen[strings.ToLower(code)] {
+		for _, code := range commonLanguages {
+			if seen[code] {
 				continue
 			}
 			if !hasCommon && len(items) > 0 {
@@ -316,9 +320,9 @@ func (a *lab) translationMenuItem(id string, target bool, code, from, to string)
 	if target {
 		current = to
 	}
-	return menuItem{label: translationLanguageName(code, target), checked: strings.EqualFold(current, code), keepOpen: true, radio: true, action: func() {
+	return menuItem{label: translationLanguageName(code, target), checked: locale.Equal(current, code), keepOpen: true, radio: true, action: func() {
 		switch {
-		case code != "" && (target && strings.EqualFold(code, from) || !target && strings.EqualFold(code, to)):
+		case code != "" && (target && locale.Equal(code, from) || !target && locale.Equal(code, to)):
 			from, to = to, from
 		case target:
 			to = code
@@ -334,7 +338,7 @@ func (a *lab) translationMenuItem(id string, target bool, code, from, to string)
 
 func translationLanguageName(locale string, target bool) string {
 	if locale != "" {
-		return previewLanguageName(locale)
+		return previewLanguageLabel(locale)
 	}
 	if target {
 		return messages().TranslationChooseLanguage()

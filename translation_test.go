@@ -503,3 +503,23 @@ func TestTransfersKeepSeparateKindsAndProjection(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyLocalesMatchWithoutRewritingSource(t *testing.T) {
+	const source = "@defaultLang: zh_tw\n@speaker pilot: zh_tw=領航員 | en_us=Pilot\npilot: 原文。\n  @en_us: Translation.\n: 第二句。"
+	editor := translationEditor(source, "zh-TW", "en-US")
+	if !slices.Equal(editor.Script.Languages, []string{"zh-TW", "en-US"}) {
+		t.Fatalf("script languages = %v", editor.Script.Languages)
+	}
+	row := translationRow(t, editor, Dialogue, "原文。")
+	if cell, ok := row.Cell(TranslationField); !ok || cell.Text != "Translation." {
+		t.Fatalf("existing translation was not found: %+v", cell)
+	}
+	if editor.ScriptSpeakers()[0].Names["en-US"] != "Pilot" || editor.Text != source {
+		t.Fatalf("legacy declaration did not resolve or its source was changed: %s", editor.Text)
+	}
+	selectTranslation(t, editor, translationRow(t, editor, Narration, "第二句。"))
+	editor.CommitText("Next line.", time.Now())
+	if want := source + "\n  @en-US: Next line."; editor.Text != want {
+		t.Fatalf("source = %q, want %q", editor.Text, want)
+	}
+}

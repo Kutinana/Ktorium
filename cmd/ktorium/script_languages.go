@@ -5,6 +5,7 @@ import (
 	"unicode"
 
 	ktory "ktorium"
+	"ktorium/internal/locale"
 )
 
 type scriptLanguageField uint8
@@ -22,32 +23,12 @@ var scriptLanguageFields = [scriptLanguageFieldCount]struct{ name, label string 
 	{"secondaryLang", "scriptLanguageSecondary"},
 }
 
-var scriptCommonLanguages = []string{"zh", "en", "ja", "ko", "zh-Hant"}
-
 func validScriptLanguage(code string) bool {
 	return !strings.EqualFold(code, "off") && ktory.ValidScriptLanguage(code)
 }
 
-func scriptLanguageName(code string) string {
-	switch strings.ToLower(code) {
-	case "zh":
-		return tr("scriptLanguageChinese")
-	case "en":
-		return tr("scriptLanguageEnglish")
-	case "ja":
-		return tr("scriptLanguageJapanese")
-	case "ko":
-		return tr("scriptLanguageKorean")
-	case "zh-hant":
-		return tr("scriptLanguageTraditionalChinese")
-	case "off":
-		return tr("scriptLanguageOff")
-	default:
-		return previewLanguageName(code)
-	}
-}
-
 func scriptLanguageLabel(code string) string {
+	code = locale.Normalize(code)
 	name := scriptLanguageName(code)
 	if name == code || strings.EqualFold(code, "off") {
 		return name
@@ -60,9 +41,9 @@ func (a *lab) scriptSettingsLanguages() (original string, codes []string) {
 	original = e.Script.Language
 	seen := make(map[string]bool)
 	add := func(code string) {
-		lower := strings.ToLower(code)
-		if code != "" && lower != "off" && !seen[lower] {
-			seen[lower] = true
+		code = locale.Normalize(code)
+		if code != "" && code != "off" && !seen[code] {
+			seen[code] = true
 			codes = append(codes, code)
 		}
 	}
@@ -186,6 +167,7 @@ func readScriptLanguageDeclaration(text string, line ktory.Line, number int) (sc
 }
 
 func (scope *scriptLanguageScope) write(e *ktory.Editor, field scriptLanguageField, value string) bool {
+	value = locale.Normalize(value)
 	if scope.hasIssue(field) || value != "" && !(field == scriptSecondaryLanguage && value == "off") && !validScriptLanguage(value) {
 		return false
 	}
@@ -208,7 +190,7 @@ func (scope *scriptLanguageScope) write(e *ktory.Editor, field scriptLanguageFie
 	}
 	if len(existing) != 0 {
 		last := existing[len(existing)-1]
-		if strings.EqualFold(last.value, value) {
+		if locale.Equal(last.value, value) {
 			return false
 		}
 		return e.ApplyScriptSettingsEdits(ktory.ScriptSettingsEdit{Start: last.start, End: last.end, Text: value})

@@ -42,7 +42,7 @@ func TestEnglishPreviewToolbarFitsSecondaryLanguageAtMinimumWidth(t *testing.T) 
 		Languages: []string{"en", "zh-Hant", "ja", "de"}})
 	tt.Frame()
 	main, secondary, close := pane.toolbar.main, pane.toolbar.secondary, pane.toolbar.close
-	full := messages().PreviewSecondaryLanguage(previewLanguageName("zh-Hant"))
+	full := messages().PreviewSecondaryLanguage(previewLanguageLabel("zh-Hant"))
 	if want := languageLabel(full, 0).box.W; !nearStage(secondary.label.box.W, want) {
 		t.Fatalf("the secondary language label was truncated despite enough room: got %.1f px, want %.1f px for %q", secondary.label.box.W, want, full)
 	}

@@ -477,6 +477,7 @@
   "scriptSpeakerRowDetail": "{id} · {count, plural, one {# line} other {# lines}}",
   "scriptSpeakerSearch": "Search speakers",
   "scriptSpeakerSelectReplacement": "Choose a Speaker",
+  "scriptSpeakerSimplifiedChinese": "Simplified Chinese",
   "scriptSpeakerUndeclared": "Undeclared",
   "scriptSpeakerUndeclaredNotice": "{count, plural, one {# undeclared speaker} other {# undeclared speakers}} in the script: {names}",
   "scriptSpeakerUnsetPortrait": "Not Set",

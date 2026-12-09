@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 	ktory "ktorium"
+	"ktorium/internal/locale"
 )
 
 const recentLimit = 10
@@ -213,7 +214,7 @@ func (a *lab) persistFileState() {
 }
 
 func restoreTranslationPreferences(e *ktory.Editor, from, to string) {
-	if !slices.ContainsFunc(e.Script.Languages, func(language string) bool { return strings.EqualFold(language, from) }) {
+	if !slices.ContainsFunc(e.Script.Languages, func(language string) bool { return locale.Equal(language, from) }) {
 		from = ""
 	}
 	e.SetTranslationLanguages(from, to)

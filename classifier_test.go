@@ -288,7 +288,7 @@ func TestParagraphLanguageDeclarationScope(t *testing.T) {
 			t.Errorf("misplaced language declaration on line %d was accepted", index+1)
 		}
 	}
-	for index, locale := range map[int]string{6: "ja", 7: "EN", 12: "EN", 15: "EN", 16: "ja", 18: "ja", 21: "ja"} {
+	for index, locale := range map[int]string{6: "ja", 7: "en", 12: "en", 15: "en", 16: "ja", 18: "ja", 21: "ja"} {
 		if got := script.Lines[index].OriginalLocale; got != locale {
 			t.Errorf("line %d original language = %q, want %q", index+1, got, locale)
 		}
@@ -310,5 +310,15 @@ func TestParagraphLanguageImplicitFileDefault(t *testing.T) {
 			script.Lines[len(script.Lines)-1].SectionStart < 0 && script.Lines[len(script.Lines)-1].OriginalLocale != test.root {
 			t.Errorf("Parse(%q) gave file language %q, want %q", test.source, script.Language, test.root)
 		}
+	}
+}
+
+func TestSpeakerDeclarationReturnsCanonicalLanguageTags(t *testing.T) {
+	const source = "@defaultLang: zh-TW\n@speaker a: zh_tw=甲 | en=A"
+	script := Parse(source)
+	speaker, languages := parseSpeaker(source, script.Lines[1])
+	if speaker.Names["zh-TW"] != "甲" || !slices.Equal(languages, []string{"zh-TW", "en"}) ||
+		!slices.Equal(script.Languages, languages) {
+		t.Fatalf("speaker = %+v, declaration languages = %v, script languages = %v", speaker, languages, script.Languages)
 	}
 }

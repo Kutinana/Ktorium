@@ -190,3 +190,68 @@ func TestStageEndingTitleUsesScriptLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestRegionalInterfaceLanguagesFollowInstalledCatalogs(t *testing.T) {
+	for tag, want := range map[string]string{
+		"zh_TW": "zh-Hant", "zh-hk": "zh-Hant", "zh-Hant-TW": "zh-Hant",
+		"zh_MO": "zh-Hant", "zh_CN": "zh-Hans", "zh": "zh-Hans",
+		"ja_JP": "ja", "EN-gb": "en",
+	} {
+		if got := locales.MatchInterfaceLanguage(tag); got != want {
+			t.Errorf("MatchInterfaceLanguage(%q) = %q, want %q", tag, got, want)
+		}
+	}
+
+	previous := locales.Catalog
+	t.Cleanup(func() { locales.Catalog = previous })
+	for _, traditional := range []bool{false, true} {
+		files := fstest.MapFS{
+			"zh-Hans.json": &fstest.MapFile{Data: []byte(`{"settingsTitle":"设置"}`)},
+			"en.json":      &fstest.MapFile{Data: []byte(`{"settingsTitle":"Settings"}`)},
+		}
+		want := "zh-Hans"
+		if traditional {
+			files["zh-Hant.json"] = &fstest.MapFile{Data: []byte(`{"settingsTitle":"設定"}`)}
+			want = "zh-Hant"
+		}
+		catalog, err := i18n.NewCatalog(files, "zh-Hans")
+		if err != nil {
+			t.Fatal(err)
+		}
+		locales.Catalog = catalog
+		if got := locales.InterfaceLanguage("system", "zh_TW"); got != want {
+			t.Errorf("interface language with Traditional catalog %t = %q, want %q", traditional, got, want)
+		}
+
+		settings := programSettings{Language: "zh_HK"}
+		settings.normalize()
+		if !traditional {
+			want = "system"
+		}
+		if settings.Language != want {
+			t.Errorf("normalized preference = %q, want %q", settings.Language, want)
+		}
+	}
+}
+
+func TestTraditionalManuscriptFontsCarryNormalizedLocale(t *testing.T) {
+	editorPaper := paper{settings: programSettings{PaperFont: "sans"}}
+	for tag, want := range map[string]string{"zh_TW": "zh-TW", "zh-hk": "zh-HK", "zh-Hant-TW": "zh-Hant-TW", "zh_mo": "zh-MO"} {
+		serif, sans := scriptFont(tag), editorPaper.manuscriptFont(tag)
+		if serif.Lang != want || sans.Lang != want || !strings.HasPrefix(serif.Family, "Noto Serif TC,") ||
+			!strings.HasPrefix(sans.Family, "Noto Sans TC,") {
+			t.Errorf("%q selected serif %+v and sans %+v", tag, serif, sans)
+		}
+	}
+	for _, tag := range []string{"zh_hans", "zh_CN", "zh_sg"} {
+		if !strings.HasPrefix(scriptFont(tag).Family, "Noto Serif SC,") {
+			t.Errorf("%q did not select the SC font stack", tag)
+		}
+	}
+	if got := stageEndingTitle("ja_JP"); got != "— 終 —" {
+		t.Errorf("Japanese stage ending = %q", got)
+	}
+	if untranslatedLocale("zh-Hant", "zh_TW") || !untranslatedLocale("zh-Hans", "zh_TW") {
+		t.Error("preview did not distinguish a Traditional translation from baseline fallback")
+	}
+}

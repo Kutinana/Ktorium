@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
-
+	"ktorium/internal/locale"
 	"ktorium/internal/stage"
 	"ktorium/motion"
 )
@@ -51,8 +51,10 @@ var stageEndingTitles = map[string]string{
 }
 
 func stageEndingTitle(language string) string {
-	base, _, _ := strings.Cut(strings.ToLower(language), "-")
-	if title := stageEndingTitles[base]; title != "" {
+	if title := stageEndingTitles[locale.Normalize(language)]; title != "" {
+		return title
+	}
+	if title := stageEndingTitles[locale.Primary(language)]; title != "" {
 		return title
 	}
 	return stageEndingTitles["zh"]
@@ -63,7 +65,7 @@ func stageFont(actual, fallback string, size float32) ui.Font {
 		actual = fallback
 	}
 	font := scriptFont(actual)
-	if base, _, _ := strings.Cut(actual, "-"); strings.EqualFold(base, "en") {
+	if locale.Primary(font.Lang) == "en" {
 		font.Family = "Georgia, Times New Roman, serif"
 	}
 	return styled(font, size, size*stageLabelLeading, 400)
@@ -77,7 +79,7 @@ func (p *previewPane) stageSpeakerName(item *coreItem) string {
 	if item.SpeakerID != nil && untranslatedLocale(item.ActualLocale, item.RequestedLocale) {
 		for _, speaker := range p.speakers {
 			if strings.EqualFold(speaker.ID, *item.SpeakerID) {
-				if name := speaker.Names[strings.ToLower(item.ActualLocale)]; name != "" {
+				if name := speaker.Names[locale.Normalize(item.ActualLocale)]; name != "" {
 					return name
 				}
 				break

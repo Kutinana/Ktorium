@@ -283,7 +283,7 @@ func TestTranslationTableAddsDefaultAndPreservesCurrentView(t *testing.T) {
 func TestTranslationTableImportKeepsTheWritingDraft(t *testing.T) {
 	const source = "@defaultLang: zh\n: 第一拍\n: 下一拍"
 	editor := NewEditor(source)
-	draft := editor.makeDraft(2, "", 0, -1)
+	draft := editor.makeDraft(2, "", 0, -1, SpeakerField)
 	editor.SetCursor(Position{Block: draft.id, Field: BodyField}, false)
 	before := editor.Cursor
 	result, err := editor.ImportTranslationTable("id,zh,en\nroot/1,第一拍,First")

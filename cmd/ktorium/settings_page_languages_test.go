@@ -130,9 +130,9 @@ func TestScriptLanguageDropdownCustomCode(t *testing.T) {
 	}
 	requireSource(t, a, ": words")
 	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Type("fr-CA")
+	tt.Type("zh_tw")
 	clickLanguageSetting(t, tt, tr("scriptLanguageChoose"))
-	requireSource(t, a, "@primaryLang: fr-CA\n: words")
+	requireSource(t, a, "@primaryLang: zh-TW\n: words")
 }
 
 func TestScriptLanguageSectionDropdownAndJump(t *testing.T) {
@@ -231,4 +231,39 @@ func clickLanguageSetting(t *testing.T, tt *ui.Tester, label string) {
 	if err := tt.Click(label); err != nil {
 		t.Fatalf("click %q: %v, visible text: %v", label, err, tt.Texts())
 	}
+}
+
+func TestLegacyLocaleUsesOneMenuItemAndRestoresTranslationPreferences(t *testing.T) {
+	const source = "@defaultLang: zh-TW\n@speaker a: zh_tw=甲 | en=A\na: 原文"
+	a, _ := openTestLab(t, source, 1100)
+	e := a.doc.Editor
+	restoreTranslationPreferences(e, "zh_tw", "en")
+	if from, to := e.TranslationLanguages(); from != "zh-TW" || to != "en" {
+		t.Fatalf("restored translation pair = %s → %s", from, to)
+	}
+	for _, item := range a.translationMenu("target", true) {
+		if item.label == previewLanguageLabel("zh-TW") {
+			t.Fatal("the source locale appeared in the target menu")
+		}
+	}
+
+	assertOneChecked := func(items []menuItem, label string) {
+		t.Helper()
+		count := 0
+		for _, item := range items {
+			if item.label == label {
+				count++
+				if !item.checked {
+					t.Fatalf("item %q was not checked", label)
+				}
+			}
+		}
+		if count != 1 {
+			t.Fatalf("found %d items for %q", count, label)
+		}
+	}
+	restoreTranslationPreferences(e, "en", "zh_tw")
+	assertOneChecked(a.translationMenu("target", true), previewLanguageLabel("zh-TW"))
+	assertOneChecked(a.scriptLanguageMenu(0, scriptPrimaryLanguage, "zh_tw", ""), scriptLanguageLabel("zh-TW"))
+
 }

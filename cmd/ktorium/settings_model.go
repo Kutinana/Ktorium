@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/ui"
+	"ktorium/locales"
 )
 
 type programSettings struct {
@@ -54,7 +55,8 @@ func (s *programSettings) normalize() {
 	enum(&s.StageSpeed, "standard", "15", "slow", "60", "fast", "100", "instant")
 	enum(&s.AutoPlayHold, "standard", "500", "1000", "short", "long", "4000")
 	enum(&s.AutoSave, "off", "idle", "blur")
-	enum(&s.Language, "system", "zh-Hans", "en", "ja")
+	s.Language = locales.MatchInterfaceLanguage(s.Language)
+	enum(&s.Language, "system", locales.SupportedInterfaceLanguages()...)
 	if s.MusicVolume < 0 || s.MusicVolume > 100 {
 		s.MusicVolume = 100
 	}
