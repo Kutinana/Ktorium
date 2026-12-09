@@ -55,9 +55,11 @@ Drafting, staging, localization, and reviewing branches all ask for a different 
 
 ## Download
 
-The first Alpha will support **Apple silicon Macs (macOS 13 or later)** and **Windows x64**. Builds will be published on [ktory.ink](https://ktory.ink), with copies on GitHub Releases.
+Alpha builds for **Apple silicon Macs (macOS 13 or later)** and **Windows x64** are available on [GitHub Releases](https://github.com/Kutinana/Ktorium/releases).
 
 On Windows 10 or later, the setup EXE is recommended: it installs for the current user without administrator rights and registers `.ktr` files. Alternatively, extract the portable ZIP and launch `Ktorium.exe` directly, without installing or registering file associations.
+
+Experimental **Ubuntu 24.04 x86-64** builds are distributed on GitHub Releases as a `.deb` installer and a `.tar.gz` archive. Install the `.deb` with `sudo apt install ./ktorium_*_amd64.deb`. The archive can be extracted and run directly on a system with GTK 3 installed.
 
 ## License
 

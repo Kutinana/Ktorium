@@ -1,5 +1,20 @@
 {
   "name": "Ktorium",
+  "identifier": "ink.ktory.ktorium",
   "main": "./cmd/ktorium",
+  "icon": "cmd/ktorium/winres/ktory_logo.png",
+  "resources": ["LICENSE", "data/licenses"],
+  "fileAssociations": [
+    { "ext": ["ktr"], "name": "Ktory Script", "mimeType": "application/x-ktory-script" }
+  ],
+  "linux": {
+    "formats": ["deb"],
+    "webview": false,
+    "command": "ktorium",
+    "maintainer": "Ktorium <kanade@yoisaki.com>",
+    "comment": "Write and preview Ktory scripts",
+    "categories": ["Office"],
+    "depends": { "deb": ["libpulse0 | libasound2t64"] }
+  },
   "i18n": { "dir": "locales", "source": "zh-Hans" }
 }

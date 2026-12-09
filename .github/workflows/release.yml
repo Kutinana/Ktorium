@@ -187,8 +187,17 @@ jobs:
             dist/release/Ktorium-${{ github.ref_name }}-windows-amd64-setup.exe
           if-no-files-found: error
 
-  # Windows publishes on its own: Apple's notary service can keep the macOS
-  # package waiting for hours. publish-macos adds the DMG once it is notarized.
+  linux:
+    name: Test and package Linux
+    if: github.event_name == 'push'
+    needs: core
+    uses: ./.github/workflows/linux-package.yml
+    with:
+      tag: ${{ github.ref_name }}
+      wasm-artifact: preview-wasm
+
+  # Windows creates the release. macOS and Linux upload their packages
+  # independently once each platform's distribution checks have passed.
   publish:
     name: Publish GitHub Release
     if: github.event_name == 'push'
@@ -236,3 +245,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" "dist/release/Ktorium-$TAG-macos-arm64.dmg" --repo "$GITHUB_REPOSITORY"
+
+  publish-linux:
+    name: Add the experimental Linux packages to the release
+    if: github.event_name == 'push'
+    needs: [linux, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-linux-amd64
+          path: dist/release
+      - name: Upload the tested packages and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist/release
+          deb=(./ktorium_*_amd64.deb)
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
+            "${deb[0]}#Ubuntu 24.04 x86-64 (.deb, experimental)" \
+            "Ktorium-$TAG-linux-amd64.tar.gz#Linux x86-64 (.tar.gz, experimental)" \
+            "Ktorium-$TAG-linux-amd64-SHA256SUMS.txt"

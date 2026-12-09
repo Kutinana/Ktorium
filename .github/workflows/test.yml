@@ -86,3 +86,11 @@ jobs:
               throw "Missing release asset: $name"
             }
           }
+
+  linux:
+    name: Test Linux packages
+    needs: core
+    uses: ./.github/workflows/linux-package.yml
+    with:
+      tag: v0.0.0-ci
+      wasm-artifact: tested-core-wasm

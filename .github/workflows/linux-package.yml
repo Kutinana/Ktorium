@@ -1,0 +1,75 @@
+name: Linux package
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      wasm-artifact:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Ubuntu 24.04 (amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TAG: ${{ inputs.tag }}
+      GOWORK: 'off'
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.wasm-artifact }}
+          path: ${{ runner.temp }}/preview-wasm
+      - name: Embed freshly built WASM
+        run: cp "$RUNNER_TEMP/preview-wasm/ktory_core_host.wasm" cmd/ktorium/ktory_core.wasm
+      - name: Build .deb and .tar.gz
+        run: sh scripts/package-linux.sh "$TAG" dist/release
+      - name: Install the Debian package and desktop test tools
+        run: |
+          set -euo pipefail
+          cd dist/release
+          sha256sum --check "Ktorium-$TAG-linux-amd64-SHA256SUMS.txt"
+          deb=(./ktorium_*_amd64.deb)
+          test "$(dpkg-deb -f "${deb[0]}" Architecture)" = amd64
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends "${deb[0]}" \
+            desktop-file-utils imagemagick libgl1-mesa-dri libglib2.0-bin xauth xdotool xvfb
+          desktop-file-validate /usr/share/applications/ktorium.desktop
+      - name: Launch the installed app and render a Stage preview
+        run: >-
+          xvfb-run --auto-servernum --server-args='-screen 0 1440x1000x24'
+          bash scripts/smoke-linux.sh /usr/bin/ktorium "$RUNNER_TEMP/linux-smoke/deb"
+      - name: Extract the archive and render a Stage preview
+        run: |
+          set -euo pipefail
+          unpacked="$RUNNER_TEMP/ktorium-unpacked"
+          mkdir "$unpacked"
+          tar -xzf "dist/release/Ktorium-$TAG-linux-amd64.tar.gz" -C "$unpacked"
+          xvfb-run --auto-servernum --server-args='-screen 0 1440x1000x24' \
+            bash scripts/smoke-linux.sh "$unpacked/ktorium" "$RUNNER_TEMP/linux-smoke/archive"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-amd64
+          path: |
+            dist/release/ktorium_*_amd64.deb
+            dist/release/Ktorium-${{ inputs.tag }}-linux-amd64.tar.gz
+            dist/release/Ktorium-${{ inputs.tag }}-linux-amd64-SHA256SUMS.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-smoke
+          path: ${{ runner.temp }}/linux-smoke/
+          if-no-files-found: ignore
+          retention-days: 7
