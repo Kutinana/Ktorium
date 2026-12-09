@@ -125,6 +125,8 @@ func (a *lab) aboutUpdateRow(c *ui.Context, pal palette, width float32, content 
 	var action settingAction
 	action.run = func() { a.checkForUpdates(false) }
 	switch {
+	case distribution == "store":
+		status = messages().SettingsUpdateStore()
 	case releaseVersion == "":
 		status = messages().SettingsUpdateStatus()
 	case a.update.status == updateChecking:

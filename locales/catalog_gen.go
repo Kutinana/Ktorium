@@ -6820,6 +6820,16 @@ func (msgs Messages) SettingsUpdateStatus() string {
 	return Catalog.Format(msgs.locale, "settingsUpdateStatus", nil)
 }
 
+// SettingsUpdateStore says "更新由 Microsoft Store 提供"
+// in the language the app shows.
+func SettingsUpdateStore() string { return In(i18n.Locale()).SettingsUpdateStore() }
+
+// SettingsUpdateStore says "更新由 Microsoft Store 提供"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateStore() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateStore", nil)
+}
+
 // SettingsUpdateToday says "今天 {time}"
 // in the language the app shows.
 func SettingsUpdateToday(time_ string) string { return In(i18n.Locale()).SettingsUpdateToday(time_) }

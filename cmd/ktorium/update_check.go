@@ -17,7 +17,7 @@ import (
 )
 
 // These values can be set at build time with -ldflags -X.
-var releaseVersion, updateChannel, updateFeedURL string
+var releaseVersion, updateChannel, updateFeedURL, distribution string
 
 const (
 	updateStartupDelay    = 5 * time.Second
@@ -186,12 +186,16 @@ func fetchEditorUpdate(client *http.Client, feed, version string) (updateRelease
 	return release, nil
 }
 
+func editorUpdateChecksEnabled() bool {
+	return distribution != "store" && releaseVersion != ""
+}
+
 func (a *lab) checkForUpdates(automatic bool) {
 	a.startUpdateCheck(automatic, time.Now(), editorUpdateClient, mygo.RunOnMain)
 }
 
 func (a *lab) startUpdateCheck(automatic bool, now time.Time, client *http.Client, dispatch func(func())) {
-	if releaseVersion == "" || a.update.status == updateChecking {
+	if !editorUpdateChecksEnabled() || a.update.status == updateChecking {
 		return
 	}
 	if automatic {

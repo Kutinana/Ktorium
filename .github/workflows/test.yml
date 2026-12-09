@@ -86,6 +86,33 @@ jobs:
               throw "Missing release asset: $name"
             }
           }
+      - name: Smoke-test Microsoft Store packaging
+        if: matrix.os == 'windows-latest'
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'ktorium-msix-test'
+          ./scripts/package-msix.ps1 -Tag v0.0.0 -OutputDirectory $output
+          $package = Join-Path $output 'Ktorium-v0.0.0-windows-x64.msix'
+          if (-not (Test-Path $package -PathType Leaf)) { throw "Missing MSIX: $package" }
+          . ./scripts/msix/sdk.ps1
+          $makeappx = Join-Path (Get-MSIXSdkDirectory) 'makeappx.exe'
+          $unpacked = Join-Path $output 'unpacked'
+          & $makeappx unpack /p $package /d $unpacked /o
+          if ($LASTEXITCODE -ne 0) { throw 'Unpacking MSIX failed.' }
+          $identity = Get-Content scripts/msix/identity.json -Raw | ConvertFrom-Json
+          [xml]$manifest = Get-Content (Join-Path $unpacked 'AppxManifest.xml') -Raw
+          $actual = $manifest.Package.Identity
+          if ($actual.Name -cne $identity.name -or $actual.Publisher -cne $identity.publisher -or
+              $actual.Version -cne '0.0.0.0' -or $actual.ProcessorArchitecture -cne 'x64' -or
+              $manifest.Package.Properties.PublisherDisplayName -cne $identity.publisherDisplayName) {
+            throw 'Unexpected MSIX manifest identity.'
+          }
+          foreach ($file in 'Ktorium.exe', 'LICENSE', 'data/licenses', 'resources.pri', 'Assets/Square44x44Logo.scale-100.png', 'Assets/KtrFile.targetsize-256_altform-unplated.png') {
+            if (-not (Test-Path (Join-Path $unpacked $file))) { throw "Missing MSIX payload: $file" }
+          }
+          if ((Get-ChildItem (Join-Path $unpacked 'Assets') -Filter '*.png' -File).Count -ne 31 -or
+              (Get-ChildItem $unpacked -Filter '*.pri' -File).Count -ne 1) {
+            throw 'Unexpected MSIX asset or resource index count.'
+          }
 
   linux:
     name: Test Linux packages

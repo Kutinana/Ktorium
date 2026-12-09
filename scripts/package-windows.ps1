@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
-$project = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'windows-build.ps1')
 $version = $Tag.Substring(1)
 $numericVersion = ($version -split '[-+]', 2)[0] + '.0'
 if (($version -split '\+', 2)[0] -match '^[^-]+-([0-9A-Za-z-]+\.)*0[0-9]+(\.|$)') {
@@ -46,43 +46,12 @@ if (-not $iscc -or -not (Test-Path -LiteralPath $iscc -PathType Leaf)) {
     throw 'ISCC.exe not found. Install Inno Setup 6 (winget install JRSoftware.InnoSetup) or set ISCC to its executable path.'
 }
 
-# Build a copy of the main package so the release's version resource does not
-# overwrite the committed .syso files. Go ignores dot-prefixed directories in ./...
 $suffix = [Guid]::NewGuid().ToString('N')
-$stage = Join-Path $project "cmd/.ktorium-windows-$suffix"
 $work = Join-Path $output ".ktorium-windows-$suffix"
 $payload = Join-Path $work 'payload'
 $icons = Join-Path $work 'icons'
-$savedGOOS, $savedGOARCH, $savedCGO = $env:GOOS, $env:GOARCH, $env:CGO_ENABLED
-
 try {
-    New-Item -ItemType Directory -Path $stage, $payload | Out-Null
-    Copy-Item -Path (Join-Path $project 'cmd/ktorium/*') -Destination $stage -Recurse
-
-    # go run must build the generator for the runner, even if invoked in a cross-build shell.
-    $env:GOOS = $env:GOARCH = $null
-    $env:CGO_ENABLED = '0'
-    Push-Location -LiteralPath $stage
-    try {
-        & go run ./winres/gen.go -version $Tag -icons $icons
-        if ($LASTEXITCODE -ne 0) { throw 'Generating Windows resources failed.' }
-
-        $env:GOOS = 'windows'
-        $env:GOARCH = 'amd64'
-        $executable = Join-Path $payload 'Ktorium.exe'
-        $linkerFlags = "-s -w -H=windowsgui -X main.releaseVersion=$Tag -X github.com/egoist/mygo.production=1"
-        & go build -trimpath -ldflags $linkerFlags -o $executable .
-        if ($LASTEXITCODE -ne 0) { throw 'Building Ktorium.exe failed.' }
-    } finally {
-        Pop-Location
-    }
-
-    $metadata = (Get-Item -LiteralPath $executable).VersionInfo
-    if ($metadata.ProductName -cne 'Ktorium' -or $metadata.FileVersion -cne $version -or $metadata.ProductVersion -cne $version) {
-        throw "Unexpected Windows version resources in Ktorium.exe for $Tag."
-    }
-    Copy-Item -LiteralPath (Join-Path $project 'LICENSE') -Destination $payload
-    Copy-Item -LiteralPath (Join-Path $project 'data/licenses') -Destination $payload -Recurse
+    Build-WindowsPayload -Tag $Tag -Payload $payload -Icons $icons
     $temporaryArchive = Join-Path $work $name
     Compress-Archive -Path (Join-Path $payload '*') -DestinationPath $temporaryArchive
     & $iscc "/DAppVersion=$version" "/DNumericVersion=$numericVersion" "/DPayloadDir=$payload" "/DIconDir=$icons" "/DOutputDir=$work" "/DOutputBaseFilename=$setupName" (Join-Path $PSScriptRoot 'windows-installer.iss')
@@ -92,6 +61,5 @@ try {
     Write-Output "Built $archive"
     Write-Output "Built $installer"
 } finally {
-    $env:GOOS, $env:GOARCH, $env:CGO_ENABLED = $savedGOOS, $savedGOARCH, $savedCGO
-    Remove-Item -LiteralPath $stage, $work -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-PackagingDirectory $work
 }

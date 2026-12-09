@@ -45,6 +45,16 @@ Local Windows packaging requires Go and Inno Setup 6 (`winget install JRSoftware
 
 The script builds both the per-user installer and the portable ZIP. Neither requires Go or Rust on the user's machine.
 
+### Microsoft Store
+
+For stable tags, the Windows release job also produces an unsigned x64 MSIX as the workflow artifact `release-windows-msix` (not a public GitHub Release asset). To build locally, install the Windows SDK with MakeAppx and MakePri; optionally set `MAKEAPPX_DIR` to the SDK's x64 tools directory.
+
+```powershell
+.\scripts\package-msix.ps1 -Tag v0.1.0 -OutputDirectory dist/release
+```
+
+`scripts/msix/identity.json` holds the Partner Center identity of the Store product (ID 9P0THN36MFJ7); keep it in sync with **Product identity** there. Upload `Ktorium-v0.1.0-windows-x64.msix` to Partner Center; Microsoft Store signs and distributes it. MSIX versions are numeric (e.g. `0.1.0.0`); prerelease tags are not accepted. Store builds never check the website update feed and About indicates that updates are delivered by Microsoft Store.
+
 ## Linux packaging (experimental)
 
 The [Linux workflow](../.github/workflows/linux-package.yml) uses the MyGo version pinned in `go.mod` to build both packages on Ubuntu 24.04 x86-64. It checks the SHA-256 sums, installs the `.deb` through APT, checks the desktop entry and `.ktr` MIME type, and launches both packaged executables under Xvfb. Each must open the test script and paint its background in Stage. The Test workflow runs these checks ahead of the next tag and retains both packages as a workflow artifact. The Release workflow labels the download assets experimental. Wayland, input methods, and audio still require a desktop test.

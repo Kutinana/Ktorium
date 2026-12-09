@@ -380,6 +380,10 @@ func TestStartupSelectsRequestedRecentOrSample(t *testing.T) {
 
 func TestLaunchOptionsAllowScriptPathBetweenFlags(t *testing.T) {
 	const script = `C:\剧本\我的 剧本.ktr`
+	// Windows file association activation supplies the path as one argv entry.
+	if got, err := parseLaunchOptions([]string{script}); err != nil || got.path != script {
+		t.Fatalf("file association launch = %+v, %v", got, err)
+	}
 	want := launchOptions{path: script, theme: mygo.ThemeLight, snapshot: true}
 	for _, args := range [][]string{
 		{script, "--theme=light", "--snapshot"},

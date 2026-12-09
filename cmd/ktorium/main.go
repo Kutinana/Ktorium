@@ -97,7 +97,7 @@ func main() {
 		editor.window.OnFocus(editor.checkExternalFile)
 		editor.window.OnBlur(editor.autoSaveOnBlur)
 		editor.window.OnFileDrop(func(event *mygo.FileDropEvent) { editor.requestFileDrop(event.Paths) })
-		if releaseVersion != "" {
+		if editorUpdateChecksEnabled() {
 			timer := time.AfterFunc(updateStartupDelay, func() {
 				defer recovery.recoverPanic("startup update timer")
 				mygo.RunOnMain(func() {

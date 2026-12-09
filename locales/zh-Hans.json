@@ -660,6 +660,7 @@
   "settingsUpdateKeywords": "更新 检查更新 版本 update version",
   "settingsUpdateRetry": "重试",
   "settingsUpdateStatus": "发布后可检查更新",
+  "settingsUpdateStore": "更新由 Microsoft Store 提供",
   "settingsUpdateToday": "今天 {time}",
   "settingsVolumeSection": "音量",
   "settingsWide": "宽",

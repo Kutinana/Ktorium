@@ -215,6 +215,40 @@ func TestEditorAutomaticUpdatePolicy(t *testing.T) {
 	}
 }
 
+func TestStoreBuildDisablesUpdateChecks(t *testing.T) {
+	setTestUpdateBuild(t, "v1.0.0", "", "https://ktory.ink/editor/stable.json")
+	oldDistribution := distribution
+	t.Cleanup(func() { distribution = oldDistribution })
+	distribution = "store"
+	a, tt := openTestLab(t, ": text", 1000)
+	a.files.state.Settings.AutoCheckUpdates = true
+	if editorUpdateChecksEnabled() {
+		t.Fatal("Store build must not schedule an update check")
+	}
+	for _, automatic := range []bool{true, false} {
+		// No client or dispatcher is necessary: both checks must return
+		// before starting any work, including manual checks.
+		a.startUpdateCheck(automatic, time.Now(), nil, nil)
+		if a.update.status != updateUnchecked || !a.files.state.LastUpdateCheck.IsZero() {
+			t.Fatal("Store build started an update check")
+		}
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openSettingsPage("about", "")
+	tt.Frame()
+	if _, ok := tt.Find(messages().SettingsUpdateStore()); !ok {
+		t.Fatal("missing Microsoft Store update status")
+	}
+	for _, button := range []string{messages().SettingsCheckUpdate(), messages().SettingsUpdateRetry(), messages().SettingsUpdateDownload()} {
+		if _, ok := tt.Find(button); ok {
+			t.Fatalf("unexpected update button: %s", button)
+		}
+	}
+	if _, ok := tt.Find(settingsBuildVersion()); !ok {
+		t.Fatal("missing build version")
+	}
+}
+
 func TestTaggedEditorBuildChecksSelectedFeed(t *testing.T) {
 	const download = "https://github.com/Kutinana/Ktorium/releases/tag/v0.1.0-alpha.1"
 	for _, test := range []struct {

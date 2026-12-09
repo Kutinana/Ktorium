@@ -660,6 +660,7 @@
   "settingsUpdateKeywords": "アップデート 更新確認 バージョン update version",
   "settingsUpdateRetry": "再試行",
   "settingsUpdateStatus": "リリース後にアップデートを確認できます",
+  "settingsUpdateStore": "アップデートは Microsoft Store から配信されます",
   "settingsUpdateToday": "今日 {time}",
   "settingsVolumeSection": "音量",
   "settingsWide": "広い",

@@ -660,6 +660,7 @@
   "settingsUpdateKeywords": "updates check version release download",
   "settingsUpdateRetry": "Try Again",
   "settingsUpdateStatus": "Update checks will be available after release",
+  "settingsUpdateStore": "Updates are delivered by Microsoft Store",
   "settingsUpdateToday": "Today at {time}",
   "settingsVolumeSection": "Volume",
   "settingsWide": "Wide",

@@ -49,14 +49,15 @@ func main() {
 	log.SetFlags(0)
 	version := flag.String("version", "0.1.0", "release version (with an optional v prefix)")
 	iconDir := flag.String("icons", "", "optional directory for installer ICO files")
+	msixDir := flag.String("msix", "", "optional directory for MSIX PNG assets")
 	flag.Parse()
-	if err := generate(strings.TrimPrefix(*version, "v"), *iconDir); err != nil {
+	if err := generate(strings.TrimPrefix(*version, "v"), *iconDir, *msixDir); err != nil {
 		log.Fatal(err)
 	}
 }
 
 // generate runs from cmd/ktorium via go generate.
-func generate(version, iconDir string) error {
+func generate(version, iconDir, msixDir string) error {
 	base, _, _ := strings.Cut(version, "+")
 	base, _, prerelease := strings.Cut(base, "-")
 	parts := strings.Split(base, ".")
@@ -81,23 +82,30 @@ func generate(version, iconDir string) error {
 	if err != nil {
 		return err
 	}
-	if iconDir != "" {
+	if iconDir != "" || msixDir != "" {
 		document, err := readIconPNG("winres/ktr_document.png")
 		if err != nil {
 			return err
 		}
-		docIcons, docGroup, err := iconResources(document)
-		if err != nil {
-			return err
+		if msixDir != "" {
+			if err := writeMSIXAssets(msixDir, logo, document); err != nil {
+				return err
+			}
 		}
-		if err := os.MkdirAll(iconDir, 0755); err != nil {
-			return err
-		}
-		if err := writeICO(filepath.Join(iconDir, "Ktorium.ico"), icons, group); err != nil {
-			return err
-		}
-		if err := writeICO(filepath.Join(iconDir, "ktr_document.ico"), docIcons, docGroup); err != nil {
-			return err
+		if iconDir != "" {
+			docIcons, docGroup, err := iconResources(document)
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(iconDir, 0755); err != nil {
+				return err
+			}
+			if err := writeICO(filepath.Join(iconDir, "Ktorium.ico"), icons, group); err != nil {
+				return err
+			}
+			if err := writeICO(filepath.Join(iconDir, "ktr_document.ico"), docIcons, docGroup); err != nil {
+				return err
+			}
 		}
 	}
 	const (
@@ -120,6 +128,55 @@ func generate(version, iconDir string) error {
 		object := winresSyso(resources, arch.machine, arch.relocation)
 		if err := os.WriteFile("ktory_windows_"+arch.name+".syso", object, 0644); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+func writeMSIXAssets(dir string, logo, document image.Image) error {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	write := func(name string, width, height int, src image.Image) error {
+		img := image.NewNRGBA(image.Rect(0, 0, width, height))
+		size := min(width, height)
+		x, y := (width-size)/2, (height-size)/2
+		draw.CatmullRom.Scale(img, image.Rect(x, y, x+size, y+size), src, src.Bounds(), draw.Src, nil)
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, img); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, name+".png"), encoded.Bytes(), 0644)
+	}
+	for _, asset := range []struct {
+		name          string
+		width, height int
+		scales        []int
+	}{
+		{"Square44x44Logo", 44, 44, []int{100, 125, 150, 200, 400}},
+		{"Square150x150Logo", 150, 150, []int{100, 200}},
+		{"Wide310x150Logo", 310, 150, []int{100, 200}},
+		{"StoreLogo", 50, 50, []int{100, 200}},
+	} {
+		for _, scale := range asset.scales {
+			if err := write(fmt.Sprintf("%s.scale-%d", asset.name, scale), asset.width*scale/100, asset.height*scale/100, logo); err != nil {
+				return err
+			}
+		}
+	}
+	for _, asset := range []struct {
+		name string
+		src  image.Image
+	}{
+		{"Square44x44Logo", logo},
+		{"KtrFile", document},
+	} {
+		for _, size := range []int{16, 24, 32, 48, 256} {
+			for _, suffix := range []string{"", "_altform-unplated"} {
+				if err := write(fmt.Sprintf("%s.targetsize-%d%s", asset.name, size, suffix), size, size, asset.src); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil
