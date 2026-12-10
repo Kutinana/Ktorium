@@ -137,12 +137,12 @@ func TestStageEffectivePortraitPlacement(t *testing.T) {
 	all := r.Stage.Events
 	r.Stage.Events = all[:1]
 	first := Reduce(&r, 0)
-	if first.Portraits[2] != (Portrait{"phos", Placement{-3, 8, 110}}) || first.SpeakerSide != "right" {
+	if first.Portraits[2] != (Portrait{ID: "phos", Placement: Placement{-3, 8, 110}}) || first.SpeakerSide != "right" {
 		t.Fatal(first)
 	}
 	r.Stage.Events = all
 	next := Reduce(&r, 1)
-	if next.Portraits[2].ID != "" || next.Portraits[1] != (Portrait{"phos", Placement{Scale: 100}}) || next.SpeakerSide != "center" {
+	if next.Portraits[2].ID != "" || next.Portraits[1] != (Portrait{ID: "phos", Placement: Placement{Scale: 100}}) || next.SpeakerSide != "center" {
 		t.Fatal(next)
 	}
 }
@@ -220,9 +220,9 @@ func TestStageMusicReduction(t *testing.T) {
 	]}}`)
 	all := r.Stage.Events
 	for i, want := range []Music{
-		{Seconds: .3}, {Track: "sea", Volume: .8}, {Track: "sea", Volume: .4, Loop: true},
+		{Seconds: .3}, {Track: "sea", Volume: .8, Loop: true}, {Track: "sea", Volume: .4, Loop: true},
 		{Track: "sea", Volume: .4, Loop: true, Paused: true}, {Track: "sea", Volume: .6, Seconds: 2, Loop: true, Paused: true},
-		{Track: "sea", Volume: .2}, {Track: "shore", Volume: .8}, {Seconds: 1.6}, {Seconds: .5}, {Seconds: .5},
+		{Track: "sea", Volume: .2, Loop: true}, {Track: "shore", Volume: .8, Loop: true}, {Seconds: 1.6}, {Seconds: .5}, {Seconds: .5},
 	} {
 		r.Stage.Events = all[:i]
 		got := Reduce(&r, -1)

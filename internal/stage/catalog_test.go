@@ -1,11 +1,8 @@
 package stage
 
 import (
-	"slices"
 	"testing"
 	"time"
-
-	"ktorium/internal/preview"
 )
 
 func TestStandardTagOverridesAndCueLifecycle(t *testing.T) {
@@ -21,21 +18,21 @@ func TestStandardTagOverridesAndCueLifecycle(t *testing.T) {
 	}
 	reply := stageJSON(t, `{"stage":{"events":[
 		{"name":"marker","reached":true,"beat":1},
-		{"name":"cg","reached":true,"atCurrent":true,"beat":2},
+		{"name":"cg","reached":true,"atCurrent":true,"beat":2,"positionalArgs":["ending"]},
 		{"name":"timeline","reached":true,"atCurrent":true,"beat":2,"positionalArgs":["door_open"]},
 		{"name":"unknown","reached":true,"atCurrent":true,"beat":2,"namedArgs":{"count":1}},
 		{"name":"custom2","reached":true,"atCurrent":true,"beat":2},
 		{"name":"custom3","reached":true,"atCurrent":true,"beat":2},
 		{"name":"future","beat":3}]}}`)
 	target := ReduceWithCatalog(&reply, 0, catalog)
-	if len(target.Issues) != 3 || len(target.Cues) != 5 {
+	if len(target.Issues) != 3 || len(target.Cues) != 4 || target.CG != "ending" {
 		t.Fatalf("cues=%v, issues=%v", target.Cues, target.Issues)
 	}
 	var cue CueState
 	start := time.Unix(10, 0)
 	cue.Set(target.CueBeat, target.Cues, false, start)
 	rows, more := cue.Folded()
-	if more != 2 || len(rows) != 3 || rows[0].Class != Standard || rows[1].Class != CustomDeclared || rows[2].Class != Undeclared || rows[1].Label() != "timeline(door_open)" {
+	if more != 1 || len(rows) != 3 || rows[0].Class != CustomDeclared || rows[1].Class != Undeclared || rows[0].Label() != "timeline(door_open)" {
 		t.Fatalf("rows=%v overflow=%d", rows, more)
 	}
 	if alpha, _, _ := cue.Presentation(start.Add(time.Hour), false); alpha != 1 {
@@ -62,27 +59,11 @@ func TestStandardTagOverridesAndCueLifecycle(t *testing.T) {
 	}
 }
 
-func TestUnrenderedStandardTagsBecomeCues(t *testing.T) {
-	var events []preview.Event
-	var want []string
+func TestStageStandardTagImplementations(t *testing.T) {
 	for _, def := range (Catalog{}).Tags() {
-		if _, rendered := Parameters(def.Name); rendered {
-			continue
+		if _, rendered := Parameters(def.Name); !rendered {
+			t.Errorf("no native implementation of %s", def.Name)
 		}
-		events = append(events, preview.Event{Name: def.Name, Reached: true, AtCurrent: true})
-		want = append(want, def.Name)
-	}
-	events = append(events, preview.Event{Name: "BG", Reached: true, AtCurrent: true, Positional: []any{"sky"}})
-	got := Reduce(&preview.Reply{Stage: &preview.Stage{Events: events}}, 0)
-	var cues []string
-	for _, cue := range got.Cues {
-		if cue.Class != Standard {
-			t.Errorf("%s classified as %v", cue.Name, cue.Class)
-		}
-		cues = append(cues, cue.Name)
-	}
-	if len(got.Issues) != 0 || got.Background != "sky" || !slices.Equal(cues, want) {
-		t.Fatalf("cues=%v want=%v issues=%v background=%q", cues, want, got.Issues, got.Background)
 	}
 }
 

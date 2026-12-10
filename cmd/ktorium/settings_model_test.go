@@ -283,8 +283,8 @@ func TestProgramSettingsStageVolume(t *testing.T) {
 	s := &stageView{
 		now: start, target: stageTarget{Music: stageMusic{Volume: .8}},
 		locations: map[stageResource]stageLocation{effect: {file: file}},
-		audio:     stageAudio{goal: stageMusic{Volume: .8}, voice: stageVoice{player: player, to: .8}},
-		pending:   []stageEffect{{ID: "wave", Volume: .5}},
+		audio:     stageAudio{stageMusicChannel: stageMusicChannel{goal: stageMusic{Volume: .8}, voice: stageVoice{player: player, to: .8}}},
+		pending:   []stageEffect{{Kind: "playse", ID: "wave", Volume: .5}},
 	}
 	s.assets.cache = map[stageAssetKey]*stageAsset{{file: file, kind: "sound"}: {done: ready, sound: sound}}
 	t.Cleanup(s.audio.close)

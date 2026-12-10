@@ -168,7 +168,7 @@ func (a *lab) setPreviewActive(active bool, now time.Time) {
 		return
 	}
 	if !active {
-		p.backgroundAt, p.playBackground = time.Time{}, false
+		p.clearStageTransitions()
 	}
 	if s := p.stage; s != nil {
 		s.advanceClock(now, p.active)
@@ -223,7 +223,7 @@ func (a *lab) restartPreview(now time.Time) {
 	p.wheel.Reset()
 	p.edge.Snap(0)
 	p.errorBar.dismiss()
-	p.backgroundAt, p.playBackground = time.Time{}, false
+	p.clearStageTransitions()
 	p.endingAt = time.Time{}
 	if stage := p.stage; stage != nil {
 		stage.resetPlayback()
@@ -288,9 +288,9 @@ func (a *lab) tickPreviewTiming(c *ui.Context) {
 	if s.holdSince.IsZero() {
 		s.holdSince = now
 	}
-	backgroundUntil := time.Time{}
-	if t.Kind == "directive" && !p.backgroundAt.IsZero() {
-		backgroundUntil = p.backgroundAt.Add(time.Duration(p.stageState().BackgroundSeconds * float64(time.Second)))
+	stageUntil := time.Time{}
+	if t.Kind == "directive" {
+		stageUntil = p.stageUntil
 	}
 	var seconds float64
 	switch {
@@ -298,14 +298,14 @@ func (a *lab) tickPreviewTiming(c *ui.Context) {
 		seconds = *t.AutoAdvance
 	case t.Kind == "line" && a.previewAutoPlay:
 		seconds = autoPlayLineHold(t, a.files.state.Settings.AutoPlayHold)
-	case backgroundUntil.IsZero():
+	case stageUntil.IsZero():
 		return
 	}
-	wait := max(s.holdSince.Add(time.Duration(seconds*float64(time.Second))).Sub(now), backgroundUntil.Sub(now))
+	wait := max(s.holdSince.Add(time.Duration(seconds*float64(time.Second))).Sub(now), stageUntil.Sub(now))
 	if wait > 0 {
 		c.After(wait)
 	} else {
-		a.applyPreviewAction(previewAction{advance: true}, now)
+		a.applyPreviewAction(previewAction{advance: true, automatic: true}, now)
 		c.Invalidate()
 	}
 }
@@ -421,8 +421,13 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	if a.preview.stage != nil {
 		a.preview.stage.readNext = action.advance
 	}
-	a.preview.backgroundAt = time.Time{}
-	a.preview.playBackground = false
+	a.preview.clearStageTransitions()
+	if stage := a.preview.stage; stage != nil {
+		stage.audio.stopSpeech()
+		if !action.automatic {
+			stage.finishEffects()
+		}
+	}
 	if s.due.IsZero() || !now.Before(s.due) {
 		a.submitPreview()
 	}

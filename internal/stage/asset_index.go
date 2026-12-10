@@ -90,6 +90,7 @@ func ExpressionAssets(values []string, portrait string) []string {
 	if portrait == "" {
 		return values
 	}
+	portrait = strings.TrimSuffix(portrait, filepath.Ext(portrait))
 	var local, other []string
 	seen := make(map[string]bool)
 	for _, id := range values {

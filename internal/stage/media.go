@@ -60,7 +60,7 @@ func DecodeAsset(ctx context.Context, path, kind string, width, height int) (Dec
 	default:
 		widthRatio, heightRatio := float64(width)/float64(b.Dx()), float64(height)/float64(b.Dy())
 		ratio := min(widthRatio, heightRatio)
-		if kind == "background" {
+		if kind == "background" || kind == "cg" {
 			ratio = max(widthRatio, heightRatio) // cover includes the part that pans into view
 		}
 		width, height := max(1, int(float64(b.Dx())*ratio)), max(1, int(float64(b.Dy())*ratio))

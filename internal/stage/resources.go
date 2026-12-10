@@ -93,3 +93,10 @@ func locateExport(path string, exts []string) File {
 	}
 	return found
 }
+
+// ExpressionCandidates lists the portrait-relative variants before a standalone ID.
+func ExpressionCandidates(portrait, expression string) []string {
+	ext := filepath.Ext(portrait)
+	portrait = strings.TrimSuffix(portrait, ext)
+	return []string{portrait + "_" + expression, portrait + "/" + expression, expression}
+}

@@ -140,7 +140,7 @@ func TestStageBackgroundClockChangesAndFreeze(t *testing.T) {
 		if !s.target.PanStopped {
 			s.target.Pan = stagePan{Direction: dir, Seconds: seconds}
 		}
-		s.updatePictures(start.Add(elapsed), false, false, false)
+		s.updatePictures(start.Add(elapsed), false, false, false, 1)
 		sprites := s.layers[0].sprites
 		return sprites[len(sprites)-1].pan
 	}

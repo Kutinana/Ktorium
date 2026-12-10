@@ -139,7 +139,7 @@ func TestRecoveryCrashFixture(t *testing.T) {
 				return recoveryPanicAudio{panicRead: mode == "stage audio stream read"}, nil
 			})
 			stage.resetPlayback()
-			stage.audio.sync(time.Now(), stageMusic{Track: "media"}, file, true, true, 1)
+			stage.audio.sync(time.Now(), stageMusic{Track: "media"}, stageMusic{}, file, stageFile{}, true, true, 1)
 			if mode == "stage audio stream seek" {
 				stream := <-stage.audio.open.ready
 				if stream.err != nil {

@@ -20,6 +20,7 @@ const (
 type stagePicture struct {
 	id     string
 	bitmap *ui.Bitmap
+	flip   bool
 }
 type stageSprite struct {
 	picture                      stagePicture
@@ -85,7 +86,7 @@ type stageLayer struct {
 	sprites []stageSprite
 }
 
-func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, seconds float64, placement stagePlacement, reduced, frozen bool) bool {
+func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, seconds float64, placement stagePlacement, reduced, frozen bool, exit ...stage.SlotFade) bool {
 	if pic.id == l.target.id && pic != l.target {
 		// A sharper decode or an edited file replaces the same actor in place.
 		for i, s := range l.sprites {
@@ -96,14 +97,16 @@ func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, se
 		l.target = pic
 	}
 	if pic != l.target {
-		enter, leave, delay := .3, .25, 0.
+		enter, leave := .3, .25
 		if background {
 			enter, leave = seconds, seconds
 		} else if pic.id != "" && l.target.id != "" {
-			delay = .10
+			enter, leave = .15, .15
+		} else if pic.id == "" && len(exit) > 0 && exit[0].Set {
+			leave = exit[0].Seconds
 		}
 		if reduced || frozen {
-			enter, leave, delay = 0, 0, 0
+			enter, leave = 0, 0
 		}
 		if frozen {
 			l.sprites = nil
@@ -117,8 +120,8 @@ func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, se
 			l.sprites[i] = s
 		}
 		if pic.id != "" {
-			s := stageSprite{picture: pic, placement: placement, to: 1, at: now.Add(time.Duration(delay * float64(time.Second))), duration: enter}
-			if !background {
+			s := stageSprite{picture: pic, placement: placement, to: 1, at: now, duration: enter}
+			if !background && l.target.id == "" {
 				s.rise = portraitRise
 			}
 			l.sprites = append(l.sprites, s)
@@ -168,6 +171,14 @@ type stageView struct {
 	pending               []stageEffect
 	pulses                []stagePulse
 	shakeX, shakeY, flash float32
+	flashColor            uint32
+	portraitMotion        [3]struct{ x, y, scale float32 }
+	cg                    stageCG
+	visuals               stageVisuals
+	snapVisuals           bool
+	expressions           [3]string
+	beforeExpressions     [3]string
+	expressionIssues      []stageIssue
 	layers                [4]stageLayer
 	outgoing              stageLayer
 	backgroundAt          time.Time
@@ -215,6 +226,7 @@ func (s *stageView) resetPlayback() {
 	s.target, s.baseline = stageTarget{}, stageBaseline{}
 	s.locations, s.beforeLocations, s.prefetch = nil, nil, nil
 	s.layers, s.outgoing = [4]stageLayer{}, stageLayer{}
+	s.cg, s.visuals, s.snapVisuals = stageCG{}, stageVisuals{}, false
 	s.backgroundAt, s.beforeMidpoint, s.wipeCanvas = time.Time{}, false, nil
 	s.pending, s.pulses = nil, nil
 	s.shakeX, s.shakeY, s.flash = 0, 0, 0
@@ -269,7 +281,11 @@ func (s *stageView) accept(p *previewPane, now time.Time, configChanged bool) {
 	beat := stageBeatAt(r, r.CurrentIndex)
 	fire := s.baseline.Diff(beat, s.target.Shots, latest)
 	if fresh {
-		s.pending = nil
+		if s.reply == nil || stageBeatAt(s.reply, s.reply.CurrentIndex) != beat {
+			s.audio.stopSpeech()
+			s.pending = nil
+			s.snapVisuals = false
+		}
 		s.setDialogue(p, r, now)
 	}
 	s.reply = r
@@ -279,13 +295,29 @@ func (s *stageView) accept(p *previewPane, now time.Time, configChanged bool) {
 	if playCurrent {
 		fire = s.target.Shots
 		s.playCurrent = false
+		s.snapVisuals = false
+		if previous := s.target.BeforeEffects; previous != nil {
+			s.visuals.snap(*previous)
+		}
 	}
 	for _, f := range fire {
-		if f.Kind == "playse" {
+		if stage.SoundKind(f.Kind) != "" {
+			if f.Kind == "voice" {
+				s.audio.stopSpeech()
+				s.pending = slices.DeleteFunc(s.pending, func(pending stageEffect) bool { return pending.Kind == "voice" })
+			}
 			if !s.muted {
 				s.pending = append(s.pending, f)
 			}
 		} else if !p.reduced && f.Seconds > 0 {
+			if f.Kind == "portraitmotion" {
+				for i, portrait := range s.target.Portraits {
+					if stage.SideName(i) == f.Side {
+						f.ID = portrait.ID
+						break
+					}
+				}
+			}
 			s.pulses = append(s.pulses, stagePulse{f, now, rand.Float64() * 2 * math.Pi})
 		}
 	}
@@ -325,8 +357,8 @@ func (s *stageView) locate() {
 	s.locations = map[stageResource]stageLocation{}
 	s.beforeLocations = nil
 	s.prefetch = s.prefetch[:0]
-	for _, id := range s.target.PrefetchSounds {
-		if loc := locateStageResource(base, s.cfg, stageResource{"sound", id}); loc.file.path != "" {
+	for _, ref := range s.target.PrefetchSounds {
+		if loc := locateStageResource(base, s.cfg, stageResource{ref.Kind, ref.ID}); loc.file.path != "" {
 			s.prefetch = append(s.prefetch, loc.file)
 		}
 	}
@@ -336,25 +368,56 @@ func (s *stageView) locate() {
 			locations[r] = locateStageResource(base, s.cfg, r)
 		}
 	}
+	s.expressionIssues = s.expressionIssues[:0]
 	add(s.locations, "background", s.target.Background)
-	for _, portrait := range s.target.Portraits {
-		add(s.locations, "portrait", portrait.ID)
+	add(s.locations, "cg", s.target.CG)
+	for i, portrait := range s.target.Portraits {
+		s.expressions[i] = s.locatePortrait(s.locations, portrait, true)
 	}
-	if s.target.BackgroundChange {
+	if s.target.BackgroundChange || s.target.CGChange {
 		s.beforeLocations = map[stageResource]stageLocation{}
 		add(s.beforeLocations, "background", s.target.Before.Background)
-		if s.target.Transition == "black" || s.target.Transition == "white" {
-			for _, portrait := range s.target.Before.Portraits {
-				add(s.beforeLocations, "portrait", portrait.ID)
+		add(s.beforeLocations, "cg", s.target.CGPrevious)
+		if stageCurtain(s.target.Transition) {
+			for i, portrait := range s.target.Before.Portraits {
+				s.beforeExpressions[i] = s.locatePortrait(s.beforeLocations, portrait, false)
 			}
 		}
 	}
 	add(s.locations, "music", s.target.Music.Track)
+	add(s.locations, "ambience", s.target.Ambience.Track)
 	for _, f := range s.target.Shots {
-		if f.Kind == "playse" {
-			add(s.locations, "sound", f.ID)
+		if kind := stage.SoundKind(f.Kind); kind != "" {
+			add(s.locations, kind, f.ID)
 		}
 	}
+}
+
+func (s *stageView) locatePortrait(locations map[stageResource]stageLocation, p stage.Portrait, report bool) string {
+	id := p.ID
+	if id == "" {
+		return id
+	}
+	if p.Expression != "" {
+		base := s.project.root()
+		var missing []string
+		for _, candidate := range stage.ExpressionCandidates(id, p.Expression) {
+			if loc := locateStageResource(base, s.cfg, stageResource{"portrait", candidate}); loc.file.path != "" {
+				locations[stageResource{"portrait", candidate}] = loc
+				return candidate
+			} else {
+				missing = append(missing, loc.issue)
+			}
+		}
+		if report {
+			s.expressionIssues = append(s.expressionIssues, stageIssue{Category: "missing", Detail: strings.Join(missing, "\n")})
+		}
+	}
+	r := stageResource{"portrait", id}
+	if _, ok := locations[r]; !ok {
+		locations[r] = locateStageResource(s.project.root(), s.cfg, r)
+	}
+	return id
 }
 
 func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over bool, dt time.Duration) bool {
@@ -377,6 +440,10 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 		s.locate()
 	}
 	s.updateBackgroundMotion(p.backgroundAt, wallTime)
+	cgProgress := float32(1)
+	if !p.cgAt.IsZero() && s.target.CGSeconds > 0 {
+		cgProgress = float32(min(1, max(0, wallTime.Sub(p.cgAt).Seconds()/s.target.CGSeconds)))
+	}
 	aspect := stageAspects[s.cfg.aspect].ratio
 	s.frame = stageFrame(p.width, p.height, p.historyY, p.height-p.historyBottom, aspect, stageButtonColumn(p.width, p.historyBottom))
 	s.hoverX, s.hoverY, s.over = x, y, over
@@ -389,9 +456,19 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	}
 	resources := sortedStageResources(s.locations)
 
-	picturesMoving, pictureIssues := s.updatePictures(now, p.reduced, !p.active, p.splitResizing)
+	picturesMoving, pictureIssues := s.updatePictures(now, p.reduced || s.snapVisuals, !p.active, p.splitResizing, cgProgress)
+	visualsMoving := s.updateVisuals(now, p.reduced || !p.active)
 	audioMoving, audioIssues := s.updateAudio(now, resources, !p.waiting && !p.errorBar.active, !p.active, p.settings)
 	issues = append(issues, pictureIssues...)
+	issues = append(issues, s.expressionIssues...)
+	for _, r := range resources {
+		if loc := s.locations[r]; r.kind == "cg" || r.kind == "ambience" || r.kind == "voice" {
+			missing := stageIssue{Category: "missing", Detail: loc.issue}
+			if loc.file.path == "" && !slices.Contains(issues, missing) {
+				issues = append(issues, missing)
+			}
+		}
+	}
 	issues = append(issues, audioIssues...)
 	s.summary, s.detail = stageIssueText(issues)
 	s.animatePulses(now, s.frame.H, p.reduced)
@@ -401,7 +478,7 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	s.stageScroll.update(c, wallTime, dt, p.reduced)
 	s.optionsScroll.update(c, wallTime, dt, p.reduced)
 	s.scroll, s.optionScroll = float32(s.stageScroll.viewport.Value), float32(s.optionsScroll.viewport.Value)
-	return moving || cueMoving || s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
+	return moving || visualsMoving || cueMoving || s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
 }
 
 func (s *stageView) updateTyping(now time.Time, speed float64, reduced bool) {
@@ -433,10 +510,13 @@ func (s *stageView) updateBackgroundMotion(start, wallTime time.Time) {
 	s.backgroundProgress = float32(wallTime.Sub(start).Seconds() / s.target.BackgroundSeconds)
 }
 
-func (s *stageView) updatePictures(now time.Time, reduced, frozen, resizing bool) (bool, []stageIssue) {
+func (s *stageView) updatePictures(now time.Time, reduced, frozen, resizing bool, cgProgress float32) (bool, []stageIssue) {
 	var issues []stageIssue
 	transitioning := !s.backgroundAt.IsZero()
-	moving := transitioning
+	moving := transitioning || cgProgress < 1
+	if reduced || frozen {
+		cgProgress = 1
+	}
 	scale := s.pixelScale() * 2
 	limit := func(size float32) int {
 		n := max(1, int(size*scale))
@@ -513,24 +593,37 @@ func (s *stageView) updatePictures(now time.Time, reduced, frozen, resizing bool
 	for i, portrait := range s.target.Portraits {
 		layer := &s.layers[i+1]
 		pos := portrait.Placement
-		pic, ready := picture(stageResource{"portrait", portrait.ID}, false, layer)
+		id := s.expressions[i]
+		pic, ready := picture(stageResource{"portrait", id}, false, layer)
+		pic.flip = portrait.Flip
 		if before {
 			prior := visible.Portraits[i]
-			pic, _ = picture(stageResource{"portrait", prior.ID}, true, layer)
+			pic, _ = picture(stageResource{"portrait", s.beforeExpressions[i]}, true, layer)
+			pic.flip = prior.Flip
 			pos = prior.Placement
 		}
 		if ready || frozen || reduced || curtain {
-			animating := layer.change(now, pic, false, 0, pos, reduced, frozen || curtain)
+			animating := layer.change(now, pic, false, 0, pos, reduced, frozen || curtain, s.target.PortraitExit[i])
 			moving = moving || animating && !frozen
 		}
 	}
+	cg, _ := picture(stageResource{"cg", s.target.CG}, false, &stageLayer{target: s.cg.current})
+	prior := stagePicture{}
+	if cgProgress < 1 {
+		prior, _ = picture(stageResource{"cg", s.target.CGPrevious}, true, &stageLayer{target: s.cg.previous})
+	}
+	s.cg = stageCG{cg, prior, cgProgress, s.target.CGTransition}
 	return moving, issues
 }
 
 func (s *stageView) updateAudio(now time.Time, resources []stageResource, latest, frozen bool, settings *programSettings) (bool, []stageIssue) {
 	var issues []stageIssue
 	music := s.locations[stageResource{"music", s.target.Music.Track}].file
-	moving := s.audio.sync(now, s.target.Music, music, s.muted, frozen, settings.musicGain())
+	ambience := s.locations[stageResource{"ambience", s.target.Ambience.Track}].file
+	moving := s.audio.sync(now, s.target.Music, s.target.Ambience, music, ambience, s.muted, frozen, settings.musicGain())
+	if s.audio.ambience.err != nil {
+		issues = append(issues, stageIssue{Category: "decode", Detail: ambience.path + " · " + s.audio.ambience.err.Error()})
+	}
 	if s.audio.err != nil {
 		issues = append(issues, stageIssue{Category: "decode", Detail: music.path + " · " + s.audio.err.Error()})
 	}
@@ -540,7 +633,7 @@ func (s *stageView) updateAudio(now time.Time, resources []stageResource, latest
 	// Warm all current sound effects, including the silent first result.
 	for _, r := range resources {
 		loc := s.locations[r]
-		if r.kind != "sound" || loc.file.path == "" {
+		if r.kind != "sound" && r.kind != "voice" || loc.file.path == "" {
 			continue
 		}
 		entry, ok := s.assets.get(stageAssetKey{file: loc.file, kind: "sound"})
@@ -553,13 +646,18 @@ func (s *stageView) updateAudio(now time.Time, resources []stageResource, latest
 		}
 	}
 	s.pending = slices.DeleteFunc(s.pending, func(f stageEffect) bool {
-		file := s.locations[stageResource{"sound", f.ID}].file
+		file := s.locations[stageResource{stage.SoundKind(f.Kind), f.ID}].file
 		if file.path == "" {
 			return true
 		}
 		entry, ok := s.assets.get(stageAssetKey{file: file, kind: "sound"})
 		if ok && entry.sound != nil {
-			s.audio.play(entry.sound, f.Volume*settings.effectsGain())
+			gain := f.Volume * settings.effectsGain()
+			if f.Kind == "voice" {
+				s.audio.playSpeech(entry.sound, gain)
+			} else {
+				s.audio.play(entry.sound, gain)
+			}
 		}
 		return ok
 	})
@@ -604,15 +702,29 @@ func stageIssueText(issues []stageIssue) (string, string) {
 
 func (s *stageView) animatePulses(now time.Time, height float32, reduced bool) {
 	s.shakeX, s.shakeY, s.flash = 0, 0, 0
+	for i := range s.portraitMotion {
+		s.portraitMotion[i].x, s.portraitMotion[i].y, s.portraitMotion[i].scale = 0, 0, 1
+	}
 	s.pulses = slices.DeleteFunc(s.pulses, func(p stagePulse) bool {
 		elapsed := now.Sub(p.start).Seconds()
 		left := 1 - elapsed/p.effect.Seconds
 		if reduced || left <= 0 {
 			return true
 		}
-		if p.effect.Kind == "flash" {
-			s.flash = max(s.flash, float32(left))
-		} else {
+		switch p.effect.Kind {
+		case "flash":
+			if alpha := float32(left); alpha >= s.flash {
+				s.flash, s.flashColor = alpha, p.effect.Color
+			}
+		case "portraitmotion":
+			for i := range s.portraitMotion {
+				if stage.SideName(i) == p.effect.Side && s.target.Portraits[i].ID == p.effect.ID {
+					x, y, scale := stagePortraitMotion(p.effect.Motion, 1-left, height)
+					d := &s.portraitMotion[i]
+					d.x, d.y, d.scale = d.x+x, d.y+y, d.scale*scale
+				}
+			}
+		case "shake":
 			// A new direction at 30 Hz, with linearly decaying amplitude.
 			angle := p.phase + math.Sin(p.phase+math.Floor(elapsed*30)*17.31)*math.Pi
 			r := float64(height) * stageShakeDistance * p.effect.Strength * left

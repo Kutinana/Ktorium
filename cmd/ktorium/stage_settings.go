@@ -1,5 +1,7 @@
 package main
 
+import "time"
+
 func (a *lab) setStageMode(stage bool) {
 	if a.stageMode == stage {
 		return
@@ -60,6 +62,8 @@ func (a *lab) handleStageControl(control string) bool {
 	switch control {
 	case "reveal":
 		s.stopTyping()
+		a.preview.backgroundAt, a.preview.cgAt = time.Time{}, time.Time{}
+		s.finishEffects()
 	case "mute":
 		a.stageMuted = !a.stageMuted
 		s.muted = a.stageMuted

@@ -25,6 +25,7 @@ type previewAction struct {
 	menu                    previewMenu
 	choiceLine              int
 	advance, activate       bool
+	automatic               bool
 	toggleError             bool
 	copyError               bool
 }
@@ -68,6 +69,7 @@ type previewPane struct {
 	stageReply                 *coreReply
 	stageTarget                stageTarget
 	backgroundAt               time.Time
+	cgAt, stageUntil           time.Time
 	endingAt                   time.Time
 	playBackground             bool
 	stage                      *stageView
@@ -159,7 +161,7 @@ func (p *previewPane) apply(reply coreReply) {
 	if p.active && (p.lastReply == nil || !samePreviewTarget(p.appliedRequest, p.request) ||
 		p.appliedRequest.ExtraSteps != steps ||
 		stageBeatAt(p.lastReply, p.lastReply.CurrentIndex) != stageBeatAt(&reply, reply.CurrentIndex)) {
-		p.backgroundAt = time.Time{}
+		p.clearStageTransitions()
 		p.playBackground = true
 	}
 	if steps == 0 {
@@ -221,16 +223,38 @@ func (p *previewPane) stageState() stageTarget {
 	return p.stageTarget
 }
 
+func (p *previewPane) clearStageTransitions() {
+	p.backgroundAt, p.cgAt, p.stageUntil = time.Time{}, time.Time{}, time.Time{}
+	p.playBackground = false
+}
+
 func (p *previewPane) updateBackground(now time.Time) {
-	if !p.active || p.reduced {
-		p.backgroundAt, p.playBackground = time.Time{}, false
+	if !p.active {
+		p.clearStageTransitions()
 		return
+	}
+	if p.reduced {
+		p.backgroundAt, p.cgAt = time.Time{}, time.Time{}
+		if p.stageUntil.After(now) {
+			p.stageUntil = now
+		}
 	}
 	if p.playBackground && !p.waiting && !p.errorBar.active && p.lastReply != nil {
 		p.playBackground = false
 		target := p.stageState()
-		if target.BackgroundChange && target.BackgroundSeconds > 0 {
-			p.backgroundAt = now
+		if target.DirectiveSeconds > 0 {
+			p.stageUntil = now
+			if !p.reduced {
+				p.stageUntil = now.Add(time.Duration(target.DirectiveSeconds * float64(time.Second)))
+			}
+		}
+		if !p.reduced {
+			if target.BackgroundChange && target.BackgroundSeconds > 0 {
+				p.backgroundAt = now
+			}
+			if target.CGChange && target.CGSeconds > 0 {
+				p.cgAt = now
+			}
 		}
 	}
 }

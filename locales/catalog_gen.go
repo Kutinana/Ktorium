@@ -7622,6 +7622,50 @@ func (msgs Messages) StageArgumentNonnegative(name string) string {
 	return Catalog.Format(msgs.locale, "stageArgumentNonnegative", map[string]any{"name": name})
 }
 
+// StageArgumentBoolean says "{name} 必须为 true 或 false"
+// in the language the app shows.
+func StageArgumentBoolean(name string) string { return In(i18n.Locale()).StageArgumentBoolean(name) }
+
+// StageArgumentBoolean says "{name} 必须为 true 或 false"
+// in the language of msgs.
+func (msgs Messages) StageArgumentBoolean(name string) string {
+	return Catalog.Format(msgs.locale, "stageArgumentBoolean", map[string]any{"name": name})
+}
+
+// StageArgumentChoices says "{name} 必须是以下值之一：{choices}"
+// in the language the app shows.
+func StageArgumentChoices(name string, choices string) string {
+	return In(i18n.Locale()).StageArgumentChoices(name, choices)
+}
+
+// StageArgumentChoices says "{name} 必须是以下值之一：{choices}"
+// in the language of msgs.
+func (msgs Messages) StageArgumentChoices(name string, choices string) string {
+	return Catalog.Format(msgs.locale, "stageArgumentChoices", map[string]any{"name": name, "choices": choices})
+}
+
+// StageArgumentBetween says "{name} 必须在 {min} 至 {max} 之间"
+// in the language the app shows.
+func StageArgumentBetween(name string, min string, max string) string {
+	return In(i18n.Locale()).StageArgumentBetween(name, min, max)
+}
+
+// StageArgumentBetween says "{name} 必须在 {min} 至 {max} 之间"
+// in the language of msgs.
+func (msgs Messages) StageArgumentBetween(name string, min string, max string) string {
+	return Catalog.Format(msgs.locale, "stageArgumentBetween", map[string]any{"name": name, "min": min, "max": max})
+}
+
+// StageColorValues says "color 必须是 {choices} 之一，或为 #RRGGBB 色值"
+// in the language the app shows.
+func StageColorValues(choices string) string { return In(i18n.Locale()).StageColorValues(choices) }
+
+// StageColorValues says "color 必须是 {choices} 之一，或为 #RRGGBB 色值"
+// in the language of msgs.
+func (msgs Messages) StageColorValues(choices string) string {
+	return Catalog.Format(msgs.locale, "stageColorValues", map[string]any{"choices": choices})
+}
+
 // StageArgumentNumber says "{name} 必须为数字"
 // in the language the app shows.
 func StageArgumentNumber(name string) string { return In(i18n.Locale()).StageArgumentNumber(name) }

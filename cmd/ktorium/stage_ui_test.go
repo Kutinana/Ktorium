@@ -909,7 +909,7 @@ func TestStageSoundWarmupAndTransitions(t *testing.T) {
 	}
 	now = now.Add(time.Second)
 	layer.change(now, stagePicture{id: "center"}, false, 0, stagePlacement{Scale: 100}, false, false)
-	if len(layer.sprites) != 2 || layer.sprites[0].alpha(now.Add(250*time.Millisecond)) != 0 || layer.sprites[1].alpha(now.Add(100*time.Millisecond)) != 0 || layer.sprites[1].alpha(now.Add(200*time.Millisecond)) <= 0 {
+	if len(layer.sprites) != 2 || layer.sprites[0].alpha(now.Add(150*time.Millisecond)) != 0 || layer.sprites[1].alpha(now) != 0 || layer.sprites[1].alpha(now.Add(75*time.Millisecond)) != .5 {
 		t.Fatal("portrait overlap", layer)
 	}
 	layer.change(now.Add(time.Second), stagePicture{id: "center"}, false, 0, stagePlacement{Scale: 100}, false, false)
@@ -1207,17 +1207,18 @@ func TestStageCuesModeAndSetting(t *testing.T) {
 	tt.Advance(3 * time.Second)
 	s := a.preview.stage
 	rows, more := s.cues.Folded()
-	if s.cueAlpha != 1 || len(rows) != 3 || more != 2 || s.cueMore.W <= 0 ||
-		strings.Contains(s.detail, "cg") || strings.Contains(s.detail, "timeline") || !strings.Contains(s.detail, "unknown") {
+	if s.cueAlpha != 1 || len(rows) != 3 || more != 1 || s.cueMore.W <= 0 ||
+		strings.Contains(s.detail, "timeline") || !strings.Contains(s.detail, "unknown") {
 		t.Fatalf("cues=%v more=%d visible=%v details=%q", rows, more, s.cueAlpha, s.detail)
 	}
 	img := tt.Image()
 	x := int(a.editorWidth + dividerWidth + s.frame.X + 12 + 11)
 	y := int(s.frame.Y + 12 + 12 - s.scroll)
-	for i := range 2 {
-		if color := img.RGBAAt(x, y+i*30); color.R != 141 || color.G != 180 || color.B != 226 {
-			t.Fatalf("%s cue dot pixel=%v at %d,%d", rows[i].Name, color, x, y+i*30)
-		}
+	if color := img.RGBAAt(x, y); color.R != 141 || color.G != 180 || color.B != 226 {
+		t.Fatalf("%s cue dot pixel=%v at %d,%d", rows[0].Name, color, x, y)
+	}
+	if s.cg.current.id != "ending" {
+		t.Fatalf("standard CG did not reach native visual layer: %+v", s.cg)
 	}
 	stageClick(tt, a, offsetRect(s.cueMore, 0, -s.scroll))
 	if !s.cues.Expanded || !strings.Contains(s.shownDetail, "extra2") || !strings.Contains(s.shownDetail, tr("stageCueUndeclared")) {

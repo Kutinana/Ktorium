@@ -110,23 +110,37 @@
 
 ## 4. 舞台认的标签
 
-舞台只认下表这些标签名（不分大小写），名字和 Web Reader、Unity Minimal UI 已有的约定一致，背景缓慢移动是新加的。示例剧本的 `ktory.tags.json` 声明全部这些标签，让 Ktory 的标签检查通过。没有“标签对应”设置。
+舞台实现 Stage Standard v1 的 25 个标签，标签名和命名参数均不分大小写。标签目录及参数定义维护于 `internal/stage/standard_tags.json`。项目自定义标签通过场记条显示。
 
 | 标签 | 参数 | 持续还是一次性 |
 | --- | --- | --- |
 | `bg(id, seconds, transition=fade, from=left)` | `id` 资源名，`none` 清掉背景；`seconds` 转场时长（`fade` 默认 0.5，其余默认 1）；`transition` 为 `fade`／`black`／`white`／`wipe`；`from` 只对 `wipe`，为 `left`／`right`／`up`／`down`（见 3.2） | 持续 |
 | `bgClear(seconds=0.5)` | 把背景淡出到空画面，等同 `bg(none, seconds)` 的交叉淡化；清掉移动，不动立绘 | 持续 |
 | `bgPan(direction, seconds=40)` | `direction` 为 `down`／`up`／`left`／`right`／`none`；`seconds` 移完全程的时间 | 持续 |
-| `portrait(id, side=left, x=0, y=0, scale=100)` | `id` 资源名，`none` 清掉那一位；`side` 为 `left`／`center`／`right`；`x` 左右偏移（画面宽度的百分之几，正数向右）；`y` 上下偏移（画面高度的百分之几，正数向下）；`scale` 缩放百分比（相对 1.6 H） | 持续 |
-| `playBgm(track, volume=0.8, loop=false)` | 同 Unity 约定 | 持续 |
+| `portrait(id, side=left, x=0, y=0, scale=100, flip=false)` | `id` 资源名，`none` 清掉那一位；`side` 为 `left`／`center`／`right`；`x` 左右偏移（画面宽度的百分之几，正数向右）；`y` 上下偏移（画面高度的百分之几，正数向下）；`scale` 缩放百分比（相对 1.6 H），`flip=true` 水平镜像 | 持续 |
+| `playBgm(track, volume=0.8, loop=true)` | 同 Unity 约定 | 持续 |
 | `setBgmVolume(volume, seconds=0)` | 同上 | 持续 |
 | `pauseBgm()` | | 持续 |
 | `stopBgm(seconds=0)` | | 持续 |
 | `playSe(id, volume=1)` | | 一次性 |
 | `shake(strength=0.5, seconds=0.4)` | `strength` 0 到 1，1 时最大位移 0.04 H，随机方向，振幅衰减到 0 | 一次性 |
-| `flash(seconds=0.3)` | | 一次性 |
+| `flash(seconds=0.3, color=white)` | 白、红、黑或 `#RRGGBB` | 一次性 |
+| `cg(id, seconds=0.6, transition=fade)` | 独立 CG 层，支持 `fade`、`black`、`white`；`none` 清除 CG | 持续 |
+| `cgClear(seconds=0.5)` | 淡出 CG 并显露底层场景 | 持续 |
+| `tint(color, opacity=0.3, seconds=0.5)` | `none`、`night`、`sunset`、`sepia`、`dim` 或 `#RRGGBB` | 持续 |
+| `portraitClear(side=all, seconds=0.25)` | 清除指定槽位，`all` 清场 | 持续 |
+| `expression(id, side=current)` | 依次查找 `P_id`、`P/id`、`id`，缺失时显示基础立绘并提示 | 持续 |
+| `portraitMotion(motion, side=current, seconds=0.3)` | `hop`、`nod`、`shiver`、`flinch` | 一次性 |
+| `cameraZoom(scale=100, seconds=0.5, x=50, y=50)` | 场景缩放 50–300%，锚点为画面坐标百分比 | 持续 |
+| `fadeOut(color=black, seconds=0.8, coverUi=false)` | 保留纯色遮罩，`coverUi=true` 时盖过界面 | 持续 |
+| `fadeIn(seconds=0.8)` | 淡出已有遮罩 | 持续 |
+| `hideUi(seconds=0.25)` | 淡出对白和说话人栏，后续对白和旁白保持隐藏 | 持续 |
+| `showUi(seconds=0.25)` | 恢复对白和说话人栏，进入选择拍也会自动恢复 | 持续 |
+| `playAmbience(track, volume=0.6, seconds=0.5)` | 独立于 BGM 的循环环境音轨 | 持续 |
+| `stopAmbience(seconds=0.5)` | 淡出环境音 | 持续 |
+| `voice(id, volume=1)` | 切拍或遇到新语音时截断上一条 | 一次性 |
 
-- 位置参数按上表的顺序（`bg` 的 `transition`、`from` 只能按名字写）；命名参数用上表的参数名，不分大小写。
+- 位置参数按上表的顺序（`bg` 的 `transition`、`from`，`cg` 的 `transition`，`portrait` 的 `flip` 和 `fadeOut` 的 `coverUi` 使用命名参数）；命名参数用上表的参数名，不分大小写。
 - **背景的状态**：按到达位置为止执行过的 `bg`、`bgPan` 依次套出来：`bg` 换背景并清掉移动；`bgPan` 设置当前背景的移动。
 - **立绘的语义**和网页试读器、Unity Minimal UI 一致：
   - 每一句台词、旁白按这一句的有效立绘标签（包括 `@speaker` 声明的默认值）重新决定所有位：这一句没提到的位清掉。
@@ -156,6 +170,9 @@
 | 立绘 | `portraits` |
 | 配乐 | `audio, bgm` |
 | 音效 | `audio, se` |
+| 事件 CG | `cg, backgrounds` |
+| 环境音 | `audio, ambience, bgm` |
+| 语音 | `audio, voice` |
 
 - 找资源时，在对应类别的文件夹里按列表顺序查找。路径以剧本所在目录为基准，打开项目时以项目根目录为基准。没有可用目录时，资源画成占位。资源名已经带扩展名时直接找这个文件；不带时图片依次试 `.webp` `.png` `.jpg` `.jpeg`，声音依次试 `.ogg` `.mp3` `.wav`；资源名里可以带子文件夹（`chars/phos_smile`）。
 - 画面比例和素材文件夹不保存：关掉编辑器后恢复默认，打开别的剧本时保留。静音记进状态文件（编辑器的显示偏好）。

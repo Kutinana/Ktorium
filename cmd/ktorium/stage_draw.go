@@ -292,19 +292,14 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 	frame := offsetRect(s.frame, x, y)
 	out.Clip(frame, stageFrameRadius, func() {
 		out.Fill(frame, stageBlack, 0)
-		s.drawBackground(out, p, frame)
-		for i, layer := range s.layers[1:] {
-			for _, sprite := range layer.sprites {
-				s.drawSprite(out, p, frame, i+1, sprite, sprite.alpha(s.now))
-			}
-		}
-		if !s.backgroundAt.IsZero() && (s.target.Transition == "black" || s.target.Transition == "white") {
-			ink := ui.RGB(0, 0, 0)
-			if s.target.Transition == "white" {
-				ink = ui.RGB(255, 255, 255)
-			}
+		s.drawScene(out, p, frame)
+		if !s.backgroundAt.IsZero() && stageCurtain(s.target.Transition) {
 			alpha := smoothstep(2 * min(s.backgroundProgress, 1-s.backgroundProgress))
-			out.Fill(frame, ink.Alpha(alpha), 0)
+			out.Fill(frame, stageCurtainInk(s.target.Transition).Alpha(alpha), 0)
+		}
+		mask := s.visuals.mask.value(s.now, mixStageOverlay)
+		if mask.alpha > 0 && !s.target.Mask.CoverUI {
+			out.Fill(frame, mask.ink(), 0)
 		}
 		sx, sy := s.overlayScale()
 		if sx == 1 && sy == 1 {
@@ -318,7 +313,10 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 		}
 		s.drawCues(out, frame)
 		if s.flash > 0 {
-			out.Fill(frame, ui.RGB(255, 255, 255).Alpha(s.flash), 0)
+			out.Fill(frame, stageRGB(s.flashColor).Alpha(s.flash), 0)
+		}
+		if mask.alpha > 0 && s.target.Mask.CoverUI {
+			out.Fill(frame, mask.ink(), 0)
 		}
 		if p.ended {
 			elapsed := p.lastFrame.Sub(p.endingAt)
@@ -342,6 +340,72 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 			detail := newPreviewText(s.shownDetail, font, frame.W, 0, 0)
 			paintPreviewText(out, detail, frame.X, y, color.Alpha(float32(s.issuesFade.Value)))
 		})
+	}
+}
+
+func stageRGB(color uint32) ui.Color {
+	return ui.RGB(uint8(color>>16), uint8(color>>8), uint8(color))
+}
+
+func (s *stageView) drawScene(out *ui.Painter, p *previewPane, frame ui.Rect) {
+	camera := s.visuals.camera.value(s.now, mixStageCamera)
+	scale := float32(camera.Scale / 100)
+	if scale == 0 {
+		scale = 1
+	}
+	x := frame.X + frame.W*float32(camera.X/100)
+	y := frame.Y + frame.H*float32(camera.Y/100)
+	draw := func() {
+		s.drawBackground(out, p, frame)
+		if s.cg.current.id == "" || s.cg.progress < 1 {
+			for i, layer := range s.layers[1:] {
+				for _, sprite := range layer.sprites {
+					s.drawSprite(out, p, frame, i+1, sprite, sprite.alpha(s.now))
+				}
+			}
+		}
+		s.drawCG(out, p, frame)
+		if tint := s.visuals.tint.value(s.now, mixStageOverlay); tint.alpha > 0 {
+			out.Fill(frame, tint.ink(), 0)
+		}
+	}
+	if scale == 1 && s.shakeX == 0 && s.shakeY == 0 {
+		draw()
+		return
+	}
+	out.Transform(ui.Translation(s.shakeX, s.shakeY), 0, 0, func() {
+		out.Transform(ui.Scaling(scale, scale), x, y, draw)
+	})
+}
+
+func (s *stageView) drawCG(out *ui.Painter, p *previewPane, frame ui.Rect) {
+	cg := s.cg
+	paint := func(pic stagePicture, alpha float32) {
+		if pic.id == "" || alpha <= 0 {
+			return
+		}
+		if alpha == 1 || pic.bitmap == nil {
+			out.Fill(frame, stageBlack.Alpha(alpha), 0)
+		}
+		s.drawSprite(out, p, frame, 0, stageSprite{picture: pic}, alpha)
+	}
+	if cg.progress >= 1 {
+		paint(cg.current, 1)
+	} else if stageCurtain(cg.transition) {
+		pic := cg.current
+		if cg.progress < .5 {
+			pic = cg.previous
+		}
+		paint(pic, 1)
+		alpha := smoothstep(2 * min(cg.progress, 1-cg.progress))
+		out.Fill(frame, stageCurtainInk(cg.transition).Alpha(alpha), 0)
+	} else {
+		oldAlpha := 1 - cg.progress
+		if cg.current.id != "" {
+			oldAlpha = 1
+		}
+		paint(cg.previous, oldAlpha)
+		paint(cg.current, cg.progress)
 	}
 }
 
@@ -396,7 +460,7 @@ func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i
 		return
 	}
 	pic := sprite.picture
-	rect := offsetRect(frame, s.shakeX, s.shakeY)
+	rect := frame
 	brightness := float32(1)
 	if i > 0 {
 		aspect := float32(portraitSilhouetteAspect)
@@ -406,6 +470,15 @@ func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i
 		}
 		rect = portraitRect(rect, i-1, aspect, sprite.position(now))
 		rect.Y += frame.H * sprite.rise * (1 - sprite.progress(now))
+		d := s.portraitMotion[i-1]
+		if d.scale > 0 && d.scale != 1 {
+			rect.X += rect.W * (1 - d.scale) / 2
+			rect.Y += rect.H * (1 - d.scale) / 2
+			rect.W *= d.scale
+			rect.H *= d.scale
+		}
+		rect.X += d.x
+		rect.Y += d.y
 		if s.speakerSide != "" && s.speakerSide != stage.SideName(i-1) {
 			brightness = .8
 		}
@@ -417,7 +490,14 @@ func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i
 			crop, _ = sprite.pan.crop(frame, float32(w), float32(h), now, p.reduced)
 		}
 		b := uint8(255 * brightness)
-		out.ImageRegion(pic.bitmap, crop, rect, ui.ImageOptions{Tint: ui.RGB(b, b, b).Alpha(alpha)})
+		paint := func() {
+			out.ImageRegion(pic.bitmap, crop, rect, ui.ImageOptions{Tint: ui.RGB(b, b, b).Alpha(alpha)})
+		}
+		if pic.flip {
+			out.Transform(ui.Scaling(-1, 1), rect.X+rect.W/2, rect.Y, paint)
+		} else {
+			paint()
+		}
 		return
 	}
 	labelBox := rect
@@ -434,21 +514,22 @@ func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i
 }
 func (s *stageView) drawDialogue(out *ui.Painter, frame ui.Rect) {
 	c := s.caption
-	if c.item == nil {
+	alpha := s.visuals.dialogue.value(s.now, stageMix)
+	if c.item == nil || alpha <= 0 {
 		return
 	}
 	box := offsetRect(c.box, frame.X, frame.Y)
 	out.FillGradient(box, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-		{Color: stageShade.Alpha(0), At: 0}, {Color: stageShade.Alpha(.78), At: .38}, {Color: stageShade.Alpha(.86), At: 1},
+		{Color: stageShade.Alpha(0), At: 0}, {Color: stageShade.Alpha(.78 * alpha), At: .38}, {Color: stageShade.Alpha(.86 * alpha), At: 1},
 	}}, 0)
-	paintPreviewText(out, c.name, frame.X, frame.Y, stageGold)
+	paintPreviewText(out, c.name, frame.X, frame.Y, stageGold.Alpha(alpha))
 	out.Clip(offsetRect(c.bodyClip, frame.X, frame.Y), 0, func() {
 		y := frame.Y - c.bodyScroll
-		paintPreviewText(out, c.body, frame.X, y, stageInk)
-		c.badge.draw(out, frame.X, y, 1, true)
+		paintPreviewText(out, c.body, frame.X, y, stageInk.Alpha(alpha))
+		c.badge.draw(out, frame.X, y, alpha, true)
 	})
 	if !s.typing {
-		paintPreviewText(out, c.secondary, frame.X, frame.Y, stageInk.Alpha(.58))
+		paintPreviewText(out, c.secondary, frame.X, frame.Y, stageInk.Alpha(.58*alpha))
 	}
 }
 
