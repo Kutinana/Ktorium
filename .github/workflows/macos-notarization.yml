@@ -3,6 +3,9 @@ name: Finalize macOS notarization
 on:
   schedule:
     - cron: '9,24,39,54 * * * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/macos-notarization.yml']
   workflow_dispatch:
     inputs:
       source_run_id:
