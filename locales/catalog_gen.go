@@ -6504,6 +6504,16 @@ func (msgs Messages) SettingsStageKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsStageKeywords", nil)
 }
 
+// SettingsShowStageCues says "显示舞台标签场记条"
+// in the language the app shows.
+func SettingsShowStageCues() string { return In(i18n.Locale()).SettingsShowStageCues() }
+
+// SettingsShowStageCues says "显示舞台标签场记条"
+// in the language of msgs.
+func (msgs Messages) SettingsShowStageCues() string {
+	return Catalog.Format(msgs.locale, "settingsShowStageCues", nil)
+}
+
 // SettingsStageSpeed says "舞台逐字速度"
 // in the language the app shows.
 func SettingsStageSpeed() string { return In(i18n.Locale()).SettingsStageSpeed() }
@@ -7866,6 +7876,16 @@ func StageUnknownTagLine(name string, line string) string {
 // in the language of msgs.
 func (msgs Messages) StageUnknownTagLine(name string, line string) string {
 	return Catalog.Format(msgs.locale, "stageUnknownTagLine", map[string]any{"name": name, "line": line})
+}
+
+// StageCueUndeclared says "未声明"
+// in the language the app shows.
+func StageCueUndeclared() string { return In(i18n.Locale()).StageCueUndeclared() }
+
+// StageCueUndeclared says "未声明"
+// in the language of msgs.
+func (msgs Messages) StageCueUndeclared() string {
+	return Catalog.Format(msgs.locale, "stageCueUndeclared", nil)
 }
 
 // StageUnknownTags says "{count, number} 个标签无对应舞台效果"

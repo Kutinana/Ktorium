@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -10,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -278,20 +276,12 @@ func TestTagCatalogDefaultsAndOrderedExternalWrite(t *testing.T) {
 	if err := s.create(); err != nil {
 		t.Fatal(err)
 	}
-	samplePath := writeOverviewFile(t, t.TempDir(), tagCatalogName, readOverviewFile(t, filepath.Join("..", "..", "samples", "phosphorescence", tagCatalogName)))
-	sample := readTagCatalog(samplePath)
-	if sample.catalog == nil {
-		t.Fatalf("sample: %v", sample.err)
+	file := readTagCatalog(path)
+	if file.catalog == nil || len(file.catalog.tags) != 25 {
+		t.Fatalf("default Stage Standard v1 catalog: %+v", file)
 	}
-	parse := func(data string) (result map[string]any) {
-		t.Helper()
-		if err := json.Unmarshal([]byte(data), &result); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	if !reflect.DeepEqual(parse(readOverviewFile(t, path)), parse(string(sample.raw))) {
-		t.Fatal("new catalog differs from the builtin sample")
+	if bg, _ := file.catalog.stageCatalog().Lookup("bg"); len(bg.Params) != 4 || bg.Params[0].Resource != "background" {
+		t.Fatalf("missing standard background metadata: %+v", bg)
 	}
 	const custom = "{\r\n\t\"kept\": 3,\r\n\t\"tags\": {\r\n\t\t\"z\": {\"extra\": \"retained\"},\r\n\t\t\"bg\": {}\r\n\t}\r\n}\r\n"
 	writeOverviewFile(t, base, tagCatalogName, custom)

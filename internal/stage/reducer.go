@@ -47,7 +47,7 @@ var parameters = map[string][]string{
 	"flash":        {"seconds"},
 }
 
-// Parameters returns the parameters in language order for a built-in stage tag.
+// Parameters returns the argument order understood by the stage renderer.
 // The returned slice belongs to the registry.
 func Parameters(name string) ([]string, bool) {
 	params, ok := parameters[strings.ToLower(name)]
@@ -230,21 +230,28 @@ type Target struct {
 	Music             Music
 	Shots             []Effect
 	Issues            []Issue
+	Cues              []Cue
+	CueBeat           CueBeat
 }
 
-func resolveEvent(e preview.Event, seen map[string]bool, issues *[]Issue) (Effect, bool) {
+func resolveEvent(e preview.Event, catalog Catalog, seen map[string]bool, target *Target) (Effect, bool) {
 	name := strings.ToLower(e.Name)
-	params, found := parameters[name]
-	if !found {
-		if !seen[name] {
-			*issues = append(*issues, Issue{"unknown", locales.Interface().StageUnknownTagLine(e.Name, strconv.Itoa(e.LineNumber))})
+	params, rendered := parameters[name]
+	if !rendered {
+		class := catalog.Class(name)
+		if e.AtCurrent {
+			target.Cues = append(target.Cues, cueOf(e, class))
+			target.CueBeat.Line, target.CueBeat.Event = e.LineNumber, e.Beat
+		}
+		if class == Undeclared && !seen[name] {
+			target.Issues = append(target.Issues, Issue{"unknown", locales.Interface().StageUnknownTagLine(e.Name, strconv.Itoa(e.LineNumber))})
 			seen[name] = true
 		}
 		return Effect{}, false
 	}
 	f, err := NormalizeEvent(params, e)
 	if err != nil {
-		*issues = append(*issues, Issue{"invalid", locales.Interface().StageInvalidTagLine(e.Name, strconv.Itoa(e.LineNumber), err.Error())})
+		target.Issues = append(target.Issues, Issue{"invalid", locales.Interface().StageInvalidTagLine(e.Name, strconv.Itoa(e.LineNumber), err.Error())})
 		return Effect{}, false
 	}
 	return f, true
@@ -253,10 +260,15 @@ func resolveEvent(e preview.Event, seen map[string]bool, issues *[]Issue) (Effec
 // Merge event beats with item boundaries. A line with zero tags has no event
 // of its own. afterItem places it before the next directive, even on lookahead.
 func Reduce(reply *preview.Reply, current int) Target {
+	return ReduceWithCatalog(reply, current, Catalog{})
+}
+
+func ReduceWithCatalog(reply *preview.Reply, current int, catalog Catalog) Target {
 	t := Target{Music: Music{Seconds: .3}}
 	if reply == nil {
 		return t
 	}
+	t.CueBeat.Index = current
 	nextItem := 0
 	clearThrough := func(last int) {
 		for ; nextItem <= min(last, len(reply.Items)-1); nextItem++ {
@@ -305,7 +317,7 @@ func Reduce(reply *preview.Reply, current int) Target {
 			if !e.Reached {
 				continue
 			}
-			f, ok := resolveEvent(e, seen, &t.Issues)
+			f, ok := resolveEvent(e, catalog, seen, &t)
 			if !ok {
 				continue
 			}

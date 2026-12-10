@@ -250,11 +250,18 @@ func (s *stageView) layout(p *previewPane, dt time.Duration) bool {
 	start := frame.X + musicW
 	s.issuesBox = ui.Rect{X: start, Y: y, W: max(0, frame.W-musicW), H: stageStatusHeight}
 	bottom := y + stageStatusHeight
-	detailOpen := s.expanded && s.detail != ""
+	detail := s.cueDetails()
+	if s.expanded && s.detail != "" {
+		if detail != "" {
+			detail += "\n"
+		}
+		detail += s.detail
+	}
+	detailOpen := detail != ""
 	target := 0.
 	if detailOpen {
-		s.shownDetail = s.detail
-		target = float64(newPreviewText(s.detail, font, frame.W, 0, 0).box.H + 8)
+		s.shownDetail = detail
+		target = float64(newPreviewText(detail, font, frame.W, 0, 0).box.H + 8)
 	}
 	fading := stepVisibility(&s.issuesFade, detailOpen, dt, p.reduced)
 	moving := step(&s.issuesHeight, target, dt, motion.Layout, false, p.reduced)
@@ -309,6 +316,7 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 				s.drawOptions(out, frame)
 			})
 		}
+		s.drawCues(out, frame)
 		if s.flash > 0 {
 			out.Fill(frame, ui.RGB(255, 255, 255).Alpha(s.flash), 0)
 		}

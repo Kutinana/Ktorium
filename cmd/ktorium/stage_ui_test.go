@@ -1191,3 +1191,41 @@ func TestStageAdvancesFromEmptyHistory(t *testing.T) {
 		t.Fatalf("stage click = %+v", req)
 	}
 }
+
+func TestStageCuesModeAndSetting(t *testing.T) {
+	a, tt, client := stageLab(t)
+	writeOverviewFile(t, filepath.Dir(a.doc.Path), tagCatalogName, `{"tags":{"timeline":{}}}`)
+	a.setStageMode(true)
+	tt.Frame()
+	core := realCoreClient(t)
+	core.submit(coreRequest{TargetLine: 1, Text: ": Hello .cg(ending) .timeline(door_open) .unknown(1) .extra() .extra2()"})
+	r := waitCoreReply(t, core)
+	if !r.OK {
+		t.Fatalf("Core refused the cue fixture: %+v", r.Error)
+	}
+	deliverStage(t, tt, client, r)
+	tt.Advance(3 * time.Second)
+	s := a.preview.stage
+	rows, more := s.cues.Folded()
+	if s.cueAlpha != 1 || len(rows) != 3 || more != 2 || s.cueMore.W <= 0 ||
+		strings.Contains(s.detail, "cg") || strings.Contains(s.detail, "timeline") || !strings.Contains(s.detail, "unknown") {
+		t.Fatalf("cues=%v more=%d visible=%v details=%q", rows, more, s.cueAlpha, s.detail)
+	}
+	img := tt.Image()
+	x := int(a.editorWidth + dividerWidth + s.frame.X + 12 + 11)
+	y := int(s.frame.Y + 12 + 12 - s.scroll)
+	for i := range 2 {
+		if color := img.RGBAAt(x, y+i*30); color.R != 141 || color.G != 180 || color.B != 226 {
+			t.Fatalf("%s cue dot pixel=%v at %d,%d", rows[i].Name, color, x, y+i*30)
+		}
+	}
+	stageClick(tt, a, offsetRect(s.cueMore, 0, -s.scroll))
+	if !s.cues.Expanded || !strings.Contains(s.shownDetail, "extra2") || !strings.Contains(s.shownDetail, tr("stageCueUndeclared")) {
+		t.Fatalf("details=%q expanded=%t", s.shownDetail, s.cues.Expanded)
+	}
+	a.files.state.Settings.ShowStageCues = false
+	tt.Frame()
+	if s.cueAlpha > 0 || s.cueMore.W > 0 || s.cues.Expanded {
+		t.Fatal("disabled cues remained visible or interactive")
+	}
+}

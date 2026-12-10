@@ -78,6 +78,7 @@ type lab struct {
 	dragging           bool
 	lastTitle          string
 	switcher           [5]motion.Spring
+	stageManifest      stageManifest
 }
 
 func newLab(doc *ktory.Document) *lab {
@@ -252,6 +253,9 @@ func (a *lab) renderDocumentWorkspace(c *ui.Context, width, height float32, pal 
 		a.preview.splitResizing = a.splitResizing()
 		a.preview.onTitleDoubleClick = a.toggleWindowMaximize
 		a.preview.selectMode = a.setStageMode
+		if a.preview.stage != nil {
+			a.refreshStageManifest(c.Now())
+		}
 		a.preview.render(c, surface, paneWidth, height, a.splitShown)
 	}
 }

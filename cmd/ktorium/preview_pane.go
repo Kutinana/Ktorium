@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/stage"
 	"ktorium/motion"
 )
 
@@ -107,6 +108,7 @@ type previewPane struct {
 	toolbar                    previewToolbar
 	hint, footer               previewText
 	choiceFill                 float32
+	stageCatalog               stage.Catalog
 }
 
 func (p *previewPane) follow(request coreRequest) {
@@ -213,7 +215,7 @@ func (p *previewPane) stageState() stageTarget {
 		p.stageReply = p.lastReply
 		p.stageTarget = stageTarget{}
 		if p.lastReply != nil {
-			p.stageTarget = reduceStage(p.lastReply, p.lastReply.CurrentIndex)
+			p.stageTarget = stage.ReduceWithCatalog(p.lastReply, p.lastReply.CurrentIndex, p.stageCatalog)
 		}
 	}
 	return p.stageTarget

@@ -274,37 +274,49 @@ func tagBool(object tagObject, key string) bool {
 
 func defaultTagCatalog() *tagCatalog {
 	c := &tagCatalog{indent: "  ", eol: "\n", finalEOL: true}
-	for _, name := range []string{"bg", "bgClear", "bgPan", "portrait", "playBgm", "setBgmVolume", "pauseBgm", "stopBgm", "playSe", "shake", "flash"} {
-		var object tagObject
+	for _, def := range (stage.Catalog{}).Tags() {
+		var entry tagObject
 		var params []tagObject
-		names, _ := stage.Parameters(name)
-		for i, param := range names {
-			kind := "string"
-			switch param {
-			case "seconds", "volume", "x", "y", "scale", "strength":
-				kind = "number"
-			case "loop":
-				kind = "boolean"
-			}
-			required := i == 0 && slices.Contains([]string{"bg", "bgPan", "portrait", "playBgm", "setBgmVolume", "playSe"}, name)
-			positional := name != "bg" || i < 2
+		for _, param := range def.Params {
 			var value tagObject
-			value.set("name", param)
-			value.set("type", kind)
-			if required {
+			value.set("name", param.Name)
+			value.set("type", param.Type)
+			if param.Required {
 				value.set("required", true)
 			}
-			if positional {
+			if param.Positional {
 				value.set("positional", true)
 			}
 			params = append(params, value)
 		}
-		if len(params) != 0 {
-			object.set("params", params)
+		if len(params) > 0 {
+			entry.set("params", params)
 		}
-		c.tags.set(name, object)
+		c.tags.set(def.Name, entry)
 	}
 	return c
+}
+
+func (c *tagCatalog) stageCatalog() stage.Catalog {
+	if c == nil {
+		return stage.Catalog{}
+	}
+	project := make([]stage.TagDefinition, 0, len(c.tags))
+	for _, entry := range c.tags {
+		var def stage.TagDefinition
+		if err := json.Unmarshal(entry.value, &def); err != nil {
+			// Optional UI metadata must not hide a valid tag declaration.
+			var params struct {
+				Params  []stage.TagParam
+				Summary string
+			}
+			_ = json.Unmarshal(entry.value, &params)
+			def.Params, def.SummaryText = params.Params, params.Summary
+		}
+		def.Name = entry.name
+		project = append(project, def)
+	}
+	return stage.MergeCatalog(project)
 }
 
 type tagEdit func(*tagCatalog) error

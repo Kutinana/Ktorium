@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"ktorium/internal/stage"
 	"ktorium/motion"
 )
 
@@ -156,6 +157,9 @@ type stageView struct {
 	now, clockAt          time.Time
 	reply                 *coreReply
 	target                stageTarget
+	cues                  stage.CueState
+	cueAlpha              float32
+	cueMore               ui.Rect
 	baseline              stageBaseline
 	locations             map[stageResource]stageLocation
 	beforeLocations       map[stageResource]stageLocation
@@ -207,6 +211,7 @@ type stageView struct {
 func (s *stageView) resetPlayback() {
 	s.audio.close()
 	s.reply = nil
+	s.cues, s.cueAlpha, s.cueMore = stage.CueState{}, 0, ui.Rect{}
 	s.target, s.baseline = stageTarget{}, stageBaseline{}
 	s.locations, s.beforeLocations, s.prefetch = nil, nil, nil
 	s.layers, s.outgoing = [4]stageLayer{}, stageLayer{}
@@ -367,6 +372,7 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	c.After(s.check.Sub(wallTime))
 	fresh := s.reply != p.lastReply
 	s.accept(p, now, changed)
+	cueMoving := s.updateCues(c, p)
 	if poll || fresh || changed {
 		s.locate()
 	}
@@ -395,7 +401,7 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	s.stageScroll.update(c, wallTime, dt, p.reduced)
 	s.optionsScroll.update(c, wallTime, dt, p.reduced)
 	s.scroll, s.optionScroll = float32(s.stageScroll.viewport.Value), float32(s.optionsScroll.viewport.Value)
-	return moving || s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
+	return moving || cueMoving || s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
 }
 
 func (s *stageView) updateTyping(now time.Time, speed float64, reduced bool) {
@@ -638,6 +644,8 @@ func (s *stageView) inputScroll(ev ui.InputEvent) {
 func (s *stageView) action(p *previewPane, x, y float32) previewAction {
 	y += s.scroll
 	switch {
+	case s.cueAlpha > 0 && s.frame.Contains(x, y) && s.cueMore.Contains(x, y):
+		return previewAction{stageControl: "cues"}
 	case s.summary != "" && s.issuesBox.Contains(x, y):
 		return previewAction{stageControl: "issues"}
 	case s.frame.Contains(x, y):

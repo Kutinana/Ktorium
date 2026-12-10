@@ -65,6 +65,8 @@ func (a *lab) handleStageControl(control string) bool {
 		s.muted = a.stageMuted
 		s.pending = nil
 		a.persistFileState()
+	case "cues":
+		s.cues.Expanded = !s.cues.Expanded
 	case "issues":
 		s.expanded = !s.expanded
 	}

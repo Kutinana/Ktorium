@@ -19,6 +19,7 @@ type programSettings struct {
 	SpeakerSuggestions  bool                `json:"speakerSuggestions"`
 	PhoneticSpeakers    bool                `json:"phoneticSpeakers"`
 	SpeakerEnglishInput bool                `json:"speakerEnglishInput"`
+	ShowStageCues       bool                `json:"showStageCues"`
 	StageSpeed          string              `json:"stageSpeed"`
 	AutoPlayHold        string              `json:"autoPlayHold"`
 	MusicVolume         int                 `json:"musicVolume"`
@@ -34,7 +35,7 @@ func defaultProgramSettings() programSettings {
 	return programSettings{
 		Startup: "last", AutoCheckUpdates: true, PaperFont: "serif", LineSpacing: "standard", PaperWidth: "standard",
 		ReduceMotion: "system", AutoPair: true, SpeakerSuggestions: true, PhoneticSpeakers: true,
-		SpeakerEnglishInput: true, StageSpeed: "standard", AutoPlayHold: "standard",
+		SpeakerEnglishInput: true, StageSpeed: "standard", ShowStageCues: true, AutoPlayHold: "standard",
 		MusicVolume: 100, EffectsVolume: 100, MarkUntranslated: true, AutoSave: "off", Backup: true,
 		Language: "system",
 	}

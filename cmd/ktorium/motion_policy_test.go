@@ -53,6 +53,9 @@ func TestInterfaceAnimationUsesSpringPeriods(t *testing.T) {
 	allowed[occurrence{"update_check.go", "updateCheckInterval", "24*time.Hour"}] = "自动更新检查的最短间隔"
 	allowed[occurrence{"update_check.go", "updateTimeout", "10*time.Second"}] = "更新检查网络请求的超时"
 	allowed[occurrence{"internal/recovery/store.go", "recoveryInterval", "20*time.Second"}] = "未保存草稿的恢复文件写入间隔"
+	allowed[occurrence{"internal/stage/cues.go", "CueFadeIn", "150*time.Millisecond"}] = "演出规格规定的场记条入场时长"
+	allowed[occurrence{"internal/stage/cues.go", "CueHold", "2200*time.Millisecond"}] = "活动场记条开始淡出前的停留时长"
+	allowed[occurrence{"internal/stage/cues.go", "CueFadeOut", "300*time.Millisecond"}] = "演出规格规定的场记条退场时长"
 	seen := make(map[occurrence]bool)
 	visit := func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
