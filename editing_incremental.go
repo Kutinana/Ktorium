@@ -41,7 +41,7 @@ func (e *Editor) applyBeatEdit(edit sourceEdit) bool {
 		return false
 	}
 	raw := e.Text[before.Start:edit.start] + edit.text + e.Text[edit.end:before.End]
-	line := classifyLine(raw, 0, len(raw), len(raw))
+	line := classifyLineWithBareTags(raw, 0, len(raw), len(raw), e.allowsBareStageTag)
 	if line.Kind != before.Kind || line.Indent != before.Indent || line.Speaker != before.Speaker ||
 		line.shorthandNarration() != before.shorthandNarration() || len(line.Tags) != len(before.Tags) {
 		return false

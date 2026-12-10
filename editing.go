@@ -71,6 +71,8 @@ type Editor struct {
 	restoreSerial        uint64
 	restoreAt            uint64
 	performanceRaw       int // Line ID of an unfinished raw draft.
+	stageBareTags        map[string]bool
+	stageTagEdit         stageTagEdit
 
 	replacingSelection bool
 
@@ -106,6 +108,7 @@ type editorState struct {
 	mode                Mode
 	translationEmpty    int
 	performanceRawStart int
+	stageTagEdit        stageTagEdit
 	choice              *choiceUndo
 	blockDeletion       *blockDeletionUndo
 	scriptSettings      bool
@@ -200,7 +203,7 @@ func (e *Editor) reparse(lineIDs []sourceLineID) {
 			e.performanceRaw = 0
 		}
 	}
-	e.Script = parse(e.Text, rawStart)
+	e.Script = parseWithBareTags(e.Text, rawStart, e.allowsBareStageTag)
 	e.ids = make([]int, len(e.Script.Lines))
 	next := 0
 	for i, line := range e.Script.Lines {
@@ -335,6 +338,10 @@ func (e *Editor) place(p Position, extend bool) {
 	if p.Block != e.performanceRaw {
 		e.finishPerformanceRaw()
 	}
+	if edit := e.stageTagEdit; edit.block != 0 && (p.Block != edit.block || p.Field != TagField) {
+		e.stageTagEdit = stageTagEdit{}
+		e.project()
+	}
 	e.Cursor = e.normalize(p)
 	if !extend {
 		e.Anchor = e.Cursor
@@ -366,6 +373,7 @@ func (e *Editor) SetMode(mode Mode) {
 	oldCell, _ := oldBlock.Cell(oldField)
 	source := oldCell.Start + e.Cursor.Offset
 	e.finishPerformanceRaw()
+	e.stageTagEdit = stageTagEdit{}
 	e.Mode = mode
 	if mode == TranslationMode {
 		_, e.translationDefaultTo = e.TranslationLanguages()
@@ -489,7 +497,7 @@ func (e *Editor) state() editorState {
 	if block, ok := e.block(e.performanceRaw); ok {
 		rawStart = block.Line.Start
 	}
-	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart, nil, nil, false, e.restoreAt}
+	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart, e.stageTagEdit, nil, nil, false, e.restoreAt}
 }
 
 func (s editorState) canRestoreIn(mode Mode) bool {
@@ -519,10 +527,14 @@ func (e *Editor) restore(state editorState) {
 	e.closeCandidates()
 	rawStart := -1
 	e.performanceRaw = 0
+	e.stageTagEdit = stageTagEdit{}
+	if e.Mode == Performance && state.mode == Performance {
+		e.stageTagEdit = state.stageTagEdit
+	}
 	if e.Mode == Performance && state.mode == Performance && state.performanceRawStart >= 0 {
 		e.performanceRaw, rawStart = state.cursor.Block, state.performanceRawStart
 	}
-	e.Script = parse(e.Text, rawStart)
+	e.Script = parseWithBareTags(e.Text, rawStart, e.allowsBareStageTag)
 	e.structure = buildStructure(e.Text, e.Script)
 	if saved := state.blockDeletion; saved != nil && e.Mode == state.mode {
 		e.draft, e.flow, e.SpeakerTyping = saved.draft, saved.flow, saved.speakerTyping
@@ -1354,7 +1366,7 @@ func (e *Editor) bodyEdit(block Block, start, end int, value string) (sourceEdit
 func (e *Editor) validBodyEdit(block Block, start, end int, value string) bool {
 	line := block.Line
 	raw := e.Text[line.Start:start] + value + e.Text[end:line.End]
-	next := classifyLine(raw, 0, len(raw), len(raw))
+	next := classifyLineWithBareTags(raw, 0, len(raw), len(raw), e.allowsBareStageTag)
 	oldTags := line.Tags
 	if !next.IsBeat() || len(next.Tags) != len(oldTags) {
 		return false

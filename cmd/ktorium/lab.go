@@ -171,6 +171,9 @@ func (a *lab) view(c *ui.Context) {
 	a.syncStructure(c)
 	a.syncSearch()
 	a.syncStageVisibility()
+	if a.doc.Editor.Mode == ktory.Performance || a.preview.stage != nil {
+		a.refreshStageManifest(c.Now())
+	}
 	a.preview.settings = &a.files.state.Settings
 	a.preview.scriptLanguage = a.doc.Editor.Script.Language
 	a.syncPreview(c, a.splitShown || a.previewSession.client != nil)
@@ -256,9 +259,6 @@ func (a *lab) renderDocumentWorkspace(c *ui.Context, width, height float32, pal 
 		a.preview.splitResizing = a.splitResizing()
 		a.preview.onTitleDoubleClick = a.toggleWindowMaximize
 		a.preview.selectMode = a.setStageMode
-		if a.preview.stage != nil {
-			a.refreshStageManifest(c.Now())
-		}
 		a.preview.render(c, surface, paneWidth, height, a.splitShown)
 	}
 }

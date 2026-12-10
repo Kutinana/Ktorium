@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ktorium/internal/locale"
+	"ktorium/internal/tagdef"
 )
 
 //go:embed standard_tags.json
@@ -56,6 +57,18 @@ var standardTags = func() []TagDefinition {
 		panic(err)
 	}
 	return tags
+}()
+
+var coreTags = func() map[string]TagDefinition {
+	var tags []TagDefinition
+	if err := json.Unmarshal(tagdef.Core, &tags); err != nil {
+		panic(err)
+	}
+	byName := make(map[string]TagDefinition, len(tags))
+	for _, tag := range tags {
+		byName[strings.ToLower(tag.Name)] = tag
+	}
+	return byName
 }()
 
 type TagClass uint8
@@ -148,6 +161,18 @@ func (c Catalog) Lookup(name string) (TagDefinition, bool) {
 		return TagDefinition{}, false
 	}
 	return c.tags[i], true
+}
+
+func (c Catalog) LookupCompletion(name string) (TagDefinition, bool) {
+	if tag, ok := c.Lookup(name); ok {
+		return tag, true
+	}
+	tag, ok := coreTags[strings.ToLower(name)]
+	return tag, ok
+}
+
+func (d TagDefinition) AllowsBare() bool {
+	return !slices.ContainsFunc(d.Params, func(param TagParam) bool { return param.Required })
 }
 
 func (c Catalog) Class(name string) TagClass {

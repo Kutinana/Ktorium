@@ -89,6 +89,7 @@ func (a *lab) stagingSite() (stagingSite, bool) {
 func onlyStagingSpace(text string) bool { return strings.Trim(text, " \t") == "" }
 
 func (a *lab) stagingOpen(typed bool, at time.Time) bool {
+	a.refreshStageManifest(at)
 	site, ok := a.stagingSite()
 	if !ok {
 		return false
@@ -98,7 +99,7 @@ func (a *lab) stagingOpen(typed bool, at time.Time) bool {
 		// decimal point in a duration. Only the shortcut opens it here.
 		return !typed && a.stagingOpenArgument(site, arg, false, at)
 	}
-	if !site.CanInsert() {
+	if !site.CanInsert(a.preview.stageCatalog) {
 		return false
 	}
 	e, p := a.doc.Editor, &a.staging
@@ -123,14 +124,13 @@ func (a *lab) stagingOpen(typed bool, at time.Time) bool {
 	if typed || fromDraft {
 		p.End++
 	}
-	a.refreshStageManifest(at)
 	a.refreshStaging(at)
 	return true
 }
 
 func (a *lab) stagingOpenArgument(site stagingSite, arg stagingux.Argument, fromBody bool, at time.Time) bool {
 	a.refreshStageManifest(at)
-	tag, ok := a.preview.stageCatalog.Lookup(arg.Tag)
+	tag, ok := a.preview.stageCatalog.LookupCompletion(arg.Tag)
 	_, param := stagingux.Parameter(tag, arg)
 	if !ok || !param {
 		return false
@@ -201,7 +201,7 @@ func (a *lab) refreshStaging(at time.Time) {
 		}
 	case stagingux.ChooseArgument:
 		arg, ok := site.Argument()
-		tag, found := a.preview.stageCatalog.Lookup(arg.Tag)
+		tag, found := a.preview.stageCatalog.LookupCompletion(arg.Tag)
 		param, valid := stagingux.Parameter(tag, arg)
 		if !ok || !found || !valid {
 			a.closeStaging(false)
@@ -372,6 +372,9 @@ func (a *lab) stagingTyped(text string, at time.Time) bool {
 	if p.Phase == stagingux.Closed {
 		return text == "." && e.Mode == ktory.Performance && a.stagingOpen(true, at)
 	}
+	if p.Phase == stagingux.ChooseTag && text == "." && a.stagingOpen(true, at) {
+		return true
+	}
 	if p.Phase == stagingux.ChooseArgument && text == ")" {
 		if site, ok := a.stagingSite(); ok && p.arg.Close < len(site.Source) && site.Source[p.arg.Close] == ')' {
 			a.finishStagingArgument(site, at)
@@ -392,7 +395,15 @@ func (a *lab) stagingTyped(text string, at time.Time) bool {
 		return false
 	}
 	before := len(e.Text)
-	e.Type(text, at)
+	if p.Phase == stagingux.ChooseTag {
+		site, ok := a.stagingSite()
+		if !ok || !e.EditStageTag(site.base+site.Caret, site.base+site.Caret, text, site.base+site.Caret+len(text), e.Cursor.Field, at, true) {
+			a.closeStaging(false)
+			return false
+		}
+	} else {
+		e.Type(text, at)
+	}
 	a.stagingCommittedText(text, len(e.Text)-before, at)
 	return true
 }

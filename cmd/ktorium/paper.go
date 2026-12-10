@@ -774,17 +774,17 @@ func (p *paper) compose(pos ktory.Position, preedit paperPreedit) {
 			}
 			if item.hasSuffix && start >= item.suffix {
 				prefix := item.value[:item.suffix]
-				staged := tagSourceSpan(preedit.Text, item.font, p.palette.muted)
+				staged := p.tagSourceSpan(preedit.Text)
 				staged.Underline = true
 				spans = []ui.Span{
-					{Text: prefix}, tagSourceSpan(spans[0].Text[item.suffix:], item.font, p.palette.muted),
-					staged, tagSourceSpan(spans[2].Text, item.font, p.palette.muted),
+					{Text: prefix}, p.tagSourceSpan(spans[0].Text[item.suffix:]),
+					staged, p.tagSourceSpan(spans[2].Text),
 				}
 			} else if item.hasSuffix && end <= item.suffix {
 				tail := spans[2].Text
 				split := item.suffix - end
 				spans[2].Text = tail[:split]
-				spans = append(spans, tagSourceSpan(tail[split:], item.font, p.palette.muted))
+				spans = append(spans, p.tagSourceSpan(tail[split:]))
 			}
 			layout := shapeProse(spans, item.font, item.room, item.align, gaps)
 			w, h := layout.Size()

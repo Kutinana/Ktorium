@@ -8,26 +8,33 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	ktory "ktorium"
 	"ktorium/internal/stage"
 )
 
 type stageManifest struct {
-	path string
-	raw  []byte
-	next time.Time
+	path   string
+	raw    []byte
+	next   time.Time
+	editor *ktory.Editor
 }
 
 func (a *lab) refreshStageManifest(now time.Time) {
 	path := a.projectContext().tagManifestPath()
 	m := &a.stageManifest
-	if path == m.path && (path == "" || now.Before(m.next)) {
+	if path == m.path && m.editor == a.doc.Editor && (path == "" || now.Before(m.next)) {
 		return
 	}
 	file := readTagCatalog(path)
-	changed := path != m.path || !bytes.Equal(file.raw, m.raw)
-	*m = stageManifest{path, file.raw, now.Add(stagePoll)}
+	changed := path != m.path || m.editor != a.doc.Editor || !bytes.Equal(file.raw, m.raw)
+	*m = stageManifest{path, file.raw, now.Add(stagePoll), a.doc.Editor}
 	if changed {
 		a.preview.stageCatalog = file.catalog.stageCatalog()
+		bare := make(map[string]bool)
+		for _, tag := range a.preview.stageCatalog.Tags() {
+			bare[strings.ToLower(tag.Name)] = tag.AllowsBare()
+		}
+		a.doc.Editor.SetStageBareTags(bare)
 		a.preview.stageReply = nil
 		if s := a.preview.stage; s != nil {
 			s.settingsChanged = true

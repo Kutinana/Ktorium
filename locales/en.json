@@ -337,7 +337,7 @@
   "paperReturn": "Return",
   "previewChooseOption": "Click an option or press its number key",
   "previewClickContinue": "Click to continue",
-  "previewContinueHint": "Click or press Space to continue · Esc to return to the draft",
+  "previewContinueHint": "Click or press Space to continue",
   "previewCoreConnectionError": "The preview engine couldn’t start or run: {error}",
   "previewCoreExited": "The preview engine has stopped",
   "previewCoreReplyErrorPrefix": "Couldn’t read the preview engine response: ",

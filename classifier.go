@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"ktorium/internal/locale"
+	"ktorium/internal/tagdef"
 )
 
 // Go classifies lines in real time and incrementally projects the editor.
@@ -154,6 +155,10 @@ func Parse(text string) Script {
 }
 
 func parse(text string, provisionalStart int) Script {
+	return parseWithBareTags(text, provisionalStart, tagdef.AllowsBareCore)
+}
+
+func parseWithBareTags(text string, provisionalStart int, bare func(string) bool) Script {
 	var script Script
 	speakerIndices := make(map[string]int)
 	lastBeat, attachmentOwner := -1, -1
@@ -175,7 +180,7 @@ func parse(text string, provisionalStart int) Script {
 			}
 		}
 
-		line := classifyLine(text, start, end, next)
+		line := classifyLineWithBareTags(text, start, end, next, bare)
 		content := text[line.ContentStart:line.End]
 		index := len(script.Lines)
 		if index > 0 && strings.HasPrefix(content, "[") {
@@ -364,6 +369,10 @@ func parse(text string, provisionalStart int) Script {
 }
 
 func classifyLine(text string, start, end, next int) Line {
+	return classifyLineWithBareTags(text, start, end, next, tagdef.AllowsBareCore)
+}
+
+func classifyLineWithBareTags(text string, start, end, next int, bare func(string) bool) Line {
 	line := Line{Start: start, End: end, Next: next, Owner: -1, SectionStart: -1}
 	indentStart := start
 	if start == 0 && strings.HasPrefix(text, "\ufeff") {
@@ -389,7 +398,7 @@ func classifyLine(text string, start, end, next int) Line {
 		line.BodyStart = skipSpace(text, line.ContentStart+1, end)
 		if tags, ok := choiceTags(text, line.BodyStart, end); ok {
 			line.Tags = tags
-		} else if tags, stop := tagChain(text, line.BodyStart, end, false); stop == end && len(tags) > 0 {
+		} else if tags, stop := tagChain(text, line.BodyStart, end, nil); stop == end && len(tags) > 0 {
 			line.Tags = tags
 		} else if name := strings.TrimSpace(text[line.BodyStart:end]); validTagName(name) {
 			line.Tags = []Tag{{
@@ -417,7 +426,7 @@ func classifyLine(text string, start, end, next int) Line {
 	case strings.HasPrefix(content, "*"), strings.HasPrefix(content, "+"):
 		line.Kind = Option
 		afterMarker := line.ContentStart + 1
-		line.BodyEnd, line.Tags = trailingTags(text, afterMarker, optionSyntaxEnd(text, afterMarker, end))
+		line.BodyEnd, line.Tags = trailingTagsWithBareTags(text, afterMarker, optionSyntaxEnd(text, afterMarker, end), bare)
 		line.BodyStart = skipSpace(text, afterMarker, line.BodyEnd)
 		labels, tail := inlineOptionLabels(text, line)
 		if len(labels) != 0 {
@@ -440,7 +449,7 @@ func classifyLine(text string, start, end, next int) Line {
 		}
 	case strings.HasPrefix(content, "."):
 		line.Kind = Attachment
-		if tags, stop := tagChain(text, line.ContentStart, end, false); stop == end {
+		if tags, stop := tagChain(text, line.ContentStart, end, nil); stop == end {
 			line.Tags = tags
 		}
 	default:
@@ -448,7 +457,7 @@ func classifyLine(text string, start, end, next int) Line {
 		if colon < 0 {
 			// Core falls back to anonymous narration after structural syntax.
 			line.Kind = Narration
-			line.BodyEnd, line.Tags = trailingTags(text, line.ContentStart, end)
+			line.BodyEnd, line.Tags = trailingTagsWithBareTags(text, line.ContentStart, end, bare)
 			return line
 		}
 		prefix := content[:colon]
@@ -459,7 +468,7 @@ func classifyLine(text string, start, end, next int) Line {
 			if language := strings.TrimSpace(prefix[1:]); validLanguage(language) {
 				line.Kind = Translation
 				line.Language = locale.Normalize(language)
-				line.BodyEnd, line.Tags = trailingTags(text, afterColon, scriptSyntaxEnd(text, afterColon, end))
+				line.BodyEnd, line.Tags = trailingTagsWithBareTags(text, afterColon, scriptSyntaxEnd(text, afterColon, end), bare)
 				line.BodyStart = skipSpace(text, afterColon, line.BodyEnd)
 			}
 		case strings.ContainsFunc(prefix, unicode.IsSpace):
@@ -469,7 +478,7 @@ func classifyLine(text string, start, end, next int) Line {
 			if prefix == "" {
 				line.Kind = Narration
 			}
-			line.BodyEnd, line.Tags = trailingTags(text, afterColon, end)
+			line.BodyEnd, line.Tags = trailingTagsWithBareTags(text, afterColon, end, bare)
 			line.BodyStart = skipSpace(text, afterColon, line.BodyEnd)
 		}
 	}
@@ -506,7 +515,7 @@ func choiceTags(text string, start, end int) ([]Tag, bool) {
 	}
 	end = scriptSyntaxEnd(text, start, end)
 	nameEnd := start + len(name)
-	tags, stop := tagChain(text, skipSpace(text, nameEnd, end), end, false)
+	tags, stop := tagChain(text, skipSpace(text, nameEnd, end), end, nil)
 	if stop != end {
 		return nil, false
 	}
@@ -589,12 +598,16 @@ func validLanguage(language string) bool {
 }
 
 func trailingTags(text string, start, end int) (int, []Tag) {
+	return trailingTagsWithBareTags(text, start, end, tagdef.AllowsBareCore)
+}
+
+func trailingTagsWithBareTags(text string, start, end int, bare func(string) bool) (int, []Tag) {
 	space := false
 	checked := start
 	for offset, r := range text[start:end] {
 		index := start + offset
 		if index >= checked && r == '.' && space {
-			tags, stop := tagChain(text, index, end, true)
+			tags, stop := tagChain(text, index, end, bare)
 			if stop == end && len(tags) > 0 {
 				return trimSpaceEnd(text, start, index), tags
 			}
@@ -606,7 +619,7 @@ func trailingTags(text string, start, end int) (int, []Tag) {
 	return end, nil
 }
 
-func tagChain(text string, start, end int, inline bool) ([]Tag, int) {
+func tagChain(text string, start, end int, bare func(string) bool) ([]Tag, int) {
 	var tags []Tag
 	for pos := start; pos < end; pos = skipSpace(text, pos, end) {
 		tagStart := pos
@@ -627,7 +640,7 @@ func tagChain(text string, start, end int, inline bool) ([]Tag, int) {
 			if pos < 0 {
 				return tags, tagStart
 			}
-		} else if inline && name != "next" && name != "skippable" {
+		} else if bare != nil && !bare(name) {
 			// An unparenthesized dot-word may be part of the prose (e.g. ".txt").
 			return tags, tagStart
 		}

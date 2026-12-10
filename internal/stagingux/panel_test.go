@@ -14,6 +14,7 @@ func TestArgumentResolvesPositionalAndNamedValues(t *testing.T) {
 		{"#.bg(fog, from:|left)", "from"},
 		{"#.bg(fog, transition=|fade)", "transition"},
 		{"#.bg(\"fog|\")", ""},
+		{"#.next.bg(|fog)", "id"},
 	} {
 		t.Run(fixture.source, func(t *testing.T) {
 			caret := strings.IndexByte(fixture.source, '|')
@@ -23,6 +24,30 @@ func TestArgumentResolvesPositionalAndNamedValues(t *testing.T) {
 			param, found := Parameter(tag, arg)
 			if got := param.Name; got != fixture.want || ok != found {
 				t.Fatalf("parameter = %q (argument %v, resolved %v), want %q", got, ok, found, fixture.want)
+			}
+		})
+	}
+}
+
+func TestTagCompletionBoundaries(t *testing.T) {
+	catalog := stage.MergeCatalog([]stage.TagDefinition{
+		{Name: "custom"},
+		{Name: "required", Params: []stage.TagParam{{Name: "id", Required: true}}},
+	})
+	for _, tc := range []struct {
+		source string
+		want   bool
+	}{
+		{"#.next|", true}, {"#.wait|", true}, {"#.custom|", true}, {"#.custom .skippable|", true},
+		{"#.next.bg(cliff)|", true}, {"#.next.bg(cliff) .wait|", true},
+		{"#.required|", false}, {"#.unknown|", false}, {"#.ne|xt", false}, {"#.next|(2)", false},
+		{"#.wait(seconds=0|5)", false}, {"#.next.bg(cliff|webp)", false}, {"#.bg(\"a|b\")", false},
+		{"#.bg(nested(1) |)", false}, {"#.bg(nested(1)|", false}, {"#.next // .wait|", false},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			site := Site{Source: strings.Replace(tc.source, "|", "", 1), Caret: strings.IndexByte(tc.source, '|'), Field: Raw}
+			if got := site.CanInsert(catalog); got != tc.want {
+				t.Fatalf("CanInsert = %v, want %v", got, tc.want)
 			}
 		})
 	}

@@ -1,0 +1,15 @@
+[
+  {"name":"wait","params":[{"name":"seconds","type":"number","positional":true}]},
+  {"name":"next","params":[{"name":"seconds","type":"number","positional":true}]},
+  {"name":"skippable","params":[{"name":"enabled","type":"boolean","positional":true},{"name":"seconds","type":"number","positional":true}]},
+  {"name":"duration","params":[{"name":"seconds","type":"number","required":true,"positional":true}]},
+  {"name":"loop","params":[{"name":"count","type":"number","positional":true}]},
+  {"name":"at","params":[{"name":"value","type":"number","required":true,"positional":true},{"name":"clock","type":"string"}]},
+  {"name":"clock","params":[{"name":"name","type":"string"},{"name":"source","type":"string"}]},
+  {"name":"defaultClock","params":[{"name":"name","type":"string","required":true,"positional":true}]},
+  {"name":"resetClock","params":[{"name":"name","type":"string","positional":true}]},
+  {"name":"track","params":[{"name":"source","type":"string","required":true,"positional":true},{"name":"name","type":"string"}]},
+  {"name":"stopTrack","params":[{"name":"name","type":"string","required":true,"positional":true}]},
+  {"name":"awaitTrack","params":[{"name":"name","type":"string","required":true,"positional":true}]},
+  {"name":"await"}
+]

@@ -337,7 +337,7 @@
   "paperReturn": "呼び出し元に戻る",
   "previewChooseOption": "クリックまたは数字キーで選択",
   "previewClickContinue": "クリックして進む",
-  "previewContinueHint": "クリックかスペースキーで進む · Escで原稿に戻る",
+  "previewContinueHint": "クリックかスペースキーで進む",
   "previewCoreConnectionError": "プレビューエンジンを読み込めないか、実行できませんでした：{error}",
   "previewCoreExited": "プレビューエンジンが停止しました",
   "previewCoreReplyErrorPrefix": "プレビューエンジンの応答を読み込めませんでした：",

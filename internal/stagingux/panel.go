@@ -77,7 +77,7 @@ func IsQuery(value string) bool {
 	return true
 }
 
-func (s Site) CanInsert() bool {
+func (s Site) CanInsert(catalog stage.Catalog) bool {
 	if s.Field == Draft {
 		return true
 	}
@@ -88,11 +88,20 @@ func (s Site) CanInsert() bool {
 	switch s.Field {
 	case Body:
 		return s.AtEnd && len(left) > 0 && blank(left[len(left)-1])
-	case Tags:
-		return len(left) > 0 && (blank(left[len(left)-1]) || left[len(left)-1] == ')')
-	case Raw:
-		prefix := strings.TrimSpace(left)
-		return prefix == "" || prefix == "#" || strings.HasSuffix(prefix, ")")
+	case Tags, Raw:
+		if s.Field == Raw {
+			if prefix := strings.TrimSpace(left); prefix == "" || prefix == "#" {
+				return true
+			}
+		} else if strings.TrimSpace(left) == "" {
+			return len(left) > 0
+		}
+		tag, closed, _ := s.tagAtCaret()
+		if closed {
+			return true
+		}
+		def, ok := catalog.LookupCompletion(tag)
+		return ok && def.AllowsBare()
 	}
 	return false
 }
@@ -154,24 +163,50 @@ func (s Site) Argument() (Argument, bool) {
 	if s.Field != Tags && s.Field != Raw || !s.legal() {
 		return Argument{}, false
 	}
-	for i := s.Content; i < s.Caret; i++ {
-		if s.Source[i] != '.' || i > s.Content && !blank(s.Source[i-1]) && s.Source[i-1] != ')' && s.Source[i-1] != '#' {
+	_, _, arg := s.tagAtCaret()
+	return arg, arg.Tag != ""
+}
+
+// tagAtCaret walks the tag chain from its start. A period in a parameter
+// cannot become a tag, and a bare tag can be followed directly by another.
+func (s Site) tagAtCaret() (name string, closed bool, arg Argument) {
+	source := s.Source
+	i := s.Content
+	if s.Field == Raw && i < s.Caret && source[i] == '#' {
+		i++
+	}
+	for i < s.Caret {
+		if blank(source[i]) {
+			i++
 			continue
 		}
-		j := i + 1
-		for j < len(s.Source) && nameByte(s.Source[j]) {
-			j++
+		start := i + 1
+		if source[i] != '.' || start >= len(source) || !nameStart(source[start]) {
+			return "", false, Argument{}
 		}
-		if j == i+1 || j >= s.Caret || s.Source[j] != '(' {
-			continue
+		i = start + 1
+		for i < len(source) && nameByte(source[i]) {
+			i++
 		}
-		if arg, end, ok := argumentAt(s.Source, s.Source[i+1:j], j+1, s.Caret); ok {
-			return arg, true
-		} else if end > i {
-			i = end - 1
+		if i > s.Caret {
+			return "", false, Argument{}
+		}
+		name, closed = source[start:i], false
+		if i < len(source) && source[i] == '(' {
+			if i == s.Caret {
+				return "", false, Argument{}
+			}
+			arg, i, closed = argumentAt(source, name, i+1, s.Caret)
+			if !closed || i > s.Caret {
+				return "", false, arg
+			}
 		}
 	}
-	return Argument{}, false
+	return name, closed, Argument{}
+}
+
+func nameStart(ch byte) bool {
+	return ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch == '_'
 }
 
 func argumentAt(src, name string, start, caret int) (Argument, int, bool) {
@@ -202,7 +237,7 @@ func argumentAt(src, name string, start, caret int) (Argument, int, bool) {
 			}
 			if ch != ',' {
 				found.Close = i
-				return found, i + 1, found.Tag != ""
+				return found, i + 1, ch == ')'
 			}
 			param = i + 1
 			if key == "" {

@@ -337,7 +337,7 @@
   "paperReturn": "返回",
   "previewChooseOption": "点击选项或按数字键选择",
   "previewClickContinue": "点击继续",
-  "previewContinueHint": "点击或按空格继续 · Esc 回到稿纸",
+  "previewContinueHint": "点击或按空格继续",
   "previewCoreConnectionError": "试读引擎加载或运行失败：{error}",
   "previewCoreExited": "试读引擎已停止",
   "previewCoreReplyErrorPrefix": "无法读取试读引擎的回复：",

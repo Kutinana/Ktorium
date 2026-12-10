@@ -296,8 +296,12 @@ func (e *Editor) beatFields(block Block) []Cell {
 		speaker.Text = e.speakerDisplayName(line.Speaker, line.OriginalLocale)
 	}
 	start, end := e.bodyBounds(block.LineIndex)
+	held := e.Mode == Performance && e.stageTagEdit.block == block.ID
+	if held {
+		end = min(end, max(start, line.Start+e.stageTagEdit.start))
+	}
 	fields := []Cell{speaker, e.cell(BodyField, start, end)}
-	if e.Mode == Performance && len(line.Tags) > 0 {
+	if e.Mode == Performance && (held || len(line.Tags) > 0) {
 		fields = append(fields, e.cell(TagField, end, line.End))
 	}
 	return fields

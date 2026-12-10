@@ -79,6 +79,7 @@ func TestStagingPanelEntryAndGuards(t *testing.T) {
 	cases := []sample{
 		{"hash", "#", ktory.Performance, ktory.RawField, -1, false, true},
 		{"attachment-start", ": line\n  .bg(a)", ktory.Performance, ktory.RawField, 2, false, true},
+		{"speaker-attachment-start", "@speaker phos: zh=磷光\n  .portrait(phos, right)", ktory.Performance, ktory.RawField, 2, false, true},
 		{"after-tag", ": line .bg(a)", ktory.Performance, ktory.TagField, -1, false, true},
 		{"tag-separator", ": line .bg(a)", ktory.Performance, ktory.TagField, 1, false, true},
 		{"shortcut", ": line ", ktory.Performance, ktory.BodyField, -1, true, true},
@@ -106,6 +107,9 @@ func TestStagingPanelEntryAndGuards(t *testing.T) {
 				t.Fatalf("panel phase=%v cursor=%+v source=%q", a.staging.Phase, a.doc.Editor.Cursor, a.doc.Editor.Text)
 			}
 			if tc.open {
+				if tc.field == ktory.RawField {
+					checkStagingSourceFont(t, a)
+				}
 				before := a.doc.Editor.Text
 				tt.Key(0, ui.KeyEscape)
 				requireSource(t, a, before)
@@ -127,6 +131,64 @@ func TestStagingExistingArgumentAndProjectOverride(t *testing.T) {
 	requireSource(t, a, ": text .bg(fog, lighting=true)")
 }
 
+func TestStagingChainsAfterCompleteBareTag(t *testing.T) {
+	for _, tc := range []struct {
+		source string
+		field  ktory.Field
+	}{
+		{": line .next", ktory.TagField},
+		{": line .wait", ktory.TagField},
+		{": line .projectCue", ktory.TagField},
+		{"#.wait", ktory.RawField},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			a, tt := openTestLab(t, tc.source, 1050)
+			writeOverviewFile(t, filepath.Dir(a.doc.Path), tagCatalogName, `{"tags":{"projectCue":{"params":[{"name":"delay","type":"number"}]}}}`)
+			a.setMode(ktory.Performance)
+			tt.Frame()
+			place(t, a, tt, 0, tc.field, -1)
+			tt.Type(".")
+			requireSource(t, a, tc.source+".")
+			if a.staging.Phase != stagingux.ChooseTag || a.doc.Editor.Cursor.Field != tc.field {
+				t.Fatalf("after typing dot: phase %v, cursor %+v", a.staging.Phase, a.doc.Editor.Cursor)
+			}
+			tt.Type("bg")
+			tt.Key(0, ui.KeyTab)
+			requireSource(t, a, tc.source+".bg()")
+			if a.staging.Phase != stagingux.ChooseArgument || a.staging.arg.Tag != "bg" || a.staging.param.Name != "id" {
+				t.Fatalf("following tag argument: phase %v, arg %+v", a.staging.Phase, a.staging.arg)
+			}
+		})
+	}
+}
+
+func TestStagingRetainsIncompleteTagAfterEscape(t *testing.T) {
+	a, tt := openTestLab(t, ": line .next", 1050)
+	a.setMode(ktory.Performance)
+	place(t, a, tt, 0, ktory.TagField, -1)
+	tt.Type(".")
+	tt.Key(0, ui.KeyEscape)
+	requireSource(t, a, ": line .next.")
+	if a.staging.Phase != stagingux.Closed || a.doc.Editor.Cursor.Field != ktory.TagField {
+		t.Fatalf("Escape changed tag editing: phase %v, cursor %+v", a.staging.Phase, a.doc.Editor.Cursor)
+	}
+}
+
+func TestStagingChainsWhileChoosingTag(t *testing.T) {
+	a, tt := openTestLab(t, ": line", 1050)
+	a.setMode(ktory.Performance)
+	place(t, a, tt, 0, ktory.BodyField, -1)
+	tt.Type(" ")
+	tt.Type(".")
+	tt.Type("next")
+	tt.Type(".")
+	requireSource(t, a, ": line .next.")
+	if a.staging.Phase != stagingux.ChooseTag || a.doc.Editor.Cursor.Field != ktory.TagField ||
+		a.doc.Editor.Text[a.staging.Start:a.staging.End] != "." {
+		t.Fatalf("second dot did not start another selection: %+v, cursor %+v", a.staging.State, a.doc.Editor.Cursor)
+	}
+}
+
 func TestStagingDraftAndIME(t *testing.T) {
 	a, tt := openTestLab(t, "hero: Hello", 1050)
 	a.setMode(ktory.Performance)
@@ -136,6 +198,7 @@ func TestStagingDraftAndIME(t *testing.T) {
 	if a.staging.Phase != stagingux.ChooseTag || a.doc.Editor.Cursor.Field != ktory.RawField {
 		t.Fatalf("draft trigger %+v %+v", a.staging.State, a.doc.Editor.Cursor)
 	}
+	checkStagingSourceFont(t, a)
 	tt.Key(0, ui.KeyEscape)
 	place(t, a, tt, 0, ktory.BodyField, -1)
 	tt.Type(" ")
@@ -143,5 +206,14 @@ func TestStagingDraftAndIME(t *testing.T) {
 	a.client.ReplaceText(nil, ".")
 	if a.staging.Phase != stagingux.Closed {
 		t.Fatal("composition triggered panel")
+	}
+}
+
+func checkStagingSourceFont(t *testing.T, a *lab) {
+	t.Helper()
+	row := a.paper.byID[a.doc.Editor.Cursor.Block]
+	text := autospaceField(t, row, ktory.RawField)
+	if text.font.Family != "monospace" || text.font.Size != a.paper.s(14) || text.color != a.paper.palette.muted {
+		t.Fatalf("expanded tag source style = %v, %v", text.font, text.color)
 	}
 }

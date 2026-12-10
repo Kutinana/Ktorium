@@ -12,6 +12,7 @@ import (
 
 const (
 	paperFontSize float32 = 19
+	tagSourceSize float32 = 14
 	beatLine      float32 = 34
 	beatSpacing   float32 = 10
 	branchSize    float32 = 16
@@ -28,6 +29,8 @@ const (
 	paperGap      float32 = 20
 	paperMargin   float32 = chromeWorkspaceInset + previewMarkerOffset
 )
+
+const tagSourceFamily = "monospace"
 
 func manuscriptWidth(viewport float32) float32 {
 	return manuscriptWidthFor(viewport, ktory.Writing)
@@ -281,8 +284,8 @@ type cachedTagText struct {
 	shape shapedText
 }
 
-func tagSourceSpan(text string, font ui.Font, ink ui.Color) ui.Span {
-	return ui.Span{Text: text, Font: "monospace", Size: font.Size * (14.0 / 19.0), Color: ink}
+func (p *paper) tagSourceSpan(text string) ui.Span {
+	return ui.Span{Text: text, Font: tagSourceFamily, Size: p.s(tagSourceSize), Color: p.palette.muted}
 }
 
 func (p *paper) shapeTagText(body, tags string, font ui.Font, width float32) shapedText {
@@ -293,7 +296,7 @@ func (p *paper) shapeTagText(body, tags string, font ui.Font, width float32) sha
 	}
 	// The active row is usually the only expanded tag source. Keep this
 	// layout separate from the manuscript cache used by ordinary typing.
-	layout := shapeProse([]ui.Span{{Text: body}, tagSourceSpan(tags, font, ink)}, font, width, ui.Start,
+	layout := shapeProse([]ui.Span{{Text: body}, p.tagSourceSpan(tags)}, font, width, ui.Start,
 		autospaceOffsets(nil, body, 0))
 	w, h := layout.Size()
 	shape := shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
@@ -571,10 +574,16 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 	}
 
 	font, color := p.style(p.font, 15, 27, 400), pal.text
-	if block.Kind == ktory.Header || block.Kind == ktory.LanguageDeclaration || block.Kind == ktory.SpeakerDeclaration {
+	content := lineSlice(e, line.ContentStart, line.End)
+	switch {
+	case block.Kind == ktory.Command || block.Kind == ktory.Attachment ||
+		block.Kind == ktory.SpeakerDeclaration && line.Owner >= 0 ||
+		block.Kind == ktory.Unknown && (strings.HasPrefix(content, ".") || strings.HasPrefix(content, "#")):
+		// A new tag line can stay unclassified until editing is finished.
+		font, color = p.style(ui.Font{Family: tagSourceFamily, Lang: p.font.Lang}, tagSourceSize, 27, 400), pal.muted
+	case block.Kind == ktory.Header || block.Kind == ktory.LanguageDeclaration || block.Kind == ktory.SpeakerDeclaration:
 		font, color = p.style(p.font, 13, 23, 400), pal.muted
-	}
-	if block.Kind == ktory.Blank {
+	case block.Kind == ktory.Blank:
 		font = p.style(p.font, 15, 16, 400)
 	}
 	// The bytes in a raw cell include its indentation already.

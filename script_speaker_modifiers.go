@@ -13,7 +13,7 @@ type speakerModifierLine struct {
 
 func speakerModifierTags(text string, line Line) ([]Tag, bool) {
 	end := scriptSyntaxEnd(text, line.ContentStart, line.End)
-	tags, stop := tagChain(text, line.ContentStart, end, false)
+	tags, stop := tagChain(text, line.ContentStart, end, nil)
 	if stop != end || len(tags) == 0 {
 		return nil, false
 	}

@@ -155,10 +155,10 @@ func scriptTokenCommentStart(text string, line Line) int {
 		at = line.Tags[len(line.Tags)-1].End
 	case line.Kind == Command:
 		anchorEnd := scriptAnchorEnd(text, line.BodyStart, line.End)
-		_, at = tagChain(text, skipSpace(text, anchorEnd, line.End), line.End, false)
+		_, at = tagChain(text, skipSpace(text, anchorEnd, line.End), line.End, nil)
 	case line.Kind == Attachment, line.Kind == SpeakerDeclaration && line.Owner >= 0:
 		// Skip a valid chain even when a comment prevented its classification.
-		_, at = tagChain(text, line.BodyStart, line.End, false)
+		_, at = tagChain(text, line.BodyStart, line.End, nil)
 	}
 	return scriptSyntaxEnd(text, at, line.End)
 }
@@ -219,7 +219,7 @@ func (t *scriptTokenWriter) command(text string, line Line, end int) []Tag {
 		// The classifier synthesizes a tag for a bare anchor or #choice.
 		// Other named anchors can also have a dot-tag suffix.
 		if prefixEnd := scriptAnchorEnd(text, body, end); prefixEnd > body {
-			if suffix, stop := tagChain(text, skipSpace(text, prefixEnd, end), end, false); stop == end {
+			if suffix, stop := tagChain(text, skipSpace(text, prefixEnd, end), end, nil); stop == end {
 				anchorEnd, tags = prefixEnd, suffix
 			}
 		}

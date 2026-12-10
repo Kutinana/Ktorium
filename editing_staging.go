@@ -1,9 +1,45 @@
 package ktory
 
 import (
+	"maps"
 	"strings"
 	"time"
+
+	"ktorium/internal/tagdef"
 )
+
+type stageTagEdit struct{ block, start int }
+
+func (e *Editor) allowsBareStageTag(name string) bool {
+	if allowed, declared := e.stageBareTags[strings.ToLower(name)]; declared {
+		return allowed
+	}
+	return tagdef.AllowsBareCore(name)
+}
+
+// SetStageBareTags updates source projection using the project's declarations.
+// The map contains true for tags whose parameters can all be omitted.
+func (e *Editor) SetStageBareTags(tags map[string]bool) {
+	if maps.Equal(e.stageBareTags, tags) {
+		return
+	}
+	cursor, hasCursor := e.positionCell(e.Cursor)
+	anchor, hasAnchor := e.positionCell(e.Anchor)
+	rawStart := -1
+	if block, ok := e.block(e.performanceRaw); ok {
+		rawStart = block.Line.Start
+	}
+	e.stageBareTags = maps.Clone(tags)
+	e.Script = parseWithBareTags(e.Text, rawStart, e.allowsBareStageTag)
+	e.structure = buildStructure(e.Text, e.Script)
+	e.project()
+	if hasCursor && (e.draft == nil || e.Cursor.Block != e.draft.id) {
+		e.Cursor = e.positionAt(cursor.Start+e.Cursor.Offset, e.Cursor.Field)
+	}
+	if hasAnchor && (e.draft == nil || e.Anchor.Block != e.draft.id) {
+		e.Anchor = e.positionAt(anchor.Start+e.Anchor.Offset, e.Anchor.Field)
+	}
+}
 
 // StartStageTag materializes an empty Performance draft as a provisional raw
 // row, using the same undo and projection behavior as typing a raw prefix.
@@ -32,6 +68,11 @@ func (e *Editor) EditStageTag(start, end int, text string, caret int, field Fiel
 	if e.Text[start:end] != text {
 		e.record(0, at, typing)
 		e.keepSeparator(block)
+		if cell, ok := block.Cell(TagField); ok && field == TagField && typing {
+			// An unfinished trailing dot can make the parser classify the
+			// whole tag chain as prose. Keep its editable range until we leave.
+			e.stageTagEdit = stageTagEdit{block.ID, cell.Start - block.Line.Start}
+		}
 		e.apply(sourceEdit{start: start, end: end, text: text})
 	}
 	e.place(e.positionAt(caret, field), false)

@@ -3484,11 +3484,11 @@ func (msgs Messages) PreviewClickContinue() string {
 	return Catalog.Format(msgs.locale, "previewClickContinue", nil)
 }
 
-// PreviewContinueHint says "点击或按空格继续 · Esc 回到稿纸"
+// PreviewContinueHint says "点击或按空格继续"
 // in the language the app shows.
 func PreviewContinueHint() string { return In(i18n.Locale()).PreviewContinueHint() }
 
-// PreviewContinueHint says "点击或按空格继续 · Esc 回到稿纸"
+// PreviewContinueHint says "点击或按空格继续"
 // in the language of msgs.
 func (msgs Messages) PreviewContinueHint() string {
 	return Catalog.Format(msgs.locale, "previewContinueHint", nil)
