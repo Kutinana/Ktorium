@@ -59,13 +59,15 @@ Ktorium（Go）、网页播放器（JS）、Unity（C#）、Godot（GDScript）�
   index.html
   manifest.json
   story/
-    main.ktr                # 主剧本（多文件项目保留相对路径，含 .ktl 与 ktory.tags.json）
+    main.ktr                # 主剧本（含多语言内联文本；多文件项目保留相对路径及 ktory.tags.json）
   fonts/                    # 按剧本实际用字裁剪的 woff2，见第 5 节
-  assets/
-    backgrounds/            # 仅包含剧本实际引用到的素材，保留原相对子目录
-    portraits/
-    cg/
-    audio/
+  assets/                   # 原样保留原项目内的相对路径，仅包含剧本实际引用到的素材
+    backgrounds/...
+    portraits/...
+    cg/...
+    audio/...
+    bgm/...
+    se/...
   runtime/
     ktory-wasm.js
     ktory_wasm.wasm
@@ -92,12 +94,22 @@ Ktorium（Go）、网页播放器（JS）、Unity（C#）、Godot（GDScript）�
   "coverImage": "assets/backgrounds/cliff_sea.webp",
   "theme": "cinema-dark",
   "customCss": false,
-  "assetIndex": {
-    "backgrounds": ["cliff_sea.webp"],
-    "portraits": ["phos_normal.png", "phos_smile.png"],
-    "cg": [],
-    "audio": ["night_sea.ogg"]
+  "assetFolders": {
+    "backgrounds": ["backgrounds"],
+    "portraits": ["portraits"],
+    "cg": ["cg", "backgrounds"],
+    "bgm": ["audio", "bgm"],
+    "ambience": ["audio", "ambience", "bgm"],
+    "se": ["audio", "se"],
+    "voice": ["audio", "voice"]
   },
+  "assetIndex": [
+    "backgrounds/cliff_sea.webp",
+    "portraits/phos_normal.png",
+    "portraits/phos_smile.png",
+    "audio/night_sea.ogg",
+    "audio/night_sea.mp3"
+  ],
   "fonts": {
     "body": { "zh-CN": "fonts/body-zh.woff2", "ja": "fonts/body-ja.woff2" },
     "fallback": "\"Noto Serif SC\", \"Source Han Serif SC\", serif"
@@ -109,7 +121,7 @@ Ktorium（Go）、网页播放器（JS）、Unity（C#）、Godot（GDScript）�
 
 > `projectId` 在第一次导出时生成，与导出设置一起记在项目根目录的 `ktory.export.json`，之后每次导出沿用，作者改标题或入口文件也不变。存档按它隔离（见 6.2）。
 >
-> 写入 `assetIndex` 的原因：浏览器端无法列出服务器目录，导出时由 Ktorium 提前生成实际存在的文件索引，播放器即可在零 404 探测请求的前提下完成无扩展名资源匹配与 `expression` 的 `P_id` → `P/id` → `id` 查找。
+> 写入 `assetFolders` 与扁平列表 `assetIndex` 的原因：浏览器端无法列出服务器目录，导出时原样保留项目内的相对路径（避免不同音频目录下同名文件冲突），由 Ktorium 提前生成实际存在的文件列表，播放器即可在零 404 探测请求的前提下按类别目录优先级完成无扩展名匹配、多格式音频选择（`canPlayType`）与 `expression` 的 `P_id` → `P/id` → `id` 查找。
 
 ## 4. 素材静态扫描与原样拷贝规则
 
@@ -117,7 +129,7 @@ Ktorium（Go）、网页播放器（JS）、Unity（C#）、Godot（GDScript）�
    - 图片类：`bg`、`cg`、`portrait`，以及 `expression` 组合出的候选名（`{P}_{E}`、`{P}/{E}`、`{E}`）。
    - 音频类：`playBgm`、`playAmbience`、`playSe`、`voice`。
    - 外加用户在导出面板显式指定的封面图（`coverImage`）和项目根目录的可选 `ktory.export.css`。
-2. **原样拷贝、不做静默转码**：按项目当前使用的素材文件夹（Ktorium 舞台设置里的文件夹列表，未改动时即 `stage-standard-v1.md` §2.3 的默认目录）和扩展名优先级命中实际文件后，原样拷贝到 `<export-dir>/assets/` 下对应类别，并保留类别内的相对子目录；未被引用的草稿图、`.psd`、隐藏文件一律不拷入。
+2. **原样拷贝、不做静默转码**：按项目当前使用的素材文件夹（Ktorium 舞台设置里的文件夹列表，未改动时即 `stage-standard-v1.md` §2.3 的默认目录）和扩展名优先级命中实际文件后，按原项目相对路径原样拷贝到 `<export-dir>/assets/` 下；未被引用的草稿图、`.psd`、隐藏文件一律不拷入。
    - `ktory.export.css` 里 `url(...)` 引用的字体和图片按项目根目录解析，一并拷入并改写为导出目录内的路径；找不到的列入缺失清单。
 3. **导出体检与温和提示**：
    - 存在剧本语法错误时阻断导出，提示错误行号。
