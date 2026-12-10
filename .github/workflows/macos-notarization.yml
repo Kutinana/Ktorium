@@ -2,7 +2,12 @@ name: Finalize macOS notarization
 
 on:
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '9,24,39,54 * * * *'
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Optional Release run ID to check
+        type: string
   workflow_call:
     inputs:
       source_run_id:
