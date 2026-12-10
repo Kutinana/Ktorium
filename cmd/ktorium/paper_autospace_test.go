@@ -252,7 +252,12 @@ yue: 用K .voice(音A)
 	if !rawBody.hasSuffix || !strings.Contains(rawBody.value, "音A") {
 		t.Fatal("fixture did not expose raw tag syntax")
 	}
-	requireAutospaceWidth(t, rawBody, 1)
+	unspaced := shapeProse([]ui.Span{
+		{Text: rawBody.value[:rawBody.suffix]},
+		{Text: rawBody.value[rawBody.suffix:], Font: "monospace", Size: a.paper.s(14)},
+	}, rawBody.font, 0, ui.Start, nil)
+	wantWidth, _ := unspaced.Size()
+	requireAutospaceNear(t, "mixed body and tag source spacing", rawBody.width, wantWidth+rawBody.font.Size/4)
 	place(t, a, tt, 9, ktory.RawField, 0)
 	check(9, ktory.RawField, ktory.RawField, "=== 节A ===", 0)
 

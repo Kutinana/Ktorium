@@ -3,6 +3,8 @@ package stage
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -21,7 +23,8 @@ func Inspect(path string) File {
 }
 
 func Extensions(kind string) []string {
-	if kind == "music" || kind == "sound" {
+	switch kind {
+	case "music", "sound", "ambience", "voice":
 		return []string{".ogg", ".mp3", ".wav"}
 	}
 	return []string{".webp", ".png", ".jpg", ".jpeg"}
@@ -54,5 +57,39 @@ func Locate(root string, folders []string, kind, id string) (File, []string) {
 			return file, nil
 		}
 	}
+	// An indexed ID has no extension. Match export suffixes when the
+	// filesystem distinguishes their case from the canonical spelling.
+	if len(paths) > 0 && filepath.Ext(id) == "" {
+		exts := Extensions(kind)
+		rel := filepath.FromSlash(id)
+		for _, folder := range folders {
+			if file := locateExport(filepath.Join(root, folder, rel), exts); file.Path != "" {
+				return file, nil
+			}
+		}
+	}
 	return File{}, paths
+}
+
+func locateExport(path string, exts []string) File {
+	parent, stem := filepath.Dir(path), filepath.Base(path)
+	files, err := os.ReadDir(parent)
+	if err != nil {
+		return File{}
+	}
+	best := len(exts)
+	var found File
+	for _, entry := range files {
+		name := entry.Name()
+		ext := filepath.Ext(name)
+		if strings.TrimSuffix(name, ext) != stem {
+			continue
+		}
+		if i := slices.Index(exts, strings.ToLower(ext)); i >= 0 && i < best {
+			if file := Inspect(filepath.Join(parent, name)); file.Path != "" {
+				found, best = file, i
+			}
+		}
+	}
+	return found
 }

@@ -499,6 +499,9 @@ func (a *lab) drawManuscriptOverlay(out *ui.Painter, viewport ui.Rect) {
 		p.drawPairHints(out, viewport, coord)
 		p.drawBlockDeletion(out, viewport, coord, true)
 		p.drawPopup(out, viewport)
+		if a.staging.Phase != 0 {
+			a.drawStaging(out, viewport)
+		}
 	})
 }
 

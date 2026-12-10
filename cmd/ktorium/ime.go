@@ -186,6 +186,7 @@ func (c *textClient) ReplaceText(replace *ui.TextInputRange, text string) {
 	}
 	mark := c.marked
 	c.marked = nil
+	before := len(e.Text)
 	switch {
 	case mark != nil && mark.replaceCell:
 		r := c.toSourceRange(mark.replace)
@@ -204,8 +205,12 @@ func (c *textClient) ReplaceText(replace *ui.TextInputRange, text string) {
 		e.Handle(ktory.KeyInput{Key: ktory.Enter, At: at})
 	case mark != nil || nativeIME:
 		e.CommitText(text, at)
+	case e.Mode == ktory.Performance && c.lab.stagingTyped(text, at):
 	default:
 		e.Type(text, at)
+	}
+	if mark != nil || nativeIME {
+		c.lab.stagingCommittedText(text, len(e.Text)-before, at)
 	}
 	c.lab.paper.verticalSet = false
 	c.lab.paper.userAction(at, true)

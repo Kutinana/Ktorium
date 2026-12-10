@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/go-text/typesetting/segmenter"
 	ktory "ktorium"
+	"ktorium/internal/stagingux"
 )
 
 func (a *lab) observeInput(ev ui.InputEvent) {
@@ -123,12 +124,19 @@ func (a *lab) input(ev ui.InputEvent) bool {
 	e := a.doc.Editor
 	switch ev.Kind {
 	case ui.InputScroll:
+		if a.stagingPointer(ev) {
+			return true
+		}
 		a.paper.inputScroll(ev)
 		return true
 	case ui.InputPointerDown:
 		if ev.Button != 0 {
 			return false
 		}
+		if a.stagingPointer(ev) {
+			return true
+		}
+		a.closeStaging(false)
 		a.freezePreviewAtCursor(ev.Time)
 		a.paper.stopViewportSlide()
 		if ev.Clicks < 2 {
@@ -177,6 +185,9 @@ func (a *lab) input(ev ui.InputEvent) bool {
 				a.selectClick(ev.Clicks)
 			}
 			a.paper.pointerAction(ev.Time)
+			if e.Mode == ktory.Performance {
+				a.stagingMoved(false, ev.Time)
+			}
 			a.paper.revealPairTab()
 		} else {
 			e.FinishWritingInput()
@@ -289,6 +300,11 @@ func (a *lab) key(ev ui.InputEvent) bool {
 	if runtime.GOOS == "darwin" && mods&ui.Super != 0 {
 		mods = (mods &^ ui.Super) | ui.Ctrl
 	}
+	if (e.Mode == ktory.Performance || a.staging.Phase != stagingux.Closed) && a.stagingKey(ev.Key, mods, ev.Time) {
+		a.paper.verticalSet = false
+		a.paper.userAction(ev.Time, false)
+		return true
+	}
 	contextual := mods == 0 && ev.Key == ui.KeyF2 ||
 		ev.Key == ui.KeyF8 && e.Mode == ktory.TranslationMode && (mods == 0 || mods == ui.Shift) ||
 		ev.Key == ui.KeyDown && mods == ui.Alt && e.Cursor.Field == ktory.SpeakerField
@@ -362,6 +378,18 @@ func (a *lab) key(ev ui.InputEvent) bool {
 	pairJumps, _ := e.PairActions()
 	handled := e.Handle(input)
 	if handled {
+		if e.Mode == ktory.Performance {
+			switch input.Key {
+			case ktory.Left, ktory.Right, ktory.Up, ktory.Down, ktory.Home, ktory.End:
+				a.stagingMoved(false, ev.Time)
+			case ktory.Backspace, ktory.Delete:
+				a.stagingCommittedText("", len(e.Text)-len(before), ev.Time)
+			default:
+				if a.staging.Phase != stagingux.Closed {
+					a.closeStaging(false)
+				}
+			}
+		}
 		a.paper.userAction(ev.Time, before != e.Text || input.Key == ktory.Enter)
 		switch input.Key {
 		case ktory.Left, ktory.Right, ktory.Up, ktory.Down, ktory.Home, ktory.End:

@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/stagingux"
 	"ktorium/motion"
 )
 
@@ -79,6 +80,7 @@ type lab struct {
 	lastTitle          string
 	switcher           [5]motion.Spring
 	stageManifest      stageManifest
+	staging            stagingPanel
 }
 
 func newLab(doc *ktory.Document) *lab {
@@ -109,6 +111,7 @@ func (a *lab) title() string {
 }
 
 func (a *lab) setMode(mode ktory.Mode) {
+	a.closeStaging(false)
 	if a.client.marked != nil || mode == a.viewMode() {
 		return
 	}
@@ -418,6 +421,13 @@ func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32
 	a.paper.settings = a.files.state.Settings
 	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewTarget())
 	a.paper.revealSearch(c)
+	if a.staging.Phase != stagingux.Closed {
+		if !active || a.staging.editor != a.doc.Editor || a.staging.text != a.doc.Editor.Text {
+			a.closeStaging(false)
+		} else if a.staging.pending && a.client.marked == nil {
+			a.refreshStaging(c.Now())
+		}
+	}
 	if remaining := a.paper.problemUntil.Sub(a.now); remaining > 0 {
 		switch {
 		case a.reduceMotion(c):

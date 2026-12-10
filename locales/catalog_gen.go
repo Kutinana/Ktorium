@@ -7898,6 +7898,66 @@ func (msgs Messages) StageUnknownTags(count int) string {
 	return Catalog.Format(msgs.locale, "stageUnknownTags", map[string]any{"count": count})
 }
 
+// StagingNoTags says "没有匹配的标签"
+// in the language the app shows.
+func StagingNoTags() string { return In(i18n.Locale()).StagingNoTags() }
+
+// StagingNoTags says "没有匹配的标签"
+// in the language of msgs.
+func (msgs Messages) StagingNoTags() string {
+	return Catalog.Format(msgs.locale, "stagingNoTags", nil)
+}
+
+// StagingAssetsScanning says "正在扫描素材…"
+// in the language the app shows.
+func StagingAssetsScanning() string { return In(i18n.Locale()).StagingAssetsScanning() }
+
+// StagingAssetsScanning says "正在扫描素材…"
+// in the language of msgs.
+func (msgs Messages) StagingAssetsScanning() string {
+	return Catalog.Format(msgs.locale, "stagingAssetsScanning", nil)
+}
+
+// StagingAssetsUnsaved says "保存剧本后可浏览项目素材"
+// in the language the app shows.
+func StagingAssetsUnsaved() string { return In(i18n.Locale()).StagingAssetsUnsaved() }
+
+// StagingAssetsUnsaved says "保存剧本后可浏览项目素材"
+// in the language of msgs.
+func (msgs Messages) StagingAssetsUnsaved() string {
+	return Catalog.Format(msgs.locale, "stagingAssetsUnsaved", nil)
+}
+
+// StagingAssetsEmpty says "在 {folders} 中找不到素材"
+// in the language the app shows.
+func StagingAssetsEmpty(folders string) string { return In(i18n.Locale()).StagingAssetsEmpty(folders) }
+
+// StagingAssetsEmpty says "在 {folders} 中找不到素材"
+// in the language of msgs.
+func (msgs Messages) StagingAssetsEmpty(folders string) string {
+	return Catalog.Format(msgs.locale, "stagingAssetsEmpty", map[string]any{"folders": folders})
+}
+
+// StagingParamDefault says "默认 {value}"
+// in the language the app shows.
+func StagingParamDefault(value string) string { return In(i18n.Locale()).StagingParamDefault(value) }
+
+// StagingParamDefault says "默认 {value}"
+// in the language of msgs.
+func (msgs Messages) StagingParamDefault(value string) string {
+	return Catalog.Format(msgs.locale, "stagingParamDefault", map[string]any{"value": value})
+}
+
+// StagingParamRange says "范围 {range}"
+// in the language the app shows.
+func StagingParamRange(range_ string) string { return In(i18n.Locale()).StagingParamRange(range_) }
+
+// StagingParamRange says "范围 {range}"
+// in the language of msgs.
+func (msgs Messages) StagingParamRange(range_ string) string {
+	return Catalog.Format(msgs.locale, "stagingParamRange", map[string]any{"range": range_})
+}
+
 // StageUnreadableAssets says "{count, number} 个素材无法读取"
 // in the language the app shows.
 func StageUnreadableAssets(count int) string { return In(i18n.Locale()).StageUnreadableAssets(count) }

@@ -17,5 +17,8 @@ func defaultStageConfig() *stageConfig {
 		"portrait":   {"portraits"},
 		"music":      {"audio", "bgm"},
 		"sound":      {"audio", "se"},
+		"cg":         {"cg", "backgrounds"},
+		"ambience":   {"audio", "ambience", "bgm"},
+		"voice":      {"audio", "voice"},
 	}}
 }

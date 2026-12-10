@@ -148,6 +148,7 @@ type paper struct {
 	composeRow             *paperRow
 	composeFrom            *ui.TextLayout
 	composeField           ktory.Field
+	tagText                cachedTagText
 }
 
 func step(s *motion.Spring, target float64, dt, period time.Duration, opacity, instant bool) bool {
@@ -770,6 +771,20 @@ func (p *paper) compose(pos ktory.Position, preedit paperPreedit) {
 			gaps := autospaceOffsets(nil, spans[0].Text[:min(start, item.spacingEnd)], 0)
 			if end < item.spacingEnd {
 				gaps = autospaceOffsets(gaps, spans[2].Text[:item.spacingEnd-end], ui.UTF16Len(spans[0].Text)+ui.UTF16Len(preedit.Text))
+			}
+			if item.hasSuffix && start >= item.suffix {
+				prefix := item.value[:item.suffix]
+				staged := tagSourceSpan(preedit.Text, item.font, p.palette.muted)
+				staged.Underline = true
+				spans = []ui.Span{
+					{Text: prefix}, tagSourceSpan(spans[0].Text[item.suffix:], item.font, p.palette.muted),
+					staged, tagSourceSpan(spans[2].Text, item.font, p.palette.muted),
+				}
+			} else if item.hasSuffix && end <= item.suffix {
+				tail := spans[2].Text
+				split := item.suffix - end
+				spans[2].Text = tail[:split]
+				spans = append(spans, tagSourceSpan(tail[split:], item.font, p.palette.muted))
 			}
 			layout := shapeProse(spans, item.font, item.room, item.align, gaps)
 			w, h := layout.Size()

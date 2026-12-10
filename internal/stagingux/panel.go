@@ -1,0 +1,328 @@
+package stagingux
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+
+	"ktorium/internal/stage"
+)
+
+type Field uint8
+
+const (
+	Body Field = iota + 1
+	Tags
+	Raw
+	Draft
+)
+
+type Site struct {
+	Source         string
+	Caret, Content int
+	Field          Field
+	AtEnd          bool
+}
+
+type Argument struct {
+	Tag, Key                            string
+	Index, Start, End, Delimiter, Close int
+	Query                               string
+}
+
+type Phase uint8
+
+const (
+	Closed Phase = iota
+	ChooseTag
+	ChooseArgument
+)
+
+type State struct {
+	Phase             Phase
+	Block, Start, End int
+	FromBody          bool
+	Selected, Scroll  int
+}
+
+func (s *State) Open(phase Phase, block, start int, body bool) {
+	*s = State{Phase: phase, Block: block, Start: start, End: start, FromBody: body}
+}
+
+func (s *State) Close() { *s = State{} }
+
+const VisibleRows = 8
+
+func (s *State) Navigate(delta, count int) {
+	if count > 0 {
+		s.Selected = (max(0, min(count-1, s.Selected)) + delta + count) % count
+	}
+	s.Clamp(count)
+}
+
+func (s *State) Clamp(count int) {
+	s.Selected = max(0, min(s.Selected, count-1))
+	s.Scroll = min(max(0, min(s.Scroll, count-VisibleRows)), s.Selected)
+	s.Scroll = max(s.Scroll, s.Selected-VisibleRows+1)
+}
+
+func IsQuery(value string) bool {
+	for _, r := range value {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func (s Site) CanInsert() bool {
+	if s.Field == Draft {
+		return true
+	}
+	if !s.legal() {
+		return false
+	}
+	left := s.Source[s.Content:s.Caret]
+	switch s.Field {
+	case Body:
+		return s.AtEnd && len(left) > 0 && blank(left[len(left)-1])
+	case Tags:
+		return len(left) > 0 && (blank(left[len(left)-1]) || left[len(left)-1] == ')')
+	case Raw:
+		prefix := strings.TrimSpace(left)
+		return prefix == "" || prefix == "#" || strings.HasSuffix(prefix, ")")
+	}
+	return false
+}
+
+func (s Site) legal() bool {
+	if s.Caret < s.Content || s.Caret > len(s.Source) {
+		return false
+	}
+	if s.Field == Raw {
+		raw := strings.TrimSpace(s.Source[s.Content:])
+		if raw != "" && !strings.HasPrefix(raw, ".") && !strings.HasPrefix(raw, "#.") &&
+			!strings.HasPrefix(raw, "# ") && !strings.HasPrefix(raw, "#\t") && raw != "#" {
+			return false
+		}
+		body := strings.TrimSpace(strings.TrimPrefix(raw, "#"))
+		if body != "" && body[0] != '.' {
+			return false
+		}
+	}
+	return outsideLiteral(s.Source[s.Content:s.Caret])
+}
+
+func outsideLiteral(prefix string) bool {
+	var quote byte
+	fence := false
+	for i := 0; i < len(prefix); i++ {
+		ch := prefix[i]
+		switch {
+		case quote != 0:
+			if ch == '\\' {
+				i++
+			} else if ch == quote {
+				quote = 0
+			}
+		case strings.HasPrefix(prefix[i:], "'''"):
+			fence = !fence
+			i += 2
+		case fence:
+		case strings.HasPrefix(prefix[i:], "//"):
+			return false
+		case ch == '"' || ch == '`':
+			quote = ch
+		case ch == '\'' && (i == 0 || !nameByte(prefix[i-1])):
+			quote = ch
+		}
+	}
+	return !fence && quote == 0
+}
+
+func nameByte(ch byte) bool {
+	return ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '_' || ch == '-'
+}
+
+func blank(ch byte) bool { return ch == ' ' || ch == '\t' }
+
+// Argument finds the parameter whose value contains the cursor. The caller
+// supplies only the projected tag region (or a tag-only RawField).
+func (s Site) Argument() (Argument, bool) {
+	if s.Field != Tags && s.Field != Raw || !s.legal() {
+		return Argument{}, false
+	}
+	for i := s.Content; i < s.Caret; i++ {
+		if s.Source[i] != '.' || i > s.Content && !blank(s.Source[i-1]) && s.Source[i-1] != ')' && s.Source[i-1] != '#' {
+			continue
+		}
+		j := i + 1
+		for j < len(s.Source) && nameByte(s.Source[j]) {
+			j++
+		}
+		if j == i+1 || j >= s.Caret || s.Source[j] != '(' {
+			continue
+		}
+		if arg, end, ok := argumentAt(s.Source, s.Source[i+1:j], j+1, s.Caret); ok {
+			return arg, true
+		} else if end > i {
+			i = end - 1
+		}
+	}
+	return Argument{}, false
+}
+
+func argumentAt(src, name string, start, caret int) (Argument, int, bool) {
+	param, index, depth := start, 0, 0
+	var quote byte
+	var found Argument
+	for i := start; i <= len(src); i++ {
+		ch := byte(0)
+		if i < len(src) {
+			ch = src[i]
+		}
+		switch {
+		case quote != 0 && ch != 0:
+			if ch == '\\' {
+				i++
+			} else if ch == quote {
+				quote = 0
+			}
+		case ch == '"' || ch == '\'' || ch == '`':
+			quote = ch
+		case ch == '(' || ch == '[' || ch == '{':
+			depth++
+		case depth == 0 && (ch == ')' || ch == ',' || ch == 0):
+			key, lo, hi := argumentValue(src, param, i)
+			if param <= caret && caret <= i && (key == "" || caret >= lo) {
+				found = Argument{Tag: name, Key: key, Index: index, Start: lo, End: hi, Delimiter: i,
+					Query: strings.Trim(src[lo:max(lo, min(caret, hi))], "'`\"")}
+			}
+			if ch != ',' {
+				found.Close = i
+				return found, i + 1, found.Tag != ""
+			}
+			param = i + 1
+			if key == "" {
+				index++
+			}
+		case ch == ')' || ch == ']' || ch == '}':
+			depth--
+		}
+	}
+	return Argument{}, len(src), false
+}
+
+func argumentValue(src string, lo, hi int) (key string, start, end int) {
+	for lo < hi && blank(src[lo]) {
+		lo++
+	}
+	for hi > lo && blank(src[hi-1]) {
+		hi--
+	}
+	k := lo
+	for k < hi && nameByte(src[k]) {
+		k++
+	}
+	nameEnd := k
+	for k < hi && blank(src[k]) {
+		k++
+	}
+	if nameEnd == lo || k == hi || src[k] != '=' && src[k] != ':' {
+		return "", lo, hi
+	}
+	key = src[lo:nameEnd]
+	lo = k + 1
+	for lo < hi && blank(src[lo]) {
+		lo++
+	}
+	return key, lo, hi
+}
+
+func Parameter(tag stage.TagDefinition, argument Argument) (stage.TagParam, bool) {
+	index := argument.Index
+	for _, p := range tag.Params {
+		if argument.Key != "" {
+			if strings.EqualFold(argument.Key, p.Name) {
+				return p, true
+			}
+		} else if p.Positional {
+			if index == 0 {
+				return p, true
+			}
+			index--
+		}
+	}
+	if argument.Key == "" && argument.Index < len(tag.Params) {
+		return tag.Params[argument.Index], true
+	}
+	return stage.TagParam{}, false
+}
+
+func Signature(def stage.TagDefinition) string {
+	params := make([]string, 0, len(def.Params))
+	for _, param := range def.Params {
+		label := param.Name
+		if param.Default != nil {
+			label += "=" + strings.Trim(string(param.Default), "\"")
+		}
+		params = append(params, label)
+	}
+	return fmt.Sprintf("%s(%s)", def.Name, strings.Join(params, ", "))
+}
+
+func FilterTags(catalog stage.Catalog, query, language string) []stage.TagDefinition {
+	return filter(catalog.Tags(), query, func(tag stage.TagDefinition) string {
+		return tag.Name + " " + tag.Summary(language)
+	})
+}
+
+func FilterValues(values []string, query string) []string {
+	return filter(values, query, func(v string) string { return v })
+}
+
+func filter[T any](values []T, query string, label func(T) string) []T {
+	if query == "" {
+		return values
+	}
+	type match struct {
+		value T
+		rank  int
+	}
+	query = strings.ToLower(query)
+	var found []match
+	for _, value := range values {
+		text := strings.ToLower(label(value))
+		rank := 0
+		if at := strings.Index(text, query); at >= 0 {
+			rank = 2
+			if at == 0 {
+				rank = 3
+			}
+		} else if subsequence(query, text) {
+			rank = 1
+		}
+		if rank > 0 {
+			found = append(found, match{value, rank})
+		}
+	}
+	slices.SortStableFunc(found, func(a, b match) int { return cmp.Compare(b.rank, a.rank) })
+	result := make([]T, 0, len(found))
+	for _, m := range found {
+		result = append(result, m.value)
+	}
+	return result
+}
+
+func subsequence(query, text string) bool {
+	for _, r := range query {
+		at := strings.IndexRune(text, r)
+		if at < 0 {
+			return false
+		}
+		text = text[at+len(string(r)):]
+	}
+	return true
+}

@@ -275,6 +275,32 @@ func (p *paper) shapeThrough(value string, font ui.Font, width float32, align ui
 	return cached.shape
 }
 
+type cachedTagText struct {
+	spec  textSpec
+	ink   ui.Color
+	shape shapedText
+}
+
+func tagSourceSpan(text string, font ui.Font, ink ui.Color) ui.Span {
+	return ui.Span{Text: text, Font: "monospace", Size: font.Size * (14.0 / 19.0), Color: ink}
+}
+
+func (p *paper) shapeTagText(body, tags string, font ui.Font, width float32) shapedText {
+	spec := textSpec{body + tags, font, width, ui.Start, len(body)}
+	ink := p.palette.muted
+	if p.tagText.spec == spec && p.tagText.ink == ink {
+		return p.tagText.shape
+	}
+	// The active row is usually the only expanded tag source. Keep this
+	// layout separate from the manuscript cache used by ordinary typing.
+	layout := shapeProse([]ui.Span{{Text: body}, tagSourceSpan(tags, font, ink)}, font, width, ui.Start,
+		autospaceOffsets(nil, body, 0))
+	w, h := layout.Size()
+	shape := shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
+	p.tagText = cachedTagText{spec, ink, shape}
+	return shape
+}
+
 func (p *paper) text(value string, font ui.Font, width, x, y float32, align ui.Align, color ui.Color, field ktory.Field) paperText {
 	return p.textThrough(value, font, width, x, y, align, color, field, 0)
 }
@@ -607,7 +633,9 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 	if e.Mode == ktory.Performance {
 		if tags, ok := block.Cell(ktory.TagField); ok {
 			if e.Cursor.Block == block.ID && e.Cursor.Field == ktory.TagField || e.InSelection(block.ID) || p.search.rawPerformance(block.ID) {
-				label = p.textThrough(body.Text+tags.Text, font, room, row.body, 0, ui.Start, p.palette.text, ktory.BodyField, len(body.Text))
+				label.value = body.Text + tags.Text
+				label.sourceLen = len(label.value)
+				label.shapedText = p.shapeTagText(body.Text, tags.Text, font, room)
 				label.suffix, label.hasSuffix = len(body.Text), true
 				row.raw = true
 			} else if len(block.Line.Tags) > 0 {

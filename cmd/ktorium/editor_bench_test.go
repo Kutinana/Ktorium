@@ -279,8 +279,27 @@ func BenchmarkEditorMoveCursor(b *testing.B) {
 }
 
 func BenchmarkEditorType(b *testing.B) {
+	benchmarkEditorType(b, ktory.Writing)
+}
+
+func BenchmarkEditorTypePerformance(b *testing.B) {
+	benchmarkEditorType(b, ktory.Performance)
+}
+
+func benchmarkEditorType(b *testing.B, mode ktory.Mode) {
 	benchmarkScripts(b, func(b *testing.B, source string) {
 		a, tester := openTestLab(b, source, benchmarkViewport)
+		if a.doc.Editor.Mode != mode {
+			a.setMode(mode)
+			e := a.doc.Editor
+			for _, block := range e.Blocks {
+				if _, ok := block.Cell(ktory.BodyField); ok {
+					e.SetCursor(ktory.Position{Block: block.ID, Field: ktory.BodyField}, false)
+					break
+				}
+			}
+			tester.Frame()
+		}
 		tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 		// Undo one merged typing run outside the measurement to keep the
 		// edited line and the undo history from growing with b.N.
