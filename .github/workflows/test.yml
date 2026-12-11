@@ -22,6 +22,8 @@ jobs:
           node-version: '22'
       - run: sh -n scripts/package-macos.sh
       - run: node --test scripts/macos-notary.test.mjs
+      - name: Verify Microsoft Store submission logic
+        run: python3 -B scripts/microsoft-store.test.py
 
   core:
     name: Preview core

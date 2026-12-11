@@ -51,13 +51,17 @@ The script builds both the per-user installer and the portable ZIP. Neither requ
 
 ### Microsoft Store
 
-For stable tags, the Windows release job also produces an unsigned x64 MSIX as the workflow artifact `release-windows-msix` (not a public GitHub Release asset). To build locally, install the Windows SDK with MakeAppx and MakePri; optionally set `MAKEAPPX_DIR` to the SDK's x64 tools directory.
+For stable tags, a separate Windows job produces an unsigned x64 MSIX as the workflow artifact `release-windows-msix`. To build locally, install the Windows SDK with MakeAppx and MakePri. Set `MAKEAPPX_DIR` if you need to specify the SDK's x64 tools directory.
 
 ```powershell
 .\scripts\package-msix.ps1 -Tag v0.1.0 -OutputDirectory dist/release
 ```
 
-`scripts/msix/identity.json` holds the Partner Center identity of the Store product (ID 9P0THN36MFJ7); keep it in sync with **Product identity** there. Upload `Ktorium-v0.1.0-windows-x64.msix` to Partner Center; Microsoft Store signs and distributes it. MSIX versions are numeric (e.g. `0.1.0.0`); prerelease tags are not accepted. Store builds never check the website update feed and About indicates that updates are delivered by Microsoft Store.
+`scripts/msix/identity.json` holds the Partner Center identity of the Store product (ID `9P0THN36MFJ7`); keep it in sync with **Product identity** there. Microsoft Store signs and distributes the package. Store builds deliver updates through Microsoft Store, as shown in About.
+
+After the first listing is published, add the Entra application to **Partner Center → Account settings → User management → Microsoft Entra applications** and assign it the **Manager** role. Set `MICROSOFT_AZURE_AD_TENANT_ID`, `MICROSOFT_AZURE_AD_APPLICATION_CLIENT_ID`, and `MICROSOFT_AZURE_AD_APPLICATION_SECRET` in GitHub Actions. The secret must contain the client secret value. The MSIX submission API uses those three credentials. The connection check can also report whether `MICROSOFT_PUBLISHER_ID` contains the numeric Seller ID needed by Microsoft's CLI.
+
+Run **Microsoft Store** manually in Actions to check access, list published package versions, and see whether a submission is pending. A stable tag automatically submits the existing x64 MSIX artifact to certification. The workflow skips a package version already published or sent to certification. A different pending submission, an unfinished draft, or a lower MSIX version stops the Store job. If Microsoft creates a draft and a later step fails, use the logged submission ID to inspect it in Partner Center before retrying. The Windows, macOS, and Linux assets on GitHub Release can publish while Store packaging or submission is pending or has failed.
 
 ## Linux packaging (experimental)
 

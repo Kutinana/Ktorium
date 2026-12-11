@@ -1,0 +1,51 @@
+name: Microsoft Store
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      package:
+        description: MSIX file from the current Release run
+        type: string
+        required: true
+    secrets:
+      MICROSOFT_AZURE_AD_TENANT_ID:
+        required: true
+      MICROSOFT_AZURE_AD_APPLICATION_CLIENT_ID:
+        required: true
+      MICROSOFT_AZURE_AD_APPLICATION_SECRET:
+        required: true
+      MICROSOFT_PUBLISHER_ID:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  store:
+    name: ${{ inputs.package && 'Submit Ktorium for certification' || 'Check Partner Center access' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: ktorium-microsoft-store-${{ inputs.package && 'submit' || 'check' }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - if: inputs.package
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows-msix
+          path: dist/store
+      - name: Read Partner Center or submit the release MSIX
+        env:
+          MICROSOFT_AZURE_AD_TENANT_ID: ${{ secrets.MICROSOFT_AZURE_AD_TENANT_ID }}
+          MICROSOFT_AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.MICROSOFT_AZURE_AD_APPLICATION_CLIENT_ID }}
+          MICROSOFT_AZURE_AD_APPLICATION_SECRET: ${{ secrets.MICROSOFT_AZURE_AD_APPLICATION_SECRET }}
+          MICROSOFT_PUBLISHER_ID: ${{ secrets.MICROSOFT_PUBLISHER_ID }}
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          if [[ -n "$PACKAGE" ]]; then
+            python3 scripts/microsoft-store.py "dist/store/$PACKAGE"
+          else
+            python3 scripts/microsoft-store.py
+          fi

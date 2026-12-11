@@ -47,12 +47,17 @@ jobs:
     name: Verify and build preview WASM
     if: github.event_name == 'push' || inputs.submission_id == ''
     runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.release-tag.outputs.channel }}
     steps:
       - uses: actions/checkout@v6
       - name: Validate release tag
+        id: release-tag
         env:
           TAG: ${{ inputs.version || github.ref_name }}
-        run: python3 scripts/write-update-feed.py "$TAG" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" "$RUNNER_TEMP/editor"
+        run: |
+          feed=$(python3 scripts/write-update-feed.py "$TAG" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" "$RUNNER_TEMP/editor")
+          printf 'channel=%s\n' "$(basename "$feed" .json)" >> "$GITHUB_OUTPUT"
       - run: rustup toolchain install
         working-directory: core
       - uses: Swatinem/rust-cache@v2
@@ -225,20 +230,43 @@ jobs:
             dist/release/Ktorium-${{ github.ref_name }}-windows-amd64-setup.exe
           if-no-files-found: error
 
-      - name: Determine whether to build a Store package
-        id: store-tag
-        run: |
-          $stable = -not (($env:TAG -split '\+', 2)[0].Contains('-'))
-          "stable=$($stable.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+  windows-store:
+    name: Build Microsoft Store MSIX
+    needs: [core, windows]
+    if: github.event_name == 'push' && needs.core.outputs.channel == 'stable'
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: '0'
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-wasm
+          path: ${{ runner.temp }}/preview-wasm
+      - run: Copy-Item "$env:RUNNER_TEMP/preview-wasm/ktory_core_host.wasm" cmd/ktorium/ktory_core.wasm
       - name: Build the unsigned Microsoft Store MSIX
-        if: steps.store-tag.outputs.stable == 'true'
         run: ./scripts/package-msix.ps1 -Tag $env:TAG -OutputDirectory dist/release
       - uses: actions/upload-artifact@v4
-        if: steps.store-tag.outputs.stable == 'true'
         with:
           name: release-windows-msix
           path: dist/release/Ktorium-${{ github.ref_name }}-windows-x64.msix
           if-no-files-found: error
+
+  publish-store:
+    name: Submit Microsoft Store update
+    needs: windows-store
+    uses: ./.github/workflows/microsoft-store.yml
+    with:
+      package: Ktorium-${{ github.ref_name }}-windows-x64.msix
+    secrets:
+      MICROSOFT_AZURE_AD_TENANT_ID: ${{ secrets.MICROSOFT_AZURE_AD_TENANT_ID }}
+      MICROSOFT_AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.MICROSOFT_AZURE_AD_APPLICATION_CLIENT_ID }}
+      MICROSOFT_AZURE_AD_APPLICATION_SECRET: ${{ secrets.MICROSOFT_AZURE_AD_APPLICATION_SECRET }}
+      MICROSOFT_PUBLISHER_ID: ${{ secrets.MICROSOFT_PUBLISHER_ID }}
 
   linux:
     name: Test and package Linux
