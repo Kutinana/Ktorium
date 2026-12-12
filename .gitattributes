@@ -4,3 +4,6 @@ core/Cargo.lock text eol=lf
 core/Cargo.toml text eol=lf
 core/rust-toolchain.toml text eol=lf
 core/wasm.sha256 text eol=lf
+internal/export/webplayer/** text=auto eol=lf
+internal/stage/standard_tags.json text eol=lf
+internal/stage/testdata/stage-v1.json text eol=lf

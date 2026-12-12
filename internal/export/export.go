@@ -136,14 +136,23 @@ func projectID(root *os.Root, create bool) (string, error) {
 	return settings.ProjectID, nil
 }
 
+func playerRevision(checksums []byte) (string, error) {
+	revision, _, _ := strings.Cut(string(checksums), "\n")
+	revision = strings.TrimSuffix(revision, "\r")
+	if _, err := hex.DecodeString(revision); len(revision) != 40 || err != nil {
+		return "", errors.New("invalid embedded web player provenance")
+	}
+	return revision, nil
+}
+
 func exportManifest(opts Options, id string) (manifest, error) {
 	checksums, err := player.ReadFile("webplayer/player.sha256")
 	if err != nil {
 		return manifest{}, err
 	}
-	revision, _, _ := strings.Cut(string(checksums), "\n")
-	if len(revision) != 40 {
-		return manifest{}, errors.New("invalid embedded web player provenance")
+	revision, err := playerRevision(checksums)
+	if err != nil {
+		return manifest{}, err
 	}
 	version, err := player.ReadFile("webplayer/core-version")
 	if err != nil {

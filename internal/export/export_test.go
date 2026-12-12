@@ -16,6 +16,19 @@ import (
 	"ktorium/internal/project"
 )
 
+func TestPlayerRevisionAcceptsWindowsLineEndings(t *testing.T) {
+	const revision = "e792913c7b3809c8a0d12ff04e5b86ffa907cf29"
+	for _, lineEnd := range []string{"\n", "\r\n"} {
+		got, err := playerRevision([]byte(revision + lineEnd + "checksum entries" + lineEnd))
+		if err != nil || got != revision {
+			t.Fatalf("revision using %q = %q (%v)", lineEnd, got, err)
+		}
+	}
+	if _, err := playerRevision([]byte(strings.Repeat("z", 40) + "\r\n")); err == nil {
+		t.Fatal("non-hex provenance was accepted")
+	}
+}
+
 func TestSingleFileExportIncludesOnlyResolvedAssets(t *testing.T) {
 	root, output := t.TempDir(), t.TempDir()
 	write := func(name, content string) {
