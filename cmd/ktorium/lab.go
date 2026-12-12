@@ -75,6 +75,7 @@ type lab struct {
 	stageMode, stageMuted bool
 	previewAutoPlay       bool
 	stageConfig           *stageConfig
+	fonts                 customFonts
 
 	now, previousFrame time.Time
 	textEventTime      time.Time
@@ -174,6 +175,7 @@ func (a *lab) view(c *ui.Context) {
 	a.syncStructure(c)
 	a.syncSearch()
 	a.syncStageVisibility()
+	a.syncCustomFonts(c)
 	if a.doc.Editor.Mode == ktory.Performance || a.preview.stage != nil {
 		a.refreshStageManifest(c.Now())
 	}

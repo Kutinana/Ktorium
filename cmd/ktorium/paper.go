@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
 	"ktorium/internal/project"
+	"ktorium/internal/storyfont"
 	"ktorium/motion"
 )
 
@@ -51,6 +52,7 @@ type paperLayoutKey struct {
 	width, left, zoom                   float32
 	from, to                            string
 	fontPreference, lineSpacing, locale string
+	customFont                          storyfont.Face
 	searchVersion                       int
 	draftLine, draftDepth, draftSection int
 	draftIndent, errorLine              int
@@ -67,6 +69,7 @@ type paper struct {
 	layouts                                    map[textSpec]cachedText
 	previousLayouts                            map[textSpec]cachedText
 	font                                       ui.Font
+	customFont                                 storyfont.Face
 	palette                                    palette
 	rows                                       []*paperRow
 	byID                                       map[int]*paperRow
@@ -242,10 +245,10 @@ func (p *paper) makeLayoutKey(e *ktory.Editor, dark bool) paperLayoutKey {
 	key := paperLayoutKey{source: e.Text, project: p.projectSymbols, projectRevision: p.projectRevision, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
 		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left, zoom: p.zoom,
 		from: from, to: to, searchVersion: p.search.version(), errorLine: p.errorLine,
-		locale: currentInterfaceLanguage(), fontPreference: p.settings.PaperFont, lineSpacing: p.settings.LineSpacing}
+		locale: currentInterfaceLanguage(), fontPreference: p.settings.PaperFont, lineSpacing: p.settings.LineSpacing, customFont: p.customFont}
 	if e.Mode == ktory.ScriptMode {
 		key.block, key.cell = 0, 0
-		key.fontPreference, key.lineSpacing = "", ""
+		key.fontPreference, key.lineSpacing, key.customFont = "", "", storyfont.Face{}
 	}
 	if block, ok := e.CursorBlock(); ok && block.Draft {
 		key.draftLine, key.draftDepth, key.draftSection = block.LineIndex, block.Depth, block.Line.SectionStart

@@ -25,6 +25,7 @@ type settingsSection struct {
 
 type settingRow struct {
 	id, name, keywords string
+	detail             string
 	disabled           bool
 	dropdown, stepped  bool
 	options            []settingChoice
@@ -62,7 +63,7 @@ type settingAction struct {
 
 type settingOption struct{ value, name string }
 
-const scriptSettingsCategoryCount = 7
+const scriptSettingsCategoryCount = 8
 
 func (a *lab) settingsCatalog() []settingsCategory {
 	s := &a.files.state.Settings
@@ -139,6 +140,7 @@ func (a *lab) settingsCatalog() []settingsCategory {
 		{id: "languages", label: "settingsScriptLanguages", keywords: "commandScriptLanguagesKeywords"},
 		{id: "problems", label: "problemTitle", keywords: "commandScriptProblemsKeywords"},
 		{id: "assets", label: "commandScriptAssets", keywords: "commandScriptAssetsKeywords"},
+		{id: "projectFonts", label: "settingsProjectFonts", keywords: "settingsProjectFontsKeywords", sections: []settingsSection{{rows: a.projectFontRows()}}},
 		{id: "statistics", label: "commandScriptStatistics", keywords: "commandScriptStatisticsKeywords"},
 		{id: "tags", label: "commandScriptTags", keywords: "commandScriptTagsKeywords"},
 		{id: "history", label: "commandFileHistory", keywords: "commandFileHistoryKeywords"},
@@ -156,6 +158,7 @@ func (a *lab) settingsCatalog() []settingsCategory {
 			{heading: "settingsThemeSection", rows: []settingRow{theme}},
 			{heading: "settingsPaperSection", rows: []settingRow{
 				choice("PaperFont", &s.PaperFont, settingOption{"serif", "settingsSerif"}, settingOption{"sans", "settingsSans"}),
+				a.paperFontRow(),
 				{id: "Zoom", slider: &settingRange{80, 150, 10, 10, a.zoomPercent, a.setZoom}},
 				choice("LineSpacing", &s.LineSpacing, settingOption{"compact", "settingsCompact"}, standard, settingOption{"loose", "settingsLoose"}),
 				choice("PaperWidth", &s.PaperWidth, settingOption{"narrow", "settingsNarrow"}, standard, settingOption{"wide", "settingsWide"}),
@@ -297,6 +300,7 @@ func (a *lab) resetSettingsCategory(id string) {
 		s.Language = d.Settings.Language
 	case "appearance":
 		s.PaperFont, s.LineSpacing, s.PaperWidth = d.Settings.PaperFont, d.Settings.LineSpacing, d.Settings.PaperWidth
+		s.PaperFontFile = d.Settings.PaperFontFile
 		s.ReduceMotion = d.Settings.ReduceMotion
 		s.ShowAllProjectFiles = d.Settings.ShowAllProjectFiles
 		a.hideChrome, a.zoomPercent = d.HideChrome, d.Zoom

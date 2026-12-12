@@ -20,7 +20,7 @@ const (
 
 func isScriptSettingsCategory(category string) bool {
 	return category == "speakers" || category == "languages" || category == "problems" ||
-		category == "assets" || category == "statistics" || category == "tags" || category == "history"
+		category == "assets" || category == "projectFonts" || category == "statistics" || category == "tags" || category == "history"
 }
 
 func (a *lab) jumpToScriptLine(line int) {
@@ -198,6 +198,11 @@ func (a *lab) settingsFormRow(c *ui.Context, pal palette, width float32, content
 	name := newPreviewText(row.name, interfaceFont(14, 18, 400), nameWidth, 0, 0)
 	titleHeight := max(name.box.H, controlHeight)
 	height := 20 + titleHeight
+	var detail previewText
+	if row.detail != "" {
+		detail = newPreviewText(row.detail, interfaceFont(12, 16, 400), width, 0, 0)
+		height += 3 + detail.box.H
+	}
 	if footer != nil {
 		height += 34
 	}
@@ -216,6 +221,10 @@ func (a *lab) settingsFormRow(c *ui.Context, pal palette, width float32, content
 				settingsFormText(c, row.name, name, nameWidth, pal.text)
 				control()
 			})
+			if row.detail != "" {
+				ui.Box(c).Height(3)
+				settingsFormText(c, row.detail, detail, width, pal.speaker)
+			}
 			if footer != nil {
 				ui.Box(c).Height(6)
 				footer()

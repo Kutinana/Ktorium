@@ -95,8 +95,9 @@ func TestSettingsSearchMatchesNamesPinyinAndKeywords(t *testing.T) {
 		}
 	}
 	groups := searchSettings(catalog, "外观")
-	if len(groups) != 1 || groups[0].heading != "settingsAppearance" || len(groups[0].rows) != 10 {
-		t.Fatalf("category search should include all ten appearance rows, got %+v", groups)
+	if len(groups) != 1 || groups[0].heading != "settingsAppearance" || len(groups[0].rows) != 11 ||
+		!slices.ContainsFunc(groups[0].rows, func(row settingRow) bool { return row.id == "CustomPaperFont" }) {
+		t.Fatalf("category search should include all eleven appearance rows, including the writing font, got %+v", groups)
 	}
 	if groups := searchSettings(catalog, "zyqpr"); len(groups) != 0 {
 		t.Fatalf("unexpected settings matched: %+v", groups)

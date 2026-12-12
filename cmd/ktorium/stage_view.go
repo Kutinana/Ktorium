@@ -208,6 +208,7 @@ type stageView struct {
 	issuesFade, issuesHeight     motion.Spring
 	optionsFade, optionsOffset   motion.Spring
 	summary, detail, shownDetail string
+	fonts                        stageFonts
 	caption                      stageCaption
 	options                      []stageButton
 	optionItem                   *coreItem

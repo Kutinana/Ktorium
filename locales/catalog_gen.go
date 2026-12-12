@@ -6148,6 +6148,140 @@ func (msgs Messages) SettingsOpenFolder() string {
 	return Catalog.Format(msgs.locale, "settingsOpenFolder", nil)
 }
 
+// SettingsCustomPaperFont says "自定义写稿字体"
+// in the language the app shows.
+func SettingsCustomPaperFont() string { return In(i18n.Locale()).SettingsCustomPaperFont() }
+
+// SettingsCustomPaperFont says "自定义写稿字体"
+// in the language of msgs.
+func (msgs Messages) SettingsCustomPaperFont() string {
+	return Catalog.Format(msgs.locale, "settingsCustomPaperFont", nil)
+}
+
+// SettingsCustomPaperFontKeywords says "写稿 编辑器 稿纸 字体 TTF OTF"
+// in the language the app shows.
+func SettingsCustomPaperFontKeywords() string {
+	return In(i18n.Locale()).SettingsCustomPaperFontKeywords()
+}
+
+// SettingsCustomPaperFontKeywords says "写稿 编辑器 稿纸 字体 TTF OTF"
+// in the language of msgs.
+func (msgs Messages) SettingsCustomPaperFontKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsCustomPaperFontKeywords", nil)
+}
+
+// SettingsProjectFonts says "作品字体"
+// in the language the app shows.
+func SettingsProjectFonts() string { return In(i18n.Locale()).SettingsProjectFonts() }
+
+// SettingsProjectFonts says "作品字体"
+// in the language of msgs.
+func (msgs Messages) SettingsProjectFonts() string {
+	return Catalog.Format(msgs.locale, "settingsProjectFonts", nil)
+}
+
+// SettingsProjectFontsKeywords says "项目 舞台 预览 导出 字体 排版 说话人 正文"
+// in the language the app shows.
+func SettingsProjectFontsKeywords() string { return In(i18n.Locale()).SettingsProjectFontsKeywords() }
+
+// SettingsProjectFontsKeywords says "项目 舞台 预览 导出 字体 排版 说话人 正文"
+// in the language of msgs.
+func (msgs Messages) SettingsProjectFontsKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsProjectFontsKeywords", nil)
+}
+
+// SettingsProjectSpeakerFont says "说话人（Speaker）"
+// in the language the app shows.
+func SettingsProjectSpeakerFont() string { return In(i18n.Locale()).SettingsProjectSpeakerFont() }
+
+// SettingsProjectSpeakerFont says "说话人（Speaker）"
+// in the language of msgs.
+func (msgs Messages) SettingsProjectSpeakerFont() string {
+	return Catalog.Format(msgs.locale, "settingsProjectSpeakerFont", nil)
+}
+
+// SettingsProjectContentFont says "正文（Content）"
+// in the language the app shows.
+func SettingsProjectContentFont() string { return In(i18n.Locale()).SettingsProjectContentFont() }
+
+// SettingsProjectContentFont says "正文（Content）"
+// in the language of msgs.
+func (msgs Messages) SettingsProjectContentFont() string {
+	return Catalog.Format(msgs.locale, "settingsProjectContentFont", nil)
+}
+
+// SettingsProjectFontNote says "字体会用于舞台预览，并随 H5 导出。请选择可以随作品分发的 TTF 或 OTF 字体。"
+// in the language the app shows.
+func SettingsProjectFontNote() string { return In(i18n.Locale()).SettingsProjectFontNote() }
+
+// SettingsProjectFontNote says "字体会用于舞台预览，并随 H5 导出。请选择可以随作品分发的 TTF 或 OTF 字体。"
+// in the language of msgs.
+func (msgs Messages) SettingsProjectFontNote() string {
+	return Catalog.Format(msgs.locale, "settingsProjectFontNote", nil)
+}
+
+// SettingsProjectFontUnsaved says "请先保存剧本或打开项目，再选择作品字体。"
+// in the language the app shows.
+func SettingsProjectFontUnsaved() string { return In(i18n.Locale()).SettingsProjectFontUnsaved() }
+
+// SettingsProjectFontUnsaved says "请先保存剧本或打开项目，再选择作品字体。"
+// in the language of msgs.
+func (msgs Messages) SettingsProjectFontUnsaved() string {
+	return Catalog.Format(msgs.locale, "settingsProjectFontUnsaved", nil)
+}
+
+// SettingsChooseFont says "选择字体…"
+// in the language the app shows.
+func SettingsChooseFont() string { return In(i18n.Locale()).SettingsChooseFont() }
+
+// SettingsChooseFont says "选择字体…"
+// in the language of msgs.
+func (msgs Messages) SettingsChooseFont() string {
+	return Catalog.Format(msgs.locale, "settingsChooseFont", nil)
+}
+
+// SettingsResetFont says "使用默认"
+// in the language the app shows.
+func SettingsResetFont() string { return In(i18n.Locale()).SettingsResetFont() }
+
+// SettingsResetFont says "使用默认"
+// in the language of msgs.
+func (msgs Messages) SettingsResetFont() string {
+	return Catalog.Format(msgs.locale, "settingsResetFont", nil)
+}
+
+// SettingsDefaultFont says "默认字体"
+// in the language the app shows.
+func SettingsDefaultFont() string { return In(i18n.Locale()).SettingsDefaultFont() }
+
+// SettingsDefaultFont says "默认字体"
+// in the language of msgs.
+func (msgs Messages) SettingsDefaultFont() string {
+	return Catalog.Format(msgs.locale, "settingsDefaultFont", nil)
+}
+
+// SettingsFontError says "无法设置字体：{reason}"
+// in the language the app shows.
+func SettingsFontError(reason string) string { return In(i18n.Locale()).SettingsFontError(reason) }
+
+// SettingsFontError says "无法设置字体：{reason}"
+// in the language of msgs.
+func (msgs Messages) SettingsFontError(reason string) string {
+	return Catalog.Format(msgs.locale, "settingsFontError", map[string]any{"reason": reason})
+}
+
+// SettingsFontUnavailable says "{name} · 已回退到默认字体（{reason}）"
+// in the language the app shows.
+func SettingsFontUnavailable(name string, reason string) string {
+	return In(i18n.Locale()).SettingsFontUnavailable(name, reason)
+}
+
+// SettingsFontUnavailable says "{name} · 已回退到默认字体（{reason}）"
+// in the language of msgs.
+func (msgs Messages) SettingsFontUnavailable(name string, reason string) string {
+	return Catalog.Format(msgs.locale, "settingsFontUnavailable", map[string]any{"name": name, "reason": reason})
+}
+
 // SettingsPaperFont says "正文字体"
 // in the language the app shows.
 func SettingsPaperFont() string { return In(i18n.Locale()).SettingsPaperFont() }

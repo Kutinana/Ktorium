@@ -90,9 +90,17 @@ func (p *previewPane) stageSpeakerName(item *coreItem) string {
 }
 
 func (s *stageView) captionText(value string, font ui.Font, width, x, y float32) previewText {
+	return s.stageText(value, font, width, x, y, false)
+}
+
+func (s *stageView) speakerText(value string, font ui.Font, width, x, y float32) previewText {
+	return s.stageText(value, font, width, x, y, true)
+}
+
+func (s *stageView) stageText(value string, font ui.Font, width, x, y float32, speaker bool) previewText {
 	h := s.overlaySize().H
 	span := ui.Span{Text: value, Shadow: ui.NewTextShadow(0, .002*h, .006*h, ui.RGB(0, 0, 0).Alpha(.55))}
-	if font.Weight == 600 {
+	if speaker {
 		span.LetterSpacing = font.Size * nameTrackingEm
 	}
 	return positionPreviewText(ui.ShapeRichText([]ui.Span{span}, font, width), x, y)
@@ -135,21 +143,20 @@ func (s *stageView) layoutCaption(p *previewPane) {
 		*c = stageCaption{item: item, width: w, height: h, scale: s.scale, showSecondary: showSecondary, markUntranslated: mark,
 			visible: -1, size: max(dialogueMinFont/s.pixelScale(), h*dialogueFontSize), box: s.dialogueRect(showSecondary)}
 		if showSecondary && item.SecondaryText != nil {
-			font := stageFont(item.SecondaryLocale, p.activeSecondaryLocale(), h*translationFontSize)
+			font := s.fonts.contentFont(item.SecondaryLocale, p.activeSecondaryLocale(), h*translationFontSize)
 			font.LineHeight = translationLeading
 			c.secondary = s.secondaryText(*item.SecondaryText, font, width)
 		}
 		if name := p.stageSpeakerName(item); name != "" {
-			font := stageFont(item.ActualLocale, p.locale, h*nameFontSize)
-			font.Weight = 600
-			c.name = fitPreviewLine(s.captionText, name, font, width, x, nameY)
+			font := s.fonts.speakerFont(item.ActualLocale, p.locale, h*nameFontSize)
+			c.name = fitPreviewLine(s.speakerText, name, font, width, x, nameY)
 		}
 	}
 	if c.visible == s.visible {
 		return
 	}
 	c.visible = s.visible
-	font := stageFont(item.ActualLocale, p.locale, c.size)
+	font := s.fonts.contentFont(item.ActualLocale, p.locale, c.size)
 	font.LineHeight = dialogueLeading
 	y := nameY + s.pixel(h*.05)
 	c.body, c.badge = layoutTextWithBadge(s.captionText, string(s.runes[:s.visible]), font, width, x, y, c.size/17,
@@ -198,10 +205,10 @@ func (s *stageView) layoutOptions(p *previewPane) {
 	}
 	for _, o := range s.choice.Options {
 		var b stageButton
-		b.main, b.badge = layoutTextWithBadge(previewSingleLine, o.Text, stageFont(o.ActualLocale, p.locale, size), textWidth, 0, 0, size/17,
+		b.main, b.badge = layoutTextWithBadge(previewSingleLine, o.Text, s.fonts.contentFont(o.ActualLocale, p.locale, size), textWidth, 0, 0, size/17,
 			mark && untranslatedLocale(o.ActualLocale, o.RequestedLocale))
 		if showSecondary && o.SecondaryText != nil {
-			b.secondary = previewSingleLine(*o.SecondaryText, stageFont(o.SecondaryLocale, p.activeSecondaryLocale(), h*.022), textWidth, 0, 0)
+			b.secondary = previewSingleLine(*o.SecondaryText, s.fonts.contentFont(o.SecondaryLocale, p.activeSecondaryLocale(), h*.022), textWidth, 0, 0)
 		}
 		b.box = ui.Rect{X: area.X, Y: y, W: width, H: height}
 		labelWidth := max(b.main.box.W, b.badge.bounds.X+b.badge.bounds.W)

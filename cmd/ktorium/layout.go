@@ -245,7 +245,7 @@ func (p *paper) leading(px float32) float32 {
 }
 
 func (p *paper) proseStyle(locale string, size, line float32, weight int) ui.Font {
-	return styled(p.manuscriptFont(locale), p.s(size), p.leading(line), weight)
+	return applyFontFace(styled(p.manuscriptFont(locale), p.s(size), p.leading(line), weight), p.customFont)
 }
 
 func (p *paper) shape(value string, font ui.Font, width float32, align ui.Align) shapedText {

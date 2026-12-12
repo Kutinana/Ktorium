@@ -11,6 +11,7 @@ type programSettings struct {
 	AutoCheckUpdates    bool                `json:"autoCheckUpdates"`
 	Startup             string              `json:"startup"`
 	PaperFont           string              `json:"paperFont"`
+	PaperFontFile       string              `json:"paperFontFile,omitempty"`
 	LineSpacing         string              `json:"lineSpacing"`
 	PaperWidth          string              `json:"paperWidth"`
 	ReduceMotion        string              `json:"reduceMotion"`

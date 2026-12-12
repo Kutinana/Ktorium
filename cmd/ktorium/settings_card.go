@@ -1138,6 +1138,8 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 				top += 36
 			}
 			a.assetSettings(c, pal, contentWidth, &content)
+		case "projectFonts":
+			a.projectFontSettings(c, pal, contentWidth, &content, category.sections)
 		case "statistics":
 			a.statisticsSettings(c, pal, contentWidth, &content)
 		case "tags":

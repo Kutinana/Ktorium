@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"ktorium/internal/preview"
+	"ktorium/internal/storyfont"
 )
 
 //go:embed webplayer/*
@@ -44,27 +45,28 @@ type Result struct {
 }
 
 type manifest struct {
-	Files         []string                       `json:"files,omitempty"`
-	EntryPath     string                         `json:"entryPath,omitempty"`
-	EntryBlock    string                         `json:"entryBlock,omitempty"`
-	Titles        map[string]string              `json:"titles,omitempty"`
-	SchemaVersion int                            `json:"schemaVersion"`
-	ProjectID     string                         `json:"projectId"`
-	Title         string                         `json:"title"`
-	Entry         string                         `json:"entry"`
-	Locales       []string                       `json:"locales"`
-	DefaultLocale string                         `json:"defaultLocale"`
-	AspectRatio   string                         `json:"aspectRatio"`
-	Theme         string                         `json:"theme"`
-	CoverImage    string                         `json:"coverImage,omitempty"`
-	CustomCSS     bool                           `json:"customCss"`
-	AssetFolders  map[string][]string            `json:"assetFolders"`
-	AssetIndex    []string                       `json:"assetIndex"`
-	AssetMap      map[string]map[string][]string `json:"assetMap"`
-	CoreVersion   string                         `json:"coreVersion"`
-	CoreRevision  string                         `json:"coreRevision"`
-	Sections      []preview.AnalysisSection      `json:"sections,omitempty"`
-	ExportedAt    time.Time                      `json:"exportedAt"`
+	Files         []string                        `json:"files,omitempty"`
+	EntryPath     string                          `json:"entryPath,omitempty"`
+	EntryBlock    string                          `json:"entryBlock,omitempty"`
+	Titles        map[string]string               `json:"titles,omitempty"`
+	SchemaVersion int                             `json:"schemaVersion"`
+	ProjectID     string                          `json:"projectId"`
+	Title         string                          `json:"title"`
+	Entry         string                          `json:"entry"`
+	Locales       []string                        `json:"locales"`
+	DefaultLocale string                          `json:"defaultLocale"`
+	AspectRatio   string                          `json:"aspectRatio"`
+	Theme         string                          `json:"theme"`
+	CoverImage    string                          `json:"coverImage,omitempty"`
+	CustomCSS     bool                            `json:"customCss"`
+	AssetFolders  map[string][]string             `json:"assetFolders"`
+	AssetIndex    []string                        `json:"assetIndex"`
+	AssetMap      map[string]map[string][]string  `json:"assetMap"`
+	Fonts         map[storyfont.Role]manifestFont `json:"fonts,omitempty"`
+	CoreVersion   string                          `json:"coreVersion"`
+	CoreRevision  string                          `json:"coreRevision"`
+	Sections      []preview.AnalysisSection       `json:"sections,omitempty"`
+	ExportedAt    time.Time                       `json:"exportedAt"`
 }
 
 type projectSettings struct {
@@ -194,6 +196,9 @@ func Write(ctx context.Context, opts Options) (result Result, err error) {
 	defer writer.Close()
 
 	export := bundle{ctx: ctx, source: root, target: writer, manifest: &definition, files: map[string]bool{}}
+	if err = export.fonts(); err != nil {
+		return result, err
+	}
 	if err = export.assets(opts.Analysis.Tags); err != nil {
 		return result, err
 	}
