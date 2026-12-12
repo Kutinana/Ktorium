@@ -31,7 +31,8 @@ if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
     printf 'Expected one amd64 Debian package in %s\n' "$packaged" >&2
     exit 1
 fi
-deb=${1##*/}
+deb="Ktorium-$tag-linux-amd64.deb"
+mv "$1" "$packaged/$deb"
 archive="Ktorium-$tag-linux-amd64.tar.gz"
 mv "$packaged/ktorium-${tag#v}-linux-amd64.tar.gz" "$packaged/$archive"
 (

@@ -40,10 +40,10 @@ jobs:
           set -euo pipefail
           cd dist/release
           sha256sum --check "Ktorium-$TAG-linux-amd64-SHA256SUMS.txt"
-          deb=(./ktorium_*_amd64.deb)
-          test "$(dpkg-deb -f "${deb[0]}" Architecture)" = amd64
+          deb="./Ktorium-$TAG-linux-amd64.deb"
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
           sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends "${deb[0]}" \
+          sudo apt-get install -y --no-install-recommends "$deb" \
             desktop-file-utils imagemagick libgl1-mesa-dri libglib2.0-bin xauth xdotool xvfb
           desktop-file-validate /usr/share/applications/ktorium.desktop
       - name: Launch the installed app and render a Stage preview
@@ -62,7 +62,7 @@ jobs:
         with:
           name: release-linux-amd64
           path: |
-            dist/release/ktorium_*_amd64.deb
+            dist/release/Ktorium-${{ inputs.tag }}-linux-amd64.deb
             dist/release/Ktorium-${{ inputs.tag }}-linux-amd64.tar.gz
             dist/release/Ktorium-${{ inputs.tag }}-linux-amd64-SHA256SUMS.txt
           if-no-files-found: error

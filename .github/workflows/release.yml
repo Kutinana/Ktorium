@@ -343,8 +343,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist/release
-          deb=(./ktorium_*_amd64.deb)
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
-            "${deb[0]}#Ubuntu 24.04 x86-64 (.deb, experimental)" \
-            "Ktorium-$TAG-linux-amd64.tar.gz#Linux x86-64 (.tar.gz, experimental)" \
+            "Ktorium-$TAG-linux-amd64.deb" \
+            "Ktorium-$TAG-linux-amd64.tar.gz" \
             "Ktorium-$TAG-linux-amd64-SHA256SUMS.txt"

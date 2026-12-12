@@ -1,14 +1,14 @@
 # Ktorium releases
 
-Pushing a tag such as `v0.1.0-alpha.2` starts the [Release workflow](../.github/workflows/release.yml). It verifies the checked-in preview core, embeds newly built WASM, tests the editor, and builds the release packages with the exact tag displayed in About. GitHub publishes the release as soon as the Windows packages succeed. The notarized macOS DMG and experimental Linux packages are uploaded to the same release as their respective checks finish. Tags with a prerelease suffix become GitHub prereleases.
+Pushing a tag such as `v0.1.0-alpha.3` starts the [Release workflow](../.github/workflows/release.yml). It verifies the checked-in preview core, embeds newly built WASM, tests the editor, and builds the release packages with the exact tag displayed in About. GitHub publishes the release as soon as the Windows packages succeed. The notarized macOS DMG and experimental Linux packages are uploaded to the same release as their respective checks finish. Tags with a prerelease suffix become GitHub prereleases.
 
 | Platform | GitHub Release asset |
 | --- | --- |
-| macOS 13 or later on Apple silicon | `Ktorium-v0.1.0-alpha.2-macos-arm64.dmg` |
-| Windows 10 or later, x64 (installer, recommended) | `Ktorium-v0.1.0-alpha.2-windows-amd64-setup.exe` |
-| Windows 10 or later, x64 (portable ZIP) | `Ktorium-v0.1.0-alpha.2-windows-amd64.zip` |
-| Ubuntu 24.04, x86-64 (experimental installer) | `ktorium_0.1.0~alpha.2_amd64.deb` |
-| Linux x86-64 with GTK 3 (experimental archive) | `Ktorium-v0.1.0-alpha.2-linux-amd64.tar.gz` |
+| macOS 13 or later on Apple silicon | `Ktorium-v0.1.0-alpha.3-macos-arm64.dmg` |
+| Windows 10 or later, x64 (installer, recommended) | `Ktorium-v0.1.0-alpha.3-windows-amd64-setup.exe` |
+| Windows 10 or later, x64 (portable ZIP) | `Ktorium-v0.1.0-alpha.3-windows-amd64.zip` |
+| Ubuntu 24.04, x86-64 (experimental installer) | `Ktorium-v0.1.0-alpha.3-linux-amd64.deb` |
+| Linux x86-64 with GTK 3 (experimental archive) | `Ktorium-v0.1.0-alpha.3-linux-amd64.tar.gz` |
 
 ## Apple signing setup
 
@@ -65,9 +65,9 @@ Run **Microsoft Store** manually in Actions to check access, list published pack
 
 ## Linux packaging (experimental)
 
-The [Linux workflow](../.github/workflows/linux-package.yml) uses the MyGo version pinned in `go.mod` to build both packages on Ubuntu 24.04 x86-64. It checks the SHA-256 sums, installs the `.deb` through APT, checks the desktop entry and `.ktr` MIME type, and launches both packaged executables under Xvfb. Each must open the test script and paint its background in Stage. The Test workflow runs these checks ahead of the next tag and retains both packages as a workflow artifact. The Release workflow labels the download assets experimental. Wayland, input methods, and audio still require a desktop test.
+The [Linux workflow](../.github/workflows/linux-package.yml) uses the MyGo version pinned in `go.mod` to build both packages on Ubuntu 24.04 x86-64. It checks the SHA-256 sums, installs the `.deb` through APT, checks the desktop entry and `.ktr` MIME type, and launches both packaged executables under Xvfb. Each must open the test script and paint its background in Stage. The Test workflow runs these checks ahead of the next tag and retains both packages as a workflow artifact. The Linux downloads are experimental. Wayland, input methods, and audio still require a desktop test.
 
-Install the `.deb` on Ubuntu 24.04 with `sudo apt install ./ktorium_*_amd64.deb`, or extract the archive into a new directory and run `./ktorium` from there. The archive needs GTK 3 and a PulseAudio or ALSA client library for audio. Users can install a newer `.deb` over the old version and verify downloads against `Ktorium-<tag>-linux-amd64-SHA256SUMS.txt`.
+Install the `.deb` on Ubuntu 24.04 with `sudo apt install ./Ktorium-*-linux-amd64.deb`, or extract the archive into a new directory and run `./ktorium` from there. The archive needs GTK 3 and a PulseAudio or ALSA client library for audio. Users can install a newer `.deb` over the old version and verify downloads against `Ktorium-<tag>-linux-amd64-SHA256SUMS.txt`.
 
 ## Update feed
 

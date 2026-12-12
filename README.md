@@ -59,7 +59,7 @@ Alpha builds for **Apple silicon Macs (macOS 13 or later)** and **Windows x64** 
 
 On Windows 10 or later, the setup EXE is recommended: it installs for the current user without administrator rights and registers `.ktr` files. Alternatively, extract the portable ZIP and launch `Ktorium.exe` directly, without installing or registering file associations.
 
-Experimental **Ubuntu 24.04 x86-64** builds are distributed on GitHub Releases as a `.deb` installer and a `.tar.gz` archive. Install the `.deb` with `sudo apt install ./ktorium_*_amd64.deb`. The archive can be extracted and run directly on a system with GTK 3 installed.
+Experimental **Ubuntu 24.04 x86-64** builds are distributed on GitHub Releases as a `.deb` installer and a `.tar.gz` archive. Install the `.deb` with `sudo apt install ./Ktorium-*-linux-amd64.deb`. The archive can be extracted and run directly on a system with GTK 3 installed.
 
 ## License
 
