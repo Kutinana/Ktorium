@@ -90,6 +90,7 @@ func main() {
 			Content:  ui.View(editor.view),
 		})
 		editor.window.SetWindowButtonsTheme(editor.appearance)
+		editor.syncMacMenu()
 		editor.files.close = editor.window.Destroy
 		editor.window.OnClose(func(event *mygo.CloseEvent) {
 			if !editor.requestFileClose() {

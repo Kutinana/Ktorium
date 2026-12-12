@@ -39,6 +39,7 @@ type lab struct {
 	closingProjectSidebar *projectSession
 	recovery              *draftRecovery
 	menu                  popupMenu
+	macMenu               macMenuState
 	search                searchState
 	problems              problemState
 	diagnostics           coreDiagnosticSession
@@ -224,6 +225,7 @@ func (a *lab) view(c *ui.Context) {
 	})
 	a.tickPreviewTiming(c)
 	a.tickAutoSave(c)
+	a.syncMacMenu()
 }
 
 func (a *lab) renderWorkspace(c *ui.Context, width, height float32, pal palette) {

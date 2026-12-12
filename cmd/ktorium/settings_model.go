@@ -89,6 +89,7 @@ func (a *lab) applyEditingSettings() {
 }
 
 func (a *lab) programSettingsChanged() {
+	a.macMenu.valid = false
 	a.applyEditingSettings()
 	s := a.files.state.Settings
 	if stage := a.preview.stage; stage != nil {

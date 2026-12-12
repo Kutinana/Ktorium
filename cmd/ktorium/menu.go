@@ -102,13 +102,17 @@ func (a *lab) showChromeMenu(index int) {
 		}
 		return
 	}
+	a.prepareChromeMenu(index)
+	a.menu.start(index, "", a.chromeButtonRect(index), a.chromeMenu(index))
+}
+
+func (a *lab) prepareChromeMenu(index int) {
 	if a.settingsPage.open {
 		a.closeSettingsPage()
 	}
 	if (index != chromeEdit && index != chromeHelp) || !a.pendingOption() {
 		a.doc.Editor.FinishWritingInput()
 	}
-	a.menu.start(index, "", a.chromeButtonRect(index), a.chromeMenu(index))
 }
 
 func (a *lab) pendingOption() bool {

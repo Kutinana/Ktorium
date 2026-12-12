@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -77,6 +78,7 @@ type editorChrome struct {
 	noticeFade                      motion.Spring
 	translationFade                 motion.Spring
 	dialog                          *fileConfirmation
+	outline                         navigationOutline
 }
 
 func (a *lab) frameDelta() time.Duration {
@@ -635,16 +637,46 @@ func (a *lab) navigationMenu() []menuItem {
 		a.menuCommand("nav.start", func() { a.goToSourceLine(outlineDestination(e.Script.Lines, -1)) }),
 	}
 	current, _ := e.CursorBlock()
-	for i, line := range e.Script.Lines {
-		if line.Kind == ktory.Section {
-			label := lineSlice(e, line.BodyStart, line.BodyEnd)
-			id := fmt.Sprintf("outline.%s:%d", a.doc.Path, e.SourceLineID(i))
-			items = append(items, menuItem{id: id, label: label, outlineSection: true,
-				checked: current.Line.SectionStart == i && current.ID != 0,
-				action:  a.trackPaletteAction(id, func() { a.goToSourceLine(outlineDestination(e.Script.Lines, i)) })})
-		}
+	for _, section := range a.navigationSections() {
+		items = append(items, menuItem{id: section.id, label: section.label, outlineSection: true,
+			checked: current.Line.SectionStart == section.line && current.ID != 0,
+			action:  a.trackPaletteAction(section.id, func() { a.goToSourceLine(outlineDestination(e.Script.Lines, section.line)) })})
 	}
 	return items
+}
+
+type navigationSection struct {
+	id, label string
+	line      int
+}
+
+type navigationOutline struct {
+	editor   *ktory.Editor
+	path     string
+	revision uint64
+	sections []navigationSection
+}
+
+func (a *lab) navigationSections() []navigationSection {
+	e, path := a.doc.Editor, a.doc.Path
+	outline := &a.chrome.outline
+	revision := e.ProjectionRevision()
+	// A projected edit confined to one ordinary beat cannot change the
+	// section list. Reuse it while typing in long manuscripts.
+	if outline.editor != e || outline.path != path ||
+		(outline.revision != revision && e.SingleBlockChangeSince(outline.revision) == 0) {
+		*outline = navigationOutline{editor: e, path: path}
+		for i, line := range e.Script.Lines {
+			if line.Kind == ktory.Section {
+				outline.sections = append(outline.sections, navigationSection{
+					id:    fmt.Sprintf("outline.%s:%d", path, e.SourceLineID(i)),
+					label: strings.Clone(lineSlice(e, line.BodyStart, line.BodyEnd)), line: i,
+				})
+			}
+		}
+	}
+	outline.revision = revision
+	return outline.sections
 }
 
 func (a *lab) helpMenu() []menuItem {
