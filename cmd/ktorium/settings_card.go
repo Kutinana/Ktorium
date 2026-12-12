@@ -225,10 +225,25 @@ func (a *lab) initSettingsPageOpen(inspector, pinned bool) {
 }
 
 func (a *lab) openSettingsRoot(inspector, pinned bool) {
-	if a.settingsPage.open {
-		returnFocus := a.settingsPage.returnFocus
+	s := a.settingsPage
+	if s.open {
+		returnFocus := s.returnFocus
 		a.closeSettingsPage()
 		a.overlayFocus = returnFocus
+	}
+	if s.inspector != inspector {
+		previous := a.closingSettingsPage
+		a.closingSettingsPage = nil
+		if s.transition.Value > 0 {
+			closing := *s
+			closing.paintingOutgoing = true
+			closing.controls, closing.focusOrder, closing.targets = nil, nil, nil
+			a.closingSettingsPage = &closing
+		}
+		s.transition, s.offset = motion.Spring{}, motion.Spring{}
+		if previous != nil {
+			s.transition, s.offset = previous.transition, previous.offset
+		}
 	}
 	a.initSettingsPageOpen(inspector, pinned)
 	a.menu.open = false
@@ -678,11 +693,15 @@ func advanceSettingsSpring(s *motion.Spring, target float64, dt, period time.Dur
 }
 
 func (s *settingsPage) advanceTransition(dt time.Duration, reduced bool) bool {
-	alpha, offset, period := 0., 4., motion.Control
+	closedOffset, startOffset := 4., 8.
+	if s.inspector {
+		closedOffset, startOffset = -chromePopupSlide, -chromePopupSlide
+	}
+	alpha, offset, period := 0., closedOffset, motion.Control
 	if s.open {
 		alpha, offset, period = 1, 0, motion.Layout
 		if s.transition.Target == 0 && s.transition.Value == 0 {
-			s.offset.Snap(8)
+			s.offset.Snap(startOffset)
 		}
 	}
 	fading := advanceSettingsSpring(&s.transition, alpha, dt, period, true, reduced)
@@ -691,6 +710,29 @@ func (s *settingsPage) advanceTransition(dt time.Duration, reduced bool) bool {
 }
 
 func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palette, pointer ui.Point, pointerIn bool) {
+	s := a.settingsPage
+	if closing := a.closingSettingsPage; closing != nil {
+		ui.Box(c).Key("closing-settings").Absolute().Left(0).Top(0).Size(width, height).
+			IgnoreInput(true).AccessHidden(true).Children(func() {
+			a.settingsPage = closing
+			a.renderSettingsCard(c, width, height, pal, ui.Point{}, false)
+			a.settingsPage = s
+		})
+		if closing.transition.Value == 0 {
+			a.closingSettingsPage = nil
+		}
+	}
+	a.renderSettingsCard(c, width, height, pal, pointer, pointerIn)
+}
+
+func (s *settingsPage) cardOffset() (x, y float32) {
+	if s.inspector {
+		return float32(s.offset.Value), 0
+	}
+	return 0, float32(s.offset.Value)
+}
+
+func (a *lab) renderSettingsCard(c *ui.Context, width, height float32, pal palette, pointer ui.Point, pointerIn bool) {
 	s := a.settingsPage
 	if s.open && s.inspector {
 		a.syncSettingsHistory(c)
@@ -782,9 +824,9 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 	}
 
 	cardAlpha := float32(s.transition.Value)
-	offsetY := float32(s.offset.Value)
-	a.renderSettingsClosingPane(c, pal, &s.closingCatPane, "settings-closing-category", box, cardAlpha, offsetY, shadow, catalog)
-	a.renderSettingsClosingPane(c, pal, &s.closingChildPane, "settings-closing-child", box, cardAlpha, offsetY, shadow, catalog)
+	offsetX, offsetY := s.cardOffset()
+	a.renderSettingsClosingPane(c, pal, &s.closingCatPane, "settings-closing-category", box, cardAlpha, offsetX, offsetY, shadow, catalog)
+	a.renderSettingsClosingPane(c, pal, &s.closingChildPane, "settings-closing-child", box, cardAlpha, offsetX, offsetY, shadow, catalog)
 	s.catPaneBox, s.childPaneBox = ui.Rect{}, ui.Rect{}
 	parentHovered := false
 	s.categoryUnderPointer = ""
@@ -794,7 +836,7 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 	// Render cascading parent panes to the left of the active pane.
 	if showRoot && (showCat || showChild) {
 		rootRect := ui.Rect{X: paneX, Y: box.Y, W: rootW, H: box.H}
-		parentHovered = a.renderSettingsParentPane(c, pal, rootRect, offsetY, cardAlpha, shadow, "", &s.rootScroll, catalog, s.category)
+		parentHovered = a.renderSettingsParentPane(c, pal, rootRect, offsetX, offsetY, cardAlpha, shadow, "", &s.rootScroll, catalog, s.category)
 		if s.navigation != navigation {
 			return
 		}
@@ -804,7 +846,7 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 		catAlpha := float32(max(0, min(1, s.catPane.Value)))
 		catRect := ui.Rect{X: paneX, Y: box.Y, W: catW, H: box.H}
 		s.catPaneBox = catRect
-		parentHovered = a.renderSettingsParentPane(c, pal, catRect, offsetY, cardAlpha*catAlpha, shadow, s.category, &s.childScroll, catalog, "") || parentHovered
+		parentHovered = a.renderSettingsParentPane(c, pal, catRect, offsetX, offsetY, cardAlpha*catAlpha, shadow, s.category, &s.childScroll, catalog, "") || parentHovered
 		if s.navigation != navigation {
 			return
 		}
@@ -840,7 +882,7 @@ func (a *lab) renderSettingsPage(c *ui.Context, width, height float32, pal palet
 		slideX, paneAlpha = settingsPaneAppearance(s.catPane.Value, cardAlpha)
 	}
 	card := ui.Box(c).Key("settings-card").Absolute().Left(paneX).Top(box.Y).Size(activeW, box.H).
-		Translate(slideX, offsetY).Opacity(paneAlpha).
+		Translate(offsetX+slideX, offsetY).Opacity(paneAlpha).
 		Background(popupFill(pal)).Radius(settingsCardRadius).Border(1, pal.text.Alpha(.10)).
 		Shadow(0, 2, 24, 0, ui.Hex("#000000").Alpha(shadow)).Clip().
 		Focusable().TabStop(false).FocusRing(false).IgnoreInput(!s.open).AccessHidden(!s.open).ObserveInput(func(ev ui.InputEvent) {
@@ -895,7 +937,7 @@ func settingsPaneAppearance(progress float64, cardAlpha float32) (x, alpha float
 }
 
 func (a *lab) renderSettingsClosingPane(c *ui.Context, pal palette, pane *settingsClosingPane, key string,
-	box ui.Rect, cardAlpha, offsetY, shadow float32, catalog []settingsCategory) {
+	box ui.Rect, cardAlpha, offsetX, offsetY, shadow float32, catalog []settingsCategory) {
 	if pane.page == nil {
 		return
 	}
@@ -905,7 +947,7 @@ func (a *lab) renderSettingsClosingPane(c *ui.Context, pal palette, pane *settin
 	}
 	x, alpha := settingsPaneAppearance(pane.progress.Value, cardAlpha)
 	ui.Box(c).Key(key).Absolute().Left(pane.box.X).Top(box.Y).Size(pane.box.W, box.H).
-		Translate(x, offsetY).Opacity(alpha).IgnoreInput(true).AccessHidden(true).
+		Translate(offsetX+x, offsetY).Opacity(alpha).IgnoreInput(true).AccessHidden(true).
 		Background(popupFill(pal)).Radius(settingsCardRadius).Border(1, pal.text.Alpha(.10)).
 		Shadow(0, 2, 24, 0, ui.Hex("#000000").Alpha(shadow)).Clip().Children(func() {
 		active := a.settingsPage
@@ -970,12 +1012,12 @@ func (a *lab) settingsHoverElapsed(c *ui.Context, since *time.Time, delay time.D
 	return true
 }
 
-func (a *lab) renderSettingsParentPane(c *ui.Context, pal palette, rect ui.Rect, offsetY, opacity, shadow float32,
+func (a *lab) renderSettingsParentPane(c *ui.Context, pal palette, rect ui.Rect, offsetX, offsetY, opacity, shadow float32,
 	category string, scrollPtr *panelScroll, catalog []settingsCategory, activeCategory string) bool {
 	s := a.settingsPage
 	key := "settings-parent-" + category
 	pane := ui.Box(c).Key(key).Absolute().Left(rect.X).Top(rect.Y).Size(rect.W, rect.H).
-		Translate(0, offsetY).Opacity(opacity).
+		Translate(offsetX, offsetY).Opacity(opacity).
 		Background(popupFill(pal)).Radius(settingsCardRadius).Border(1, pal.text.Alpha(.10)).
 		Shadow(0, 2, 24, 0, ui.Hex("#000000").Alpha(shadow)).Clip().
 		IgnoreInput(!s.open).AccessHidden(!s.open).HandleInput(func(ev ui.InputEvent) bool {

@@ -380,6 +380,72 @@ func TestChromeMenuWaitsForComposition(t *testing.T) {
 	}
 }
 
+func TestChromePopupsFadeAcrossSwitches(t *testing.T) {
+	for _, pair := range [][2]int{
+		{chromeFile, chromeEdit},
+		{chromeFile, chromeScript},
+		{chromeScript, chromeDisplay},
+		{chromeScript, chromeSettings},
+		{chromeSettings, chromeScript},
+	} {
+		t.Run(fmt.Sprintf("%d to %d", pair[0], pair[1]), func(t *testing.T) {
+			a, tt := openTestLab(t, ": text", 1120)
+			t.Cleanup(a.closePreview)
+			a.hoverOpenChrome(pair[0], true)
+			tt.Advance(600 * time.Millisecond)
+			a.hoverOpenChrome(pair[1], true)
+			tt.Frame()
+			tt.Advance(35 * time.Millisecond)
+
+			var incoming float64
+			switch pair[1] {
+			case chromeScript, chromeSettings:
+				incoming = a.settingsPage.transition.Value
+			default:
+				incoming = a.menu.fade.Value
+			}
+			var outgoing float64
+			switch {
+			case a.closingSettingsPage != nil:
+				outgoing = a.closingSettingsPage.transition.Value
+			case len(a.menu.closing) != 0:
+				outgoing = a.menu.closing[0].fade.Value
+			case pair[0] == chromeScript:
+				outgoing = a.settingsPage.transition.Value
+			default:
+				outgoing = a.menu.fade.Value
+			}
+			if incoming <= 0 || incoming >= 1 || outgoing <= 0 || outgoing >= 1 {
+				t.Fatalf("switch did not cross-fade: incoming %g, outgoing %g", incoming, outgoing)
+			}
+			tt.Advance(600 * time.Millisecond)
+			if a.closingSettingsPage != nil || len(a.menu.closing) != 0 ||
+				!a.menu.open && a.menu.fade.Value != 0 ||
+				!a.settingsPage.open && a.settingsPage.transition.Value != 0 {
+				t.Fatal("outgoing popup remained after the fade")
+			}
+		})
+	}
+}
+
+func TestScriptInspectorSlidesFromLeft(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 1120)
+	t.Cleanup(a.closePreview)
+	tt.Key(ui.Alt, ui.Key4)
+	if x, y := a.settingsPage.cardOffset(); x >= 0 || y != 0 || a.settingsPage.transition.Value != 0 {
+		t.Fatalf("inspector should start transparent and left of its anchor: (%g, %g)", x, y)
+	}
+	start, _ := a.settingsPage.cardOffset()
+	tt.Advance(60 * time.Millisecond)
+	if x, y := a.settingsPage.cardOffset(); x <= start || x >= 0 || y != 0 {
+		t.Fatalf("inspector did not move horizontally towards its anchor: (%g, %g)", x, y)
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if x, y := a.settingsPage.cardOffset(); x != 0 || y != 0 || a.settingsPage.transition.Value != 1 {
+		t.Fatalf("reduced motion did not settle the inspector: (%g, %g)", x, y)
+	}
+}
+
 func TestChromeHoverSwitchesPinnedPopups(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

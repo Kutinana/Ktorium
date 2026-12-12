@@ -1,6 +1,8 @@
 package main
 
 import (
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -9,15 +11,16 @@ import (
 )
 
 const (
-	menuPadding    float32 = 5
-	menuRow        float32 = 32
-	menuMargin     float32 = 12
-	menuMinWidth   float32 = 220
-	menuMaxWidth   float32 = 480
-	menuRowPadding float32 = 10
-	menuMarkWidth  float32 = 18
-	menuAuxGap     float32 = 8
-	menuDetailMax  float32 = 144
+	chromePopupSlide         = 4
+	menuPadding      float32 = 5
+	menuRow          float32 = 32
+	menuMargin       float32 = 12
+	menuMinWidth     float32 = 220
+	menuMaxWidth     float32 = 480
+	menuRowPadding   float32 = 10
+	menuMarkWidth    float32 = 18
+	menuAuxGap       float32 = 8
+	menuDetailMax    float32 = 144
 )
 
 type menuItem struct {
@@ -60,6 +63,7 @@ type popupMenu struct {
 	edge, fade, slide, highlight, glow motion.Spring
 	wheelUntil, lastFrame, leaveSince  time.Time
 	reduced                            bool
+	closing                            []popupMenu
 }
 
 func popupFill(pal palette) ui.Color {
@@ -141,11 +145,29 @@ func (a *lab) refreshDropdown(id string, entries []menuItem, anchors ...ui.Rect)
 }
 
 func (m *popupMenu) start(chrome int, id string, anchor ui.Rect, entries []menuItem) {
-	if !m.open && m.fade.Value == 0 {
+	if (m.chrome != chrome || m.id != id) && (m.chrome >= 0 || chrome >= 0) {
+		if m.chrome >= 0 && m.fade.Value > 0 {
+			closing := *m
+			closing.open, closing.closing = false, nil
+			closing.fade.Velocity = min(0, closing.fade.Velocity)
+			m.closing = append(m.closing, closing)
+			m.tops = nil
+		}
+		m.fade, m.slide = motion.Spring{}, motion.Spring{}
+		for i, closing := range m.closing {
+			if closing.chrome == chrome {
+				m.fade, m.slide = closing.fade, closing.slide
+				m.fade.Velocity = max(0, m.fade.Velocity)
+				m.closing = slices.Delete(m.closing, i, i+1)
+				break
+			}
+		}
+	}
+	if m.fade.Value == 0 && m.fade.Target == 0 {
 		if chrome == chromeHelp {
-			m.slide.Snap(4)
+			m.slide.Snap(chromePopupSlide)
 		} else {
-			m.slide.Snap(-4)
+			m.slide.Snap(-chromePopupSlide)
 		}
 	}
 	m.open, m.pinned, m.chrome, m.id, m.anchor, m.entries = true, true, chrome, id, anchor, entries
@@ -404,16 +426,34 @@ func (a *lab) renderMenu(c *ui.Context, width, height float32, pal palette) {
 	if m.open || m.fade.Value > 0 {
 		m.place(c, width, height)
 	}
-	dt := m.update(c, a.reduceMotion(c))
-	if !m.open && m.fade.Value == 0 {
+	reduced := a.reduceMotion(c)
+	for i := range m.closing {
+		m.closing[i].update(c, reduced)
+	}
+	m.closing = slices.DeleteFunc(m.closing, func(closing popupMenu) bool { return closing.fade.Value == 0 })
+	dt := m.update(c, reduced)
+	visible := m.open || m.fade.Value > 0
+	if !visible {
 		m.entries = nil
-		return
+		if len(m.closing) == 0 {
+			return
+		}
 	}
 	ui.Overlay(c, func() {
 		if m.open {
 			a.menuBackdrop(c)
 		}
-		a.menuPanel(c, pal, dt)
+		for i := range m.closing {
+			closing := &m.closing[i]
+			a.menuPanel(c, closing, "closing-chrome-menu-"+strconv.Itoa(closing.chrome), pal, dt)
+		}
+		if visible {
+			key := "closing-menu"
+			if m.open {
+				key = "open-menu"
+			}
+			a.menuPanel(c, m, key, pal, dt)
+		}
 	})
 }
 
@@ -457,12 +497,7 @@ func (a *lab) menuBackdrop(c *ui.Context) {
 	})
 }
 
-func (a *lab) menuPanel(c *ui.Context, pal palette, dt time.Duration) {
-	m := &a.menu
-	key := "closing-menu"
-	if m.open {
-		key = "open-menu"
-	}
+func (a *lab) menuPanel(c *ui.Context, m *popupMenu, key string, pal palette, dt time.Duration) {
 	x, y := float32(m.slide.Value), float32(0)
 	if m.chrome == chromeHelp {
 		x, y = y, x
@@ -515,7 +550,7 @@ func (a *lab) menuPanel(c *ui.Context, pal palette, dt time.Duration) {
 				if location+item.height() <= 0 || location >= height {
 					continue
 				}
-				a.renderMenuItem(c, item, i, location, width, pal)
+				renderMenuItem(c, m, item, i, location, width, pal)
 			}
 		})
 	})
@@ -552,7 +587,7 @@ func (m *popupMenu) updateHighlight(c *ui.Context, x, y float32, over bool, dt t
 	}
 }
 
-func (a *lab) renderMenuItem(c *ui.Context, item menuItem, index int, y, width float32, pal palette) {
+func renderMenuItem(c *ui.Context, m *popupMenu, item menuItem, index int, y, width float32, pal palette) {
 	if item.separator {
 		ui.Box(c).Key(index).Absolute().Top(y+5).Left(0).Size(width, 1).Background(pal.rule).PassThrough().Role(ui.RoleNone)
 		return
@@ -573,8 +608,8 @@ func (a *lab) renderMenuItem(c *ui.Context, item menuItem, index int, y, width f
 	row.Role(role).Label(item.label).Description(item.detail).Checked(item.checked).KeepFocus()
 	if !item.available() {
 		row.Disabled(true).DimDisabled(false).Opacity(.40)
-	} else if a.menu.open {
-		row.Cursor(ui.CursorPointer).OnClick(func() { a.menu.invoke(index) })
+	} else if m.open {
+		row.Cursor(ui.CursorPointer).OnClick(func() { m.invoke(index) })
 	}
 	row.Children(func() {
 		ui.Box(c).Size(menuMarkWidth, menuRow).Shrink(0).Draw(func(out *ui.Painter, r ui.Rect) {
