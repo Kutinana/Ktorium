@@ -24,6 +24,9 @@ type BrowserPreview struct {
 }
 
 func (p *BrowserPreview) Open(path string) (string, error) {
+	if current := p.current.Load(); current != nil && current.path == path {
+		return "http://" + p.address + current.prefix, nil
+	}
 	if p.server == nil {
 		listener, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {

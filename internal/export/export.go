@@ -25,16 +25,27 @@ import (
 var player embed.FS
 
 type Options struct {
-	Title, Root, Parent, Source, AspectRatio, Theme, Cover string
-	Folders                                                map[string][]string
-	Analysis                                               preview.ExportAnalysis
-	ProjectFiles                                           map[string]string
+	Title, Root, Parent, Source, AspectRatio, Theme string
+	Cover                                           string // An explicit image path, absolute or relative to Root.
+	Folders                                         map[string][]string
+	Analysis                                        preview.ExportAnalysis
+	ProjectFiles                                    map[string]string
+	Progress                                        func(files int, bytes int64)
 }
 
 type Diagnostic struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Line    int    `json:"line,omitempty"`
+	Code    string           `json:"code"`
+	Message string           `json:"message"`
+	File    string           `json:"file,omitempty"`
+	Line    int              `json:"line,omitempty"`
+	Params  DiagnosticParams `json:"params"`
+}
+
+type DiagnosticParams struct {
+	Kind   string `json:"kind,omitempty"`
+	ID     string `json:"id,omitempty"`
+	Path   string `json:"path,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 
 type Result struct {
@@ -79,13 +90,20 @@ func id() string {
 	return hex.EncodeToString(bytes)
 }
 
-func projectID(root *os.Root) (string, error) {
+func projectID(root *os.Root, create bool) (string, error) {
+	const placeholder = "00000000000000000000000000000000"
+	if !create && root == nil {
+		return placeholder, nil
+	}
 	const name = "ktory.export.json"
 	if root == nil {
 		return id(), nil
 	}
 	data, err := root.ReadFile(name)
 	if errors.Is(err, os.ErrNotExist) {
+		if !create {
+			return placeholder, nil
+		}
 		settings := projectSettings{ProjectID: id()}
 		data, err = json.MarshalIndent(settings, "", "  ")
 		if err != nil {
@@ -159,48 +177,63 @@ func exportManifest(opts Options, id string) (manifest, error) {
 }
 
 // Write publishes a complete export in a fresh directory under Parent.
-func Write(ctx context.Context, opts Options) (result Result, err error) {
-	if strings.TrimSpace(opts.Title) == "" || (strings.TrimSpace(opts.Source) == "" && len(opts.Analysis.Files) == 0) {
-		return result, errors.New("a title and a manuscript are required")
+func Write(ctx context.Context, opts Options) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
 	}
-	var root *os.Root
-	if opts.Root != "" {
-		root, err = os.OpenRoot(opts.Root)
-		if err != nil {
-			return result, err
-		}
+	if strings.TrimSpace(opts.Title) == "" || (strings.TrimSpace(opts.Source) == "" && len(opts.Analysis.Files) == 0) {
+		return Result{}, errors.New("a title and a manuscript are required")
+	}
+	root, err := openSource(opts.Root)
+	if err != nil {
+		return Result{}, err
+	}
+	if root != nil {
 		defer root.Close()
 	}
 	destination, err := newDestination(opts.Parent, opts.Title)
 	if err != nil {
-		return result, err
-	}
-	// The output directory is owned by this invocation. Remove it on failure.
-	defer func() {
-		if err != nil {
-			_ = os.RemoveAll(destination)
-		}
-	}()
-	project, err := projectID(root)
-	if err != nil {
-		return result, err
-	}
-	definition, err := exportManifest(opts, project)
-	if err != nil {
-		return result, err
+		return Result{}, err
 	}
 	writer, err := os.OpenRoot(destination)
-	if err != nil {
-		return result, err
+	if err == nil {
+		result, _, buildErr := build(ctx, opts, root, writer)
+		_ = writer.Close()
+		if buildErr == nil {
+			result.Path = destination
+			return result, nil
+		}
+		err = buildErr
 	}
-	defer writer.Close()
+	// This invocation owns destination and can discard a partial export.
+	return Result{}, errors.Join(err, os.RemoveAll(destination))
+}
 
-	export := bundle{ctx: ctx, source: root, target: writer, manifest: &definition, files: map[string]bool{}}
+func openSource(path string) (*os.Root, error) {
+	if path == "" {
+		return nil, nil
+	}
+	return os.OpenRoot(path)
+}
+
+func build(ctx context.Context, opts Options, root, writer *os.Root) (result Result, definition manifest, err error) {
+	if err := ctx.Err(); err != nil {
+		return result, definition, err
+	}
+	project, err := projectID(root, writer != nil)
+	if err != nil {
+		return result, definition, err
+	}
+	definition, err = exportManifest(opts, project)
+	if err != nil {
+		return result, definition, err
+	}
+	export := bundle{ctx: ctx, source: root, target: writer, manifest: &definition, files: map[string]bool{}, progress: opts.Progress}
 	if err = export.fonts(); err != nil {
-		return result, err
+		return result, definition, err
 	}
 	if err = export.assets(opts.Analysis.Tags); err != nil {
-		return result, err
+		return result, definition, err
 	}
 	if opts.Analysis.UsesMusicClock {
 		hasMusic := false
@@ -208,18 +241,16 @@ func Write(ctx context.Context, opts Options) (result Result, err error) {
 			hasMusic = hasMusic || len(files) > 0
 		}
 		if !hasMusic {
-			export.warn("story.music-clock", "This script declares music.position but no background music was found.", 0)
+			export.warn(Diagnostic{Code: "story.music-clock", Message: "This script declares music.position but no background music was found."})
 		}
 	}
 	if opts.Cover != "" {
-		cover, err := export.copyAsset(opts.Cover)
-		if err != nil {
-			return result, err
+		if err := export.addCover(opts.Cover); err != nil {
+			return result, definition, err
 		}
-		definition.CoverImage = assetURL(cover)
 	}
 	if err = export.customCSS(); err != nil {
-		return result, err
+		return result, definition, err
 	}
 	if len(definition.Files) == 0 {
 		err = export.write("story/main.ktr", strings.NewReader(strings.TrimPrefix(opts.Source, "\ufeff")))
@@ -227,7 +258,7 @@ func Write(ctx context.Context, opts Options) (result Result, err error) {
 		for _, file := range definition.Files {
 			source, ok := opts.ProjectFiles[file]
 			if !ok || !filepath.IsLocal(filepath.FromSlash(file)) || path.Clean(file) != file || strings.ContainsAny(file, "\\:#") {
-				return result, fmt.Errorf("invalid project source path %q", file)
+				return result, definition, fmt.Errorf("invalid project source path %q", file)
 			}
 			if err = export.write("story/"+file, strings.NewReader(strings.TrimPrefix(source, "\ufeff"))); err != nil {
 				break
@@ -235,40 +266,44 @@ func Write(ctx context.Context, opts Options) (result Result, err error) {
 		}
 	}
 	if err != nil {
-		return result, err
+		return result, definition, err
 	}
-	for _, name := range []string{"index.html", "player.css", "player-shell.js", "stage-audio.js", "stage-deliveries.js", "stage-renderer.js", "stage-reducer.js", "stage-view.js", "stage.css", "ktory-wasm.js", "ktory_wasm.wasm", "LICENSE"} {
-		data, err := player.ReadFile("webplayer/" + name)
+	for _, name := range runtimeFiles {
+		data, err := player.Open("webplayer/" + name)
 		if err != nil {
-			return result, err
+			return result, definition, err
 		}
 		path := name
 		if name != "index.html" {
 			path = "runtime/" + name
 		}
-		if err = export.write(path, strings.NewReader(string(data))); err != nil {
-			return result, err
+		err = export.write(path, data)
+		_ = data.Close()
+		if err != nil {
+			return result, definition, err
 		}
 	}
 	if err = export.write("runtime/standard_tags.json", strings.NewReader(string(stageSchema()))); err != nil {
-		return result, err
+		return result, definition, err
 	}
 	slices.Sort(definition.AssetIndex)
 	data, err := json.MarshalIndent(definition, "", "  ")
 	if err != nil {
-		return result, err
+		return result, definition, err
 	}
 	if err = export.write("manifest.json", strings.NewReader(string(data)+"\n")); err != nil {
-		return result, err
+		return result, definition, err
 	}
 	if export.result.Bytes > 100*1024*1024 {
-		export.warn("export.size", "Export exceeds 100 MiB.", 0)
+		export.warn(Diagnostic{Code: "export.size", Message: "Export exceeds 100 MiB."})
 	}
-	export.result.Path = destination
-	return export.result, nil
+	return export.result, definition, nil
 }
 
-func newDestination(parent, title string) (string, error) {
+var runtimeFiles = []string{"index.html", "player.css", "player-shell.js", "stage-audio.js", "stage-deliveries.js",
+	"stage-renderer.js", "stage-reducer.js", "stage-view.js", "stage.css", "ktory-wasm.js", "ktory_wasm.wasm", "LICENSE"}
+
+func destinationName(title string) string {
 	name := strings.Map(func(r rune) rune {
 		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
 			return '-'
@@ -279,16 +314,49 @@ func newDestination(parent, title string) (string, error) {
 	if name == "" {
 		name = "Story"
 	}
+	return name + "-H5"
+}
+
+func availableDestination(parent, title string, reserve func(string) error) (string, error) {
+	name := destinationName(title)
 	for number := 1; ; number++ {
-		folder := name + "-H5"
+		folder := name
 		if number > 1 {
 			folder += fmt.Sprintf("-%d", number)
 		}
 		target := filepath.Join(parent, folder)
-		if err := os.Mkdir(target, 0755); !errors.Is(err, fs.ErrExist) {
+		if err := reserve(target); !errors.Is(err, fs.ErrExist) {
 			return target, err
 		}
 	}
+}
+
+func newDestination(parent, title string) (string, error) {
+	return availableDestination(parent, title, func(path string) error { return os.Mkdir(path, 0755) })
+}
+
+// Destination previews the first available name without reserving it.
+func Destination(parent, title string) (string, error) {
+	if parent == "" {
+		return "", fs.ErrInvalid
+	}
+	info, err := os.Stat(parent)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fs.ErrInvalid
+	}
+	return availableDestination(parent, title, func(path string) error {
+		_, err := os.Lstat(path)
+		if err == nil {
+			return fs.ErrExist
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	})
 }
 
 type bundle struct {
@@ -297,10 +365,10 @@ type bundle struct {
 	manifest       *manifest
 	files          map[string]bool
 	result         Result
+	progress       func(int, int64)
 }
 
-func (b *bundle) warn(code, message string, line int) {
-	warning := Diagnostic{code, message, line}
+func (b *bundle) warn(warning Diagnostic) {
 	if !slices.Contains(b.result.Warnings, warning) {
 		b.result.Warnings = append(b.result.Warnings, warning)
 	}
@@ -308,6 +376,11 @@ func (b *bundle) warn(code, message string, line int) {
 
 func (b *bundle) write(path string, contents io.Reader) error {
 	if err := b.ctx.Err(); err != nil {
+		return err
+	}
+	if b.target == nil {
+		size, err := io.Copy(io.Discard, contents)
+		b.count(size)
 		return err
 	}
 	path = filepath.FromSlash(path)
@@ -318,8 +391,27 @@ func (b *bundle) write(path string, contents io.Reader) error {
 	if err != nil {
 		return err
 	}
-	size, err := io.Copy(output, contents)
+	size, err := io.Copy(output, exportReader{b.ctx, contents})
+	b.count(size)
+	return errors.Join(err, output.Close())
+}
+
+func (b *bundle) count(size int64) {
 	b.result.Files++
 	b.result.Bytes += size
-	return errors.Join(err, output.Close())
+	if b.progress != nil {
+		b.progress(b.result.Files, b.result.Bytes)
+	}
+}
+
+type exportReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r exportReader) Read(buf []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(buf)
 }

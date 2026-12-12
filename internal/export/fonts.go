@@ -16,7 +16,7 @@ type manifestFont struct {
 func (b *bundle) fonts() error {
 	config, err := storyfont.ReadConfig(b.source)
 	if err != nil {
-		b.warn("font.config", err.Error(), 0)
+		b.warn(Diagnostic{Code: "font.config", Message: err.Error(), Params: DiagnosticParams{Detail: err.Error()}})
 		return nil
 	}
 	for _, role := range []storyfont.Role{storyfont.Speaker, storyfont.Content} {
@@ -25,12 +25,14 @@ func (b *bundle) fonts() error {
 			continue
 		}
 		if !storyfont.ValidPath(filename) {
-			b.warn("font.unavailable", fmt.Sprintf("%s: invalid font path %q", role, filename), 0)
+			b.warn(Diagnostic{Code: "font.unavailable", Message: fmt.Sprintf("%s: invalid font path %q", role, filename),
+				Params: DiagnosticParams{Kind: string(role), Path: filename}})
 			continue
 		}
 		face, data, err := storyfont.ReadFace(b.source.FS(), filename)
 		if err != nil {
-			b.warn("font.unavailable", fmt.Sprintf("%s: %s: %v", role, filename, err), 0)
+			b.warn(Diagnostic{Code: "font.unavailable", Message: fmt.Sprintf("%s: %s: %v", role, filename, err),
+				Params: DiagnosticParams{Kind: string(role), Path: filename, Detail: err.Error()}})
 			continue
 		}
 		if !b.files[filename] {

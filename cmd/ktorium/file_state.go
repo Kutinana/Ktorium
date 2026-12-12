@@ -44,7 +44,10 @@ type fileState struct {
 	Zoom            int                         `json:"zoom"`
 	TranslateFrom   string                      `json:"translateFrom"`
 	TranslateTo     string                      `json:"translateTo"`
-	Settings        programSettings             `json:"settings"`
+
+	LastWebExportDir string `json:"lastWebExportDir,omitempty"`
+
+	Settings programSettings `json:"settings"`
 }
 
 func defaultFileState() fileState {

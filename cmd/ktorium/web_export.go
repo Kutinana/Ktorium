@@ -2,250 +2,430 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	webexport "ktorium/internal/export"
 	"ktorium/internal/preview"
+	"ktorium/internal/project"
+	"ktorium/motion"
+)
+
+type webExportStep int
+
+const (
+	webCheck webExportStep = iota
+	webAppearance
+	webOutput
+	webFinished
 )
 
 type webExportState struct {
-	busy    bool
-	browser webexport.BrowserPreview
-	dialog  webExportDialog
+	browser                 webexport.BrowserPreview
+	previewPath, previewURL string
+	dialog                  webExportDialog
 }
 
 type webExportDialog struct {
-	open, focus             bool
-	motion                  overlayMotion
-	request                 coreRequest
-	options                 webexport.Options
-	aspect                  int
-	title, preedit, problem string
+	open, focus    bool
+	motion         overlayMotion
+	transition     motion.Spring
+	step           webExportStep
+	options        webexport.Options
+	aspect         int
+	title, preedit string
+	titleEdited    bool
+	checkingOutput bool
+	scriptName     string
+	plan           webexport.ExportPlan
+	blockers       []coreError
+	checkError     error
+	check          <-chan webCheckResponse
+	cancelCheck    context.CancelFunc
+	write          *webWriteTask
+	result         webexport.Result
+	problem        string
+	detail         bool
+	coverImage     *ui.Bitmap
+	cover          <-chan webCoverResponse
+}
+
+type webCheckResponse struct {
+	options  webexport.Options
+	plan     webexport.ExportPlan
+	blockers []coreError
+	err      error
+}
+
+type webWriteTask struct {
+	cancel     context.CancelFunc
+	cancelling bool
+	progress   atomic.Int64
+	done       chan webWriteResponse
+}
+
+type webWriteResponse struct {
+	result webexport.Result
+	err    error
+}
+
+type webCoverResponse struct {
+	path  string
+	image *ui.Bitmap
+	err   error
 }
 
 func (a *lab) exportWeb() {
-	if a.webExport.busy || a.webExport.dialog.open || a.files.selecting || a.files.confirm != nil {
+	if a.webExport.dialog.open || a.files.selecting || a.files.confirm != nil {
 		return
 	}
-	a.doc.Editor.FinishWritingInput()
-	source := a.doc.Editor.Text
-	title := strings.TrimSuffix(a.fileName(), filepath.Ext(a.fileName()))
-	if title == "" {
-		title = a.fileName()
+	parent := a.files.state.LastWebExportDir
+	if parent == "" {
+		parent = a.projectContext().root()
+		if parent == "" {
+			parent = a.files.state.LastDirectory
+		}
+		if parent == "" {
+			parent, _ = mygo.App.Path(mygo.PathDocuments)
+		}
 	}
-	request := a.withCoreProject(coreRequest{Mode: preview.WebExportMode, Text: source})
-	folders := make(map[string][]string, len(a.stageConfig.Folders))
-	for kind, paths := range a.stageConfig.Folders {
-		folders[kind] = slices.Clone(paths)
-	}
+	motion := a.webExport.dialog.motion
 	a.webExport.dialog = webExportDialog{
-		open: true, focus: true, request: request, aspect: a.stageConfig.aspect, title: title,
-		options: webexport.Options{Source: source, Root: a.projectContext().root(), Folders: folders,
-			Theme: "cinema-dark"},
+		open: true, motion: motion, aspect: a.stageConfig.aspect,
+		options: webexport.Options{Parent: parent, Theme: "cinema-dark"},
 	}
+	a.webExport.dialog.transition.Snap(1)
+	a.checkWebExport()
+}
+
+func (a *lab) checkWebExport() {
+	d := &a.webExport.dialog
+	if d.cancelCheck != nil {
+		d.cancelCheck()
+	}
+	a.doc.Editor.FinishWritingInput()
+	d.scriptName = a.fileName()
+	if !d.titleEdited {
+		d.title = strings.TrimSuffix(d.scriptName, filepath.Ext(d.scriptName))
+		if d.title == "" {
+			d.title = d.scriptName
+		}
+	}
+	request := a.withCoreProject(coreRequest{Mode: preview.WebExportMode, Text: a.doc.Editor.Text})
+	options := d.options
+	options.Source, options.Title, options.Root = request.Text, d.title, a.projectContext().root()
+	d.options = options
+	options.Folders = make(map[string][]string, len(a.stageConfig.Folders))
+	for kind, paths := range a.stageConfig.Folders {
+		options.Folders[kind] = slices.Clone(paths)
+	}
+	d.plan, d.blockers, d.checkError, d.problem = webexport.ExportPlan{}, nil, nil, ""
+	ctx, cancel := context.WithCancel(context.Background())
+	reply := make(chan webCheckResponse, 1)
+	d.check, d.cancelCheck = reply, cancel
+	recovery, invalidate, workspace := a.recovery, a.ui.Invalidate, a.project.workspace
+	go func() {
+		defer recovery.recoverPanic("H5 export check")
+		defer invalidate()
+		defer cancel()
+		reply <- analyzeWebExport(ctx, recovery, workspace, request, options)
+	}()
 	a.ui.Invalidate()
 }
 
-func (a *lab) chooseWebExportDirectory(dialog *webExportDialog) {
-	request, options := dialog.request, dialog.options
-	options.Title = strings.TrimSpace(dialog.title)
-	options.AspectRatio = stageAspects[dialog.aspect].label
-	dialog.open = false
-	a.pickPath(mygo.OpenDialogOptions{Title: tr("webExportFolder"), Directory: true, CreateDirectories: true}, "", func(dir string, err error) {
-		if err != nil {
-			a.webExportError(err)
-		} else if dir != "" {
-			options.Parent = dir
-			a.startWebExport(request, options)
-		}
-	})
-}
-
-func (a *lab) chooseWebExportCover(dialog *webExportDialog) {
-	if dialog.options.Root == "" {
-		return
+func analyzeWebExport(ctx context.Context, recovery *draftRecovery, workspace *project.Workspace, request coreRequest, opts webexport.Options) webCheckResponse {
+	out := webCheckResponse{options: opts}
+	if strings.TrimSpace(opts.Source) == "" && request.ProjectFiles == nil {
+		out.err = errEmptyWebScript
+		return out
 	}
-	a.pickFile(tr("webExportCover"), "", []mygo.FileFilter{{Name: tr("webExportCover"), Extensions: []string{"png", "jpg", "jpeg", "webp"}}}, func(path string, err error) {
+	if request.ProjectFiles != nil && workspace != nil {
+		scripts, err := workspace.Scripts()
 		if err != nil {
-			dialog.problem = err.Error()
-		} else if path != "" {
-			relative, err := filepath.Rel(dialog.options.Root, path)
-			if err != nil || !filepath.IsLocal(relative) {
-				dialog.problem = tr("webExportCoverOutside")
-				return
-			}
-			dialog.problem, dialog.options.Cover = "", relative
+			out.err = err
+			return out
 		}
-	})
-}
-
-func (a *lab) renderWebExportDialog(c *ui.Context, pal palette) {
-	dialog := &a.webExport.dialog
-	if !dialog.open && dialog.motion.fade.Value == 0 {
-		return
+		root, err := os.OpenRoot(workspace.Root())
+		if err != nil {
+			out.err = err
+			return out
+		}
+		defer root.Close()
+		request.ProjectFiles = make(map[string]string, len(scripts))
+		for _, script := range scripts {
+			if err := ctx.Err(); err != nil {
+				out.err = err
+				return out
+			}
+			if script.Relative == request.EntryPath {
+				continue
+			}
+			if data, err := root.ReadFile(filepath.FromSlash(script.Relative)); err == nil {
+				request.ProjectFiles[script.Relative] = string(data)
+			}
+		}
+		request.ProjectFiles[request.EntryPath] = request.Text
 	}
-	a.scriptSettingsDialogLook(c, pal, &dialog.open, &dialog.motion, "web-export-dialog", tr("commandFileExportWeb"), 416, func(width float32) {
-		label := tr("webExportTitle")
-		ui.Text(c, label).FontSize(13).TextColor(pal.speaker)
-		input := ui.TextInputBase(c, &dialog.title).Label(label).Size(width, 32).Radius(6).
-			PaddingX(8).FontSize(14).TextColor(pal.text).CaretColor(pal.text).
-			Border(1, pal.text.Alpha(.4)).Background(popupFill(pal)).
-			ObserveInput(func(event ui.InputEvent) { trackSearchPreedit(event, &dialog.preedit) })
-		if dialog.focus {
-			input.Focus()
-			dialog.focus = false
-		}
-		ui.Row(c).Width(width).Gap(8).AlignItems(ui.Center).Children(func() {
-			barButton(c, stageAspects[dialog.aspect].label, pal, false, func() {
-				dialog.aspect = (dialog.aspect + 1) % len(stageAspects)
-			})
-			theme := tr("webExportThemeDark")
-			if dialog.options.Theme == "warm-paper" {
-				theme = tr("webExportThemePaper")
-			}
-			barButton(c, theme, pal, false, func() {
-				if dialog.options.Theme == "warm-paper" {
-					dialog.options.Theme = "cinema-dark"
-				} else {
-					dialog.options.Theme = "warm-paper"
-				}
-			})
-		})
-		ui.Row(c).Width(width).Gap(8).AlignItems(ui.Center).Children(func() {
-			barButton(c, tr("webExportCover"), pal, false, func() { a.chooseWebExportCover(dialog) }).
-				Disabled(dialog.options.Root == "" || a.files.selecting)
-			if dialog.options.Cover != "" {
-				ui.Text(c, filepath.Base(dialog.options.Cover)).FontSize(13).TextColor(pal.speaker).SingleLine().MinWidth(0).Grow(1)
-				barButton(c, "×", pal, false, func() { dialog.options.Cover = "" })
-			}
-		})
-		if dialog.problem != "" {
-			ui.Text(c, dialog.problem).FontSize(12).TextColor(errorInk(pal.dark))
-		}
-		ui.Row(c).Width(width).Gap(8).Justify(ui.End).Children(func() {
-			barButton(c, messages().SettingsCancel(), pal, false, func() { dialog.open = false })
-			barButton(c, tr("webExportChoose"), pal, true, func() { a.chooseWebExportDirectory(dialog) }).
-				Disabled(strings.TrimSpace(dialog.title) == "" || dialog.preedit != "" || a.files.selecting)
-		})
-	})
-}
-
-func (a *lab) startWebExport(request coreRequest, options webexport.Options) {
-	a.webExport.busy = true
-	a.showFileToast(tr("webExportWorking"))
-	go func() {
-		defer a.recovery.recoverPanic("H5 export")
-		result, err := a.writeWebExport(request, options)
-		mygo.RunOnMain(func() {
-			a.webExport.busy = false
-			if err != nil {
-				a.webExportError(err)
-			} else {
-				a.showWebExport(result)
-			}
-			a.ui.Invalidate()
-		})
-	}()
-}
-
-func (a *lab) writeWebExport(request coreRequest, options webexport.Options) (webexport.Result, error) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	core, err := a.recovery.openPreviewCore(ctx)
+	core, err := recovery.openPreviewCore(ctx)
 	if err != nil {
-		return webexport.Result{}, err
+		out.err = err
+		return out
 	}
 	defer core.Close()
 	if err := core.Send(request); err != nil {
-		return webexport.Result{}, err
+		out.err = err
+		return out
 	}
-	response, ok := <-core.Replies()
-	if !ok {
-		return webexport.Result{}, fmt.Errorf("Core closed before export analysis")
-	}
-	if response.Err != nil {
-		return webexport.Result{}, response.Err
-	}
-	if response.Reply.Export == nil || !response.Reply.OK {
-		var messages []string
-		for _, issue := range response.Reply.Diagnostics {
-			messages = append(messages, fmt.Sprintf("%d: %s", issue.Line, issue.Message))
+	select {
+	case <-ctx.Done():
+		out.err = ctx.Err()
+	case response, ok := <-core.Replies():
+		switch {
+		case !ok:
+			out.err = errWebCoreClosed
+		case response.Err != nil:
+			out.err = response.Err
+		case response.Reply.Export == nil || !response.Reply.OK:
+			out.blockers = response.Reply.Diagnostics
+			if len(out.blockers) == 0 && response.Reply.Error != nil {
+				out.blockers = []coreError{*response.Reply.Error}
+			}
+			if len(out.blockers) == 0 {
+				out.err = errWebCoreClosed
+			}
+		default:
+			out.options.Analysis = *response.Reply.Export
+			out.options.ProjectFiles = request.ProjectFiles
+			out.plan, out.err = webexport.Plan(ctx, out.options)
 		}
-		if len(messages) == 0 && response.Reply.Error != nil {
-			messages = append(messages, response.Reply.Error.Message)
-		}
-		if len(messages) == 0 {
-			messages = append(messages, "Core export analysis failed")
-		}
-		return webexport.Result{}, fmt.Errorf("%s", strings.Join(messages, "\n"))
 	}
-	options.Analysis = *response.Reply.Export
-	options.ProjectFiles = request.ProjectFiles
-	return webexport.Write(ctx, options)
+	return out
 }
 
-func (a *lab) webExportError(err error) {
-	first, _, _ := strings.Cut(err.Error(), "\n")
-	a.files.notice = &fileNotice{Text: tr("webExportFailed") + " · " + first, Error: true, Dismissible: true,
-		Actions: []fileNoticeAction{a.webExportDetails(tr("webExportFailed"), err.Error(), mygo.MessageError)}}
+var (
+	errEmptyWebScript = errors.New("empty manuscript")
+	errWebCoreClosed  = errors.New("Core did not return export analysis")
+)
+
+func (a *lab) syncWebExport() {
+	d := &a.webExport.dialog
+	select {
+	case check := <-d.check:
+		d.check, d.cancelCheck = nil, nil
+		if d.checkingOutput {
+			d.checkingOutput = false
+			if check.err == nil {
+				d.plan = check.plan
+				d.goTo(webOutput)
+			} else {
+				d.problem = webCheckError(check.err)
+			}
+		} else {
+			d.plan, d.blockers, d.checkError = check.plan, check.blockers, check.err
+			d.options = check.options
+			if !d.titleEdited {
+				for locale, title := range check.options.Analysis.Titles {
+					if strings.EqualFold(locale, check.options.Analysis.DefaultLocale) && title != "" {
+						d.title = title
+						break
+					}
+				}
+			}
+		}
+	default:
+	}
+	select {
+	case cover := <-d.cover:
+		d.cover = nil
+		if cover.err != nil {
+			d.problem = speakerMessage("webExportCoverError", map[string]any{"reason": cover.err.Error()})
+		} else {
+			d.options.Cover, d.coverImage = cover.path, cover.image
+		}
+	default:
+	}
+	if task := d.write; task != nil {
+		select {
+		case written := <-task.done:
+			d.write = nil
+			switch {
+			case errors.Is(written.err, context.Canceled):
+				d.problem = tr("webExportCancelled")
+			case written.err != nil:
+				d.problem = speakerMessage("webExportErrorDetail", map[string]any{"reason": written.err.Error()})
+			default:
+				d.result = written.result
+				d.goTo(webFinished)
+			}
+		default:
+		}
+	}
+}
+
+func (d *webExportDialog) goTo(step webExportStep) {
+	d.step, d.problem = step, ""
+	d.focus = step == webAppearance
+	d.transition.Snap(0)
+}
+
+func (a *lab) checkWebOutput() {
+	d := &a.webExport.dialog
+	if d.check != nil || d.cover != nil || d.preedit != "" || strings.TrimSpace(d.title) == "" {
+		return
+	}
+	opts := d.options
+	opts.Title, opts.AspectRatio = strings.TrimSpace(d.title), stageAspects[d.aspect].label
+	ctx, cancel := context.WithCancel(context.Background())
+	reply := make(chan webCheckResponse, 1)
+	d.check, d.cancelCheck, d.checkingOutput, d.problem = reply, cancel, true, ""
+	recovery, invalidate := a.recovery, a.ui.Invalidate
+	go func() {
+		defer recovery.recoverPanic("H5 output estimate")
+		defer invalidate()
+		defer cancel()
+		plan, err := webexport.Plan(ctx, opts)
+		reply <- webCheckResponse{plan: plan, err: err}
+	}()
+}
+
+func (a *lab) dismissWebExport() {
+	d := &a.webExport.dialog
+	if a.files.selecting {
+		return
+	}
+	if task := d.write; task != nil {
+		task.cancelling = true
+		task.cancel()
+		return
+	}
+	if d.cancelCheck != nil {
+		d.cancelCheck()
+		d.cancelCheck, d.check = nil, nil
+	}
+	d.open, d.cover = false, nil
 	a.ui.Invalidate()
 }
 
-func (a *lab) webExportDetails(title, detail string, kind mygo.MessageType) fileNoticeAction {
-	return fileNoticeAction{Label: tr("webExportDetails"), Run: func() {
-		parent := a.window
-		if parent == nil {
-			return
+func (a *lab) chooseWebExportDirectory() {
+	d := &a.webExport.dialog
+	a.pickPath(mygo.OpenDialogOptions{Title: tr("webExportFolder"), Directory: true, CreateDirectories: true,
+		DefaultPath: d.options.Parent}, "", func(dir string, err error) {
+		if err != nil {
+			d.problem = speakerMessage("webExportErrorDetail", map[string]any{"reason": err.Error()})
+		} else if dir != "" {
+			d.problem, d.options.Parent = "", dir
+			a.files.state.LastWebExportDir = dir
+			a.persistFileState()
 		}
-		go func() {
-			defer a.recovery.recoverPanic("H5 export details")
-			_, _ = mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Type: kind, Title: title,
-				Message: title, Detail: detail})
-		}()
-	}}
+	})
 }
 
-func (a *lab) showWebExport(result webexport.Result) {
-	message := speakerMessage("webExportSummary", map[string]any{
-		"files": result.Files, "size": fmt.Sprintf("%.1f MiB", float64(result.Bytes)/(1024*1024)), "warnings": len(result.Warnings),
-	})
-	var details string
-	if len(result.Warnings) > 0 {
-		diagnostics := make([]string, 0, len(result.Warnings))
-		for _, problem := range result.Warnings {
-			item := problem.Message
-			if problem.Line > 0 {
-				item = fmt.Sprintf("%d: %s", problem.Line, item)
+func (a *lab) chooseWebExportCover() {
+	d := &a.webExport.dialog
+	folder := d.options.Root
+	if d.options.Cover != "" {
+		folder = filepath.Dir(d.options.Cover)
+	}
+	a.pickPath(mygo.OpenDialogOptions{Title: tr("webExportCover"), DefaultPath: folder,
+		Filters: []mygo.FileFilter{{Name: tr("webExportCover"), Extensions: []string{"png", "jpg", "jpeg", "webp"}}}},
+		"", func(path string, err error) {
+			if err != nil {
+				d.problem = speakerMessage("webExportCoverError", map[string]any{"reason": err.Error()})
+			} else if path != "" {
+				a.setWebExportCover(path)
 			}
-			diagnostics = append(diagnostics, item)
+		})
+}
+
+func (a *lab) setWebExportCover(path string) {
+	d := &a.webExport.dialog
+	d.problem = ""
+	if path == "" {
+		d.options.Cover, d.coverImage, d.cover = "", nil, nil
+		return
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		d.problem = speakerMessage("webExportCoverError", map[string]any{"reason": err.Error()})
+		return
+	}
+	reply := make(chan webCoverResponse, 1)
+	d.cover = reply
+	recovery, invalidate := a.recovery, a.ui.Invalidate
+	go func() {
+		defer recovery.recoverPanic("H5 cover thumbnail")
+		defer invalidate()
+		cover := webCoverResponse{path: path}
+		file, _, err := webexport.OpenCover(path)
+		if err == nil {
+			defer file.Close()
+			var data []byte
+			if data, err = io.ReadAll(file); err == nil {
+				cover.image, err = ui.DecodeBitmapScaled(data, 480)
+			}
 		}
-		details = strings.Join(diagnostics, "\n")
+		cover.err = err
+		reply <- cover
+	}()
+}
+
+func (a *lab) startWebExport() {
+	d := &a.webExport.dialog
+	if d.write != nil || d.step != webOutput || d.check != nil || d.checkError != nil || len(d.blockers) > 0 {
+		return
 	}
-	a.webExport.browser.Clear()
-	a.files.notice = &fileNotice{Text: message, Dismissible: true, onDismiss: a.webExport.browser.Clear,
-		Actions: []fileNoticeAction{
-			{Label: tr("webExportReveal"), Run: func() {
-				if err := mygo.Shell.OpenPath(result.Path); err != nil {
-					a.showFileToastFor(err.Error(), 6*time.Second)
-				}
-			}},
-			{Label: tr("webExportPreview"), Run: func() {
-				url, err := a.webExport.browser.Open(result.Path)
-				if err == nil {
-					err = mygo.Shell.OpenExternal(url)
-				}
-				if err != nil {
-					a.showFileToastFor(err.Error(), 6*time.Second)
-				}
-			}},
-		}}
-	if details != "" {
-		a.files.notice.Actions = append(a.files.notice.Actions, a.webExportDetails(message, details, mygo.MessageWarning))
+	opts := d.options
+	opts.Title = strings.TrimSpace(d.title)
+	opts.AspectRatio = stageAspects[d.aspect].label
+	if _, err := webexport.Destination(opts.Parent, opts.Title); err != nil {
+		d.problem = speakerMessage("webExportErrorDetail", map[string]any{"reason": err.Error()})
+		return
 	}
+	d.problem = ""
+	ctx, cancel := context.WithCancel(context.Background())
+	task := &webWriteTask{cancel: cancel, done: make(chan webWriteResponse, 1)}
+	d.write = task
+	invalidate, recovery := a.ui.Invalidate, a.recovery
+	opts.Progress = func(_ int, bytes int64) {
+		task.progress.Store(bytes)
+		invalidate()
+	}
+	go func() {
+		defer recovery.recoverPanic("H5 export")
+		defer invalidate()
+		defer cancel()
+		result, err := webexport.Write(ctx, opts)
+		task.done <- webWriteResponse{result, err}
+	}()
+}
+
+func (a *lab) playWebExport() {
+	s := &a.webExport
+	url, err := s.browser.Open(s.dialog.result.Path)
+	if err == nil {
+		s.previewPath, s.previewURL = s.dialog.result.Path, url
+		err = mygo.Shell.OpenExternal(url)
+	}
+	if err != nil {
+		s.dialog.problem = speakerMessage("webExportErrorDetail", map[string]any{"reason": err.Error()})
+	}
+}
+
+func (a *lab) reopenWebPreview() {
+	if err := mygo.Shell.OpenExternal(a.webExport.previewURL); err != nil {
+		a.showFileToast(err.Error())
+	}
+}
+
+func (a *lab) stopWebPreview() {
+	a.webExport.browser.Close()
+	a.webExport.previewPath, a.webExport.previewURL = "", ""
+	a.ui.Invalidate()
 }

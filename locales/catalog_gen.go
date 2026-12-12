@@ -1310,6 +1310,740 @@ func (msgs Messages) CommandFileExportWeb() string {
 	return Catalog.Format(msgs.locale, "commandFileExportWeb", nil)
 }
 
+// WebExportStepCheck says "导出体检"
+// in the language the app shows.
+func WebExportStepCheck() string { return In(i18n.Locale()).WebExportStepCheck() }
+
+// WebExportStepCheck says "导出体检"
+// in the language of msgs.
+func (msgs Messages) WebExportStepCheck() string {
+	return Catalog.Format(msgs.locale, "webExportStepCheck", nil)
+}
+
+// WebExportStepAppearance says "外观与封面"
+// in the language the app shows.
+func WebExportStepAppearance() string { return In(i18n.Locale()).WebExportStepAppearance() }
+
+// WebExportStepAppearance says "外观与封面"
+// in the language of msgs.
+func (msgs Messages) WebExportStepAppearance() string {
+	return Catalog.Format(msgs.locale, "webExportStepAppearance", nil)
+}
+
+// WebExportStepOutput says "输出设置"
+// in the language the app shows.
+func WebExportStepOutput() string { return In(i18n.Locale()).WebExportStepOutput() }
+
+// WebExportStepOutput says "输出设置"
+// in the language of msgs.
+func (msgs Messages) WebExportStepOutput() string {
+	return Catalog.Format(msgs.locale, "webExportStepOutput", nil)
+}
+
+// WebExportStepFinished says "完成与试玩"
+// in the language the app shows.
+func WebExportStepFinished() string { return In(i18n.Locale()).WebExportStepFinished() }
+
+// WebExportStepFinished says "完成与试玩"
+// in the language of msgs.
+func (msgs Messages) WebExportStepFinished() string {
+	return Catalog.Format(msgs.locale, "webExportStepFinished", nil)
+}
+
+// WebExportScope says "剧本范围"
+// in the language the app shows.
+func WebExportScope() string { return In(i18n.Locale()).WebExportScope() }
+
+// WebExportScope says "剧本范围"
+// in the language of msgs.
+func (msgs Messages) WebExportScope() string {
+	return Catalog.Format(msgs.locale, "webExportScope", nil)
+}
+
+// WebExportScopeProject says "{entry} · 共 {count} 份剧本"
+// in the language the app shows.
+func WebExportScopeProject(entry string, count string) string {
+	return In(i18n.Locale()).WebExportScopeProject(entry, count)
+}
+
+// WebExportScopeProject says "{entry} · 共 {count} 份剧本"
+// in the language of msgs.
+func (msgs Messages) WebExportScopeProject(entry string, count string) string {
+	return Catalog.Format(msgs.locale, "webExportScopeProject", map[string]any{"entry": entry, "count": count})
+}
+
+// WebExportLanguages says "语言"
+// in the language the app shows.
+func WebExportLanguages() string { return In(i18n.Locale()).WebExportLanguages() }
+
+// WebExportLanguages says "语言"
+// in the language of msgs.
+func (msgs Messages) WebExportLanguages() string {
+	return Catalog.Format(msgs.locale, "webExportLanguages", nil)
+}
+
+// WebExportDefaultLocale says "{locale}（默认）"
+// in the language the app shows.
+func WebExportDefaultLocale(locale string) string {
+	return In(i18n.Locale()).WebExportDefaultLocale(locale)
+}
+
+// WebExportDefaultLocale says "{locale}（默认）"
+// in the language of msgs.
+func (msgs Messages) WebExportDefaultLocale(locale string) string {
+	return Catalog.Format(msgs.locale, "webExportDefaultLocale", map[string]any{"locale": locale})
+}
+
+// WebExportAssetsTitle says "素材与预估体积"
+// in the language the app shows.
+func WebExportAssetsTitle() string { return In(i18n.Locale()).WebExportAssetsTitle() }
+
+// WebExportAssetsTitle says "素材与预估体积"
+// in the language of msgs.
+func (msgs Messages) WebExportAssetsTitle() string {
+	return Catalog.Format(msgs.locale, "webExportAssetsTitle", nil)
+}
+
+// WebExportAssets says "{count} 个引用素材 · 约 {size}"
+// in the language the app shows.
+func WebExportAssets(count string, size string) string {
+	return In(i18n.Locale()).WebExportAssets(count, size)
+}
+
+// WebExportAssets says "{count} 个引用素材 · 约 {size}"
+// in the language of msgs.
+func (msgs Messages) WebExportAssets(count string, size string) string {
+	return Catalog.Format(msgs.locale, "webExportAssets", map[string]any{"count": count, "size": size})
+}
+
+// WebExportStyleFonts says "样式与字体"
+// in the language the app shows.
+func WebExportStyleFonts() string { return In(i18n.Locale()).WebExportStyleFonts() }
+
+// WebExportStyleFonts says "样式与字体"
+// in the language of msgs.
+func (msgs Messages) WebExportStyleFonts() string {
+	return Catalog.Format(msgs.locale, "webExportStyleFonts", nil)
+}
+
+// WebExportHasCSS says "ktory.export.css 将随导出打包"
+// in the language the app shows.
+func WebExportHasCSS() string { return In(i18n.Locale()).WebExportHasCSS() }
+
+// WebExportHasCSS says "ktory.export.css 将随导出打包"
+// in the language of msgs.
+func (msgs Messages) WebExportHasCSS() string {
+	return Catalog.Format(msgs.locale, "webExportHasCSS", nil)
+}
+
+// WebExportHasFonts says "将打包作品字体"
+// in the language the app shows.
+func WebExportHasFonts() string { return In(i18n.Locale()).WebExportHasFonts() }
+
+// WebExportHasFonts says "将打包作品字体"
+// in the language of msgs.
+func (msgs Messages) WebExportHasFonts() string {
+	return Catalog.Format(msgs.locale, "webExportHasFonts", nil)
+}
+
+// WebExportSystemFonts says "默认系统字体。可在 ktory.export.css 中引入自定义字体。"
+// in the language the app shows.
+func WebExportSystemFonts() string { return In(i18n.Locale()).WebExportSystemFonts() }
+
+// WebExportSystemFonts says "默认系统字体。可在 ktory.export.css 中引入自定义字体。"
+// in the language of msgs.
+func (msgs Messages) WebExportSystemFonts() string {
+	return Catalog.Format(msgs.locale, "webExportSystemFonts", nil)
+}
+
+// WebExportUnknown says "—"
+// in the language the app shows.
+func WebExportUnknown() string { return In(i18n.Locale()).WebExportUnknown() }
+
+// WebExportUnknown says "—"
+// in the language of msgs.
+func (msgs Messages) WebExportUnknown() string {
+	return Catalog.Format(msgs.locale, "webExportUnknown", nil)
+}
+
+// WebExportChecking says "正在检查剧本和素材…"
+// in the language the app shows.
+func WebExportChecking() string { return In(i18n.Locale()).WebExportChecking() }
+
+// WebExportChecking says "正在检查剧本和素材…"
+// in the language of msgs.
+func (msgs Messages) WebExportChecking() string {
+	return Catalog.Format(msgs.locale, "webExportChecking", nil)
+}
+
+// WebExportBlockers says "请先解决这些问题"
+// in the language the app shows.
+func WebExportBlockers() string { return In(i18n.Locale()).WebExportBlockers() }
+
+// WebExportBlockers says "请先解决这些问题"
+// in the language of msgs.
+func (msgs Messages) WebExportBlockers() string {
+	return Catalog.Format(msgs.locale, "webExportBlockers", nil)
+}
+
+// WebExportWarnings says "提醒"
+// in the language the app shows.
+func WebExportWarnings() string { return In(i18n.Locale()).WebExportWarnings() }
+
+// WebExportWarnings says "提醒"
+// in the language of msgs.
+func (msgs Messages) WebExportWarnings() string {
+	return Catalog.Format(msgs.locale, "webExportWarnings", nil)
+}
+
+// WebExportCheckPassed says "剧本与素材检查通过"
+// in the language the app shows.
+func WebExportCheckPassed() string { return In(i18n.Locale()).WebExportCheckPassed() }
+
+// WebExportCheckPassed says "剧本与素材检查通过"
+// in the language of msgs.
+func (msgs Messages) WebExportCheckPassed() string {
+	return Catalog.Format(msgs.locale, "webExportCheckPassed", nil)
+}
+
+// WebExportRecheck says "重新检查"
+// in the language the app shows.
+func WebExportRecheck() string { return In(i18n.Locale()).WebExportRecheck() }
+
+// WebExportRecheck says "重新检查"
+// in the language of msgs.
+func (msgs Messages) WebExportRecheck() string {
+	return Catalog.Format(msgs.locale, "webExportRecheck", nil)
+}
+
+// WebExportCheckError says "无法完成导出体检。{reason}"
+// in the language the app shows.
+func WebExportCheckError(reason string) string { return In(i18n.Locale()).WebExportCheckError(reason) }
+
+// WebExportCheckError says "无法完成导出体检。{reason}"
+// in the language of msgs.
+func (msgs Messages) WebExportCheckError(reason string) string {
+	return Catalog.Format(msgs.locale, "webExportCheckError", map[string]any{"reason": reason})
+}
+
+// WebExportCoreError says "剧本核心未返回体检结果。请重新检查。"
+// in the language the app shows.
+func WebExportCoreError() string { return In(i18n.Locale()).WebExportCoreError() }
+
+// WebExportCoreError says "剧本核心未返回体检结果。请重新检查。"
+// in the language of msgs.
+func (msgs Messages) WebExportCoreError() string {
+	return Catalog.Format(msgs.locale, "webExportCoreError", nil)
+}
+
+// WebExportEmpty says "剧本为空。请添加内容后重新检查。"
+// in the language the app shows.
+func WebExportEmpty() string { return In(i18n.Locale()).WebExportEmpty() }
+
+// WebExportEmpty says "剧本为空。请添加内容后重新检查。"
+// in the language of msgs.
+func (msgs Messages) WebExportEmpty() string {
+	return Catalog.Format(msgs.locale, "webExportEmpty", nil)
+}
+
+// WebExportWarnMissing says "缺少素材「{id}」。试玩时可能显示占位图或静音，请检查素材目录和名称。"
+// in the language the app shows.
+func WebExportWarnMissing(id string) string { return In(i18n.Locale()).WebExportWarnMissing(id) }
+
+// WebExportWarnMissing says "缺少素材「{id}」。试玩时可能显示占位图或静音，请检查素材目录和名称。"
+// in the language of msgs.
+func (msgs Messages) WebExportWarnMissing(id string) string {
+	return Catalog.Format(msgs.locale, "webExportWarnMissing", map[string]any{"id": id})
+}
+
+// WebExportWarnPNG says "「{path}」超过 4 MiB。转成 WebP 可以减小体积、加快加载。"
+// in the language the app shows.
+func WebExportWarnPNG(path string) string { return In(i18n.Locale()).WebExportWarnPNG(path) }
+
+// WebExportWarnPNG says "「{path}」超过 4 MiB。转成 WebP 可以减小体积、加快加载。"
+// in the language of msgs.
+func (msgs Messages) WebExportWarnPNG(path string) string {
+	return Catalog.Format(msgs.locale, "webExportWarnPNG", map[string]any{"path": path})
+}
+
+// WebExportWarnWAV says "「{path}」超过 5 MiB。转成 MP3 或 M4A 可以减小体积。"
+// in the language the app shows.
+func WebExportWarnWAV(path string) string { return In(i18n.Locale()).WebExportWarnWAV(path) }
+
+// WebExportWarnWAV says "「{path}」超过 5 MiB。转成 MP3 或 M4A 可以减小体积。"
+// in the language of msgs.
+func (msgs Messages) WebExportWarnWAV(path string) string {
+	return Catalog.Format(msgs.locale, "webExportWarnWAV", map[string]any{"path": path})
+}
+
+// WebExportWarnOgg says "「{id}」只有 Ogg。Safari 18.4 之前可能无法播放，可补充同名 MP3 或 M4A…"
+// in the language the app shows.
+func WebExportWarnOgg(id string) string { return In(i18n.Locale()).WebExportWarnOgg(id) }
+
+// WebExportWarnOgg says "「{id}」只有 Ogg。Safari 18.4 之前可能无法播放，可补充同名 MP3 或 M4A…"
+// in the language of msgs.
+func (msgs Messages) WebExportWarnOgg(id string) string {
+	return Catalog.Format(msgs.locale, "webExportWarnOgg", map[string]any{"id": id})
+}
+
+// WebExportWarnMusic says "剧本使用了 music.position，但没找到配乐。依赖播放位置的段落可能停住，请补齐 BGM。"
+// in the language the app shows.
+func WebExportWarnMusic() string { return In(i18n.Locale()).WebExportWarnMusic() }
+
+// WebExportWarnMusic says "剧本使用了 music.position，但没找到配乐。依赖播放位置的段落可能停住，请补齐 BGM。"
+// in the language of msgs.
+func (msgs Messages) WebExportWarnMusic() string {
+	return Catalog.Format(msgs.locale, "webExportWarnMusic", nil)
+}
+
+// WebExportWarnSize says "导出体积超过 100 MiB。压缩图片和音频可以减少玩家的下载时间。"
+// in the language the app shows.
+func WebExportWarnSize() string { return In(i18n.Locale()).WebExportWarnSize() }
+
+// WebExportWarnSize says "导出体积超过 100 MiB。压缩图片和音频可以减少玩家的下载时间。"
+// in the language of msgs.
+func (msgs Messages) WebExportWarnSize() string {
+	return Catalog.Format(msgs.locale, "webExportWarnSize", nil)
+}
+
+// WebExportWarnCSS says "自定义样式引用的「{path}」不可用。请检查对应文件是否在项目里。"
+// in the language the app shows.
+func WebExportWarnCSS(path string) string { return In(i18n.Locale()).WebExportWarnCSS(path) }
+
+// WebExportWarnCSS says "自定义样式引用的「{path}」不可用。请检查对应文件是否在项目里。"
+// in the language of msgs.
+func (msgs Messages) WebExportWarnCSS(path string) string {
+	return Catalog.Format(msgs.locale, "webExportWarnCSS", map[string]any{"path": path})
+}
+
+// WebExportWarnStage says "演出标签 .{id} 的参数无法使用。请检查该行；相关素材可能不会打包。细节：{reason}"
+// in the language the app shows.
+func WebExportWarnStage(id string, reason string) string {
+	return In(i18n.Locale()).WebExportWarnStage(id, reason)
+}
+
+// WebExportWarnStage says "演出标签 .{id} 的参数无法使用。请检查该行；相关素材可能不会打包。细节：{reason}"
+// in the language of msgs.
+func (msgs Messages) WebExportWarnStage(id string, reason string) string {
+	return Catalog.Format(msgs.locale, "webExportWarnStage", map[string]any{"id": id, "reason": reason})
+}
+
+// WebExportWarnFontConfig says "无法读取作品字体配置，导出将使用默认字体。细节：{reason}"
+// in the language the app shows.
+func WebExportWarnFontConfig(reason string) string {
+	return In(i18n.Locale()).WebExportWarnFontConfig(reason)
+}
+
+// WebExportWarnFontConfig says "无法读取作品字体配置，导出将使用默认字体。细节：{reason}"
+// in the language of msgs.
+func (msgs Messages) WebExportWarnFontConfig(reason string) string {
+	return Catalog.Format(msgs.locale, "webExportWarnFontConfig", map[string]any{"reason": reason})
+}
+
+// WebExportWarnFont says "项目字体「{path}」不可用，对应文字将使用默认字体。请检查作品字体设置。"
+// in the language the app shows.
+func WebExportWarnFont(path string) string { return In(i18n.Locale()).WebExportWarnFont(path) }
+
+// WebExportWarnFont says "项目字体「{path}」不可用，对应文字将使用默认字体。请检查作品字体设置。"
+// in the language of msgs.
+func (msgs Messages) WebExportWarnFont(path string) string {
+	return Catalog.Format(msgs.locale, "webExportWarnFont", map[string]any{"path": path})
+}
+
+// WebExportTitleFallback says "已包含 _project.ktr 多语言标题。此处用作兜底标题与目录名。"
+// in the language the app shows.
+func WebExportTitleFallback() string { return In(i18n.Locale()).WebExportTitleFallback() }
+
+// WebExportTitleFallback says "已包含 _project.ktr 多语言标题。此处用作兜底标题与目录名。"
+// in the language of msgs.
+func (msgs Messages) WebExportTitleFallback() string {
+	return Catalog.Format(msgs.locale, "webExportTitleFallback", nil)
+}
+
+// WebExportAspect says "画面比例"
+// in the language the app shows.
+func WebExportAspect() string { return In(i18n.Locale()).WebExportAspect() }
+
+// WebExportAspect says "画面比例"
+// in the language of msgs.
+func (msgs Messages) WebExportAspect() string {
+	return Catalog.Format(msgs.locale, "webExportAspect", nil)
+}
+
+// WebExportTheme says "界面主题"
+// in the language the app shows.
+func WebExportTheme() string { return In(i18n.Locale()).WebExportTheme() }
+
+// WebExportTheme says "界面主题"
+// in the language of msgs.
+func (msgs Messages) WebExportTheme() string {
+	return Catalog.Format(msgs.locale, "webExportTheme", nil)
+}
+
+// WebExportCoverOptional says "封面图（可选）"
+// in the language the app shows.
+func WebExportCoverOptional() string { return In(i18n.Locale()).WebExportCoverOptional() }
+
+// WebExportCoverOptional says "封面图（可选）"
+// in the language of msgs.
+func (msgs Messages) WebExportCoverOptional() string {
+	return Catalog.Format(msgs.locale, "webExportCoverOptional", nil)
+}
+
+// WebExportCoverClear says "清除"
+// in the language the app shows.
+func WebExportCoverClear() string { return In(i18n.Locale()).WebExportCoverClear() }
+
+// WebExportCoverClear says "清除"
+// in the language of msgs.
+func (msgs Messages) WebExportCoverClear() string {
+	return Catalog.Format(msgs.locale, "webExportCoverClear", nil)
+}
+
+// WebExportCoverLoading says "正在读取封面…"
+// in the language the app shows.
+func WebExportCoverLoading() string { return In(i18n.Locale()).WebExportCoverLoading() }
+
+// WebExportCoverLoading says "正在读取封面…"
+// in the language of msgs.
+func (msgs Messages) WebExportCoverLoading() string {
+	return Catalog.Format(msgs.locale, "webExportCoverLoading", nil)
+}
+
+// WebExportCoverError says "无法读取封面。{reason}"
+// in the language the app shows.
+func WebExportCoverError(reason string) string { return In(i18n.Locale()).WebExportCoverError(reason) }
+
+// WebExportCoverError says "无法读取封面。{reason}"
+// in the language of msgs.
+func (msgs Messages) WebExportCoverError(reason string) string {
+	return Catalog.Format(msgs.locale, "webExportCoverError", map[string]any{"reason": reason})
+}
+
+// WebExportCoverSample says "封面页示意"
+// in the language the app shows.
+func WebExportCoverSample() string { return In(i18n.Locale()).WebExportCoverSample() }
+
+// WebExportCoverSample says "封面页示意"
+// in the language of msgs.
+func (msgs Messages) WebExportCoverSample() string {
+	return Catalog.Format(msgs.locale, "webExportCoverSample", nil)
+}
+
+// WebExportRead says "开始阅读"
+// in the language the app shows.
+func WebExportRead() string { return In(i18n.Locale()).WebExportRead() }
+
+// WebExportRead says "开始阅读"
+// in the language of msgs.
+func (msgs Messages) WebExportRead() string {
+	return Catalog.Format(msgs.locale, "webExportRead", nil)
+}
+
+// WebExportLocation says "输出位置"
+// in the language the app shows.
+func WebExportLocation() string { return In(i18n.Locale()).WebExportLocation() }
+
+// WebExportLocation says "输出位置"
+// in the language of msgs.
+func (msgs Messages) WebExportLocation() string {
+	return Catalog.Format(msgs.locale, "webExportLocation", nil)
+}
+
+// WebExportNoFolder says "尚未选择文件夹"
+// in the language the app shows.
+func WebExportNoFolder() string { return In(i18n.Locale()).WebExportNoFolder() }
+
+// WebExportNoFolder says "尚未选择文件夹"
+// in the language of msgs.
+func (msgs Messages) WebExportNoFolder() string {
+	return Catalog.Format(msgs.locale, "webExportNoFolder", nil)
+}
+
+// WebExportChangeFolder says "更改文件夹…"
+// in the language the app shows.
+func WebExportChangeFolder() string { return In(i18n.Locale()).WebExportChangeFolder() }
+
+// WebExportChangeFolder says "更改文件夹…"
+// in the language of msgs.
+func (msgs Messages) WebExportChangeFolder() string {
+	return Catalog.Format(msgs.locale, "webExportChangeFolder", nil)
+}
+
+// WebExportFolderUnavailable says "此文件夹不可用，请更改输出位置。"
+// in the language the app shows.
+func WebExportFolderUnavailable() string { return In(i18n.Locale()).WebExportFolderUnavailable() }
+
+// WebExportFolderUnavailable says "此文件夹不可用，请更改输出位置。"
+// in the language of msgs.
+func (msgs Messages) WebExportFolderUnavailable() string {
+	return Catalog.Format(msgs.locale, "webExportFolderUnavailable", nil)
+}
+
+// WebExportLocationHelp says "将在此处新建独立文件夹，包含 index.html…"
+// in the language the app shows.
+func WebExportLocationHelp() string { return In(i18n.Locale()).WebExportLocationHelp() }
+
+// WebExportLocationHelp says "将在此处新建独立文件夹，包含 index.html…"
+// in the language of msgs.
+func (msgs Messages) WebExportLocationHelp() string {
+	return Catalog.Format(msgs.locale, "webExportLocationHelp", nil)
+}
+
+// WebExportLook says "画面比例与主题"
+// in the language the app shows.
+func WebExportLook() string { return In(i18n.Locale()).WebExportLook() }
+
+// WebExportLook says "画面比例与主题"
+// in the language of msgs.
+func (msgs Messages) WebExportLook() string {
+	return Catalog.Format(msgs.locale, "webExportLook", nil)
+}
+
+// WebExportSummaryContents says "剧本与素材"
+// in the language the app shows.
+func WebExportSummaryContents() string { return In(i18n.Locale()).WebExportSummaryContents() }
+
+// WebExportSummaryContents says "剧本与素材"
+// in the language of msgs.
+func (msgs Messages) WebExportSummaryContents() string {
+	return Catalog.Format(msgs.locale, "webExportSummaryContents", nil)
+}
+
+// WebExportCounts says "{scripts} 份剧本 · {assets} 个素材"
+// in the language the app shows.
+func WebExportCounts(scripts string, assets string) string {
+	return In(i18n.Locale()).WebExportCounts(scripts, assets)
+}
+
+// WebExportCounts says "{scripts} 份剧本 · {assets} 个素材"
+// in the language of msgs.
+func (msgs Messages) WebExportCounts(scripts string, assets string) string {
+	return Catalog.Format(msgs.locale, "webExportCounts", map[string]any{"scripts": scripts, "assets": assets})
+}
+
+// WebExportSize says "预估体积"
+// in the language the app shows.
+func WebExportSize() string { return In(i18n.Locale()).WebExportSize() }
+
+// WebExportSize says "预估体积"
+// in the language of msgs.
+func (msgs Messages) WebExportSize() string {
+	return Catalog.Format(msgs.locale, "webExportSize", nil)
+}
+
+// WebExportEstimated says "预计 {size}"
+// in the language the app shows.
+func WebExportEstimated(size string) string { return In(i18n.Locale()).WebExportEstimated(size) }
+
+// WebExportEstimated says "预计 {size}"
+// in the language of msgs.
+func (msgs Messages) WebExportEstimated(size string) string {
+	return Catalog.Format(msgs.locale, "webExportEstimated", map[string]any{"size": size})
+}
+
+// WebExportBack says "上一步"
+// in the language the app shows.
+func WebExportBack() string { return In(i18n.Locale()).WebExportBack() }
+
+// WebExportBack says "上一步"
+// in the language of msgs.
+func (msgs Messages) WebExportBack() string {
+	return Catalog.Format(msgs.locale, "webExportBack", nil)
+}
+
+// WebExportNext says "下一步"
+// in the language the app shows.
+func WebExportNext() string { return In(i18n.Locale()).WebExportNext() }
+
+// WebExportNext says "下一步"
+// in the language of msgs.
+func (msgs Messages) WebExportNext() string {
+	return Catalog.Format(msgs.locale, "webExportNext", nil)
+}
+
+// WebExportStart says "开始导出"
+// in the language the app shows.
+func WebExportStart() string { return In(i18n.Locale()).WebExportStart() }
+
+// WebExportStart says "开始导出"
+// in the language of msgs.
+func (msgs Messages) WebExportStart() string {
+	return Catalog.Format(msgs.locale, "webExportStart", nil)
+}
+
+// WebExportDone says "完成"
+// in the language the app shows.
+func WebExportDone() string { return In(i18n.Locale()).WebExportDone() }
+
+// WebExportDone says "完成"
+// in the language of msgs.
+func (msgs Messages) WebExportDone() string {
+	return Catalog.Format(msgs.locale, "webExportDone", nil)
+}
+
+// WebExportCancelled says "已取消导出。可以调整设置后重试。"
+// in the language the app shows.
+func WebExportCancelled() string { return In(i18n.Locale()).WebExportCancelled() }
+
+// WebExportCancelled says "已取消导出。可以调整设置后重试。"
+// in the language of msgs.
+func (msgs Messages) WebExportCancelled() string {
+	return Catalog.Format(msgs.locale, "webExportCancelled", nil)
+}
+
+// WebExportCancelling says "正在取消…"
+// in the language the app shows.
+func WebExportCancelling() string { return In(i18n.Locale()).WebExportCancelling() }
+
+// WebExportCancelling says "正在取消…"
+// in the language of msgs.
+func (msgs Messages) WebExportCancelling() string {
+	return Catalog.Format(msgs.locale, "webExportCancelling", nil)
+}
+
+// WebExportErrorDetail says "操作失败。{reason}"
+// in the language the app shows.
+func WebExportErrorDetail(reason string) string {
+	return In(i18n.Locale()).WebExportErrorDetail(reason)
+}
+
+// WebExportErrorDetail says "操作失败。{reason}"
+// in the language of msgs.
+func (msgs Messages) WebExportErrorDetail(reason string) string {
+	return Catalog.Format(msgs.locale, "webExportErrorDetail", map[string]any{"reason": reason})
+}
+
+// WebExportFinishedSummary says "已导出至 {name} · {files} 个文件 · {size}"
+// in the language the app shows.
+func WebExportFinishedSummary(name string, files string, size string) string {
+	return In(i18n.Locale()).WebExportFinishedSummary(name, files, size)
+}
+
+// WebExportFinishedSummary says "已导出至 {name} · {files} 个文件 · {size}"
+// in the language of msgs.
+func (msgs Messages) WebExportFinishedSummary(name string, files string, size string) string {
+	return Catalog.Format(msgs.locale, "webExportFinishedSummary", map[string]any{"name": name, "files": files, "size": size})
+}
+
+// WebExportWarningCount says "查看提醒（{count}）"
+// in the language the app shows.
+func WebExportWarningCount(count string) string {
+	return In(i18n.Locale()).WebExportWarningCount(count)
+}
+
+// WebExportWarningCount says "查看提醒（{count}）"
+// in the language of msgs.
+func (msgs Messages) WebExportWarningCount(count string) string {
+	return Catalog.Format(msgs.locale, "webExportWarningCount", map[string]any{"count": count})
+}
+
+// WebExportPreviewRunning says "H5 本地试玩运行中"
+// in the language the app shows.
+func WebExportPreviewRunning() string { return In(i18n.Locale()).WebExportPreviewRunning() }
+
+// WebExportPreviewRunning says "H5 本地试玩运行中"
+// in the language of msgs.
+func (msgs Messages) WebExportPreviewRunning() string {
+	return Catalog.Format(msgs.locale, "webExportPreviewRunning", nil)
+}
+
+// WebExportPreviewReopen says "重新打开"
+// in the language the app shows.
+func WebExportPreviewReopen() string { return In(i18n.Locale()).WebExportPreviewReopen() }
+
+// WebExportPreviewReopen says "重新打开"
+// in the language of msgs.
+func (msgs Messages) WebExportPreviewReopen() string {
+	return Catalog.Format(msgs.locale, "webExportPreviewReopen", nil)
+}
+
+// WebExportPreviewStop says "停止服务"
+// in the language the app shows.
+func WebExportPreviewStop() string { return In(i18n.Locale()).WebExportPreviewStop() }
+
+// WebExportPreviewStop says "停止服务"
+// in the language of msgs.
+func (msgs Messages) WebExportPreviewStop() string {
+	return Catalog.Format(msgs.locale, "webExportPreviewStop", nil)
+}
+
+// WebExportUsage says "如何使用导出结果"
+// in the language the app shows.
+func WebExportUsage() string { return In(i18n.Locale()).WebExportUsage() }
+
+// WebExportUsage says "如何使用导出结果"
+// in the language of msgs.
+func (msgs Messages) WebExportUsage() string {
+	return Catalog.Format(msgs.locale, "webExportUsage", nil)
+}
+
+// WebExportUsageLocal says "本地试玩请点击「在浏览器中试玩」。直接双击 index.html 时，浏览器会拦截本地模块加载。"
+// in the language the app shows.
+func WebExportUsageLocal() string { return In(i18n.Locale()).WebExportUsageLocal() }
+
+// WebExportUsageLocal says "本地试玩请点击「在浏览器中试玩」。直接双击 index.html 时，浏览器会拦截本地模块加载。"
+// in the language of msgs.
+func (msgs Messages) WebExportUsageLocal() string {
+	return Catalog.Format(msgs.locale, "webExportUsageLocal", nil)
+}
+
+// WebExportUsagePublish says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。也可以把其中的文件压成 ZIP…"
+// in the language the app shows.
+func WebExportUsagePublish(name string) string { return In(i18n.Locale()).WebExportUsagePublish(name) }
+
+// WebExportUsagePublish says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。也可以把其中的文件压成 ZIP…"
+// in the language of msgs.
+func (msgs Messages) WebExportUsagePublish(name string) string {
+	return Catalog.Format(msgs.locale, "webExportUsagePublish", map[string]any{"name": name})
+}
+
+// WebExportIssueCondition says "这个条件依赖外部引擎求值，网页无法运行。请改写条件「{reason}」。"
+// in the language the app shows.
+func WebExportIssueCondition(reason string) string {
+	return In(i18n.Locale()).WebExportIssueCondition(reason)
+}
+
+// WebExportIssueCondition says "这个条件依赖外部引擎求值，网页无法运行。请改写条件「{reason}」。"
+// in the language of msgs.
+func (msgs Messages) WebExportIssueCondition(reason string) string {
+	return Catalog.Format(msgs.locale, "webExportIssueCondition", map[string]any{"reason": reason})
+}
+
+// WebExportIssueClock says "网页播放器无法提供时钟「{reason}」，请改用支持的时钟。"
+// in the language the app shows.
+func WebExportIssueClock(reason string) string { return In(i18n.Locale()).WebExportIssueClock(reason) }
+
+// WebExportIssueClock says "网页播放器无法提供时钟「{reason}」，请改用支持的时钟。"
+// in the language of msgs.
+func (msgs Messages) WebExportIssueClock(reason string) string {
+	return Catalog.Format(msgs.locale, "webExportIssueClock", map[string]any{"reason": reason})
+}
+
+// WebExportIssueSection says "导出的剧本中必须包含节「{reason}」。"
+// in the language the app shows.
+func WebExportIssueSection(reason string) string {
+	return In(i18n.Locale()).WebExportIssueSection(reason)
+}
+
+// WebExportIssueSection says "导出的剧本中必须包含节「{reason}」。"
+// in the language of msgs.
+func (msgs Messages) WebExportIssueSection(reason string) string {
+	return Catalog.Format(msgs.locale, "webExportIssueSection", map[string]any{"reason": reason})
+}
+
+// WebExportIssueSpeaker says "请把说话人「{reason}」的声明加入导出的剧本。"
+// in the language the app shows.
+func WebExportIssueSpeaker(reason string) string {
+	return In(i18n.Locale()).WebExportIssueSpeaker(reason)
+}
+
+// WebExportIssueSpeaker says "请把说话人「{reason}」的声明加入导出的剧本。"
+// in the language of msgs.
+func (msgs Messages) WebExportIssueSpeaker(reason string) string {
+	return Catalog.Format(msgs.locale, "webExportIssueSpeaker", map[string]any{"reason": reason})
+}
+
 // WebExportTitle says "作品标题"
 // in the language the app shows.
 func WebExportTitle() string { return In(i18n.Locale()).WebExportTitle() }
@@ -1320,24 +2054,24 @@ func (msgs Messages) WebExportTitle() string {
 	return Catalog.Format(msgs.locale, "webExportTitle", nil)
 }
 
-// WebExportCover says "选择封面"
+// WebExportCover says "选择图片…"
 // in the language the app shows.
 func WebExportCover() string { return In(i18n.Locale()).WebExportCover() }
 
-// WebExportCover says "选择封面"
+// WebExportCover says "选择图片…"
 // in the language of msgs.
 func (msgs Messages) WebExportCover() string {
 	return Catalog.Format(msgs.locale, "webExportCover", nil)
 }
 
-// WebExportCoverOutside says "封面必须位于项目目录内。"
+// WebExportCoverReplace says "更换图片…"
 // in the language the app shows.
-func WebExportCoverOutside() string { return In(i18n.Locale()).WebExportCoverOutside() }
+func WebExportCoverReplace() string { return In(i18n.Locale()).WebExportCoverReplace() }
 
-// WebExportCoverOutside says "封面必须位于项目目录内。"
+// WebExportCoverReplace says "更换图片…"
 // in the language of msgs.
-func (msgs Messages) WebExportCoverOutside() string {
-	return Catalog.Format(msgs.locale, "webExportCoverOutside", nil)
+func (msgs Messages) WebExportCoverReplace() string {
+	return Catalog.Format(msgs.locale, "webExportCoverReplace", nil)
 }
 
 // WebExportThemeDark says "深色影院"
@@ -1360,16 +2094,6 @@ func (msgs Messages) WebExportThemePaper() string {
 	return Catalog.Format(msgs.locale, "webExportThemePaper", nil)
 }
 
-// WebExportChoose says "选择导出位置"
-// in the language the app shows.
-func WebExportChoose() string { return In(i18n.Locale()).WebExportChoose() }
-
-// WebExportChoose says "选择导出位置"
-// in the language of msgs.
-func (msgs Messages) WebExportChoose() string {
-	return Catalog.Format(msgs.locale, "webExportChoose", nil)
-}
-
 // WebExportFolder says "选择导出目录的上级文件夹"
 // in the language the app shows.
 func WebExportFolder() string { return In(i18n.Locale()).WebExportFolder() }
@@ -1390,28 +2114,6 @@ func (msgs Messages) WebExportWorking() string {
 	return Catalog.Format(msgs.locale, "webExportWorking", nil)
 }
 
-// WebExportFailed says "网页导出失败"
-// in the language the app shows.
-func WebExportFailed() string { return In(i18n.Locale()).WebExportFailed() }
-
-// WebExportFailed says "网页导出失败"
-// in the language of msgs.
-func (msgs Messages) WebExportFailed() string {
-	return Catalog.Format(msgs.locale, "webExportFailed", nil)
-}
-
-// WebExportSummary says "已导出 {files} 个文件 · {size} · {warnings} 条提示"
-// in the language the app shows.
-func WebExportSummary(files string, size string, warnings string) string {
-	return In(i18n.Locale()).WebExportSummary(files, size, warnings)
-}
-
-// WebExportSummary says "已导出 {files} 个文件 · {size} · {warnings} 条提示"
-// in the language of msgs.
-func (msgs Messages) WebExportSummary(files string, size string, warnings string) string {
-	return Catalog.Format(msgs.locale, "webExportSummary", map[string]any{"files": files, "size": size, "warnings": warnings})
-}
-
 // WebExportReveal says "打开文件夹"
 // in the language the app shows.
 func WebExportReveal() string { return In(i18n.Locale()).WebExportReveal() }
@@ -1430,16 +2132,6 @@ func WebExportPreview() string { return In(i18n.Locale()).WebExportPreview() }
 // in the language of msgs.
 func (msgs Messages) WebExportPreview() string {
 	return Catalog.Format(msgs.locale, "webExportPreview", nil)
-}
-
-// WebExportDetails says "查看提示"
-// in the language the app shows.
-func WebExportDetails() string { return In(i18n.Locale()).WebExportDetails() }
-
-// WebExportDetails says "查看提示"
-// in the language of msgs.
-func (msgs Messages) WebExportDetails() string {
-	return Catalog.Format(msgs.locale, "webExportDetails", nil)
 }
 
 // CommandFileExportTranslations says "导出译文表…"

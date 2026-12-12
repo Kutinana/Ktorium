@@ -469,6 +469,9 @@ func (a *lab) pickPath(options mygo.OpenDialogOptions, fileName string, done fun
 	if dir == "" {
 		dir, _ = mygo.App.Path(mygo.PathDocuments)
 	}
+	if options.DefaultPath != "" {
+		dir = options.DefaultPath
+	}
 	parent := a.window
 	options.Parent, options.DefaultPath = parent, dir
 	a.files.selecting = true

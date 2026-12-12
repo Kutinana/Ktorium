@@ -325,23 +325,10 @@ func (a *lab) settingControl(c *ui.Context, pal palette, row settingRow, width f
 	case dropdown:
 		a.settingChoiceDropdown(c, pal, row, width)
 	case len(row.options) != 0:
-		ui.Row(c).Size(width, 28).Shrink(0).Padding(2).Radius(8).Background(pal.text.Alpha(.06)).
-			Children(func() {
-				for i, choice := range row.options {
-					name := row.optionLabel(choice.name)
-					button := ui.ButtonBase(c).Key(choice.name).Label(name).Role(ui.RoleRadio).
-						Checked(choice.active).Size(settingLabelWidth(c, name, 12.5)+24, 24).Radius(6).
-						Bind(a.settingsPage.focusControl(fmt.Sprintf("%s.option.%d", row.id, i), row.disabled)).HandleInput(a.handleApplicationOverlayKey)
-					ink := pal.text
-					if choice.active {
-						button.Background(pal.text)
-						ink = pal.paper
-					} else if button.Hovered() {
-						button.Background(pal.text.Alpha(.08))
-					}
-					button.Children(func() { ui.Text(c, name).FontSize(12.5).TextColor(ink) }).OnClick(choice.choose)
-				}
-			})
+		settingSegments(c, pal, row, width, func(button ui.Element, index int) {
+			button.Bind(a.settingsPage.focusControl(fmt.Sprintf("%s.option.%d", row.id, index), row.disabled)).
+				HandleInput(a.handleApplicationOverlayKey)
+		})
 	case len(row.buttons) != 0:
 		ui.Row(c).Width(width).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
 			for i, button := range row.buttons {
@@ -349,6 +336,28 @@ func (a *lab) settingControl(c *ui.Context, pal palette, row settingRow, width f
 			}
 		})
 	}
+}
+
+func settingSegments(c *ui.Context, pal palette, row settingRow, width float32, bind func(ui.Element, int)) {
+	ui.Row(c).Size(width, 28).Shrink(0).Padding(2).Radius(8).Background(pal.text.Alpha(.06)).
+		Children(func() {
+			for i, choice := range row.options {
+				name := row.optionLabel(choice.name)
+				button := ui.ButtonBase(c).Key(choice.name).Label(name).Role(ui.RoleRadio).
+					Checked(choice.active).Size(settingLabelWidth(c, name, 12.5)+24, 24).Radius(6)
+				if bind != nil {
+					bind(button, i)
+				}
+				ink := pal.text
+				if choice.active {
+					button.Background(pal.text)
+					ink = pal.paper
+				} else if button.Hovered() {
+					button.Background(pal.text.Alpha(.08))
+				}
+				button.Children(func() { ui.Text(c, name).FontSize(12.5).TextColor(ink) }).OnClick(choice.choose)
+			}
+		})
 }
 
 func (a *lab) settingSteppedSlider(c *ui.Context, pal palette, row settingRow, width float32) {

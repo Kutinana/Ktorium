@@ -96,7 +96,17 @@ func (a *lab) renderSpeakerSettingsDialog(c *ui.Context, pal palette) {
 	a.renderDeleteSpeaker(c, pal, s, dialog.entry)
 }
 
-func (a *lab) scriptSettingsDialogLook(c *ui.Context, pal palette, open *bool, motion *overlayMotion, key, title string, width float32, body func(float32)) {
+type scriptDialogStyle struct {
+	pad, gap, maxHeight float32
+	dismiss             func()
+}
+
+func (a *lab) scriptSettingsDialogLook(c *ui.Context, pal palette, open *bool, motion *overlayMotion, key, title string, width float32,
+	body func(float32), styles ...scriptDialogStyle) {
+	style := scriptDialogStyle{pad: 16, gap: 8}
+	if len(styles) != 0 {
+		style = styles[0]
+	}
 	windowWidth, _ := c.Size()
 	width = min(width, max(1, windowWidth-20))
 	alpha, offset := a.animateOverlay(c, motion, *open, -8)
@@ -106,13 +116,16 @@ func (a *lab) scriptSettingsDialogLook(c *ui.Context, pal palette, open *bool, m
 			veil = .30
 		}
 		backdrop.Background(ui.RGBA(0, 0, 0, veil*alpha))
-		panel.Key(key).Label(title).Width(width).Radius(12).Background(popupFill(pal)).
+		shape := panel.Key(key).Label(title).Width(width).Radius(12).Background(popupFill(pal)).
 			Translate(0, offset).Opacity(alpha).
-			Shadow(0, 2, 24, 0, ui.RGBA(0, 0, 0, .14)).Padding(16).Gap(8).
-			Children(func() {
-				ui.Text(c, title).FontSize(15).TextColor(pal.text).MinWidth(0)
-				body(max(1, width-32))
-			})
+			Shadow(0, 2, 24, 0, ui.RGBA(0, 0, 0, .14)).Padding(style.pad).Gap(style.gap)
+		if style.maxHeight > 0 {
+			shape.MaxHeight(style.maxHeight)
+		}
+		shape.Children(func() {
+			ui.Text(c, title).FontSize(15).TextColor(pal.text).MinWidth(0).Shrink(0)
+			body(max(1, width-2*style.pad))
+		})
 	}
 	c.Key(key)
 	if *open {
@@ -121,6 +134,8 @@ func (a *lab) scriptSettingsDialogLook(c *ui.Context, pal palette, open *bool, m
 		if !visible {
 			if a.menu.open && a.menu.id == speakerReplacementMenu && key == "script-speaker-delete-dialog" {
 				a.menu.open = false
+			} else if style.dismiss != nil {
+				style.dismiss()
 			} else {
 				*open = false
 			}

@@ -32,6 +32,10 @@ func (a *lab) renderEditorBars(c *ui.Context, width float32, pal palette) float3
 			Children(func() { a.renderTranslationBar(c, width, pal) })
 		bars += h
 	}
+	if a.webExport.previewURL != "" && !a.webExport.dialog.open {
+		a.renderWebPreviewStatus(c, pal, width)
+		bars += 40
+	}
 	noticeTarget := 0.
 	if a.files.notice != nil {
 		a.chrome.notice = a.files.notice

@@ -18,8 +18,8 @@ import (
 func stageSchema() []byte { return stage.StandardTagsJSON() }
 
 type reference struct {
-	kind, id string
-	line     int
+	kind, id, file string
+	line           int
 }
 
 var resourceKinds = map[string]string{
@@ -36,11 +36,12 @@ func (b *bundle) assets(tags []preview.Event) error {
 		}
 		effect, err := stage.NormalizeEvent(params, tag)
 		if err != nil {
-			b.warn("stage.invalid-argument", fmt.Sprintf(".%s: %s", tag.Name, err), tag.LineNumber)
+			b.warn(Diagnostic{Code: "stage.invalid-argument", Message: fmt.Sprintf(".%s: %s", tag.Name, err),
+				File: tag.FilePath, Line: tag.LineNumber, Params: DiagnosticParams{ID: tag.Name, Detail: err.Error()}})
 			continue
 		}
 		if effect.Kind == "expression" {
-			expressions = append(expressions, reference{"portrait", effect.ID, tag.LineNumber})
+			expressions = append(expressions, reference{"portrait", effect.ID, tag.FilePath, tag.LineNumber})
 			continue
 		}
 		kind := resourceKinds[effect.Kind]
@@ -48,7 +49,7 @@ func (b *bundle) assets(tags []preview.Event) error {
 			((kind == "portrait" || kind == "background" || kind == "cg") && strings.EqualFold(effect.ID, "none")) {
 			continue
 		}
-		ref := reference{kind, effect.ID, tag.LineNumber}
+		ref := reference{kind, effect.ID, tag.FilePath, tag.LineNumber}
 		if kind == "portrait" {
 			portraits = append(portraits, ref)
 		}
@@ -62,7 +63,7 @@ func (b *bundle) assets(tags []preview.Event) error {
 		}
 		for _, portrait := range portraits {
 			for _, id := range stage.ExpressionCandidates(portrait.id, expression.id)[:2] {
-				if err := b.addReference(reference{"portrait", id, expression.line}, false); err != nil {
+				if err := b.addReference(reference{"portrait", id, expression.file, expression.line}, false); err != nil {
 					return err
 				}
 			}
@@ -93,11 +94,13 @@ func (b *bundle) addReference(ref reference, warnMissing bool) error {
 		mapping[ref.id] = files
 	}
 	if len(files) == 0 && warnMissing {
-		b.warn("asset.missing", ref.kind+" · "+ref.id, ref.line)
+		b.warn(Diagnostic{Code: "asset.missing", Message: ref.kind + " · " + ref.id, File: ref.file, Line: ref.line,
+			Params: DiagnosticParams{Kind: ref.kind, ID: ref.id}})
 	}
 	if len(files) > 0 && slices.Contains([]string{"music", "ambience", "sound", "voice"}, ref.kind) &&
 		!slices.ContainsFunc(files, func(path string) bool { return !strings.EqualFold(filepath.Ext(path), ".ogg") }) {
-		b.warn("audio.ogg-only", ref.id+" · Safari before 18.4 may require MP3 or M4A.", ref.line)
+		b.warn(Diagnostic{Code: "audio.ogg-only", Message: ref.id + " · Safari before 18.4 may require MP3 or M4A.",
+			File: ref.file, Line: ref.line, Params: DiagnosticParams{ID: ref.id}})
 	}
 	return nil
 }
@@ -189,6 +192,9 @@ func (b *bundle) copyAsset(path string) (string, error) {
 	if b.files[path] {
 		return path, nil
 	}
+	if err := b.ctx.Err(); err != nil {
+		return "", err
+	}
 	input, err := b.source.Open(filepath.FromSlash(path))
 	if err != nil {
 		return "", err
@@ -201,22 +207,28 @@ func (b *bundle) copyAsset(path string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("asset is not a regular file: %s", path)
 	}
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png":
-		if info.Size() > 4*1024*1024 {
-			b.warn("asset.large-png", path, 0)
-		}
-	case ".wav":
-		if info.Size() > 5*1024*1024 {
-			b.warn("asset.large-wav", path, 0)
-		}
-	}
-	if err = b.write("assets/"+path, input); err != nil {
+	b.warnAssetSize(path, info.Size())
+	if b.target == nil {
+		b.count(info.Size())
+	} else if err = b.write("assets/"+path, input); err != nil {
 		return "", err
 	}
 	b.manifest.AssetIndex = append(b.manifest.AssetIndex, path)
 	b.files[path] = true
 	return path, nil
+}
+
+func (b *bundle) warnAssetSize(path string, size int64) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png":
+		if size > 4*1024*1024 {
+			b.warn(Diagnostic{Code: "asset.large-png", Message: path, Params: DiagnosticParams{Path: path}})
+		}
+	case ".wav":
+		if size > 5*1024*1024 {
+			b.warn(Diagnostic{Code: "asset.large-wav", Message: path, Params: DiagnosticParams{Path: path}})
+		}
+	}
 }
 
 func assetURL(path string) string {
@@ -254,7 +266,7 @@ func (b *bundle) customCSS() error {
 			}
 			return `url("` + assetURL(file) + `")`
 		}
-		b.warn("css.asset-unavailable", path, 0)
+		b.warn(Diagnostic{Code: "css.asset-unavailable", Message: path, Params: DiagnosticParams{Path: path}})
 		return `url("data:,")`
 	})
 	if copyError != nil {
