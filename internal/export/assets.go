@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -116,31 +117,29 @@ func (b *bundle) candidates(kind, id string) []string {
 	}
 	var paths []string
 	for _, folder := range b.manifest.AssetFolders[kind] {
-		if !filepath.IsLocal(folder) {
+		folder = filepath.ToSlash(folder)
+		if !localAsset(folder) {
 			continue
 		}
-		path := filepath.Join(folder, filepath.FromSlash(id))
-		if !localAsset(path) {
-			continue
-		}
-		if filepath.Ext(id) != "" {
-			if file := b.existing(path); file != "" {
+		assetPath := path.Join(folder, id)
+		if path.Ext(id) != "" {
+			if file := b.existing(assetPath); file != "" {
 				return []string{file}
 			}
 			continue
 		}
 		matches := make(map[string]string)
-		directory, err := b.source.Open(filepath.Dir(path))
+		directory, err := b.source.Open(filepath.FromSlash(path.Dir(assetPath)))
 		if err == nil {
 			entries, _ := directory.ReadDir(-1)
 			_ = directory.Close()
 			slices.SortFunc(entries, func(a, z os.DirEntry) int { return strings.Compare(a.Name(), z.Name()) })
 			for _, entry := range entries {
-				extension := filepath.Ext(entry.Name())
-				if strings.TrimSuffix(entry.Name(), extension) != filepath.Base(path) {
+				extension := path.Ext(entry.Name())
+				if strings.TrimSuffix(entry.Name(), extension) != path.Base(assetPath) {
 					continue
 				}
-				file := b.existing(filepath.Join(filepath.Dir(path), entry.Name()))
+				file := b.existing(path.Join(path.Dir(assetPath), entry.Name()))
 				if file != "" {
 					key := strings.ToLower(extension)
 					if matches[key] == "" || extension == key {
@@ -173,15 +172,15 @@ func localAsset(path string) bool {
 	return true
 }
 
-func (b *bundle) existing(path string) string {
-	if b.source == nil || !localAsset(path) {
+func (b *bundle) existing(name string) string {
+	if b.source == nil || !localAsset(name) {
 		return ""
 	}
-	info, err := b.source.Stat(path)
+	info, err := b.source.Stat(filepath.FromSlash(name))
 	if err != nil || !info.Mode().IsRegular() {
 		return ""
 	}
-	return filepath.ToSlash(filepath.Clean(path))
+	return path.Clean(name)
 }
 
 func (b *bundle) copyAsset(path string) (string, error) {

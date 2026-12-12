@@ -43,7 +43,7 @@ func TestSingleFileExportIncludesOnlyResolvedAssets(t *testing.T) {
 	}
 	write("audio/a.ogg", "ogg data")
 	write("audio/a.m4a", "m4a data")
-	write("audio/b.ogg", "ogg")
+	write("effects/voice/b.ogg", "ogg")
 	write("portraits/actor.webp", "webp data")
 	write("portraits/actor/smile.webp", "alternate expression")
 	write("portraits/unused.webp", "unused")
@@ -62,7 +62,7 @@ func TestSingleFileExportIncludesOnlyResolvedAssets(t *testing.T) {
   .portrait(actor)
 #.playBgm(a)
 a: 你好。 .expression(smile)
-: Voice. .voice(b)
+: Voice. .voice(b.ogg)
 : Missing. .bg(missing)
 `
 	if err := transport.Send(preview.Request{Mode: preview.WebExportMode, Text: source}); err != nil {
@@ -74,7 +74,7 @@ a: 你好。 .expression(smile)
 	}
 	options := Options{Title: "Story", Root: root, Parent: output, Source: source,
 		Analysis: *response.Reply.Export, Folders: map[string][]string{
-			"music": {"audio"}, "voice": {"audio"}, "portrait": {"portraits"},
+			"music": {"audio"}, "voice": {filepath.Join("effects", "voice")}, "portrait": {"portraits"},
 		}}
 	result, err := Write(t.Context(), options)
 	if err != nil {
@@ -94,12 +94,16 @@ a: 你好。 .expression(smile)
 		return result
 	}
 	actual := readManifest(result.Path)
-	wantFiles := []string{"audio/a.m4a", "audio/a.ogg", "audio/b.ogg", "portraits/actor.webp", "portraits/actor/smile.webp"}
+	wantFiles := []string{"audio/a.m4a", "audio/a.ogg", "effects/voice/b.ogg", "portraits/actor.webp", "portraits/actor/smile.webp"}
 	if !slices.Equal(actual.AssetIndex, wantFiles) || !actual.CustomCSS || len(actual.CoreRevision) != 40 {
 		t.Fatalf("unexpected manifest: %+v", actual)
 	}
 	if !slices.Equal(actual.AssetMap["music"]["a"], []string{"audio/a.ogg", "audio/a.m4a"}) {
 		t.Fatalf("wrong audio precedence: %+v", actual.AssetMap)
+	}
+	if !slices.Equal(actual.AssetMap["voice"]["b.ogg"], []string{"effects/voice/b.ogg"}) ||
+		!slices.Equal(actual.AssetMap["portrait"]["actor/smile"], []string{"portraits/actor/smile.webp"}) {
+		t.Fatalf("nested references did not use portable paths: %+v", actual.AssetMap)
 	}
 	for _, code := range []string{"asset.missing", "audio.ogg-only"} {
 		if !slices.ContainsFunc(result.Warnings, func(d Diagnostic) bool { return d.Code == code && d.Line > 0 }) {

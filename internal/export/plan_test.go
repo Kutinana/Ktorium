@@ -62,6 +62,14 @@ func TestPlanMatchesBundleWithoutWriting(t *testing.T) {
 		!slices.Equal(result.Warnings, plan.Warnings) {
 		t.Fatalf("plan %+v does not describe result %+v", plan, result)
 	}
+	data, err := os.ReadFile(filepath.Join(result.Path, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exported manifest
+	if err := json.Unmarshal(data, &exported); err != nil || exported.CoverImage != "assets/backgrounds/cover.webp" {
+		t.Fatalf("an absolute path to a project cover was not reused: %+v (%v)", exported, err)
+	}
 	preview, err := Destination(parent, opts.Title)
 	if err != nil || filepath.Base(preview) != "Story-H5-2" {
 		t.Fatalf("previewed destination %q (%v)", preview, err)

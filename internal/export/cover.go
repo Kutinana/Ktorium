@@ -46,6 +46,7 @@ func (b *bundle) addCover(path string) error {
 	}
 	if b.source != nil {
 		relative, err := filepath.Rel(b.source.Name(), path)
+		relative = filepath.ToSlash(relative)
 		if err == nil && b.existing(relative) != "" {
 			return b.addCover(relative)
 		}
