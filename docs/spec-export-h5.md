@@ -53,6 +53,8 @@ Ktorium（Go）和网页播放器（JS）已逐拍执行 `Ktory/crates/ktory-con
 
 ## 3. 导出目录结构与 `manifest.json`
 
+Ktorium 按 [Ktory 跨文件规格](https://github.com/Kutinana/Ktory/blob/e792913c7b3809c8a0d12ff04e5b86ffa907cf29/docs/multi-file-spec.md) 从项目入口收集静态可达的剧本。清单额外携带 `files`、`entryPath` 和可选的 `entryBlock`、`titles`。每份剧本按项目相对路径拷入 `story/`；运行时按清单读取剧本并启动项目会话。原版单文件清单仍由单文件入口读取。
+
 导出到用户选定的目标文件夹 `<export-dir>/` 后，生成如下结构：
 
 ```text

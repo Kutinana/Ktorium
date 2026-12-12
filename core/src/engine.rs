@@ -32,6 +32,13 @@ fn run_preview(request: &PreviewRequest) -> Result<PreviewResult, PreviewError> 
         .project
         .parse(&request.text)
         .map_err(PreviewError::from)?;
+    run_script(request, file)
+}
+
+pub(crate) fn run_script(
+    request: &PreviewRequest,
+    file: Script,
+) -> Result<PreviewResult, PreviewError> {
     let index = ScriptIndex::new(&file);
     let target = index.target_line(&file, request);
     let mut sequencer = Sequencer::new(file);
@@ -96,6 +103,13 @@ fn run_preview(request: &PreviewRequest) -> Result<PreviewResult, PreviewError> 
     fallback.stage = Some(PreviewStage { events: shared });
     fallback.step_limit_hit |= root.result.step_limit_hit;
     Ok(fallback)
+}
+
+fn indexed_target(file: &Script, _step: StepId, target: &str) -> Option<BlockId> {
+    if let Some(origin) = file.step_file_path(_step) {
+        return file.find_project_target(origin, target);
+    }
+    file.find_block(target)
 }
 
 #[derive(Default)]
@@ -283,7 +297,7 @@ impl ScriptIndex {
             flow_type: FlowType::Jump | FlowType::Call,
             target_label: Some(target),
         } = &file[flow].kind
-            && let Some(target) = file.find_block(target)
+            && let Some(target) = indexed_target(file, flow, target)
         {
             self.entry_sites.push(EntrySite {
                 caller,
@@ -918,8 +932,16 @@ impl<'a> Execution<'a> {
         });
         self.last_text = self.items.len() as i32 - 1;
         let line = text.line_number as i32;
+        let transferred = text.file_path.as_deref().is_some_and(|path| {
+            self.request
+                .entry_path
+                .as_deref()
+                .is_some_and(|entry| entry != path)
+        });
         if !self.reached
-            && (line == self.target || (line > self.target && self.target_owns(text.line_number)))
+            && (transferred
+                || line == self.target
+                || (line > self.target && self.target_owns(text.line_number)))
         {
             self.reached = true;
             self.current = self.last_text;

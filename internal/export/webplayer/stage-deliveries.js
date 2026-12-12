@@ -1,5 +1,5 @@
 function newDispatches(before, after) {
-  const key = item => JSON.stringify([item.laneId, item.lineNumber, item.currentPayload?.presentationId, item.tags]);
+  const key = item => JSON.stringify([item.laneId, item.filePath, item.lineNumber, item.currentPayload?.presentationId, item.tags]);
   const previous = before.map(key);
   const current = after.map(key);
   let retained = Math.min(previous.length, current.length);
@@ -20,7 +20,8 @@ export function* stageDeliveries(previous, next, lastSequence = -1) {
         (event.sessionId && event.sessionId !== next.sessionId)) continue;
     const beat = event.payload ?? event.choice;
     const line = beat?.lineNumber;
-    const location = dispatches.findIndex(item => item.laneId === event.trackId && item.lineNumber === line);
+    const location = dispatches.findIndex(item =>
+      item.laneId === event.trackId && item.filePath === beat?.filePath && item.lineNumber === line);
     if (location >= 0) {
       for (const item of dispatches.splice(0, location)) yield unmatched(item);
       dispatches.shift();

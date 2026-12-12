@@ -2,6 +2,7 @@ package preview
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"ktorium/internal/project"
@@ -18,6 +19,9 @@ type Request struct {
 	Locale           *string                       `json:"locale"`
 	SecondaryLocale  *string                       `json:"secondaryLocale"`
 	ExtraSteps       int                           `json:"extraSteps"`
+	ProjectFiles     map[string]string             `json:"projectFiles,omitempty"`
+	EntryPath        string                        `json:"entryPath,omitempty"`
+	ProjectEntry     bool                          `json:"projectEntry,omitempty"`
 	Project          bool                          `json:"project,omitempty"`
 	ExternalSections []project.ExternalSection     `json:"externalSections,omitempty"`
 	SharedSpeakers   []project.SharedSpeakerSource `json:"sharedSpeakers,omitempty"`
@@ -27,6 +31,10 @@ const AnalyzeMode = "analyze"
 const WebExportMode = "web-export"
 
 type ExportAnalysis struct {
+	Files          []string          `json:"files"`
+	EntryPath      string            `json:"entryPath"`
+	EntryBlock     string            `json:"entryBlock"`
+	Titles         map[string]string `json:"titles"`
 	Tags           []Event           `json:"tags"`
 	Locales        []string          `json:"locales"`
 	DefaultLocale  string            `json:"defaultLocale"`
@@ -36,6 +44,9 @@ type ExportAnalysis struct {
 
 // Reply contains the rendered history, current beat and any script diagnostic.
 type Reply struct {
+	FilePath             string                  `json:"filePath,omitempty"`
+	ProjectDefinitions   []ProjectDefinition     `json:"projectDefinitions,omitempty"`
+	ProjectFiles         []ProjectFile           `json:"projectFiles,omitempty"`
 	Disconnected         bool                    `json:"-"`
 	Stage                *Stage                  `json:"stage"`
 	ID                   *uint64                 `json:"id"`
@@ -59,7 +70,20 @@ type Reply struct {
 	Export               *ExportAnalysis         `json:"export,omitempty"`
 }
 
+type ProjectDefinition struct {
+	Line       int    `json:"line"`
+	Target     string `json:"target"`
+	FilePath   string `json:"filePath,omitempty"`
+	TargetLine int    `json:"targetLine"`
+}
+
+type ProjectFile struct {
+	FilePath string            `json:"filePath,omitempty"`
+	Sections []AnalysisSection `json:"sections"`
+}
+
 type AnalysisSection struct {
+	FilePath  string `json:"filePath,omitempty"`
 	Name      string `json:"name"`
 	StartLine int    `json:"startLine"`
 	EndLine   int    `json:"endLine"`
@@ -91,6 +115,8 @@ type Timing struct {
 }
 
 type Item struct {
+	FilePath        string   `json:"filePath,omitempty"`
+	PlaybackLine    int      `json:"playbackLine,omitempty"`
 	Kind            string   `json:"kind"`
 	LineNumber      int      `json:"lineNumber"`
 	SpeakerID       *string  `json:"speakerId"`
@@ -107,6 +133,8 @@ type Item struct {
 }
 
 type Option struct {
+	FilePath        string  `json:"filePath,omitempty"`
+	PlaybackLine    int     `json:"playbackLine,omitempty"`
 	LineNumber      int     `json:"lineNumber"`
 	Text            string  `json:"text"`
 	ActualLocale    string  `json:"actualLocale"`
@@ -164,7 +192,7 @@ func SameOptionalString(a, b *string) bool {
 }
 
 func SameRequest(a, b Request) bool {
-	return a.Mode == b.Mode && a.Project == b.Project && a.TargetLine == b.TargetLine && a.ExtraSteps == b.ExtraSteps &&
+	return a.Mode == b.Mode && a.EntryPath == b.EntryPath && a.ProjectEntry == b.ProjectEntry && maps.Equal(a.ProjectFiles, b.ProjectFiles) && a.Project == b.Project && a.TargetLine == b.TargetLine && a.ExtraSteps == b.ExtraSteps &&
 		SameOptionalString(a.EntryBlock, b.EntryBlock) && SameOptionalString(a.Locale, b.Locale) &&
 		SameOptionalString(a.SecondaryLocale, b.SecondaryLocale) &&
 		a.Text == b.Text && slices.Equal(a.ChoicePath, b.ChoicePath) &&
@@ -172,12 +200,12 @@ func SameRequest(a, b Request) bool {
 }
 
 func SameItem(a, b Item) bool {
-	return a.Kind == b.Kind && a.LineNumber == b.LineNumber && a.Text == b.Text && a.Pending == b.Pending &&
+	return a.Kind == b.Kind && a.FilePath == b.FilePath && a.LineNumber == b.LineNumber && a.Text == b.Text && a.Pending == b.Pending &&
 		a.Loop == b.Loop && (a.LoopLimit == b.LoopLimit || a.LoopLimit != nil && b.LoopLimit != nil && *a.LoopLimit == *b.LoopLimit) &&
 		a.ActualLocale == b.ActualLocale && a.RequestedLocale == b.RequestedLocale &&
 		SameOptionalString(a.SpeakerID, b.SpeakerID) && SameOptionalString(a.SpeakerName, b.SpeakerName) &&
 		SameOptionalString(a.SecondaryText, b.SecondaryText) && a.SecondaryLocale == b.SecondaryLocale && slices.EqualFunc(a.Options, b.Options, func(a, b Option) bool {
-		return a.LineNumber == b.LineNumber && a.Text == b.Text && a.Chosen == b.Chosen &&
+		return a.FilePath == b.FilePath && a.PlaybackLine == b.PlaybackLine && a.LineNumber == b.LineNumber && a.Text == b.Text && a.Chosen == b.Chosen &&
 			a.ActualLocale == b.ActualLocale && a.RequestedLocale == b.RequestedLocale &&
 			a.CanSelect == b.CanSelect && SameOptionalString(a.SecondaryText, b.SecondaryText) && a.SecondaryLocale == b.SecondaryLocale
 	})
@@ -185,17 +213,19 @@ func SameItem(a, b Item) bool {
 
 // Event records a stage tag and its position in the preview timeline.
 type Event struct {
-	Beat       int            `json:"beat"`
-	Kind       string         `json:"kind"`
-	LineNumber int            `json:"lineNumber"`
-	Lane       *string        `json:"lane"`
-	Name       string         `json:"name"`
-	Positional []any          `json:"positionalArgs"`
-	Named      map[string]any `json:"namedArgs"`
-	ItemIndex  *int           `json:"itemIndex"`
-	AfterItem  int            `json:"afterItem"`
-	Reached    bool           `json:"reached"`
-	AtCurrent  bool           `json:"atCurrent"`
+	FilePath     string         `json:"filePath,omitempty"`
+	PlaybackLine int            `json:"playbackLine,omitempty"`
+	Beat         int            `json:"beat"`
+	Kind         string         `json:"kind"`
+	LineNumber   int            `json:"lineNumber"`
+	Lane         *string        `json:"lane"`
+	Name         string         `json:"name"`
+	Positional   []any          `json:"positionalArgs"`
+	Named        map[string]any `json:"namedArgs"`
+	ItemIndex    *int           `json:"itemIndex"`
+	AfterItem    int            `json:"afterItem"`
+	Reached      bool           `json:"reached"`
+	AtCurrent    bool           `json:"atCurrent"`
 }
 
 type Stage struct {

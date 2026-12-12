@@ -48,6 +48,9 @@ pub fn handle_line(line: &str) -> String {
                     RequestMode::Preview => {}
                     RequestMode::WebExport => {
                         compact = true;
+                        if request.request.project_files != Json::Null {
+                            return Ok(crate::project_bundle::export(&request.request));
+                        }
                         return Ok(crate::web_export::analyze(&text, &request.request.project));
                     }
                     RequestMode::Analyze => {
@@ -55,10 +58,14 @@ pub fn handle_line(line: &str) -> String {
                         return Ok(analysis_reply(&text, &request.request));
                     }
                 }
-                run(&PreviewRequest {
+                let request = PreviewRequest {
                     text,
                     ..request.request
-                })
+                };
+                if request.project_files != Json::Null {
+                    return crate::project_bundle::preview(&request).map_err(str::to_owned);
+                }
+                run(&request)
             } else {
                 PreviewResult::failed(request.request.id, PreviewError::unlocated(NULL_REFERENCE))
             };
@@ -81,6 +88,9 @@ pub fn handle_line(line: &str) -> String {
 }
 
 fn analysis_reply(text: &str, request: &PreviewRequest) -> Json {
+    if request.project_files != Json::Null {
+        return crate::project_bundle::analysis_reply(request);
+    }
     let Json::Object(mut analysis) = analyze_with_project(text, &request.project, false) else {
         unreachable!("analyze returns an object");
     };
@@ -176,6 +186,9 @@ impl WireRequest {
                         })
                     })?)
             }
+            "entryPath" => self.request.entry_path = optional_string(value)?,
+            "projectFiles" => self.request.project_files = value,
+            "projectEntry" => self.request.project_entry = value == Json::Bool(true),
             "entryBlock" => self.request.entry_block = optional_string(value)?,
             "targetLine" => self.request.target_line = integer(&value)?,
             "choicePath" => {

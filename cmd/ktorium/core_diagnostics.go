@@ -1,11 +1,14 @@
 package main
 
 import (
+	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"ktorium/internal/preview"
+	"ktorium/internal/project"
 )
 
 const coreDiagnosticDelay = 250 * time.Millisecond
@@ -16,6 +19,7 @@ type coreDiagnosticSession struct {
 	due                    time.Time
 	issues                 []coreError
 	sections               []preview.AnalysisSection
+	projectLinks           map[int]project.Location
 	languages              []preview.AnalysisLanguage
 	errorsByLine           map[int]coreError
 	invalidSections        map[int]struct{}
@@ -36,6 +40,7 @@ func (s *coreDiagnosticSession) schedule(now time.Time) {
 	}
 	s.due = now.Add(coreDiagnosticDelay)
 	s.issues, s.sections, s.languages = nil, nil, nil
+	s.projectLinks = nil
 	s.errorsByLine = nil
 	s.invalidSections, s.undeclaredSpeakerLines = nil, nil
 	s.complete = true
@@ -65,7 +70,45 @@ func (s *coreDiagnosticSession) sync(c *ui.Context, a *lab) {
 			}
 			s.complete = *reply.Complete
 			s.issues, s.sections, s.languages = reply.Diagnostics, reply.Sections, reply.LanguageDeclarations
-			for _, issue := range reply.Diagnostics {
+			if a.project.workspace != nil {
+				root := a.project.workspace.Root()
+				if file, err := a.project.workspace.Script(a.doc.Path); err == nil {
+					s.projectLinks = make(map[int]project.Location)
+					for _, link := range reply.ProjectDefinitions {
+						if target, err := a.project.workspace.Script(link.FilePath); err == nil {
+							s.projectLinks[link.Line-1] = project.Location{Path: target.Path, Line: max(0, link.TargetLine-1)}
+						}
+					}
+					var targets = make([]string, 0)
+					for _, source := range reply.ProjectFiles {
+						if source.FilePath == file.Relative {
+							continue
+						}
+						relative, err := filepath.Rel(filepath.Dir(a.doc.Path), filepath.Join(root, source.FilePath))
+						if err != nil {
+							continue
+						}
+						relative = filepath.ToSlash(relative)
+						for _, name := range []string{relative, "/" + source.FilePath} {
+							targets = append(targets, name)
+							for _, section := range source.Sections {
+								if !strings.EqualFold(section.Name, "root") {
+									targets = append(targets, name+"#"+section.Name)
+								}
+							}
+						}
+					}
+					a.doc.Editor.SetProjectFlowTargets(targets)
+					s.issues = nil
+					for _, issue := range reply.Diagnostics {
+						if issue.Params.Path == "" || issue.Params.Path == file.Relative {
+							s.issues = append(s.issues, issue)
+						}
+					}
+				}
+			}
+
+			for _, issue := range s.issues {
 				if issue.Line > 0 && (issue.Severity == preview.SeverityError || issue.Severity == 0) {
 					if s.errorsByLine == nil {
 						s.errorsByLine = make(map[int]coreError)

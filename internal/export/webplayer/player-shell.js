@@ -50,6 +50,33 @@ async function fetchFile(relative, convert) {
   if (!response.ok) throw new Error(`${relative} (HTTP ${response.status})`);
   return convert(response);
 }
+function projectFileUrl(path) {
+  if (typeof path !== 'string' || !/\.ktr$/i.test(path) || /[\\:#]/.test(path) ||
+      path.split('/').some(part => !part || part === '.' || part === '..')) {
+    throw new Error('Invalid export project path: ' + path);
+  }
+  return './story/' + path.split('/').map(encodeURIComponent).join('/');
+}
+async function loadStageFont(player, role, font) {
+  if (!font) return;
+  try {
+    const directory = new URL('./assets/fonts/', document.baseURI);
+    const url = new URL(font.path, document.baseURI);
+    if (url.origin !== directory.origin || !url.pathname.startsWith(directory.pathname)) {
+      throw new Error('Expected a bundled font in assets/fonts/.');
+    }
+    const family = role === 'speaker' ? 'KtoryExportSpeaker' : 'KtoryExportContent';
+    const weight = String(font.weight);
+    const style = font.italic ? 'italic' : 'normal';
+    const face = await new FontFace(family, 'url(' + JSON.stringify(url.href) + ')', {weight, style}).load();
+    document.fonts.add(face);
+    player.style.setProperty('--project-' + role + '-weight', weight);
+    player.style.setProperty('--project-' + role + '-style', style);
+    player.setAttribute('data-project-' + role + '-font', '');
+  } catch (error) {
+    report('warning', 'font.unavailable', role + ': ' + font.path + ' (' + error.message + ')');
+  }
+}
 function button(label, click) {
   const item = document.createElement('button');
   item.type = 'button';
@@ -65,10 +92,20 @@ async function boot() {
     createKtoryWasm(undefined, 0),
   ]);
   if (manifest.schemaVersion !== 1) throw new Error('Unsupported export manifest.');
-  const source = await fetchFile(manifest.entry, response => response.text());
+  const files = manifest.files && Object.fromEntries(await Promise.all(manifest.files.map(async path =>
+    [path, await fetchFile(projectFileUrl(path), response => response.text())])));
+  const source = files ? null : await fetchFile(manifest.entry, response => response.text());
+  const entryPath = manifest.entryPath ?? manifest.entry.replace(/^(?:\.\/)?story\//, '');
+  const defaultEntry = {file: files ? entryPath : undefined, block: files ? manifest.entryBlock ?? null : null};
   const player = $('player');
   mountStage(player, $('dialogue'));
+  for (const role of ['speaker', 'content']) void loadStageFont(player, role, manifest.fonts?.[role]);
   const session = runtime.createSession();
+  function startStory(target, {file, block}) {
+    if (!files) return target.start(source, primary, block, secondary, 0);
+    if (!target.startProject) throw new Error('This runtime does not support project exports.');
+    return target.startProject(files, file, primary, block, secondary, 0);
+  }
   const assets = assetResolver(manifest, report);
   const normalize = stageTags(definitions, report);
   const audio = stageAudio(assets, report);
@@ -95,16 +132,23 @@ async function boot() {
   let presented = -1;
   let lastTime;
   let pendingAutoSave = false;
-  let selectedEntry = null;
+  let selectedEntry = defaultEntry;
   let storageAvailable = true;
   let clockWait;
 
-  document.title = manifest.title;
+  function updateTitle() {
+    const language = primary?.toLowerCase();
+    const titles = Object.entries(manifest.titles ?? {});
+    const title = titles.find(([locale]) => locale.toLowerCase() === language)?.[1] ??
+      titles.find(([locale]) => locale.toLowerCase().split('-')[0] === language?.split('-')[0])?.[1] ??
+      manifest.title;
+    document.title = title;
+    $('title').textContent = title;
+  }
   document.documentElement.lang = uiLanguage in labels ? uiLanguage : 'en';
   document.body.dataset.theme = manifest.theme;
   document.querySelectorAll('[data-label]').forEach(element => { element.textContent = text[element.dataset.label]; });
   player.style.setProperty('--ratio', ratios[manifest.aspectRatio] ?? ratios['16:9']);
-  $('title').textContent = manifest.title;
   if (manifest.coverImage) {
     const coverImage = new URL(manifest.coverImage, document.baseURI);
     $('cover').classList.add('has-image');
@@ -133,6 +177,7 @@ async function boot() {
   }
   const pref = storage(store => JSON.parse(store.getItem(saveKey + 'preferences')), null) ?? {};
   if (manifest.locales.includes(pref.primary)) primary = pref.primary;
+  updateTitle();
   if (manifest.locales.includes(pref.secondary)) secondary = pref.secondary;
   const levels = {master: 1, bgm: 1, ambience: 1, voice: 1, se: 1, muted: false, ...pref.levels};
   audio.volume(levels);
@@ -142,11 +187,16 @@ async function boot() {
     if (!state?.sessionId || !['SuspendedAtBeat', 'AwaitingChoice', 'WaitingForClock', 'WaitingForTrack'].includes(state.status)) return;
     if (slot === 0 && !state.payload && !state.choice && state.activePresentations.length === 0) return;
     const line = state.payload?.lineNumber ?? state.choice?.lineNumber ?? activeText?.lineNumber ?? 0;
-    const section = (manifest.sections ?? []).find(block => block.startLine <= line && line <= block.endLine)?.name ?? selectedEntry;
+    const file = state.payload?.filePath ?? state.choice?.filePath ?? activeText?.filePath ?? selectedEntry.file;
+    const blocks = manifest.sections ?? [];
+    const section = blocks.find(block => block.filePath === file && block.name !== 'root' &&
+      block.startLine <= line && line <= block.endLine)?.name ??
+      (files && blocks.some(block => block.filePath === file && block.name === 'root') ? 'root' :
+        file === selectedEntry.file ? selectedEntry.block : null);
     try {
       const current = await session.exportSnapshot();
       const entry = {
-        savedAt: new Date().toISOString(), coreRevision: manifest.coreRevision, line, section,
+        savedAt: new Date().toISOString(), coreRevision: manifest.coreRevision, line, section, file, entry: selectedEntry,
         snippet: state.payload?.text?.primary?.content?.slice(0, 100) ?? '',
         snapshot: current.snapshot, stage, primary, secondary, history: history.slice(-200),
         audio: {bgm: audio.time('bgm'), ambience: audio.time('ambience')},
@@ -158,17 +208,21 @@ async function boot() {
     }
   }
 
-  function localized(element, value, limit) {
+  function localized(element, value, limit, role = 'content') {
+    if (element.dataset.storyFont !== role) element.dataset.storyFont = role;
     const chars = Array.from(value?.content ?? '');
     element.textContent = limit === undefined ? chars.join('') : chars.slice(0, limit).join('');
     element.lang = value?.actualLanguage ?? '';
   }
   function renderText(rebuildChoices) {
     const payload = activeText;
-    localized($('speaker'), payload?.speakerName?.primary);
+    localized($('speaker'), payload?.speakerName?.primary, undefined, 'speaker');
     localized($('body'), payload?.text?.primary, printTime);
     localized($('secondary'), payload?.text?.secondary);
-    if (state.status === 'Completed' && !payload) $('body').textContent = text.end;
+    if (state.status === 'Completed' && !payload) {
+      delete $('body').dataset.storyFont;
+      $('body').textContent = text.end;
+    }
     if (!rebuildChoices) return;
     $('choices').replaceChildren();
     for (const option of state.choice?.options ?? []) {
@@ -240,7 +294,8 @@ async function boot() {
     for (const reset of next.clockResetRequests) if (reset.sourceName === 'music.position') audio.resetClock();
     for (const diagnostic of next.diagnostics) {
       if (diagnostic.kind === 256 || next.status === 'Error') {
-        report(next.status === 'Error' ? 'error' : 'warning', 'story.diagnostic', diagnostic.message, diagnostic.lineNumber);
+        const message = diagnostic.filePath ? diagnostic.filePath + ' · ' + diagnostic.message : diagnostic.message;
+        report(next.status === 'Error' ? 'error' : 'warning', 'story.diagnostic', message, diagnostic.lineNumber);
       }
     }
     if (next.status === 'WaitingForEvaluation') {
@@ -316,13 +371,13 @@ async function boot() {
     stage = initialStage();
     renderStage();
   }
-  async function start(entry = null) {
+  async function start(entry = defaultEntry) {
     reset();
     selectedEntry = entry;
     $('cover').hidden = true;
     $('controls').hidden = false;
     closePanel();
-    consume(await session.start(source, primary, entry, secondary, 0));
+    consume(await startStory(session, entry));
   }
   function begin() {
     if (busy) return;
@@ -339,19 +394,21 @@ async function boot() {
       const previousSecondary = secondary;
       try {
         primary = stored.primary ?? primary;
+        updateTitle();
         secondary = stored.secondary ?? null;
         // A temporary session verifies the snapshot before replacing the live story.
         const reading = runtime.createSession();
+        const entry = stored.entry ?? defaultEntry;
         let restored;
         try {
-          await reading.start(source, primary, null, secondary, 0);
+          await startStory(reading, entry);
           restored = await reading.restoreSnapshot(stored.snapshot);
         } finally {
           reading.dispose();
         }
         reset();
-        selectedEntry = stored.section;
-        await session.start(source, primary, null, secondary, 0);
+        selectedEntry = entry;
+        await startStory(session, entry);
         restored = await session.restoreSnapshot(stored.snapshot);
         stage = stored.stage ?? initialStage();
         history = stored.history ?? [];
@@ -368,10 +425,12 @@ async function boot() {
         if (restored.scriptChanged) report('warning', 'save.updated', text.updated, stored.line);
       } catch (error) {
         primary = previousPrimary;
+        updateTitle();
         secondary = previousSecondary;
         report('warning', 'save.restore', error.message, stored.line);
-        if (stored.section && manifest.sections?.some(section => section.name === stored.section) && confirm(text.chapter)) {
-          await start(stored.section);
+        if (stored.section && manifest.sections?.some(section =>
+          section.name === stored.section && section.filePath === stored.file) && confirm(text.chapter)) {
+          await start({file: stored.file, block: stored.section});
         } else if (confirm(text.retry)) {
           await start();
         }
@@ -415,7 +474,7 @@ async function boot() {
       const words = document.createElement('p');
       const translation = document.createElement('p');
       translation.className = 'secondary';
-      localized(name, entry.name);
+      localized(name, entry.name, undefined, 'speaker');
       localized(words, entry.words.primary);
       localized(translation, entry.words.secondary);
       row.append(name, words, translation);
@@ -444,6 +503,7 @@ async function boot() {
         if (state && !broken) consume(await session.setSecondaryLanguage(secondary, ...token()));
       } else {
         primary = select.value || null;
+        updateTitle();
         if (state && !broken) consume(await session.setLanguage(primary, ...token()));
       }
       persist();

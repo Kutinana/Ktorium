@@ -30,6 +30,14 @@ type previewSourcePosition struct {
 
 func (a *lab) previewTarget() paperPreviewTarget {
 	p, e := &a.preview, a.doc.Editor
+	current, _ := p.currentItem()
+	file := current.FilePath
+	if p.lastReply != nil && p.lastReply.StopLine != nil {
+		file = p.lastReply.FilePath
+	}
+	if file != "" && file != p.appliedRequest.EntryPath {
+		return paperPreviewTarget{}
+	}
 	line, pending, ok := p.currentSourceLine()
 	if !ok {
 		return paperPreviewTarget{}

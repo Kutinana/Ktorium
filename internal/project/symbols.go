@@ -53,9 +53,10 @@ type SpeakerDeclaration struct {
 	reference string
 }
 
-// FileSymbols is the compact index of one manuscript, independent of its
-// editor and unsaved source buffer.
+// FileSymbols carries a manuscript's immutable source snapshot and symbols.
 type FileSymbols struct {
+	Source string
+
 	path           string
 	sections       []namedSection
 	speakers       []SpeakerDeclaration
@@ -77,7 +78,7 @@ func CollectSymbols(path string, e *ktory.Editor) FileSymbols {
 }
 
 func collectSymbols(path, text string, parsed ktory.Script, speakers []ktory.ScriptSpeaker) FileSymbols {
-	file := FileSymbols{path: path}
+	file := FileSymbols{Source: text, path: path}
 	for i, line := range parsed.Lines {
 		if line.Kind == ktory.Section {
 			file.sections = append(file.sections, namedSection{strings.Clone(line.Section), i})

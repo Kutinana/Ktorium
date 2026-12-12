@@ -39,6 +39,19 @@ pub(super) fn analyze(source: &str, project: &ProjectContext) -> Json {
         }
     };
 
+    let project_script = (!project.is_empty())
+        .then(|| project.parse(source).ok())
+        .flatten();
+    analyze_script(script, project_script.as_ref(), None, false)
+}
+
+pub(super) fn analyze_script(
+    script: ktory_core::Script,
+    project_script: Option<&ktory_core::Script>,
+    declarations: Option<&ktory_core::Script>,
+    linked: bool,
+) -> Json {
+    let mut issues = Vec::new();
     let mut languages = Vec::new();
     let mut add_language = |value: &str| {
         if !value.is_empty()
@@ -72,9 +85,6 @@ pub(super) fn analyze(source: &str, project: &ProjectContext) -> Json {
             add_language(locale);
         }
     }
-    let project_script = (!project.is_empty())
-        .then(|| project.parse(source).ok())
-        .flatten();
     let mut uses_music_clock = false;
     for step in &script.steps {
         match &step.kind {
@@ -117,10 +127,11 @@ pub(super) fn analyze(source: &str, project: &ProjectContext) -> Json {
             StepKind::Flow {
                 flow_type: FlowType::Jump | FlowType::Call,
                 target_label: Some(target),
-            } if !script
-                .blocks
-                .iter()
-                .any(|block| ktory_core::ast::eq_ci(&block.label, target)) =>
+            } if !linked
+                && !script
+                    .blocks
+                    .iter()
+                    .any(|block| ktory_core::ast::eq_ci(&block.label, target)) =>
             {
                 issues.push(issue(
                     step.line_number,
@@ -133,7 +144,17 @@ pub(super) fn analyze(source: &str, project: &ProjectContext) -> Json {
     let tags = script
         .tags
         .iter()
-        .map(|tag| {
+        .enumerate()
+        .map(|(index, tag)| {
+            let path = script.tag_file_path(ktory_core::ast::TagId(index as u32));
+            (tag, path)
+        })
+        .chain(
+            declarations
+                .into_iter()
+                .flat_map(|file| file.tags.iter().map(|tag| (tag, Some("_project.ktr")))),
+        )
+        .map(|(tag, path)| {
             if tag.name.eq_ignore_ascii_case("clock")
                 && let Some(TagValue::String(source)) = get_ci(&tag.named_args, "source")
             {
@@ -147,6 +168,7 @@ pub(super) fn analyze(source: &str, project: &ProjectContext) -> Json {
                 }
             }
             Json::object([
+                ("filePath", path.map_or(Json::Null, Json::from)),
                 ("name", tag.name.as_str().into()),
                 ("lineNumber", tag.source_range.0.into()),
                 (
@@ -171,13 +193,23 @@ pub(super) fn analyze(source: &str, project: &ProjectContext) -> Json {
     let sections = script
         .blocks
         .iter()
-        .filter(|block| !block.is_root)
-        .map(|block| {
-            Json::object([
+        .enumerate()
+        .filter(|(_, block)| !block.is_root || linked)
+        .map(|(_index, block)| {
+            let section = Json::object([
                 ("name", block.label.as_str().into()),
                 ("startLine", block.start_line_number.into()),
                 ("endLine", block.end_line_number.into()),
-            ])
+            ]);
+            if let (Json::Object(fields), Some(path)) = (
+                &section,
+                script.block_file_path(ktory_core::ast::BlockId(_index as u32)),
+            ) {
+                let mut fields = fields.clone();
+                fields.push(("filePath".into(), path.into()));
+                return Json::Object(fields);
+            }
+            section
         })
         .collect();
     Json::object([

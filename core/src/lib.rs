@@ -1,5 +1,6 @@
 mod engine;
 mod models;
+mod project_bundle;
 mod protocol;
 #[cfg(target_arch = "wasm32")]
 mod wasm;

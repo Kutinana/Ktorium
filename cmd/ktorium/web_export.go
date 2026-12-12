@@ -186,6 +186,7 @@ func (a *lab) writeWebExport(request coreRequest, options webexport.Options) (we
 		return webexport.Result{}, fmt.Errorf("%s", strings.Join(messages, "\n"))
 	}
 	options.Analysis = *response.Reply.Export
+	options.ProjectFiles = request.ProjectFiles
 	return webexport.Write(ctx, options)
 }
 

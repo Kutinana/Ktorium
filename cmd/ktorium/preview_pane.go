@@ -959,7 +959,11 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 			index := int(ev.Key - ui.Key1)
 			if p.pending != nil && !p.waiting && !p.errorBar.active && index < len(p.pending.item.Options) {
 				if option := p.pending.item.Options[index]; option.CanSelect {
-					return previewAction{choiceLine: option.LineNumber}, true
+					replayLine := option.PlaybackLine
+					if replayLine == 0 {
+						replayLine = option.LineNumber
+					}
+					return previewAction{choiceLine: replayLine}, true
 				}
 			}
 			return previewAction{}, true

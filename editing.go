@@ -78,6 +78,7 @@ type Editor struct {
 
 	pairConfirmation         deletionConfirmation
 	pairingDisabled          bool
+	projectFlowTargets       []string
 	suggestionsDisabled      bool
 	phoneticsDisabled        bool
 	sharedSpeakers           []Speaker

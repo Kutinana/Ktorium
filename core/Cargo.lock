@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "ktory-core"
-version = "0.2.0"
-source = "git+https://github.com/Kutinana/Ktory?rev=cfe2cb14cb122239383c35cce8551b55e2d0578b#cfe2cb14cb122239383c35cce8551b55e2d0578b"
+version = "0.4.0"
+source = "git+https://github.com/Kutinana/Ktory?rev=e792913c7b3809c8a0d12ff04e5b86ffa907cf29#e792913c7b3809c8a0d12ff04e5b86ffa907cf29"
 
 [[package]]
 name = "ktory-core-host"

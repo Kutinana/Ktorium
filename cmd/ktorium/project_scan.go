@@ -142,9 +142,11 @@ func (a *lab) applyProjectScan(listing project.Listing, symbols map[string]proje
 		p.entries = listing.Entries
 		p.rebuildProjectRows()
 	}
-	if !maps.EqualFunc(p.diskSymbols, symbols, project.FileSymbols.Equal) {
-		p.diskSymbols = symbols
+	if !maps.EqualFunc(p.diskSymbols, symbols, func(a, b project.FileSymbols) bool {
+		return a.Source == b.Source && a.Equal(b)
+	}) {
 		p.indexChanged = true
 		a.previewSession.recalculate = true
 	}
+	p.diskSymbols = symbols
 }

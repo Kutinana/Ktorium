@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo"
 	ktory "ktorium"
+	"ktorium/internal/preview"
 	"ktorium/internal/project"
 	"ktorium/motion"
 )
@@ -198,7 +199,7 @@ func (a *lab) rememberProjectDocument(doc *ktory.Document) {
 		return
 	}
 	symbols := project.CollectSymbols(doc.Path, doc.Editor)
-	if old, ok := p.diskSymbols[doc.Path]; !ok || !old.Equal(symbols) {
+	if old, ok := p.diskSymbols[doc.Path]; !ok || old.Source != symbols.Source || !old.Equal(symbols) {
 		p.diskSymbols[doc.Path] = symbols
 		if p.refreshing {
 			a.startProjectScan(true)
@@ -226,7 +227,18 @@ func (a *lab) syncProjectSymbols() {
 		p.symbols = project.NewSymbols(append(files, p.activeSymbols))
 		p.indexChanged = false
 	}
-	if (changed || replaced) && e.SetSharedSpeakers(p.symbols.SharedSpeakers(a.doc.Path)) {
+	speakerIndex := p.symbols
+	if changed || replaced {
+		header := filepath.Join(p.workspace.Root(), "_project.ktr")
+		files := []project.FileSymbols{p.activeSymbols}
+		if !sameFilePath(a.doc.Path, header) {
+			if headerSymbols, ok := p.diskSymbols[header]; ok {
+				files = append([]project.FileSymbols{headerSymbols}, files...)
+			}
+		}
+		speakerIndex = project.NewSymbols(files)
+	}
+	if (changed || replaced) && e.SetSharedSpeakers(speakerIndex.SharedSpeakers(a.doc.Path)) {
 		a.paper.ready = false
 	}
 }
@@ -243,6 +255,22 @@ func (a *lab) withCoreProject(request coreRequest) coreRequest {
 		p.contextSections, p.contextSpeakers = p.symbols.CoreContext(p.workspace.Root(), a.doc.Path)
 	}
 	request.ExternalSections, request.SharedSpeakers = p.contextSections, p.contextSpeakers
+	if file, err := p.workspace.Script(a.doc.Path); err == nil {
+		request.EntryPath = file.Relative
+		request.ProjectEntry = request.Mode == preview.WebExportMode
+		request.ProjectFiles = make(map[string]string, len(p.scripts))
+		for _, manuscript := range p.scripts {
+			if metadata, ok := p.diskSymbols[manuscript.Path]; ok {
+				request.ProjectFiles[manuscript.Relative] = metadata.Source
+			}
+		}
+		request.ProjectFiles[file.Relative] = request.Text
+		// Project globals are declared by the root header.
+		request.ExternalSections = nil
+		request.SharedSpeakers = slices.DeleteFunc(slices.Clone(request.SharedSpeakers), func(s project.SharedSpeakerSource) bool {
+			return s.Path != "_project.ktr"
+		})
+	}
 	return request
 }
 
@@ -256,6 +284,7 @@ func (a *lab) resetProject(editor *ktory.Editor) {
 		a.closingProjectSidebar = &closing
 	}
 	a.project = projectSession{}
+	editor.SetProjectFlowTargets(nil)
 	if editor.SetSharedSpeakers(nil) {
 		a.paper.ready = false
 	}

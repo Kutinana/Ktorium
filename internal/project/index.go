@@ -10,8 +10,8 @@ import (
 	ktory "ktorium"
 )
 
-// ReadFileSymbols reads on-disk indexes for the supplied manuscripts. An
-// unreadable or non-text file does not prevent indexing the rest of the project.
+// ReadFileSymbols reads on-disk sources and indexes for the supplied manuscripts.
+// An unreadable or non-text file does not prevent indexing the rest of the project.
 func (w *Workspace) ReadFileSymbols(scripts []Script) map[string]FileSymbols {
 	files := make(map[string]FileSymbols, len(scripts))
 	if len(scripts) == 0 {

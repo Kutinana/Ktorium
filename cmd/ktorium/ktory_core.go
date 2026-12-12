@@ -22,6 +22,8 @@ var coreWASMAssets embed.FS
 // compiler's mmap probe and still kill the process when it runs the code.
 var forceWASMInterpreter string
 
+// Set for builds that embed a Core with project bundle support.
+
 func embeddedCoreWASM() ([]byte, error) {
 	data, err := coreWASMAssets.ReadFile("ktory_core.wasm")
 	if err != nil || len(data) == 0 {

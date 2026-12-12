@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,7 +77,7 @@ func TestProjectExplorerTracksExternalChanges(t *testing.T) {
 	alternate := writeOverviewFile(t, root, "assets/backgrounds/longer-name.png", "")
 	writeOverviewFile(t, root, "assets/audio/theme.ogg", "")
 	writeOverviewFile(t, root, "notes.txt", "")
-	cast := writeOverviewFile(t, root, "cast.ktr", "@speaker moon: zh=初月")
+	cast := writeOverviewFile(t, root, "_project.ktr", "@speaker moon: zh=初月")
 
 	a, tt := openTestLab(t, "", 1120)
 	t.Cleanup(a.closePreview)
@@ -127,7 +128,7 @@ func TestProjectExplorerTracksExternalChanges(t *testing.T) {
 
 	writeOverviewFile(t, root, "assets/backgrounds/fresh.png", "")
 	writeOverviewFile(t, root, "new.KTR", ": another script")
-	writeOverviewFile(t, root, "cast.ktr", "@speaker moon: zh=满月改名")
+	writeOverviewFile(t, root, "_project.ktr", "@speaker moon: zh=满月改名")
 	if err := os.Rename(alternate, filepath.Join(filepath.Dir(alternate), "renamed.png")); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +145,7 @@ func TestProjectExplorerTracksExternalChanges(t *testing.T) {
 	}
 	tt.Advance(projectScanInterval + time.Millisecond)
 	waitForProjectScan(t, tt, func() bool {
-		return !tt.HasText("cast.ktr") && !tt.HasText("fresh.png") && len(a.doc.Editor.UndeclaredSpeakers()) == 1
+		return !tt.HasText("_project.ktr") && !tt.HasText("fresh.png") && len(a.doc.Editor.UndeclaredSpeakers()) == 1
 	})
 	toggleFiles()
 	if !tt.HasText("new.KTR") || tt.HasText("assets") || tt.HasText("notes.txt") {
@@ -194,10 +195,10 @@ func TestProjectRefreshPressAndSpinTrackTheScan(t *testing.T) {
 }
 
 func TestProjectSharedSymbolsDiagnosticsAndNavigation(t *testing.T) {
-	const source = "yue: 风来了\n-> Ending\n=> Missing"
+	const source = "yue: 风来了\n-> scenes/final.ktr#Ending\n=> scenes/missing.ktr#Missing"
 	folder := t.TempDir()
 	writeOverviewFile(t, folder, "opening.ktr", source)
-	writeOverviewFile(t, folder, "cast.ktr", "@speaker yue: zh=月岛")
+	writeOverviewFile(t, folder, "_project.ktr", "@speaker yue: zh=月岛")
 	writeOverviewFile(t, folder, "scenes/final.ktr", "// here\n=== Ending ===\n  : 终")
 	a, tt := openTestLab(t, ": standalone", 940)
 	t.Cleanup(a.closePreview)
@@ -223,9 +224,8 @@ func TestProjectSharedSymbolsDiagnosticsAndNavigation(t *testing.T) {
 	}
 	analyze()
 	if errors, _, _ := a.problems.counts(); errors != 1 ||
-		!slices.ContainsFunc(a.problems.visible, func(p scriptProblem) bool { return p.reason == messages().ProblemMissingCall("Missing") }) ||
 		!slices.ContainsFunc(a.problems.visible, func(p scriptProblem) bool {
-			return p.reason == messages().ProjectPreviewExternalSection("scenes/final.ktr")
+			return p.code == preview.MissingSection && p.line == 2 && strings.Contains(p.reason, "scenes/missing.ktr")
 		}) {
 		t.Fatalf("workspace validation did not distinguish the foreign destination from a missing one: %+v", a.problems.visible)
 	}
@@ -244,23 +244,26 @@ func TestProjectSharedSymbolsDiagnosticsAndNavigation(t *testing.T) {
 	a.refreshProjectFiles(true)
 	tt.Frame()
 	analyze()
-	if !slices.ContainsFunc(a.problems.visible, func(p scriptProblem) bool { return p.reason == messages().ProjectAmbiguousSection("Ending") }) {
-		t.Fatalf("duplicate external targets were not reported as ambiguous: %+v", a.problems.visible)
+	if errors, _, _ := a.problems.counts(); errors != 1 || a.diagnostics.projectLinks[1].Path != filepath.Join(a.project.workspace.Root(), "scenes/final.ktr") {
+		t.Fatalf("a same-named section in another file changed an explicit reference: %+v", a.problems.visible)
 	}
 }
 
 func TestProjectPreviewUsesTheExactEditorText(t *testing.T) {
-	const source = "\ufeff@defaultLang: zh\r\nyue: 原文\r\n=> Ending"
+	const source = "\ufeff@defaultLang: zh\r\nyue: 原文\r\n=> scenes/final.ktr#Ending"
 	folder := t.TempDir()
 	writeOverviewFile(t, folder, "opening.ktr", source)
-	writeOverviewFile(t, folder, "scenes/final.ktr", "// here\r\n=== Ending ===\r\n  : 终")
-	writeOverviewFile(t, folder, "scenes/cast.ktr", "@speaker yue: zh=月岛\r\n  .portrait(yue)")
+	const chapter = "// here\r\n=== Ending ===\r\n  : 终"
+	const header = "@speaker yue: zh=月岛\r\n  .portrait(yue)"
+	writeOverviewFile(t, folder, "scenes/final.ktr", chapter)
+	writeOverviewFile(t, folder, "_project.ktr", header)
 
 	a, tt := openTestLab(t, "", 1200)
 	client := newPreviewTestClient()
 	a.previewSession = previewSession{started: true, client: client}
 	t.Cleanup(a.closePreview)
 	a.requestProjectPath(folder)
+	a.requestProjectFile(filepath.Join(a.project.workspace.Root(), "opening.ktr"))
 	tt.Frame()
 	check := func(want string) {
 		t.Helper()
@@ -268,16 +271,17 @@ func TestProjectPreviewUsesTheExactEditorText(t *testing.T) {
 		if req == nil || !req.Project || req.Text != want || req.Text != a.doc.Editor.Text || req.TargetLine != 2 {
 			t.Fatalf("preview did not preserve the exact buffer and source line: %+v", req)
 		}
-		if !slices.Equal(req.ExternalSections, []project.ExternalSection{{Name: "Ending", Path: "scenes/final.ktr", Line: 2}}) ||
-			!slices.Equal(req.SharedSpeakers, []project.SharedSpeakerSource{{Source: "@speaker yue: zh=月岛\r\n  .portrait(yue)", Path: "scenes/cast.ktr", Line: 1}}) {
-			t.Fatalf("project context was missing from the preview request: %+v", req)
+		if req.EntryPath != "opening.ktr" || req.ProjectFiles["opening.ktr"] != want ||
+			req.ProjectFiles["scenes/final.ktr"] != chapter || req.ProjectFiles["_project.ktr"] != header ||
+			len(req.ExternalSections) != 0 {
+			t.Fatalf("project snapshot was missing from the preview request: %+v", req)
 		}
 	}
 	check(source)
 	place(t, a, tt, 1, ktory.BodyField, -1)
 	tt.Type("!")
 	tt.Advance(previewEditDelay + time.Millisecond)
-	check("\ufeff@defaultLang: zh\r\nyue: 原文!\r\n=> Ending")
+	check("\ufeff@defaultLang: zh\r\nyue: 原文!\r\n=> scenes/final.ktr#Ending")
 }
 
 func TestProjectCoreDiagnosticsRenderInAllInterfaceLanguages(t *testing.T) {

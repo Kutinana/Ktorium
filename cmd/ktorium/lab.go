@@ -415,6 +415,7 @@ func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32
 	}
 	a.paper.zoom, a.paper.search = float32(a.zoomPercent)/100, &a.search
 	a.paper.projectSymbols, a.paper.projectPath = a.project.symbols, a.doc.Path
+	a.paper.projectLinks, a.paper.projectRevision = a.diagnostics.projectLinks, a.diagnostics.revision
 	a.paper.invalidSections = a.diagnostics.invalidSections
 	a.paper.errorLine = -1
 	if a.doc.Editor.Mode == ktory.ScriptMode && a.preview.errorBar.active {

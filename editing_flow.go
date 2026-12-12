@@ -102,7 +102,7 @@ func (e *Editor) FlowError() string {
 		return ""
 	}
 	name := e.flow.text
-	if (name != "" || e.flow.rejected && e.flow.kind == FlowSection) && !ValidSectionName(name) {
+	if (name != "" || e.flow.rejected && e.flow.kind == FlowSection) && !ValidSectionName(name) && !(e.flow.kind != FlowSection && e.projectFlowTargets != nil && IsProjectFlowTarget(name)) {
 		return locales.Interface().ProblemInvalidSectionName(name)
 	}
 	if e.flow.kind == FlowSection {
@@ -119,6 +119,16 @@ func (e *Editor) FlowError() string {
 		}
 	}
 	return ""
+}
+
+// IsProjectFlowTarget recognizes the path form. Core validates its address.
+func IsProjectFlowTarget(value string) bool {
+	return strings.ContainsAny(value, "/.#") && !strings.ContainsAny(value, `\:`) &&
+		strings.Count(value, "#") <= 1
+}
+
+func (e *Editor) SetProjectFlowTargets(targets []string) {
+	e.projectFlowTargets = targets
 }
 
 func (e *Editor) FlowRejected() uint64 { return e.flowRejected }
@@ -140,6 +150,11 @@ func (e *Editor) FlowCandidates() ([]FlowCandidate, int) {
 	for _, line := range e.Script.Lines {
 		if line.Kind == Section && strings.Contains(strings.ToLower(line.Section), filter) {
 			rows = append(rows, FlowCandidate{Label: line.Section, value: line.Section})
+		}
+	}
+	for _, target := range e.projectFlowTargets {
+		if strings.Contains(strings.ToLower(target), filter) {
+			rows = append(rows, FlowCandidate{Label: target, value: target})
 		}
 	}
 	if f.kind == FlowJump {

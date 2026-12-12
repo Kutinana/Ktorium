@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,6 +27,7 @@ type Options struct {
 	Title, Root, Parent, Source, AspectRatio, Theme, Cover string
 	Folders                                                map[string][]string
 	Analysis                                               preview.ExportAnalysis
+	ProjectFiles                                           map[string]string
 }
 
 type Diagnostic struct {
@@ -42,6 +44,10 @@ type Result struct {
 }
 
 type manifest struct {
+	Files         []string                       `json:"files,omitempty"`
+	EntryPath     string                         `json:"entryPath,omitempty"`
+	EntryBlock    string                         `json:"entryBlock,omitempty"`
+	Titles        map[string]string              `json:"titles,omitempty"`
 	SchemaVersion int                            `json:"schemaVersion"`
 	ProjectID     string                         `json:"projectId"`
 	Title         string                         `json:"title"`
@@ -136,8 +142,13 @@ func exportManifest(opts Options, id string) (manifest, error) {
 	if locales == nil {
 		locales = []string{}
 	}
+	entry := "story/main.ktr"
+	if opts.Analysis.EntryPath != "" {
+		entry = "story/" + strings.TrimPrefix(assetURL(opts.Analysis.EntryPath), "assets/")
+	}
 	return manifest{
-		SchemaVersion: 1, ProjectID: id, Title: opts.Title, Entry: "story/main.ktr",
+		Files: opts.Analysis.Files, EntryPath: opts.Analysis.EntryPath, EntryBlock: opts.Analysis.EntryBlock, Titles: opts.Analysis.Titles,
+		SchemaVersion: 1, ProjectID: id, Title: opts.Title, Entry: entry,
 		Locales: locales, DefaultLocale: opts.Analysis.DefaultLocale, AspectRatio: opts.AspectRatio,
 		Theme: opts.Theme, AssetFolders: opts.Folders, AssetIndex: []string{},
 		AssetMap: map[string]map[string][]string{}, CoreVersion: strings.TrimSpace(string(version)),
@@ -147,7 +158,7 @@ func exportManifest(opts Options, id string) (manifest, error) {
 
 // Write publishes a complete export in a fresh directory under Parent.
 func Write(ctx context.Context, opts Options) (result Result, err error) {
-	if strings.TrimSpace(opts.Title) == "" || strings.TrimSpace(opts.Source) == "" {
+	if strings.TrimSpace(opts.Title) == "" || (strings.TrimSpace(opts.Source) == "" && len(opts.Analysis.Files) == 0) {
 		return result, errors.New("a title and a manuscript are required")
 	}
 	var root *os.Root
@@ -205,7 +216,20 @@ func Write(ctx context.Context, opts Options) (result Result, err error) {
 	if err = export.customCSS(); err != nil {
 		return result, err
 	}
-	if err = export.write("story/main.ktr", strings.NewReader(strings.TrimPrefix(opts.Source, "\ufeff"))); err != nil {
+	if len(definition.Files) == 0 {
+		err = export.write("story/main.ktr", strings.NewReader(strings.TrimPrefix(opts.Source, "\ufeff")))
+	} else {
+		for _, file := range definition.Files {
+			source, ok := opts.ProjectFiles[file]
+			if !ok || !filepath.IsLocal(filepath.FromSlash(file)) || path.Clean(file) != file || strings.ContainsAny(file, "\\:#") {
+				return result, fmt.Errorf("invalid project source path %q", file)
+			}
+			if err = export.write("story/"+file, strings.NewReader(strings.TrimPrefix(source, "\ufeff"))); err != nil {
+				break
+			}
+		}
+	}
+	if err != nil {
 		return result, err
 	}
 	for _, name := range []string{"index.html", "player.css", "player-shell.js", "stage-audio.js", "stage-deliveries.js", "stage-renderer.js", "stage-reducer.js", "stage-view.js", "stage.css", "ktory-wasm.js", "ktory_wasm.wasm", "LICENSE"} {

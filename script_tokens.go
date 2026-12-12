@@ -292,7 +292,7 @@ func (t *scriptTokenWriter) transfer(text string, start, end int) {
 	target := text[from:to]
 	if jumpKind(target) != Jump {
 		t.add(from, to, ScriptTokenKeyword)
-	} else if ValidSectionName(target) {
+	} else if ValidSectionName(target) || IsProjectFlowTarget(target) {
 		t.add(from, to, ScriptTokenSection)
 	}
 }

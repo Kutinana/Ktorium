@@ -203,6 +203,12 @@ export async function createKtoryWasm(source = defaultWasmUrl, defaultConditionM
   }
 
   const runtime = {
+    ...(typeof wasm.inspect_project === 'function' ? {
+      inspectProject(files, currentPath) {
+        const sources = files instanceof Map ? Object.fromEntries(files) : files;
+        return invoke('inspect_project', [serialize(sources), currentPath]);
+      },
+    } : {}),
     lint(script) {
       return invoke('lint', [script]);
     },
@@ -263,6 +269,20 @@ export async function createKtoryWasm(source = defaultWasmUrl, defaultConditionM
       }
 
       return {
+        ...(typeof wasm.session_start_project === 'function' ? {
+          async startProject(files, entryPath = null, requestedLocale = null, entryBlock = null,
+            secondaryLocale = null, conditionMode = defaultConditionMode) {
+            requireHandle();
+            if (![0, 1, 2].includes(conditionMode)) {
+              throw new KtoryError('INVALID_ARGUMENT', 'Expected condition mode 0, 1 or 2.');
+            }
+            const sources = files instanceof Map ? Object.fromEntries(files) : files;
+            const options = [requestedLocale, entryBlock, secondaryLocale, conditionMode];
+            return readReply(invoke('session_start_project', [serialize({
+              files: sources, entryPath, options,
+            })], [handle]));
+          },
+        } : {}),
         async start(script, requestedLocale = null, entryBlock = null, secondaryLocale = null, conditionMode = defaultConditionMode) {
           if (![0, 1, 2].includes(conditionMode)) {
             throw new KtoryError('INVALID_ARGUMENT', 'Expected condition mode 0, 1 or 2.');

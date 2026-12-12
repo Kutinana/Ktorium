@@ -42,6 +42,7 @@ type paperChoice struct {
 type paperLayoutKey struct {
 	source                              string
 	project                             *project.Symbols
+	projectRevision                     uint64
 	mode                                ktory.Mode
 	block, count                        int
 	cell                                ktory.Field
@@ -58,6 +59,8 @@ type paperLayoutKey struct {
 }
 
 type paper struct {
+	projectLinks                               map[int]project.Location
+	projectRevision                            uint64
 	problemLine                                int
 	problemUntil                               time.Time
 	problemAlpha                               motion.Spring
@@ -236,7 +239,7 @@ func (p *paper) scrollY() float32 {
 
 func (p *paper) makeLayoutKey(e *ktory.Editor, dark bool) paperLayoutKey {
 	from, to := e.TranslationLanguages()
-	key := paperLayoutKey{source: e.Text, project: p.projectSymbols, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
+	key := paperLayoutKey{source: e.Text, project: p.projectSymbols, projectRevision: p.projectRevision, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
 		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left, zoom: p.zoom,
 		from: from, to: to, searchVersion: p.search.version(), errorLine: p.errorLine,
 		locale: currentInterfaceLanguage(), fontPreference: p.settings.PaperFont, lineSpacing: p.settings.LineSpacing}
@@ -489,7 +492,7 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 			name := lineSlice(e, block.Line.BodyStart, block.Line.BodyEnd)
 			if destination := sections[project.SectionKey(name)]; destination != 0 {
 				layouts[i].transfer = p.transferLink(block, layouts[i], paperTransfer{target: destination})
-			} else if loc, status := p.projectSymbols.ResolveSection(p.projectPath, name); status == project.Resolved && loc.Path != p.projectPath {
+			} else if loc, ok := p.projectLinks[block.LineIndex]; ok && loc.Path != p.projectPath {
 				layouts[i].transfer = p.transferLink(block, layouts[i], paperTransfer{external: loc})
 			}
 		}
