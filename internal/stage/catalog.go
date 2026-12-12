@@ -184,3 +184,6 @@ func (c Catalog) Class(name string) TagClass {
 	}
 	return Undeclared
 }
+
+// StandardTagsJSON returns the presentation schema used by the native stage.
+func StandardTagsJSON() []byte { return slices.Clone(standardTagsJSON) }

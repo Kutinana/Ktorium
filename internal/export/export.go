@@ -1,0 +1,296 @@
+package webexport
+
+import (
+	"context"
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"ktorium/internal/preview"
+)
+
+//go:embed webplayer/*
+var player embed.FS
+
+type Options struct {
+	Title, Root, Parent, Source, AspectRatio, Theme, Cover string
+	Folders                                                map[string][]string
+	Analysis                                               preview.ExportAnalysis
+}
+
+type Diagnostic struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Line    int    `json:"line,omitempty"`
+}
+
+type Result struct {
+	Path     string
+	Files    int
+	Bytes    int64
+	Warnings []Diagnostic
+}
+
+type manifest struct {
+	SchemaVersion int                            `json:"schemaVersion"`
+	ProjectID     string                         `json:"projectId"`
+	Title         string                         `json:"title"`
+	Entry         string                         `json:"entry"`
+	Locales       []string                       `json:"locales"`
+	DefaultLocale string                         `json:"defaultLocale"`
+	AspectRatio   string                         `json:"aspectRatio"`
+	Theme         string                         `json:"theme"`
+	CoverImage    string                         `json:"coverImage,omitempty"`
+	CustomCSS     bool                           `json:"customCss"`
+	AssetFolders  map[string][]string            `json:"assetFolders"`
+	AssetIndex    []string                       `json:"assetIndex"`
+	AssetMap      map[string]map[string][]string `json:"assetMap"`
+	CoreVersion   string                         `json:"coreVersion"`
+	CoreRevision  string                         `json:"coreRevision"`
+	Sections      []preview.AnalysisSection      `json:"sections,omitempty"`
+	ExportedAt    time.Time                      `json:"exportedAt"`
+}
+
+type projectSettings struct {
+	ProjectID string `json:"projectId"`
+}
+
+func id() string {
+	bytes := make([]byte, 16)
+	_, _ = rand.Read(bytes)
+	return hex.EncodeToString(bytes)
+}
+
+func projectID(root *os.Root) (string, error) {
+	const name = "ktory.export.json"
+	if root == nil {
+		return id(), nil
+	}
+	data, err := root.ReadFile(name)
+	if errors.Is(err, os.ErrNotExist) {
+		settings := projectSettings{ProjectID: id()}
+		data, err = json.MarshalIndent(settings, "", "  ")
+		if err != nil {
+			return "", err
+		}
+		file, openErr := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if openErr == nil {
+			_, writeErr := file.Write(append(data, '\n'))
+			if err := errors.Join(writeErr, file.Close()); err != nil {
+				_ = root.Remove(name)
+				return "", err
+			}
+			return settings.ProjectID, nil
+		}
+		if !errors.Is(openErr, os.ErrExist) {
+			return "", openErr
+		}
+		data, err = root.ReadFile(name)
+	}
+	if err != nil {
+		return "", err
+	}
+	var settings projectSettings
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	if strings.TrimSpace(settings.ProjectID) == "" {
+		return "", fmt.Errorf("%s is missing projectId", name)
+	}
+	return settings.ProjectID, nil
+}
+
+func exportManifest(opts Options, id string) (manifest, error) {
+	checksums, err := player.ReadFile("webplayer/player.sha256")
+	if err != nil {
+		return manifest{}, err
+	}
+	revision, _, _ := strings.Cut(string(checksums), "\n")
+	if len(revision) != 40 {
+		return manifest{}, errors.New("invalid embedded web player provenance")
+	}
+	version, err := player.ReadFile("webplayer/core-version")
+	if err != nil {
+		return manifest{}, err
+	}
+	if !slices.Contains([]string{"16:9", "16:10", "4:3"}, opts.AspectRatio) {
+		opts.AspectRatio = "16:9"
+	}
+	if opts.Theme == "" {
+		opts.Theme = "cinema-dark"
+	}
+	locales := opts.Analysis.Locales
+	if len(locales) == 0 && opts.Analysis.DefaultLocale != "" {
+		locales = []string{opts.Analysis.DefaultLocale}
+	}
+	if locales == nil {
+		locales = []string{}
+	}
+	return manifest{
+		SchemaVersion: 1, ProjectID: id, Title: opts.Title, Entry: "story/main.ktr",
+		Locales: locales, DefaultLocale: opts.Analysis.DefaultLocale, AspectRatio: opts.AspectRatio,
+		Theme: opts.Theme, AssetFolders: opts.Folders, AssetIndex: []string{},
+		AssetMap: map[string]map[string][]string{}, CoreVersion: strings.TrimSpace(string(version)),
+		CoreRevision: revision, Sections: opts.Analysis.Sections, ExportedAt: time.Now().UTC(),
+	}, nil
+}
+
+// Write publishes a complete export in a fresh directory under Parent.
+func Write(ctx context.Context, opts Options) (result Result, err error) {
+	if strings.TrimSpace(opts.Title) == "" || strings.TrimSpace(opts.Source) == "" {
+		return result, errors.New("a title and a manuscript are required")
+	}
+	var root *os.Root
+	if opts.Root != "" {
+		root, err = os.OpenRoot(opts.Root)
+		if err != nil {
+			return result, err
+		}
+		defer root.Close()
+	}
+	destination, err := newDestination(opts.Parent, opts.Title)
+	if err != nil {
+		return result, err
+	}
+	// The output directory is owned by this invocation. Remove it on failure.
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(destination)
+		}
+	}()
+	project, err := projectID(root)
+	if err != nil {
+		return result, err
+	}
+	definition, err := exportManifest(opts, project)
+	if err != nil {
+		return result, err
+	}
+	writer, err := os.OpenRoot(destination)
+	if err != nil {
+		return result, err
+	}
+	defer writer.Close()
+
+	export := bundle{ctx: ctx, source: root, target: writer, manifest: &definition, files: map[string]bool{}}
+	if err = export.assets(opts.Analysis.Tags); err != nil {
+		return result, err
+	}
+	if opts.Analysis.UsesMusicClock {
+		hasMusic := false
+		for _, files := range definition.AssetMap["music"] {
+			hasMusic = hasMusic || len(files) > 0
+		}
+		if !hasMusic {
+			export.warn("story.music-clock", "This script declares music.position but no background music was found.", 0)
+		}
+	}
+	if opts.Cover != "" {
+		cover, err := export.copyAsset(opts.Cover)
+		if err != nil {
+			return result, err
+		}
+		definition.CoverImage = assetURL(cover)
+	}
+	if err = export.customCSS(); err != nil {
+		return result, err
+	}
+	if err = export.write("story/main.ktr", strings.NewReader(strings.TrimPrefix(opts.Source, "\ufeff"))); err != nil {
+		return result, err
+	}
+	for _, name := range []string{"index.html", "player.css", "player-shell.js", "stage-audio.js", "stage-deliveries.js", "stage-renderer.js", "stage-reducer.js", "stage-view.js", "stage.css", "ktory-wasm.js", "ktory_wasm.wasm", "LICENSE"} {
+		data, err := player.ReadFile("webplayer/" + name)
+		if err != nil {
+			return result, err
+		}
+		path := name
+		if name != "index.html" {
+			path = "runtime/" + name
+		}
+		if err = export.write(path, strings.NewReader(string(data))); err != nil {
+			return result, err
+		}
+	}
+	if err = export.write("runtime/standard_tags.json", strings.NewReader(string(stageSchema()))); err != nil {
+		return result, err
+	}
+	slices.Sort(definition.AssetIndex)
+	data, err := json.MarshalIndent(definition, "", "  ")
+	if err != nil {
+		return result, err
+	}
+	if err = export.write("manifest.json", strings.NewReader(string(data)+"\n")); err != nil {
+		return result, err
+	}
+	if export.result.Bytes > 100*1024*1024 {
+		export.warn("export.size", "Export exceeds 100 MiB.", 0)
+	}
+	export.result.Path = destination
+	return export.result, nil
+}
+
+func newDestination(parent, title string) (string, error) {
+	name := strings.Map(func(r rune) rune {
+		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return '-'
+		}
+		return r
+	}, title)
+	name = strings.Trim(strings.TrimSpace(name), ".")
+	if name == "" {
+		name = "Story"
+	}
+	for number := 1; ; number++ {
+		folder := name + "-H5"
+		if number > 1 {
+			folder += fmt.Sprintf("-%d", number)
+		}
+		target := filepath.Join(parent, folder)
+		if err := os.Mkdir(target, 0755); !errors.Is(err, fs.ErrExist) {
+			return target, err
+		}
+	}
+}
+
+type bundle struct {
+	ctx            context.Context
+	source, target *os.Root
+	manifest       *manifest
+	files          map[string]bool
+	result         Result
+}
+
+func (b *bundle) warn(code, message string, line int) {
+	warning := Diagnostic{code, message, line}
+	if !slices.Contains(b.result.Warnings, warning) {
+		b.result.Warnings = append(b.result.Warnings, warning)
+	}
+}
+
+func (b *bundle) write(path string, contents io.Reader) error {
+	if err := b.ctx.Err(); err != nil {
+		return err
+	}
+	path = filepath.FromSlash(path)
+	if err := b.target.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	output, err := b.target.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	size, err := io.Copy(output, contents)
+	b.result.Files++
+	b.result.Bytes += size
+	return errors.Join(err, output.Close())
+}

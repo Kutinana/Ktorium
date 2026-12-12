@@ -24,6 +24,15 @@ type Request struct {
 }
 
 const AnalyzeMode = "analyze"
+const WebExportMode = "web-export"
+
+type ExportAnalysis struct {
+	Tags           []Event           `json:"tags"`
+	Locales        []string          `json:"locales"`
+	DefaultLocale  string            `json:"defaultLocale"`
+	UsesMusicClock bool              `json:"usesMusicClock"`
+	Sections       []AnalysisSection `json:"sections"`
+}
 
 // Reply contains the rendered history, current beat and any script diagnostic.
 type Reply struct {
@@ -47,6 +56,7 @@ type Reply struct {
 	Speakers             []AnalysisSpeaker       `json:"speakers,omitempty"`
 	SharedSpeakers       []AnalysisSharedSpeaker `json:"sharedSpeakers,omitempty"`
 	LanguageDeclarations []AnalysisLanguage      `json:"languageDeclarations,omitempty"`
+	Export               *ExportAnalysis         `json:"export,omitempty"`
 }
 
 type AnalysisSection struct {

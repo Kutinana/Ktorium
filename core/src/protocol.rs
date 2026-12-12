@@ -46,6 +46,10 @@ pub fn handle_line(line: &str) -> String {
             let result = if let Some(text) = request.text {
                 match request.mode {
                     RequestMode::Preview => {}
+                    RequestMode::WebExport => {
+                        compact = true;
+                        return Ok(crate::web_export::analyze(&text, &request.request.project));
+                    }
                     RequestMode::Analyze => {
                         compact = true;
                         return Ok(analysis_reply(&text, &request.request));
@@ -96,6 +100,7 @@ enum RequestMode {
     #[default]
     Preview,
     Analyze,
+    WebExport,
 }
 
 #[derive(Default)]
@@ -140,6 +145,7 @@ impl WireRequest {
             "mode" => {
                 self.mode = match optional_string(value)?.as_deref() {
                     Some("analyze") => RequestMode::Analyze,
+                    Some("web-export") => RequestMode::WebExport,
                     _ => RequestMode::Preview,
                 };
             }

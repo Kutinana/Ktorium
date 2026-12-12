@@ -3,6 +3,7 @@ mod models;
 mod protocol;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
+mod web_export;
 
 pub use engine::run;
 pub use models::*;

@@ -1,0 +1,82 @@
+:root {
+  color-scheme: dark;
+  --stage-bg: #0e0d0c;
+  --text: #f2eae0;
+  --muted: #c8bfb2;
+  --accent: #e9c98b;
+  --surface: #1b1815;
+  --control-ink: var(--text);
+  --border: #a894793f;
+  --ui: system-ui, sans-serif;
+  --body: Georgia, "Times New Roman", serif;
+  background: #080706;
+  color: var(--text);
+  font: 16px var(--ui);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center }
+#player {
+  position: relative; overflow: hidden; isolation: isolate;
+  width: min(100vw, 100dvh * var(--ratio, 1.7778));
+  aspect-ratio: var(--ratio, 1.7778); container-type: size; background: var(--stage-bg);
+}
+#player:fullscreen { margin: auto }
+#dialogue { position: absolute; inset: 0; pointer-events: none }
+#dialogue[inert] { pointer-events: none }
+#caption {
+  position: absolute; inset: auto 0 0; min-height: 33%; padding: 3cqh 13% max(8cqh, 30px);
+  display: grid; gap: .55em; background: linear-gradient(transparent, #090807dd 24%, #090807f5);
+  color: var(--text); font: clamp(13px, 3.2cqh, 30px)/1.44 var(--body); white-space: pre-wrap;
+  max-height: 88%; overflow: auto; pointer-events: auto;
+}
+#caption p { margin: 0 }
+#caption p:empty, #choices:empty, #auxiliary:empty { display: none }
+#caption :lang(ja), #auxiliary :lang(ja), #history :lang(ja) { font-family: var(--body-ja, "Noto Serif JP"), "Yu Mincho", serif }
+#caption :lang(zh), #auxiliary :lang(zh), #history :lang(zh) { font-family: var(--body-zh, "Noto Serif SC"), "Songti SC", serif }
+#caption :is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK)), #history :is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK)) {
+  font-family: var(--body-zh-hant, "Noto Serif TC"), "Songti TC", serif;
+}
+#speaker { color: var(--accent); font-weight: 600 }
+#secondary, .secondary { color: var(--muted); font-size: .83em }
+#auxiliary { position: absolute; top: 4%; inset-inline: 8%; text-align: center; text-shadow: 0 1px 5px #000; font: 1em var(--body) }
+#auxiliary p { margin: .2em }
+#choices { display: grid; gap: .4em }
+button, select {
+  font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border);
+  border-radius: .35rem; padding: .38em .7em; touch-action: manipulation;
+}
+button { cursor: pointer }
+button:is(:hover, :focus-visible, [aria-pressed="true"]) { border-color: var(--accent) }
+button:disabled { opacity: .48; cursor: default }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem }
+#controls { position: absolute; z-index: 5; right: max(2%, env(safe-area-inset-right)); bottom: max(2%, env(safe-area-inset-bottom)); justify-content: flex-end; font-size: clamp(10px, 2.4cqh, 14px) }
+#cover { position: absolute; z-index: 4; inset: 0; display: grid; place-content: center; justify-items: center; background: var(--surface) center / cover; text-align: center; padding: 3%; }
+#cover h1 { font: 600 clamp(24px, 7cqh, 68px)/1.12 var(--body); margin: 0 0 .7em }
+#opening { justify-content: center; font-size: clamp(12px, 3cqh, 17px) }
+#panel {
+  position: absolute; z-index: 7; inset: 3%; overflow: auto; overscroll-behavior: contain;
+  padding: clamp(8px, 3cqh, 28px); background: var(--surface); border: 1px solid var(--border);
+}
+#close-panel { position: sticky; top: 0; float: right; z-index: 1 }
+#saves, #history, #settings { padding-top: 2rem; }
+#settings label { display: flex; align-items: center; justify-content: space-between; gap: 1em; margin: .65em 0; }
+.save-row { display: flex; align-items: center; flex-wrap: wrap; gap: .5em; border-bottom: 1px solid var(--border); padding-block: .45em; }
+.save-row span { flex: 1 1 12em; }
+.history-item { padding-block: .5em; border-bottom: 1px solid var(--border); white-space: pre-wrap; }
+.history-item p { margin: .25em 0; }
+#diagnostics {
+  position: absolute; z-index: 8; left: 2%; top: 2%; max-width: 90%; max-height: 88%;
+  overflow: auto; background: var(--surface); border: 1px solid var(--border); padding: .45em .7em;
+  font-size: clamp(11px, 2.6cqh, 14px); color: var(--accent);
+}
+#diagnostic-list { margin: .5em 0; padding-inline-start: 1.6em; overflow-wrap: anywhere; }
+#fatal, #file-note { max-width: 72ch; padding: 1rem; }
+body[data-theme="warm-paper"] {
+  --stage-bg: #27221e; --surface: #f0dfc5; --control-ink: #38281d; --border: #785b4566;
+}
+#controls button, #opening button, #panel { color: var(--control-ink) }
+body[data-theme="warm-paper"] #cover:not(.has-image) { color: var(--control-ink) }
+body[data-theme="warm-paper"] #diagnostics { color: #713e1b }
+#player.ui-hidden #dialogue, #player.ui-hidden #controls { visibility: hidden }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important } }

@@ -40,6 +40,9 @@ jobs:
       - name: Check embedded WASM freshness and rebuild
         working-directory: .
         run: sh scripts/build-core.sh --check
+      - name: Check embedded Web player provenance
+        working-directory: .
+        run: sh scripts/sync-web-player.sh --check
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test

@@ -34,6 +34,7 @@ type lab struct {
 	manuscriptCounts      manuscriptCounts
 	paperRef, previewRef  ui.Handle
 	files                 fileController
+	webExport             webExportState
 	project               projectSession
 	closingProjectSidebar *projectSession
 	recovery              *draftRecovery
@@ -218,6 +219,7 @@ func (a *lab) view(c *ui.Context) {
 		a.renderHistoryNameDialog(c, pal)
 		a.renderMenu(c, width, height, pal)
 		a.renderCommandPalette(c, width, height, pal)
+		a.renderWebExportDialog(c, pal)
 		a.renderFileConfirmation(c, width, height, pal)
 	})
 	a.tickPreviewTiming(c)

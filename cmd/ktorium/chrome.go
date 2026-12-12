@@ -514,6 +514,8 @@ func (a *lab) fileMenuItems(includeUnavailable bool) []menuItem {
 		menuItem{separator: true},
 		a.menuCommand("file.exportTranslations", a.exportTranslationTable),
 		a.menuCommand("file.importTranslations", a.importTranslationTable),
+		menuItem{separator: true},
+		a.menuCommand("file.exportWeb", a.exportWeb),
 	)
 	if len(a.files.state.Recent) > 0 {
 		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: messages().MenuRecent()})

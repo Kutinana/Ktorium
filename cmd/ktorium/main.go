@@ -114,6 +114,7 @@ func main() {
 		editor.window.OnClosed(func() {
 			editor.leaveAssetPage()
 			editor.closePreview()
+			editor.webExport.browser.Close()
 		})
 		if openError != nil {
 			editor.showFileToast(openErrorMessage(openError))

@@ -1300,6 +1300,148 @@ func (msgs Messages) CommandFileCloseProject() string {
 	return Catalog.Format(msgs.locale, "commandFileCloseProject", nil)
 }
 
+// CommandFileExportWeb says "导出为网页（H5）…"
+// in the language the app shows.
+func CommandFileExportWeb() string { return In(i18n.Locale()).CommandFileExportWeb() }
+
+// CommandFileExportWeb says "导出为网页（H5）…"
+// in the language of msgs.
+func (msgs Messages) CommandFileExportWeb() string {
+	return Catalog.Format(msgs.locale, "commandFileExportWeb", nil)
+}
+
+// WebExportTitle says "作品标题"
+// in the language the app shows.
+func WebExportTitle() string { return In(i18n.Locale()).WebExportTitle() }
+
+// WebExportTitle says "作品标题"
+// in the language of msgs.
+func (msgs Messages) WebExportTitle() string {
+	return Catalog.Format(msgs.locale, "webExportTitle", nil)
+}
+
+// WebExportCover says "选择封面"
+// in the language the app shows.
+func WebExportCover() string { return In(i18n.Locale()).WebExportCover() }
+
+// WebExportCover says "选择封面"
+// in the language of msgs.
+func (msgs Messages) WebExportCover() string {
+	return Catalog.Format(msgs.locale, "webExportCover", nil)
+}
+
+// WebExportCoverOutside says "封面必须位于项目目录内。"
+// in the language the app shows.
+func WebExportCoverOutside() string { return In(i18n.Locale()).WebExportCoverOutside() }
+
+// WebExportCoverOutside says "封面必须位于项目目录内。"
+// in the language of msgs.
+func (msgs Messages) WebExportCoverOutside() string {
+	return Catalog.Format(msgs.locale, "webExportCoverOutside", nil)
+}
+
+// WebExportThemeDark says "深色影院"
+// in the language the app shows.
+func WebExportThemeDark() string { return In(i18n.Locale()).WebExportThemeDark() }
+
+// WebExportThemeDark says "深色影院"
+// in the language of msgs.
+func (msgs Messages) WebExportThemeDark() string {
+	return Catalog.Format(msgs.locale, "webExportThemeDark", nil)
+}
+
+// WebExportThemePaper says "暖纸浅色"
+// in the language the app shows.
+func WebExportThemePaper() string { return In(i18n.Locale()).WebExportThemePaper() }
+
+// WebExportThemePaper says "暖纸浅色"
+// in the language of msgs.
+func (msgs Messages) WebExportThemePaper() string {
+	return Catalog.Format(msgs.locale, "webExportThemePaper", nil)
+}
+
+// WebExportChoose says "选择导出位置"
+// in the language the app shows.
+func WebExportChoose() string { return In(i18n.Locale()).WebExportChoose() }
+
+// WebExportChoose says "选择导出位置"
+// in the language of msgs.
+func (msgs Messages) WebExportChoose() string {
+	return Catalog.Format(msgs.locale, "webExportChoose", nil)
+}
+
+// WebExportFolder says "选择导出目录的上级文件夹"
+// in the language the app shows.
+func WebExportFolder() string { return In(i18n.Locale()).WebExportFolder() }
+
+// WebExportFolder says "选择导出目录的上级文件夹"
+// in the language of msgs.
+func (msgs Messages) WebExportFolder() string {
+	return Catalog.Format(msgs.locale, "webExportFolder", nil)
+}
+
+// WebExportWorking says "正在导出网页…"
+// in the language the app shows.
+func WebExportWorking() string { return In(i18n.Locale()).WebExportWorking() }
+
+// WebExportWorking says "正在导出网页…"
+// in the language of msgs.
+func (msgs Messages) WebExportWorking() string {
+	return Catalog.Format(msgs.locale, "webExportWorking", nil)
+}
+
+// WebExportFailed says "网页导出失败"
+// in the language the app shows.
+func WebExportFailed() string { return In(i18n.Locale()).WebExportFailed() }
+
+// WebExportFailed says "网页导出失败"
+// in the language of msgs.
+func (msgs Messages) WebExportFailed() string {
+	return Catalog.Format(msgs.locale, "webExportFailed", nil)
+}
+
+// WebExportSummary says "已导出 {files} 个文件 · {size} · {warnings} 条提示"
+// in the language the app shows.
+func WebExportSummary(files string, size string, warnings string) string {
+	return In(i18n.Locale()).WebExportSummary(files, size, warnings)
+}
+
+// WebExportSummary says "已导出 {files} 个文件 · {size} · {warnings} 条提示"
+// in the language of msgs.
+func (msgs Messages) WebExportSummary(files string, size string, warnings string) string {
+	return Catalog.Format(msgs.locale, "webExportSummary", map[string]any{"files": files, "size": size, "warnings": warnings})
+}
+
+// WebExportReveal says "打开文件夹"
+// in the language the app shows.
+func WebExportReveal() string { return In(i18n.Locale()).WebExportReveal() }
+
+// WebExportReveal says "打开文件夹"
+// in the language of msgs.
+func (msgs Messages) WebExportReveal() string {
+	return Catalog.Format(msgs.locale, "webExportReveal", nil)
+}
+
+// WebExportPreview says "在浏览器中试玩"
+// in the language the app shows.
+func WebExportPreview() string { return In(i18n.Locale()).WebExportPreview() }
+
+// WebExportPreview says "在浏览器中试玩"
+// in the language of msgs.
+func (msgs Messages) WebExportPreview() string {
+	return Catalog.Format(msgs.locale, "webExportPreview", nil)
+}
+
+// WebExportDetails says "查看提示"
+// in the language the app shows.
+func WebExportDetails() string { return In(i18n.Locale()).WebExportDetails() }
+
+// WebExportDetails says "查看提示"
+// in the language of msgs.
+func (msgs Messages) WebExportDetails() string {
+	return Catalog.Format(msgs.locale, "webExportDetails", nil)
+}
+
 // CommandFileExportTranslations says "导出译文表…"
 // in the language the app shows.
 func CommandFileExportTranslations() string { return In(i18n.Locale()).CommandFileExportTranslations() }

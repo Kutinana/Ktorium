@@ -61,6 +61,7 @@ type fileNotice struct {
 	conflict    bool
 	missing     bool
 	exportError bool
+	onDismiss   func()
 }
 
 type fileNoticeAction struct {

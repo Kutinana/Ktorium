@@ -78,7 +78,12 @@ func (a *lab) renderFileNotice(c *ui.Context, width, height float32, pal palette
 				barButton(c, action.Label, pal, false, action.Run)
 			}
 			if n.Dismissible {
-				barButton(c, "×", pal, false, func() { a.files.notice = nil })
+				barButton(c, "×", pal, false, func() {
+					if n.onDismiss != nil {
+						n.onDismiss()
+					}
+					a.files.notice = nil
+				})
 			}
 		})
 	})

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ktory</title>
+  <script>
+    if (location.protocol === 'file:') {
+      document.addEventListener('DOMContentLoaded', () => {
+        const lang = navigator.language.split('-')[0];
+        document.querySelector('#file-note').textContent = ({
+          zh: '请用 Ktorium 的「在浏览器中试玩」打开，或上传到网页托管服务后游玩。',
+          ja: 'Ktorium のブラウザ試遊で開くか、Web サーバーに公開してプレイしてください。',
+        })[lang] || 'Open this export using Ktorium’s browser preview or publish it to a web host.';
+        document.querySelector('#file-note').hidden = false;
+      });
+    } else {
+      for (const file of ['stage.css', 'player.css']) {
+        const stylesheet = document.createElement('link');
+        stylesheet.rel = 'stylesheet';
+        stylesheet.href = './runtime/' + file;
+        document.head.append(stylesheet);
+      }
+      const player = document.createElement('script');
+      player.type = 'module';
+      player.src = './runtime/player-shell.js';
+      document.head.append(player);
+    }
+  </script>
+</head>
+<body>
+  <p id="file-note" hidden></p>
+  <main id="player" hidden>
+    <div id="dialogue" data-stage="dialogue">
+      <div id="auxiliary"></div>
+      <div id="caption">
+        <p id="speaker"></p>
+        <p id="body"></p>
+        <p id="secondary"></p>
+        <div id="choices"></div>
+      </div>
+    </div>
+    <div id="cover">
+      <h1 id="title"></h1>
+      <div id="opening" class="controls">
+        <button id="start" type="button" data-label="start"></button>
+        <button id="continue" type="button" data-label="continue" hidden></button>
+        <button type="button" data-panel="saves" data-label="load"></button>
+      </div>
+    </div>
+    <nav id="controls" class="controls" aria-label="Player">
+      <button id="auto" type="button" data-label="auto" aria-pressed="false"></button>
+      <button id="skip" type="button" data-label="skip" aria-pressed="false"></button>
+      <button type="button" data-panel="saves" data-label="saves"></button>
+      <button type="button" data-panel="history" data-label="history"></button>
+      <button type="button" data-panel="settings" data-label="settings"></button>
+      <button id="fullscreen" type="button" data-label="fullscreen"></button>
+    </nav>
+    <aside id="panel" hidden>
+      <button id="close-panel" type="button" data-label="close"></button>
+      <section id="saves"></section>
+      <section id="history"></section>
+      <section id="settings"></section>
+    </aside>
+    <details id="diagnostics" hidden>
+      <summary><span data-label="diagnostics"></span> <span id="diagnostic-count"></span></summary>
+      <ol id="diagnostic-list"></ol>
+    </details>
+  </main>
+  <p id="fatal" role="alert" hidden></p>
+</body>
+</html>

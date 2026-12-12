@@ -1,0 +1,28 @@
+.ktory-stage { isolation: isolate }
+.ktory-stage :is([data-stage="world"], [data-stage="camera"], .ktory-picture, .ktory-portrait, .ktory-overlay) {
+  position: absolute;
+  inset: 0;
+}
+.ktory-stage [data-stage="world"] { overflow: hidden; pointer-events: none }
+.ktory-stage [data-stage="camera"] { transition-property: transform }
+.ktory-picture img, .ktory-placeholder {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ktory-portrait img {
+  position: absolute;
+  width: auto;
+  transition: left .3s, top .3s, height .3s, filter .2s;
+}
+.ktory-portrait .ktory-placeholder { inset: auto; width: auto; background: #262220c0 }
+.ktory-placeholder { display: grid; place-items: center; color: var(--muted, #c8bfb2); font: 1rem var(--ui, system-ui) }
+.ktory-overlay { pointer-events: none; opacity: 0; transition-property: opacity }
+.ktory-stage > :is([data-stage="world"], [data-stage="cg-curtain"], [data-stage="bg-curtain"], [data-stage="mask"]) { z-index: 1 }
+.ktory-stage > [data-stage="dialogue"] { z-index: 2; transition-property: opacity }
+.ktory-stage > :is([data-stage="cover"], [data-stage="flash"]) { z-index: 3 }
+@media (prefers-reduced-motion: reduce) {
+  .ktory-stage [data-stage], .ktory-stage .ktory-portrait img { transition-duration: 0s !important }
+}
