@@ -222,6 +222,13 @@ func TestSettingsAndShortcutSearchesFilterDuringComposition(t *testing.T) {
 
 func TestCommandPaletteWheelPreservesSelectionAndClamps(t *testing.T) {
 	a, tt := openTestLab(t, ": text", 1120)
+	a.closePreview()
+	client := newPreviewTestClient()
+	a.previewSession = previewSession{started: true, client: client}
+	t.Cleanup(a.closePreview)
+	tt.Frame()
+	// Make the preview navigation command available before checking the list's scroll bounds.
+	deliverStage(t, tt, client, coreReply{OK: true, StopLine: new(1), Items: []coreItem{{Kind: "line", LineNumber: 1, Text: "text"}}})
 	tt.Key(ui.Ctrl, ui.KeyP)
 	tt.Advance(2 * motion.Layout)
 	p := &a.commandPalette
