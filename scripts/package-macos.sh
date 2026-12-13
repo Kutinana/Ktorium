@@ -63,7 +63,7 @@ minimum_macos=$(plutil -extract LSMinimumSystemVersion raw -o - "$app/Contents/I
 cp LICENSE "$resources/licenses/Ktorium.txt"
 cp data/licenses/*.txt "$resources/licenses/"
 
-sips -z 512 512 -s format icns cmd/ktorium/winres/ktory_logo.png --out "$resources/Ktorium.icns" >/dev/null
+sips -z 512 512 -s format icns packaging/macos/ktorium_logo.png --out "$resources/Ktorium.icns" >/dev/null
 
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
     -ldflags "-s -w -X main.releaseVersion=$tag -X main.useBundledPreviewCore=1 -X main.forceWASMInterpreter=1 -X github.com/egoist/mygo.production=1" \

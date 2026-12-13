@@ -73,7 +73,7 @@ func generate(version, iconDir, msixDir string) error {
 		versionParts[i] = uint16(value)
 	}
 
-	logo, err := readIconPNG("winres/ktory_logo.png")
+	logo, err := readIconPNG("winres/ktorium_logo.png")
 	if err != nil {
 		return err
 	}

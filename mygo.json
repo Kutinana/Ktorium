@@ -2,7 +2,7 @@
   "name": "Ktorium",
   "identifier": "ink.ktory.ktorium",
   "main": "./cmd/ktorium",
-  "icon": "cmd/ktorium/winres/ktory_logo.png",
+  "icon": "cmd/ktorium/winres/ktorium_logo.png",
   "resources": ["LICENSE", "data/licenses"],
   "fileAssociations": [
     { "ext": ["ktr"], "name": "Ktory Script", "mimeType": "application/x-ktory-script" }
