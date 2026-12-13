@@ -126,7 +126,7 @@ func generate(version, iconDir, msixDir string) error {
 		{"arm64", 0xAA64, 0x0002}, // IMAGE_REL_ARM64_ADDR32NB
 	} {
 		object := winresSyso(resources, arch.machine, arch.relocation)
-		if err := os.WriteFile("ktory_windows_"+arch.name+".syso", object, 0644); err != nil {
+		if err := os.WriteFile("ktorium_windows_"+arch.name+".syso", object, 0644); err != nil {
 			return err
 		}
 	}
