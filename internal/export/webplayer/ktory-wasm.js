@@ -108,7 +108,8 @@ export class SessionChanges {
       this.slots = changeSlot(this.slots, slot, this.level, value === true ? main : value);
     }
     this.revision = change.revision;
-    const state = { outputEvents: reply.outputEvents, clockResetRequests: reply.clockResetRequests,
+    const state = { outputEvents: reply.outputEvents, deliveryEvents: reply.deliveryEvents,
+      clockResetRequests: reply.clockResetRequests,
       snapshot: reply.snapshot, scriptChanged: reply.scriptChanged };
     const hasTiming = 'timing' in reply;
     if (hasTiming) {

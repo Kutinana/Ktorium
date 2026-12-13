@@ -1,34 +1,22 @@
-function newDispatches(before, after) {
-  const key = item => JSON.stringify([item.laneId, item.filePath, item.lineNumber, item.currentPayload?.presentationId, item.tags]);
-  const previous = before.map(key);
-  const current = after.map(key);
-  let retained = Math.min(previous.length, current.length);
-  while (retained && !current.slice(0, retained).every((item, index) => item === previous[previous.length - retained + index])) {
-    retained--;
-  }
-  return after.slice(retained);
-}
-
-// Conditional and selected-option tags can occur between presentation outputs.
-export function* stageDeliveries(previous, next, lastSequence = -1) {
-  const before = previous?.sessionId === next.sessionId ? previous.recentLaneTags ?? [] : [];
-  const dispatches = newDispatches(before, next.recentLaneTags ?? []);
-  const unmatched = item => ({tags: item.tags, line: item.lineNumber, isMain: item.isMain});
-  const outputs = next.outputEvents ?? [];
-  for (const event of outputs) {
-    if ((event.kind !== 0 && event.kind !== 'Content') || event.sequence <= lastSequence ||
-        (event.sessionId && event.sessionId !== next.sessionId)) continue;
-    const beat = event.payload ?? event.choice;
-    const line = beat?.lineNumber;
-    const location = dispatches.findIndex(item =>
-      item.laneId === event.trackId && item.filePath === beat?.filePath && item.lineNumber === line);
-    if (location >= 0) {
-      for (const item of dispatches.splice(0, location)) yield unmatched(item);
-      dispatches.shift();
+// Indices refer to this reply only. Never play a payload's declared tags:
+// some may already have run before a wait, or belong to a restored beat.
+export function* stageDeliveries(next, lastSequence = -1) {
+  let main;
+  for (const item of next.deliveryEvents) {
+    if (item.clockResetIndex !== undefined) {
+      yield {reset: next.clockResetRequests[item.clockResetIndex]};
+    } else if (item.outputIndex === undefined && item.contextIndex === undefined) {
+      yield {tags: item.tags, line: item.lineNumber, isMain: item.isMain};
+    } else {
+      const event = next.outputEvents[item.outputIndex ?? item.contextIndex];
+      if (event.sequence <= lastSequence || event.sessionId !== next.sessionId) continue;
+      // A reset or auxiliary output can split a single beat into several groups.
+      const continuing = event === main;
+      // A directive only replaces the cast when its first portrait arrives.
+      const directive = event.payload?.stepType === 1;
+      if (event.isMain && (!directive || item.tags.some(t => t.name.toLowerCase() === 'portrait'))) main = event;
+      yield {event, continuing, partial: item.contextIndex !== undefined, tags: item.tags,
+        line: (event.payload ?? event.choice)?.lineNumber, isMain: event.isMain};
     }
-    yield {event, tags: beat?.tags, line, isMain: event.isMain};
-  }
-  if (!outputs.some(event => event.kind === 4 || event.kind === 'SnapshotRestored')) {
-    for (const item of dispatches) yield unmatched(item);
   }
 }

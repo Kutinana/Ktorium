@@ -272,26 +272,28 @@ async function boot() {
   function consume(next) {
     if (!next?.sessionId) return;
     const menuChanged = state?.choice?.presentationId !== next.choice?.presentationId;
-    const previous = state;
     state = next;
-    for (const {event, tags, line} of stageDeliveries(previous, next)) {
+    for (const {event, tags, line, reset, continuing, partial} of stageDeliveries(next)) {
+      if (reset) {
+        if (reset.sourceName === 'music.position') audio.resetClock();
+        continue;
+      }
       const payload = event?.payload;
       const dialogue = payload?.stepType === 0;
       const directive = payload?.stepType === 1;
-      if (dialogue && event.isMain) {
+      if (dialogue && event.isMain && !continuing) {
         audio.stopVoice();
         visibleVoice = undefined;
       }
       applyEffects(tags, line, {
-        dialogue: dialogue && event.isMain, directive: directive && event.isMain,
+        dialogue: dialogue && event.isMain, continuing, directive: directive && event.isMain,
         choice: Boolean(event?.choice), speaker: Boolean(payload?.speakerId),
       });
-      if (dialogue && payload?.text?.primary?.content) {
+      if (dialogue && !partial && payload?.text?.primary?.content) {
         addHistory({name: payload.speakerName?.primary, words: payload.text, voice: visibleVoice, line});
       }
-      if (event?.isMain) pendingAutoSave = true;
+      if (!partial && event?.isMain) pendingAutoSave = true;
     }
-    for (const reset of next.clockResetRequests) if (reset.sourceName === 'music.position') audio.resetClock();
     for (const diagnostic of next.diagnostics) {
       if (diagnostic.kind === 256 || next.status === 'Error') {
         const message = diagnostic.filePath ? diagnostic.filePath + ' · ' + diagnostic.message : diagnostic.message;

@@ -13,7 +13,7 @@
 
 1. **Web 端单一舞台播放器真相源**：整个 Ktory 生态只维护**一套** Web 端舞台播放器核心（位于 `Ktory/packages/ktory-web-player/`）。Ktorium 导出直接内嵌它的静态产物；`Ktory.Reader` 的播放区也挂载这套舞台，剧本编辑和高亮由独立模块提供。
 2. **零外部工具链、离线导出**：播放器采用纯静态 Vanilla ES Module + CSS + Web Audio API，无前端打包器依赖；通过 `//go:embed` 与 `ktory_wasm.wasm` 一起打入 Ktorium 二进制，用户无需安装 Node.js 或联网即可导出。
-3. **100% 复用 `ktory-wasm` 语义**：运行时直接加载 `packages/ktory-wasm`（~487 KB，gzip 后约 160 KB），条件分支、`@speaker`、变量、多语言回退和 `exportSnapshot` / `restoreSnapshot` 与 Ktorium / Rust Core 严格一致。
+3. **100% 复用 `ktory-wasm` 语义**：运行时加载[随播放器同步的 WASM](../internal/export/webplayer/ktory_wasm.wasm)，其来源和摘要见[校验清单](../internal/export/webplayer/player.sha256)。条件分支、`@speaker`、变量、多语言回退和 `exportSnapshot` / `restoreSnapshot` 与 Ktorium / Rust Core 严格一致。
 4. **导出目录优先，不强行内置压缩**：导出目标为干净的静态目录，需要上传 itch.io 时由用户自行打包 ZIP；导出完成后提供一键「在浏览器中试玩」的临时本地 HTTP 预览，规避直接双击 `index.html` 触发 `file://` CORS 限制的问题。
 
 ## 2. 跨仓模块划分与 `Ktory.Reader` 收敛
@@ -53,7 +53,7 @@ Ktorium（Go）和网页播放器（JS）已逐拍执行 `Ktory/crates/ktory-con
 
 ## 3. 导出目录结构与 `manifest.json`
 
-Ktorium 按 [Ktory 跨文件规格](https://github.com/Kutinana/Ktory/blob/e792913c7b3809c8a0d12ff04e5b86ffa907cf29/docs/multi-file-spec.md) 从项目入口收集静态可达的剧本。清单额外携带 `files`、`entryPath` 和可选的 `entryBlock`、`titles`。每份剧本按项目相对路径拷入 `story/`；运行时按清单读取剧本并启动项目会话。原版单文件清单仍由单文件入口读取。
+Ktorium 按 [Ktory 跨文件规格](https://github.com/Kutinana/Ktory/blob/14f064746fb960a729060313faeac3bcba608b32/docs/multi-file-spec.md) 从项目入口收集静态可达的剧本。清单额外携带 `files`、`entryPath` 和可选的 `entryBlock`、`titles`。每份剧本按项目相对路径拷入 `story/`；运行时按清单读取剧本并启动项目会话。原版单文件清单仍由单文件入口读取。
 
 导出到用户选定的目标文件夹 `<export-dir>/` 后，生成如下结构：
 

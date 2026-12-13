@@ -17,7 +17,7 @@ import (
 )
 
 func TestPlayerRevisionAcceptsWindowsLineEndings(t *testing.T) {
-	const revision = "e792913c7b3809c8a0d12ff04e5b86ffa907cf29"
+	const revision = "0123456789abcdef0123456789abcdef01234567"
 	for _, lineEnd := range []string{"\n", "\r\n"} {
 		got, err := playerRevision([]byte(revision + lineEnd + "checksum entries" + lineEnd))
 		if err != nil || got != revision {

@@ -76,11 +76,11 @@ const overlay = (fx, opacity) => ({
   color: colors[fx.color] ?? fx.color, opacity, seconds: fx.seconds, coverUI: fx.coverui ?? false,
 });
 
-export function reduceStage(stage, effects, {dialogue = false, choice = false, speaker = false, directive = false} = {}) {
+export function reduceStage(stage, effects, {dialogue = false, choice = false, speaker = false, directive = false, continuing = false} = {}) {
   const shots = [];
   let hold = 0;
   stage.portraitExit = {};
-  if (dialogue || (directive && effects.some(fx => fx.name === 'portrait'))) {
+  if (!continuing && (dialogue || (directive && effects.some(fx => fx.name === 'portrait')))) {
     stage.portraits = {};
     stage.speakerSide = '';
   }
