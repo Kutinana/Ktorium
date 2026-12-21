@@ -10184,6 +10184,26 @@ func (msgs Messages) WindowTitle(name string) string {
 	return Catalog.Format(msgs.locale, "windowTitle", map[string]any{"name": name})
 }
 
+// MenuImport says "导入"
+// in the language the app shows.
+func MenuImport() string { return In(i18n.Locale()).MenuImport() }
+
+// MenuImport says "导入"
+// in the language of msgs.
+func (msgs Messages) MenuImport() string {
+	return Catalog.Format(msgs.locale, "menuImport", nil)
+}
+
+// MenuExport says "导出"
+// in the language the app shows.
+func MenuExport() string { return In(i18n.Locale()).MenuExport() }
+
+// MenuExport says "导出"
+// in the language of msgs.
+func (msgs Messages) MenuExport() string {
+	return Catalog.Format(msgs.locale, "menuExport", nil)
+}
+
 // AssetsCG says "插画（CG）"
 // in the language the app shows.
 func AssetsCG() string { return In(i18n.Locale()).AssetsCG() }

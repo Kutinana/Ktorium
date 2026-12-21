@@ -94,19 +94,8 @@ func (a *lab) updateMacMenu() *mygo.Menu {
 
 	rebuild := state.menu == nil
 	for group, next := range groups {
-		if rebuild || len(next.items) != len(state.groups[group].items) {
+		if rebuild || !sameMenuStructure(next.items, state.groups[group].items) {
 			rebuild = true
-			break
-		}
-		old := state.groups[group]
-		for row, item := range next.items {
-			previous := old.items[row]
-			if item.id != previous.id || item.separator != previous.separator || item.heading != previous.heading {
-				rebuild = true
-				break
-			}
-		}
-		if rebuild {
 			break
 		}
 	}
@@ -117,26 +106,7 @@ func (a *lab) updateMacMenu() *mygo.Menu {
 		for _, group := range order {
 			view := groups[group]
 			parent := &mygo.MenuItem{Label: view.title, ID: chromeLabels[group]}
-			for _, row := range view.items {
-				if row.separator {
-					parent.Submenu = append(parent.Submenu, mygo.Separator())
-					continue
-				}
-				item := &mygo.MenuItem{ID: row.id, Label: row.label, Subtitle: row.detail, Badge: row.shortcut,
-					Disabled: !row.available() || input.blocked, Checked: row.checked || row.dot}
-				// Show the shortcut in the system menu while the editor's existing
-				// keyboard dispatcher handles focus, contextual keys and IME.
-				switch {
-				case row.radio:
-					item.Type = mygo.MenuItemRadio
-				case row.keepOpen || row.outlineSection || row.id == "file.projectFiles" || strings.HasPrefix(row.id, "recent."):
-					item.Type = mygo.MenuItemCheckbox
-				}
-				if !row.heading {
-					item.Click = func(*mygo.MenuItem, *mygo.Window) { a.invokeMacMenu(group, row.id) }
-				}
-				parent.Submenu = append(parent.Submenu, item)
-			}
+			parent.Submenu = a.nativeMenuItems(group, view.items, input.blocked)
 			if group == chromeSettings {
 				parent.Label, parent.Role = "Ktorium", mygo.RoleAppMenu
 				parent.Submenu = append(parent.Submenu, mygo.Separator(), &mygo.MenuItem{Role: mygo.RoleHide},
@@ -153,29 +123,74 @@ func (a *lab) updateMacMenu() *mygo.Menu {
 		if group != chromeSettings && parent.Label != next.title {
 			parent.SetLabel(next.title)
 		}
-		for row, entry := range next.items {
-			if entry.separator {
-				continue
-			}
-			item := parent.Submenu[row]
-			if item.Label != entry.label {
-				item.SetLabel(entry.label)
-			}
-			if item.Subtitle != entry.detail {
-				item.SetSubtitle(entry.detail)
-			}
-			if item.Badge != entry.shortcut {
-				item.SetBadge(entry.shortcut)
-			}
-			if enabled := entry.available() && !input.blocked; item.IsEnabled() != enabled {
-				item.SetEnabled(enabled)
-			}
-			if checked := entry.checked || entry.dot; item.IsChecked() != checked {
-				item.SetChecked(checked)
-			}
-		}
+		syncNativeMenuItems(parent.Submenu, next.items, input.blocked)
 	}
 	return nil
+}
+
+func sameMenuStructure(next, old []menuItem) bool {
+	if len(next) != len(old) {
+		return false
+	}
+	for i, item := range next {
+		prev := old[i]
+		if item.id != prev.id || item.separator != prev.separator || item.heading != prev.heading || !sameMenuStructure(item.children, prev.children) {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *lab) nativeMenuItems(group int, rows []menuItem, blocked bool) []*mygo.MenuItem {
+	var items []*mygo.MenuItem
+	for _, row := range rows {
+		if row.separator {
+			items = append(items, mygo.Separator())
+			continue
+		}
+		item := &mygo.MenuItem{ID: row.id, Label: row.label, Subtitle: row.detail, Badge: row.shortcut,
+			Disabled: !row.available() || blocked, Checked: row.checked || row.dot}
+		// Show the shortcut in the system menu while the editor's existing
+		// keyboard dispatcher handles focus, contextual keys and IME.
+		switch {
+		case row.radio:
+			item.Type = mygo.MenuItemRadio
+		case row.keepOpen || row.outlineSection || row.id == "file.projectFiles" || strings.HasPrefix(row.id, "recent."):
+			item.Type = mygo.MenuItemCheckbox
+		}
+		if len(row.children) > 0 {
+			item.Submenu = a.nativeMenuItems(group, row.children, blocked)
+		} else if !row.heading {
+			item.Click = func(*mygo.MenuItem, *mygo.Window) { a.invokeMacMenu(group, row.id) }
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
+func syncNativeMenuItems(items []*mygo.MenuItem, rows []menuItem, blocked bool) {
+	for row, entry := range rows {
+		if entry.separator {
+			continue
+		}
+		item := items[row]
+		syncNativeMenuItems(item.Submenu, entry.children, blocked)
+		if item.Label != entry.label {
+			item.SetLabel(entry.label)
+		}
+		if item.Subtitle != entry.detail {
+			item.SetSubtitle(entry.detail)
+		}
+		if item.Badge != entry.shortcut {
+			item.SetBadge(entry.shortcut)
+		}
+		if enabled := entry.available() && !blocked; item.IsEnabled() != enabled {
+			item.SetEnabled(enabled)
+		}
+		if checked := entry.checked || entry.dot; item.IsChecked() != checked {
+			item.SetChecked(checked)
+		}
+	}
 }
 
 func (a *lab) invokeMacMenu(group int, id string) {
@@ -190,8 +205,8 @@ func (a *lab) invokeMacMenu(group int, id string) {
 	if group != chromeSettings && group != chromeScript {
 		a.prepareChromeMenu(group)
 	}
-	for _, entry := range a.macMenuItems(group) {
-		if entry.id == id && entry.available() {
+	for entry := range menuLeaves(a.macMenuItems(group)) {
+		if entry.id == id && entry.available() && entry.action != nil {
 			entry.action()
 			a.ui.Invalidate()
 			return

@@ -989,6 +989,8 @@
   "viewStructure": "構成",
   "viewWriting": "執筆",
   "windowTitle": "{name} — Ktorium",
+  "menuImport": "インポート",
+  "menuExport": "エクスポート",
   "assetsCG": "イベントCG",
   "assetsAmbience": "環境音",
   "assetsVoice": "ボイス"

@@ -182,11 +182,21 @@ func TestTranslationTableFileMenuAndDialogs(t *testing.T) {
 	dialogs := &testFileDialogs{savePath: filepath.Join(dir, "table")}
 	a.files.dialogs = dialogs
 	menu := a.fileMenu()
-	index := slices.IndexFunc(menu, func(item menuItem) bool { return item.id == "file.exportTranslations" })
-	if index < 1 || index+2 >= len(menu) || !menu[index-1].separator || !menu[index+2].separator {
-		t.Fatal("translation table actions are outside their file menu group")
+	find := func(group, id string) menuItem {
+		t.Helper()
+		for _, parent := range menu {
+			if parent.id == group {
+				for _, child := range parent.children {
+					if child.id == id {
+						return child
+					}
+				}
+			}
+		}
+		t.Fatalf("missing %s under %s", id, group)
+		return menuItem{}
 	}
-	export, importTable := menu[index], menu[index+1]
+	export, importTable := find("file.export", "file.exportTranslations"), find("file.import", "file.importTranslations")
 	if export.label != "导出译文表…" || importTable.label != "导入译文表…" ||
 		export.shortcut != "" || importTable.shortcut != "" {
 		t.Fatal("translation table actions changed their labels or shortcuts")

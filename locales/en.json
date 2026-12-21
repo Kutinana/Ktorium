@@ -989,6 +989,8 @@
   "viewStructure": "Structure",
   "viewWriting": "Writing",
   "windowTitle": "{name} — Ktorium",
+  "menuImport": "Import",
+  "menuExport": "Export",
   "assetsCG": "Illustration (CG)",
   "assetsAmbience": "Ambience",
   "assetsVoice": "Voice"

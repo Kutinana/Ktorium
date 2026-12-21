@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"iter"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -455,13 +456,32 @@ func (a *lab) commandMenuEntries() []categorizedMenuItem {
 	var entries []categorizedMenuItem
 	for index := range chromeMenuCount {
 		category := tr(chromeLabels[index])
-		for _, item := range a.chromeMenuItems(index, true) {
+		for item := range menuLeaves(a.chromeMenuItems(index, true)) {
 			if !item.heading && !item.separator {
 				entries = append(entries, categorizedMenuItem{category, item})
 			}
 		}
 	}
 	return entries
+}
+
+// Keep individual commands searchable and bindable even inside submenus.
+func menuLeaves(items []menuItem) iter.Seq[menuItem] {
+	return func(yield func(menuItem) bool) {
+		for _, item := range items {
+			if len(item.children) == 0 {
+				if !yield(item) {
+					return
+				}
+			} else {
+				for _, child := range item.children {
+					if !yield(child) {
+						return
+					}
+				}
+			}
+		}
+	}
 }
 
 func (a *lab) chromeCommand(id string) (menuItem, bool) {
@@ -512,13 +532,15 @@ func (a *lab) fileMenuItems(includeUnavailable bool) []menuItem {
 		closeProject.disabled = a.project.workspace == nil
 		items = append(items, files, closeProject)
 	}
-	items = append(items,
-		menuItem{separator: true},
-		a.menuCommand("file.exportTranslations", a.exportTranslationTable),
-		a.menuCommand("file.importTranslations", a.importTranslationTable),
-		menuItem{separator: true},
-		a.menuCommand("file.exportWeb", a.exportWeb),
-	)
+	items = append(items, menuItem{separator: true},
+		menuItem{id: "file.import", label: tr("menuImport"), children: []menuItem{
+			a.menuCommand("file.importTranslations", a.importTranslationTable),
+		}},
+		menuItem{id: "file.export", label: tr("menuExport"), children: []menuItem{
+			a.menuCommand("file.exportWeb", a.exportWeb),
+			{separator: true},
+			a.menuCommand("file.exportTranslations", a.exportTranslationTable),
+		}})
 	if len(a.files.state.Recent) > 0 {
 		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: messages().MenuRecent()})
 		for _, entry := range a.files.state.Recent[:min(6, len(a.files.state.Recent))] {

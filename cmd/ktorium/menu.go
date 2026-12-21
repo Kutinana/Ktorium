@@ -29,6 +29,7 @@ type menuItem struct {
 	heading, separator, dot, radio bool
 	outlineSection                 bool
 	action                         func()
+	children                       []menuItem
 }
 
 func (i menuItem) height() float32 {
@@ -43,7 +44,7 @@ func (i menuItem) height() float32 {
 }
 
 func (i menuItem) available() bool {
-	return !i.heading && !i.separator && !i.disabled && i.action != nil
+	return !i.heading && !i.separator && !i.disabled && (i.action != nil || len(i.children) != 0)
 }
 
 type popupMenu struct {
@@ -64,6 +65,9 @@ type popupMenu struct {
 	wheelUntil, lastFrame, leaveSince  time.Time
 	reduced                            bool
 	closing                            []popupMenu
+	child, parent                      *popupMenu
+	hoverSince                         time.Time
+	over                               bool
 }
 
 func popupFill(pal palette) ui.Color {
@@ -145,6 +149,7 @@ func (a *lab) refreshDropdown(id string, entries []menuItem, anchors ...ui.Rect)
 }
 
 func (m *popupMenu) start(chrome int, id string, anchor ui.Rect, entries []menuItem) {
+	m.child, m.hoverSince = nil, time.Time{}
 	if (m.chrome != chrome || m.id != id) && (m.chrome >= 0 || chrome >= 0) {
 		if m.chrome >= 0 && m.fade.Value > 0 {
 			closing := *m
@@ -210,12 +215,39 @@ func (m *popupMenu) invoke(index int) {
 	if !item.available() {
 		return
 	}
+	if len(item.children) > 0 {
+		m.openChild(index, true)
+		return
+	}
 	if !item.keepOpen {
 		m.open = false
+		if m.parent != nil {
+			m.parent.open = false
+		}
 	} else {
 		m.pinned = true
 	}
 	item.action()
+}
+
+func (m *popupMenu) openChild(index int, keyboard bool) {
+	item := m.entries[index]
+	if m.child == nil || !m.child.open || m.child.id != item.id {
+		m.child = &popupMenu{parent: m, chrome: -1}
+		m.child.start(-1, item.id, ui.Rect{}, item.children)
+	}
+	m.selected = index
+	if keyboard {
+		m.hovered, m.pinned = -1, true
+		m.child.selectRelative(1)
+	}
+}
+
+func (m *popupMenu) activeIndex() int {
+	if m.hovered >= 0 {
+		return m.hovered
+	}
+	return m.selected
 }
 
 func (a *lab) menuKey(ev ui.InputEvent) bool {
@@ -223,6 +255,13 @@ func (a *lab) menuKey(ev ui.InputEvent) bool {
 		return false
 	}
 	m := &a.menu
+	if m.child != nil && m.child.open {
+		if ev.Key == ui.KeyLeft || ev.Key == ui.KeyEscape {
+			m.child.open, m.hovered = false, -1
+			return true
+		}
+		m = m.child
+	}
 	switch ev.Key {
 	case ui.KeyEscape:
 		m.open = false
@@ -231,16 +270,17 @@ func (a *lab) menuKey(ev ui.InputEvent) bool {
 	case ui.KeyDown:
 		m.selectRelative(1)
 	case ui.KeyEnter, ui.KeySpace:
-		index := m.selected
-		if m.hovered >= 0 {
-			index = m.hovered
-		}
+		index := m.activeIndex()
 		if index < 0 {
 			m.selectRelative(1)
 			index = m.selected
 		}
 		m.invoke(index)
 	case ui.KeyLeft, ui.KeyRight:
+		if i := m.activeIndex(); ev.Key == ui.KeyRight && i >= 0 && i < len(m.entries) && len(m.entries[i].children) != 0 {
+			m.openChild(i, true)
+			return true
+		}
 		if m.chrome >= 0 {
 			direction := 1
 			if ev.Key == ui.KeyLeft {
@@ -300,6 +340,12 @@ func (m *popupMenu) place(c *ui.Context, width, height float32) {
 			y += m.anchor.H - h
 		}
 	}
+	if m.parent != nil {
+		x, y = m.anchor.X+m.anchor.W+3, m.anchor.Y-menuPadding
+		if x+w > width-menuMargin && m.anchor.X >= w+menuMargin+3 {
+			x = m.anchor.X - w - 3
+		}
+	}
 	m.box = ui.Rect{X: min(max(menuMargin, x), max(menuMargin, width-menuMargin-w)),
 		Y: min(max(menuMargin, y), max(menuMargin, height-menuMargin-h)), W: w, H: h}
 	m.limit = max(0, float64(top-h+2*menuPadding))
@@ -334,7 +380,7 @@ func (m *popupMenu) inputScroll(ev ui.InputEvent) bool {
 	if m.limit == 0 || ev.DY == 0 {
 		return true
 	}
-	m.selected = -1
+	m.selected, m.child = -1, nil
 	m.viewport.Snap(m.viewport.Value)
 	if ev.Precise || m.reduced {
 		m.wheel.Reset()
@@ -453,6 +499,22 @@ func (a *lab) renderMenu(c *ui.Context, width, height float32, pal palette) {
 				key = "open-menu"
 			}
 			a.menuPanel(c, m, key, pal, dt)
+			if child := m.child; child != nil {
+				i := m.selected
+				if !m.open || i < 0 || i >= len(m.entries) || m.entries[i].id != child.id {
+					child.open = false
+				} else if child.open {
+					child.entries = m.entries[i].children
+					child.anchor = ui.Rect{X: m.box.X, Y: m.box.Y + menuPadding + m.tops[i] - float32(m.viewport.Value+m.edge.Value), W: m.box.W, H: menuRow}
+					child.place(c, width, height)
+				}
+				childDT := child.update(c, reduced)
+				if child.open || child.fade.Value > 0 {
+					a.menuPanel(c, child, "submenu-"+child.id, pal, childDT)
+				} else {
+					m.child = nil
+				}
+			}
 		}
 	})
 }
@@ -522,9 +584,25 @@ func (a *lab) menuPanel(c *ui.Context, m *popupMenu, key string, pal palette, dt
 		panel.IgnoreInput(true).AccessHidden(true)
 	}
 	pointerX, pointerY, over := panel.PointerPosition()
+	m.over = over || panel.Hovered()
+	previous := m.hovered
 	m.updateHighlight(c, pointerX, pointerY, over && m.open, dt)
+	if m.open && m.chrome == chromeFile {
+		if previous != m.hovered {
+			m.hoverSince = c.Now()
+		}
+		if i := m.hovered; i >= 0 && (i != m.selected || m.child == nil || !m.child.open) {
+			if elapsed := c.Now().Sub(m.hoverSince); elapsed < hoverSwitchDelay {
+				c.After(hoverSwitchDelay - elapsed)
+			} else if len(m.entries[i].children) > 0 {
+				m.openChild(i, false)
+			} else if m.child != nil && m.child.open {
+				m.child.open, m.selected = false, -1
+			}
+		}
+	}
 	if m.open && m.chrome >= 0 && !m.pinned {
-		if over || panel.Hovered() || a.chrome.buttonHovered[m.chrome] {
+		if m.over || m.child != nil && m.child.open && m.child.over || a.chrome.buttonHovered[m.chrome] {
 			m.leaveSince = time.Time{}
 		} else {
 			if m.leaveSince.IsZero() {
@@ -571,10 +649,7 @@ func (m *popupMenu) updateHighlight(c *ui.Context, x, y float32, over bool, dt t
 		}
 	}
 	m.pointer = pointer
-	index := m.selected
-	if m.hovered >= 0 {
-		index = m.hovered
-	}
+	index := m.activeIndex()
 	alpha, moving := 0.0, false
 	if index >= 0 && index < len(m.tops) && m.entries[index].available() {
 		alpha = 1
@@ -606,6 +681,9 @@ func renderMenuItem(c *ui.Context, m *popupMenu, item menuItem, index int, y, wi
 		role = ui.RoleMenuItemCheckBox
 	}
 	row.Role(role).Label(item.label).Description(item.detail).Checked(item.checked).KeepFocus()
+	if len(item.children) > 0 {
+		row.HasPopup(ui.PopupMenu).Expanded(m.child != nil && m.child.open && m.child.id == item.id)
+	}
 	if !item.available() {
 		row.Disabled(true).DimDisabled(false).Opacity(.40)
 	} else if m.open {
@@ -624,6 +702,12 @@ func renderMenuItem(c *ui.Context, m *popupMenu, item menuItem, index int, y, wi
 			}
 		})
 		ui.Text(c, item.label).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
+		if len(item.children) > 0 {
+			ui.Box(c).Size(12, menuRow).Shrink(0).Draw(func(out *ui.Painter, r ui.Rect) {
+				x, y := r.X+5, r.Y+menuRow/2
+				out.StrokePolyline([][2]float32{{x - 2, y - 4}, {x + 2, y}, {x - 2, y + 4}}, 1.5, pal.speaker)
+			})
+		}
 		if item.detail != "" {
 			ui.Text(c, item.detail).FontSize(11).TextColor(pal.speaker.Alpha(.78)).MaxWidth(menuDetailMax).
 				MinWidth(0).Margin(0, 0, 0, menuAuxGap).SingleLine()
