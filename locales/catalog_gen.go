@@ -10298,6 +10298,26 @@ func (msgs Messages) AssetsVoice() string {
 	return Catalog.Format(msgs.locale, "assetsVoice", nil)
 }
 
+// ImportDropHint says "拖拽到此处导入素材"
+// in the language the app shows.
+func ImportDropHint() string { return In(i18n.Locale()).ImportDropHint() }
+
+// ImportDropHint says "拖拽到此处导入素材"
+// in the language of msgs.
+func (msgs Messages) ImportDropHint() string {
+	return Catalog.Format(msgs.locale, "importDropHint", nil)
+}
+
+// ImportDropOpen says "也可拖入 .ktr 剧本或工程文件夹直接打开"
+// in the language the app shows.
+func ImportDropOpen() string { return In(i18n.Locale()).ImportDropOpen() }
+
+// ImportDropOpen says "也可拖入 .ktr 剧本或工程文件夹直接打开"
+// in the language of msgs.
+func (msgs Messages) ImportDropOpen() string {
+	return Catalog.Format(msgs.locale, "importDropOpen", nil)
+}
+
 // ImportTitle says "导入资源"
 // in the language the app shows.
 func ImportTitle() string { return In(i18n.Locale()).ImportTitle() }

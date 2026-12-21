@@ -1000,6 +1000,8 @@
   "assetsCG": "イベントCG",
   "assetsAmbience": "環境音",
   "assetsVoice": "ボイス",
+  "importDropHint": "ここにドロップして素材を取り込む",
+  "importDropOpen": ".ktr 台本やプロジェクトフォルダもドロップで開けます",
   "importTitle": "素材をインポート",
   "importSupported": "画像と音声",
   "importEmpty": "対応する素材がありません。PNG・JPEG・WebP 画像、または MP3・WAV・OGG 音声を選んでください。",

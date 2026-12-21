@@ -1000,6 +1000,8 @@
   "assetsCG": "Illustration (CG)",
   "assetsAmbience": "Ambience",
   "assetsVoice": "Voice",
+  "importDropHint": "Drop here to import assets",
+  "importDropOpen": "Drop a .ktr script or project folder to open it",
   "importTitle": "Import Assets",
   "importSupported": "Images and audio",
   "importEmpty": "No supported files found. Choose PNG, JPEG or WebP images, or MP3, WAV or OGG audio.",

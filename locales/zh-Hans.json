@@ -1000,6 +1000,8 @@
   "assetsCG": "插画（CG）",
   "assetsAmbience": "环境音",
   "assetsVoice": "语音",
+  "importDropHint": "拖拽到此处导入素材",
+  "importDropOpen": "也可拖入 .ktr 剧本或工程文件夹直接打开",
   "importTitle": "导入资源",
   "importSupported": "图片和音频",
   "importEmpty": "未找到支持的资源。请选择 PNG、JPEG、WebP 图片或 MP3、WAV、OGG 音频。",

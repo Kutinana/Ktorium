@@ -186,14 +186,14 @@ func (s *structureViewState) renderCard(c *ui.Context, i int, node structureNode
 				out.Fill(frame, pal.text.Alpha(.08), 10*z)
 			}
 			if node.Missing {
-				drawStructureOutline(out, frame, 10*z, z, border)
+				drawDashedOutline(out, frame, 10*z, z, border)
 			} else {
 				out.Stroke(frame, border, 10*z, z)
 			}
 			if s.detailed() {
 				for _, loop := range pose.loops {
 					outline := offsetRect(structureLoopBox(loop, z), frame.X, frame.Y)
-					drawStructureOutline(out, outline, 6*z, 1, pal.text.Alpha(.20))
+					drawDashedOutline(out, outline, 6*z, 1, pal.text.Alpha(.20))
 				}
 			}
 			if selected := float32(pose.border.Value); selected > 0 {
@@ -295,7 +295,7 @@ func drawStructureOptionMark(out *ui.Painter, box ui.Rect, zoom float32, ink ui.
 	out.StrokePath(&path, zoom, ink)
 }
 
-func drawStructureOutline(out *ui.Painter, frame ui.Rect, radius, zoom float32, ink ui.Color) {
+func drawDashedOutline(out *ui.Painter, frame ui.Rect, radius, zoom float32, ink ui.Color) {
 	x, y, right, bottom := frame.X, frame.Y, frame.X+frame.W, frame.Y+frame.H
 	r := min(radius, frame.W/2, frame.H/2)
 	var path ui.Path
@@ -522,7 +522,7 @@ func (s *structureViewState) drawUnreachable(out *ui.Painter, frame ui.Rect, pal
 	}
 	if structureVisible(bounds, s.size) {
 		bounds = offsetRect(bounds, frame.X, frame.Y)
-		drawStructureOutline(out, bounds, 10*z, z, pal.text.Alpha(.20))
+		drawDashedOutline(out, bounds, 10*z, z, pal.text.Alpha(.20))
 		count := strconv.Itoa(len(ids))
 		out.Text(bounds.X+14*z, bounds.Y+8*z, messages().ProjectStructureDetached(count), 11*z, pal.speaker)
 	}

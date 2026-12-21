@@ -34,6 +34,7 @@ type lab struct {
 	manuscriptCounts      manuscriptCounts
 	paperRef, previewRef  ui.Handle
 	files                 fileController
+	fileDropHint          motion.Spring
 	webExport             webExportState
 	project               projectSession
 	closingProjectSidebar *projectSession
@@ -207,6 +208,12 @@ func (a *lab) view(c *ui.Context) {
 	c.SetTheme(&theme)
 	pal := colors(dark)
 	root := ui.Row(c).Fill().Background(pal.paper).Clip().ObserveInput(a.observeDeletionConfirmation)
+	// FileDragOver makes this element the destination. Only unclaimed
+	// drops reach Window.OnFileDrop, so both paths use the same queue.
+	if paths := root.DroppedFiles(); len(paths) != 0 {
+		a.queueOpenFiles(paths...)
+	}
+	filesOver := root.FileDragOver()
 	x, y, over := root.PointerPosition()
 	a.updateChrome(c, over && x <= 96)
 	if a.splitShown {
@@ -224,6 +231,7 @@ func (a *lab) view(c *ui.Context) {
 		a.renderHistoryNameDialog(c, pal)
 		a.renderMenu(c, width, height, pal)
 		a.renderCommandPalette(c, width, height, pal)
+		a.renderFileDropHint(c, width, height, pal, filesOver)
 		a.renderWebExportDialog(c, pal)
 		a.renderTransfer(c, pal)
 		a.renderFileConfirmation(c, width, height, pal)
