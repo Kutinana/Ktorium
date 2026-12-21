@@ -14,6 +14,9 @@
   "assetsFolderAction": "{action} {folder}",
   "assetsFolderError": "未能打开文件夹：{reason}",
   "assetsInsert": "插入",
+  "assetsInsertAmbience": "插入环境音",
+  "assetsInsertCG": "插入插画（CG）",
+  "assetsInsertVoice": "插入语音",
   "assetsInsertBackground": "插入背景",
   "assetsInsertMusic": "插入配乐",
   "assetsInsertPortrait": "为当前台词添加立绘",
@@ -985,5 +988,8 @@
   "viewScript": "脚本",
   "viewStructure": "结构",
   "viewWriting": "写作",
-  "windowTitle": "{name} — Ktorium"
+  "windowTitle": "{name} — Ktorium",
+  "assetsCG": "插画（CG）",
+  "assetsAmbience": "环境音",
+  "assetsVoice": "语音"
 }

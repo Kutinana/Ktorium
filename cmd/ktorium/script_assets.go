@@ -2,6 +2,7 @@ package main
 
 import (
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -52,15 +53,18 @@ func collectScriptReferences(e *ktory.Editor, base string, config *stageConfig) 
 type scriptAsset struct {
 	file             stageFile
 	id, stem, folder string
-	kind             string
+	kind, primary    string
 	music, sound     bool
 	musicID, soundID string
 	lines            []int
 }
 
 func assetKinds(category string) []string {
-	if category == "audio" {
-		return []string{"music", "sound"}
+	switch category {
+	case "background":
+		return []string{"background", "cg"}
+	case "audio":
+		return []string{"music", "sound", "ambience", "voice"}
 	}
 	return []string{category}
 }
@@ -78,6 +82,23 @@ func assetFolders(config *stageConfig, category string) []string {
 	return folders
 }
 
+// A case-insensitive volume can resolve "sky.PNG" as "sky.png".
+// Compare file identities before falling back to an ID with the extension.
+func sameAssetPath(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if !strings.EqualFold(a, b) {
+		return false
+	}
+	left, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	right, err := os.Stat(b)
+	return err == nil && os.SameFile(left, right)
+}
+
 func scanScriptAssets(base string, config *stageConfig, refs scriptReferences) map[string][]scriptAsset {
 	pages := make(map[string][]scriptAsset)
 	if base == "" {
@@ -86,9 +107,16 @@ func scanScriptAssets(base string, config *stageConfig, refs scriptReferences) m
 	for _, category := range []string{"background", "portrait", "audio"} {
 		var assets []scriptAsset
 		paths := make(map[string]int)
+		scanned := make(map[string]bool)
 		for _, kind := range assetKinds(category) {
 			for _, dir := range config.Folders[kind] {
 				root := filepath.Join(base, dir)
+				// CG and the two extra audio kinds share fallback directories
+				// with backgrounds and music. Keep the original primary action.
+				if scanned[root] && (kind == "cg" || kind == "ambience" || kind == "voice") {
+					continue
+				}
+				scanned[root] = true
 				_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 					if err != nil || entry.IsDir() {
 						return nil
@@ -110,20 +138,21 @@ func scanScriptAssets(base string, config *stageConfig, refs scriptReferences) m
 					id := stem
 					resolved := false
 					// Keep the extension when the shorter spelling resolves elsewhere.
-					switch {
-					case ext != strings.ToLower(ext), category != "audio" && strings.EqualFold(stem, "none"):
-						id = explicit
-						resolved = category == "audio" && locateStageResource(base, config, stageResource{kind, explicit}).file.path == path
-					case locateStageResource(base, config, stageResource{kind, stem}).file.path == path:
+					shortPath := locateStageResource(base, config, stageResource{kind, stem}).file.path
+					if (category == "audio" || !strings.EqualFold(stem, "none")) && sameAssetPath(shortPath, path) {
 						resolved = true
-					case locateStageResource(base, config, stageResource{kind, explicit}).file.path == path:
-						id, resolved = explicit, true
+					} else {
+						id = explicit
+						resolved = locateStageResource(base, config, stageResource{kind, explicit}).file.path == path
 					}
 					index, exists := paths[path]
 					if !exists {
 						index = len(assets)
 						paths[path] = index
-						assets = append(assets, scriptAsset{file: file, id: id, stem: stem, folder: dir, kind: category})
+						assets = append(assets, scriptAsset{file: file, id: id, stem: stem, folder: dir, kind: category, primary: kind})
+					}
+					if resolved && id == stem && shortPath != path {
+						paths[shortPath] = index
 					}
 					asset := &assets[index]
 					switch kind {

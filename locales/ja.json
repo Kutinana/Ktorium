@@ -14,6 +14,9 @@
   "assetsFolderAction": "{folder}：{action}",
   "assetsFolderError": "フォルダーを開けませんでした：{reason}",
   "assetsInsert": "挿入",
+  "assetsInsertAmbience": "環境音を挿入",
+  "assetsInsertCG": "CG を挿入",
+  "assetsInsertVoice": "ボイスを挿入",
   "assetsInsertBackground": "背景を挿入",
   "assetsInsertMusic": "BGMを挿入",
   "assetsInsertPortrait": "現在のセリフに立ち絵を追加",
@@ -985,5 +988,8 @@
   "viewScript": "スクリプト",
   "viewStructure": "構成",
   "viewWriting": "執筆",
-  "windowTitle": "{name} — Ktorium"
+  "windowTitle": "{name} — Ktorium",
+  "assetsCG": "イベントCG",
+  "assetsAmbience": "環境音",
+  "assetsVoice": "ボイス"
 }

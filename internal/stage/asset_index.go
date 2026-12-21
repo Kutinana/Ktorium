@@ -75,6 +75,11 @@ func scanAssets(root, kind string, folders []string) []string {
 				return nil
 			}
 			id := filepath.ToSlash(strings.TrimSuffix(rel, ext))
+			// A dotted stem is interpreted as a filename, and "none" clears
+			// an image layer. Use the explicit filename for those assets.
+			if filepath.Ext(id) != "" || strings.EqualFold(id, "none") {
+				id = filepath.ToSlash(rel)
+			}
 			if !seen[id] {
 				seen[id] = true
 				values = append(values, id)

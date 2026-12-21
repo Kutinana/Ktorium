@@ -248,12 +248,18 @@ func problemStageResource(event stageEvent) (stageResource, bool) {
 	switch strings.ToLower(event.Name) {
 	case "bg":
 		kind = "background"
+	case "cg":
+		kind = "cg"
 	case "portrait":
 		kind = "portrait"
 	case "playbgm":
 		kind, parameter = "music", "track"
 	case "playse":
 		kind = "sound"
+	case "playambience":
+		kind, parameter = "ambience", "track"
+	case "voice":
+		kind = "voice"
 	default:
 		return stageResource{}, false
 	}
@@ -263,7 +269,7 @@ func problemStageResource(event stageEvent) (stageResource, bool) {
 	}
 	id, ok := value.(string)
 	return stageResource{kind, id}, ok && strings.TrimSpace(id) != "" &&
-		!(strings.EqualFold(id, "none") && (kind == "background" || kind == "portrait"))
+		!(strings.EqualFold(id, "none") && (kind == "background" || kind == "portrait" || kind == "cg"))
 }
 
 type problemTagDeclaration struct {

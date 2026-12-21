@@ -186,6 +186,36 @@ func (msgs Messages) AssetsInsert() string {
 	return Catalog.Format(msgs.locale, "assetsInsert", nil)
 }
 
+// AssetsInsertAmbience says "插入环境音"
+// in the language the app shows.
+func AssetsInsertAmbience() string { return In(i18n.Locale()).AssetsInsertAmbience() }
+
+// AssetsInsertAmbience says "插入环境音"
+// in the language of msgs.
+func (msgs Messages) AssetsInsertAmbience() string {
+	return Catalog.Format(msgs.locale, "assetsInsertAmbience", nil)
+}
+
+// AssetsInsertCG says "插入插画（CG）"
+// in the language the app shows.
+func AssetsInsertCG() string { return In(i18n.Locale()).AssetsInsertCG() }
+
+// AssetsInsertCG says "插入插画（CG）"
+// in the language of msgs.
+func (msgs Messages) AssetsInsertCG() string {
+	return Catalog.Format(msgs.locale, "assetsInsertCG", nil)
+}
+
+// AssetsInsertVoice says "插入语音"
+// in the language the app shows.
+func AssetsInsertVoice() string { return In(i18n.Locale()).AssetsInsertVoice() }
+
+// AssetsInsertVoice says "插入语音"
+// in the language of msgs.
+func (msgs Messages) AssetsInsertVoice() string {
+	return Catalog.Format(msgs.locale, "assetsInsertVoice", nil)
+}
+
 // AssetsInsertBackground says "插入背景"
 // in the language the app shows.
 func AssetsInsertBackground() string { return In(i18n.Locale()).AssetsInsertBackground() }
@@ -10152,4 +10182,34 @@ func WindowTitle(name string) string { return In(i18n.Locale()).WindowTitle(name
 // in the language of msgs.
 func (msgs Messages) WindowTitle(name string) string {
 	return Catalog.Format(msgs.locale, "windowTitle", map[string]any{"name": name})
+}
+
+// AssetsCG says "插画（CG）"
+// in the language the app shows.
+func AssetsCG() string { return In(i18n.Locale()).AssetsCG() }
+
+// AssetsCG says "插画（CG）"
+// in the language of msgs.
+func (msgs Messages) AssetsCG() string {
+	return Catalog.Format(msgs.locale, "assetsCG", nil)
+}
+
+// AssetsAmbience says "环境音"
+// in the language the app shows.
+func AssetsAmbience() string { return In(i18n.Locale()).AssetsAmbience() }
+
+// AssetsAmbience says "环境音"
+// in the language of msgs.
+func (msgs Messages) AssetsAmbience() string {
+	return Catalog.Format(msgs.locale, "assetsAmbience", nil)
+}
+
+// AssetsVoice says "语音"
+// in the language the app shows.
+func AssetsVoice() string { return In(i18n.Locale()).AssetsVoice() }
+
+// AssetsVoice says "语音"
+// in the language of msgs.
+func (msgs Messages) AssetsVoice() string {
+	return Catalog.Format(msgs.locale, "assetsVoice", nil)
 }

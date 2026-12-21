@@ -160,6 +160,12 @@ func assetKindLabel(kind string) string {
 		return tr("assetsBackground")
 	case "portrait":
 		return tr("assetsPortrait")
+	case "cg":
+		return tr("assetsCG")
+	case "ambience":
+		return tr("assetsAmbience")
+	case "voice":
+		return tr("assetsVoice")
 	case "music":
 		return tr("assetsMusic")
 	case "sound":
@@ -492,11 +498,15 @@ func (a *lab) assetTile(c *ui.Context, pal palette, width, height float32, file 
 					a.openAssetMenu(key+"-menu", tile.Bounds(), a.assetMenuItems(c, file))
 					return
 				}
-				a.insertAsset(file, file.kind)
+				a.insertAsset(file, assetPrimaryKind(file))
 			})
 			tile.Children(func() {
 				a.assetBitmap(c, pal, thumbnail, width, height)
-				ui.Text(c, file.id).Size(width, 17).FontSize(11).TextColor(pal.text).SingleLine().Ellipsis("…")
+				title := file.id
+				if file.primary == "cg" {
+					title = "CG · " + title
+				}
+				ui.Text(c, title).Size(width, 17).FontSize(11).TextColor(pal.text).SingleLine().Ellipsis("…")
 			})
 			a.assetUseButton(c, pal, key, file, 11, 17, width)
 			if !a.menu.open && a.files.confirm == nil && !a.commandPalette.open && !s.paintingOutgoing && tile.Hovered() {
@@ -667,6 +677,12 @@ func (a *lab) assetDuration(file scriptAsset) string {
 }
 
 func assetPrimaryKind(file scriptAsset) string {
+	if file.primary != "" {
+		return file.primary
+	}
+	if file.kind != "audio" {
+		return file.kind
+	}
 	if file.music {
 		return "music"
 	}
@@ -716,7 +732,11 @@ func (a *lab) assetMenuItems(c *ui.Context, file scriptAsset) []menuItem {
 	}
 	switch file.kind {
 	case "background":
-		entries = append(entries, insert("assetsInsertBackground", "background", file.id))
+		if file.primary == "cg" {
+			entries = append(entries, insert("assetsInsertCG", "cg", file.id))
+		} else {
+			entries = append(entries, insert("assetsInsertBackground", "background", file.id))
+		}
 	case "portrait":
 		index, _, exists := a.doc.Editor.DialoguePortrait()
 		label := "assetsInsertPortrait"
@@ -755,6 +775,12 @@ func (a *lab) assetMenuItems(c *ui.Context, file scriptAsset) []menuItem {
 			a.openAssetMenu(assetKey(file)+"-speakers", anchor, choices)
 		}})
 	case "audio":
+		switch file.primary {
+		case "ambience":
+			entries = append(entries, insert("assetsInsertAmbience", "ambience", file.id))
+		case "voice":
+			entries = append(entries, insert("assetsInsertVoice", "voice", file.id))
+		}
 		if file.musicID != "" {
 			entries = append(entries, insert("assetsInsertMusic", "music", file.musicID))
 		}
@@ -771,6 +797,11 @@ func (a *lab) assetInsertedLabel(kind, id string) string {
 	return speakerMessage("assetsInserted", map[string]any{"kind": assetKindLabel(kind), "id": id})
 }
 
+var assetTagNames = map[string]string{
+	"background": "bg", "portrait": "portrait", "cg": "cg", "music": "playBgm",
+	"sound": "playSe", "ambience": "playAmbience", "voice": "voice",
+}
+
 func (a *lab) insertAsset(file scriptAsset, kind string) {
 	if a.client.marked != nil {
 		return
@@ -782,7 +813,10 @@ func (a *lab) insertAsset(file scriptAsset, kind string) {
 	if kind == "portrait" {
 		line, changed = e.SetDialoguePortrait(file.id)
 	} else {
-		name := map[string]string{"background": "bg", "music": "playBgm", "sound": "playSe"}[kind]
+		name := assetTagNames[kind]
+		if name == "" {
+			return
+		}
 		line, changed = e.InsertStageAsset(name, file.id)
 	}
 	if changed {

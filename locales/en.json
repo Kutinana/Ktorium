@@ -14,6 +14,9 @@
   "assetsFolderAction": "{action}: {folder}",
   "assetsFolderError": "Could not open the folder: {reason}",
   "assetsInsert": "Insert",
+  "assetsInsertAmbience": "Insert Ambience",
+  "assetsInsertCG": "Insert CG",
+  "assetsInsertVoice": "Insert Voice",
   "assetsInsertBackground": "Insert Background",
   "assetsInsertMusic": "Insert Music",
   "assetsInsertPortrait": "Add Portrait to Current Dialogue",
@@ -985,5 +988,8 @@
   "viewScript": "Script",
   "viewStructure": "Structure",
   "viewWriting": "Writing",
-  "windowTitle": "{name} — Ktorium"
+  "windowTitle": "{name} — Ktorium",
+  "assetsCG": "Illustration (CG)",
+  "assetsAmbience": "Ambience",
+  "assetsVoice": "Voice"
 }

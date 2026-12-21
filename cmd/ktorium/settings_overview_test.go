@@ -183,7 +183,7 @@ func TestAssetPageFolderRefreshAndKeyboard(t *testing.T) {
 	}
 	clickOverview(t, tt, tr("assetsAudio"))
 	if tt.HasText(tr("assetsMusic")) || tt.HasText(tr("assetsSound")) ||
-		!slices.Equal(assetFolders(a.stageConfig, "audio"), []string{"audio", "bgm", "se"}) {
+		!slices.Equal(assetFolders(a.stageConfig, "audio"), []string{"audio", "bgm", "se", "ambience", "voice"}) {
 		t.Fatal("audio management should show one deduplicated list")
 	}
 	dialogs.openPath = filepath.Join(base, alternate)
