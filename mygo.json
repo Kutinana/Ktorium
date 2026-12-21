@@ -7,6 +7,11 @@
   "fileAssociations": [
     { "ext": ["ktr"], "name": "Ktory Script", "mimeType": "application/x-ktory-script" }
   ],
+  "macos": {
+    "infoPlist": {
+      "CFBundleIconFile": "ktorium_logo.png"
+    }
+  },
   "linux": {
     "formats": ["deb"],
     "webview": false,

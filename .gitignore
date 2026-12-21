@@ -2,6 +2,7 @@ bin/
 obj/
 *.exe
 /dist/
+/.mygo/dev/
 .vs/
 /go.work
 /go.work.sum

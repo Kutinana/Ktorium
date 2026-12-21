@@ -22,7 +22,7 @@ Windows 10/11 x64 用户推荐下载 `-windows-amd64-setup.exe` 安装包，无�
 .\dist\ktorium.exe .\samples\lab.ktr
 ```
 
-Windows 和 Linux 共用 `cmd/ktorium/winres/ktorium_logo.png`（512 × 512，透明圆角半径为边长的 20%）。修改后在 `cmd/ktorium` 运行 `go generate` 更新 Windows 资源。安装包中的剧本图标来自同目录的 `ktr_document.png`，由打包脚本自动生成 ICO。macOS 发布包使用 `packaging/macos/ktorium_logo.png`。为兼容 macOS 13–15，图标预制圆角，在 1024 × 1024 画布上居中放置 824 × 824 的图案，四周留透明边距。「关于」和 README 共用透明底的 `cmd/ktorium/about_logo.png`。
+Windows 和 Linux 共用 `cmd/ktorium/winres/ktorium_logo.png`（512 × 512，透明圆角半径为边长的 20%）。修改后在 `cmd/ktorium` 运行 `go generate` 更新 Windows 资源。安装包中的剧本图标来自同目录的 `ktr_document.png`，由打包脚本自动生成 ICO。macOS 开发版和发布包共用 `packaging/macos/ktorium_logo.png`。`mygo dev` 通过 `resources/darwin/ktorium_logo.png` 的符号链接打包这张图。为兼容 macOS 13–15，图标预制圆角，在 1024 × 1024 画布上居中放置 824 × 824 的图案，四周留透明边距。「关于」和 README 共用透明底的 `cmd/ktorium/about_logo.png`。
 
 设置卡片中「关于」显示构建时注入的发布版本，开发版显示 Go 的构建信息。
 
