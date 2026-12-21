@@ -3,9 +3,42 @@ package stagingux
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"ktorium/internal/stage"
 )
+
+func TestScrollSelectionKeepsOnlyCurrentGesture(t *testing.T) {
+	var s State
+	s.Open(ChooseArgument, 1, 0, false)
+	at := time.Unix(1, 0)
+	scroll := func(dy float32, want int) {
+		t.Helper()
+		at = at.Add(10 * time.Millisecond)
+		before := s.Selected
+		moved := s.ScrollBy(dy, true, false, at, 12)
+		if s.Selected != want || moved != (before != want) {
+			t.Fatalf("scroll %v from %d: selected %d, moved %v, want %d", dy, before, s.Selected, moved, want)
+		}
+	}
+	scroll(40, 1)
+	scroll(16, 2) // 12 left over from the first event
+	scroll(24, 2)
+	scroll(-28, 1)
+	scroll(-24, 1)
+	at = at.Add(250 * time.Millisecond)
+	scroll(-4, 1)
+	scroll(1000, 3)
+	scroll(24, 3)
+	s.Navigate(1, 12)
+	scroll(4, 4)
+	s.ResetSelection()
+	scroll(24, 0)
+	s.Close()
+	s.Open(ChooseTag, 1, 0, false)
+	scroll(4, 0)
+	scroll(-28, 0)
+}
 
 func TestArgumentResolvesPositionalAndNamedValues(t *testing.T) {
 	for _, fixture := range []struct{ source, want string }{

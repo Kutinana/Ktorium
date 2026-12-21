@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"ktorium/internal/stage"
@@ -45,6 +46,8 @@ type State struct {
 	Block, Start, End int
 	FromBody          bool
 	Selected, Scroll  int
+	scrollRemainder   float32
+	lastScroll        time.Time
 }
 
 func (s *State) Open(phase Phase, block, start int, body bool) {
@@ -53,13 +56,54 @@ func (s *State) Open(phase Phase, block, start int, body bool) {
 
 func (s *State) Close() { *s = State{} }
 
-const VisibleRows = 8
+const (
+	VisibleRows = 8
+	RowHeight   = 28
+	scrollIdle  = 200 * time.Millisecond
+)
+
+func (s *State) ResetSelection() {
+	s.Selected, s.Scroll, s.scrollRemainder = 0, 0, 0
+}
 
 func (s *State) Navigate(delta, count int) {
+	s.scrollRemainder = 0
 	if count > 0 {
 		s.Selected = (max(0, min(count-1, s.Selected)) + delta + count) % count
 	}
 	s.Clamp(count)
+}
+
+// ScrollBy moves the highlight in whole rows without wrapping. A trackpad
+// reports many small deltas, sometimes followed by momentum after lift-off.
+func (s *State) ScrollBy(dy float32, precise, momentum bool, at time.Time, count int) bool {
+	if momentum || count < 2 {
+		s.scrollRemainder = 0
+		return false
+	}
+	if dy == 0 {
+		return false
+	}
+	if at.Sub(s.lastScroll) > scrollIdle || dy*s.scrollRemainder < 0 {
+		s.scrollRemainder = 0
+	}
+	s.lastScroll = at
+	// A wheel notch can represent several system lines. Limit it to one
+	// choice and bound even a large trackpad sample to two.
+	limit := float32(RowHeight)
+	if precise {
+		limit *= 2
+	}
+	s.scrollRemainder += max(-limit, min(dy, limit))
+	steps := int(s.scrollRemainder / RowHeight)
+	if steps == 0 {
+		return false
+	}
+	s.scrollRemainder -= float32(steps * RowHeight)
+	before := s.Selected
+	s.Selected += steps
+	s.Clamp(count)
+	return s.Selected != before
 }
 
 func (s *State) Clamp(count int) {

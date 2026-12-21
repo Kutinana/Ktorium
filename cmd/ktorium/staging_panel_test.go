@@ -67,6 +67,47 @@ func TestStagingPanelInsertsBackgroundAndKeepsExistingChip(t *testing.T) {
 	}
 }
 
+func TestStagingPanelScroll(t *testing.T) {
+	a, tt := openTestLab(t, "#", 1050)
+	a.setMode(ktory.Performance)
+	place(t, a, tt, 0, ktory.RawField, -1)
+	tt.Type(".")
+	p := &a.staging
+	if p.Phase != stagingux.ChooseTag || p.hit.W == 0 {
+		t.Fatal("missing tag panel")
+	}
+	x, y := a.projectSidebarWidth()+p.hit.X+20, a.paper.viewportTop+p.hit.Y+20
+	check := func(want int) {
+		t.Helper()
+		if p.Selected != want || want < p.firstRow || want >= p.firstRow+p.count {
+			t.Fatalf("selected %d, visible [%d,%d), want %d visible", p.Selected, p.firstRow, p.firstRow+p.count, want)
+		}
+	}
+	for range 9 {
+		tt.Scroll(x, y, 0, 3)
+	}
+	check(0)
+	tt.Scroll(x, y, 0, 1)
+	check(1)
+	if !a.input(ui.InputEvent{Kind: ui.InputScroll, X: p.hit.X + 20, Y: p.hit.Y + 20, DY: 90, Precise: true, Momentum: true}) {
+		t.Fatal("momentum leaked through the panel")
+	}
+	check(1)
+	tt.Wheel(x, y, 0, -40)
+	tt.Wheel(x, y, 0, -40)
+	check(0)
+	tt.Key(0, ui.KeyUp)
+	check(len(p.rows) - 1)
+	tt.Wheel(x, y, 0, 99)
+	check(len(p.rows) - 1)
+	tt.Key(0, ui.KeyDown)
+	check(0)
+	tt.Wheel(x, y, 0, 99)
+	check(1)
+	tt.Key(0, ui.KeyEnter)
+	requireSource(t, a, "#.bgClear()")
+}
+
 func TestStagingPanelEntryAndGuards(t *testing.T) {
 	type sample struct {
 		name, source string

@@ -208,7 +208,7 @@ func (a *lab) refreshStaging(at time.Time) {
 			return
 		}
 		if p.arg.Tag != arg.Tag || p.arg.Index != arg.Index || p.arg.Key != arg.Key || p.arg.Query != arg.Query {
-			p.Selected, p.Scroll = 0, 0
+			p.ResetSelection()
 		}
 		p.arg, p.param = arg, param
 		values := param.Enum
@@ -420,7 +420,7 @@ func (a *lab) stagingCommittedText(text string, sizeChange int, at time.Time) {
 		}
 		p.End += sizeChange
 	}
-	p.Selected, p.Scroll = 0, 0
+	p.ResetSelection()
 	a.refreshStaging(at)
 }
 
@@ -455,23 +455,18 @@ func (a *lab) stagingPointer(ev ui.InputEvent) bool {
 	}
 	switch ev.Kind {
 	case ui.InputPointerDown:
-		if dy := ev.Y - p.hit.Y - 4; dy >= 0 && dy < float32(p.count*stagingRowHeight) {
-			i := p.firstRow + int(dy/stagingRowHeight)
+		if dy := ev.Y - p.hit.Y - 4; dy >= 0 && dy < float32(p.count*stagingux.RowHeight) {
+			i := p.firstRow + int(dy/stagingux.RowHeight)
 			p.Selected = i
 			a.acceptStaging(ev.Time)
 		}
 	case ui.InputScroll:
-		if ev.DY < 0 {
-			p.Navigate(-1, len(p.rows))
-		} else if ev.DY > 0 {
-			p.Navigate(1, len(p.rows))
+		if p.ScrollBy(ev.DY, ev.Precise, ev.Momentum, ev.Time, len(p.rows)) {
+			a.ui.Invalidate()
 		}
-		a.ui.Invalidate()
 	}
 	return true
 }
-
-const stagingRowHeight = 28
 
 func (a *lab) drawStaging(out *ui.Painter, viewport ui.Rect) {
 	p := &a.staging
@@ -483,11 +478,11 @@ func (a *lab) drawStaging(out *ui.Painter, viewport ui.Rect) {
 	if !ok || caret.Y < 0 || caret.Y > viewport.H || viewport.W < 24 || viewport.H < 50 {
 		return
 	}
-	rows := min(stagingux.VisibleRows, len(p.rows), max(1, int((viewport.H-40)/stagingRowHeight)))
+	rows := min(stagingux.VisibleRows, len(p.rows), max(1, int((viewport.H-40)/stagingux.RowHeight)))
 	first := min(max(p.Scroll, p.Selected-rows+1), max(0, len(p.rows)-rows))
 	p.firstRow, p.count = first, rows
 	width := min(356, viewport.W-16)
-	height := float32(rows*stagingRowHeight + 32)
+	height := float32(rows*stagingux.RowHeight + 32)
 	x := min(max(8, caret.X), viewport.W-width-8)
 	y := caret.Y + caret.H + 6
 	if y+height > viewport.H-6 && caret.Y > viewport.H-y {
@@ -502,7 +497,7 @@ func (a *lab) drawStaging(out *ui.Painter, viewport ui.Rect) {
 	out.Clip(box, 8, func() {
 		for i := first; i < min(first+rows, len(p.rows)); i++ {
 			row := p.rows[i]
-			r := ui.Rect{X: box.X + 4, Y: box.Y + 4 + float32(i-first)*stagingRowHeight, W: box.W - 8, H: stagingRowHeight}
+			r := ui.Rect{X: box.X + 4, Y: box.Y + 4 + float32(i-first)*stagingux.RowHeight, W: box.W - 8, H: stagingux.RowHeight}
 			if i == p.Selected {
 				out.Fill(r, pal.speaker.Alpha(.15), 5)
 			}
