@@ -47,12 +47,16 @@ if [ -e "$output_dir/Ktorium.app" ] || [ -e "$output_dir/$dmg_name" ]; then
     printf 'Choose an output directory without Ktorium.app or %s.\n' "$dmg_name" >&2
     exit 2
 fi
+if ! dmgbuild --version >/dev/null 2>&1; then
+    printf '%s\n' 'Install the DMG build tools from packaging/macos/requirements.txt as described in docs/release.md.' >&2
+    exit 2
+fi
 work=$(mktemp -d "$output_dir/.ktorium-macos.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
 cd "$project_dir"
-app="$work/image/Ktorium.app"
+app="$work/Ktorium.app"
 resources="$app/Contents/Resources"
 helper="$app/Contents/Helpers/ktory-core-host"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$resources/licenses"
@@ -63,7 +67,16 @@ minimum_macos=$(plutil -extract LSMinimumSystemVersion raw -o - "$app/Contents/I
 cp LICENSE "$resources/licenses/Ktorium.txt"
 cp data/licenses/*.txt "$resources/licenses/"
 
-sips -z 512 512 -s format icns packaging/macos/ktorium_logo.png --out "$resources/Ktorium.icns" >/dev/null
+iconset="$work/Ktorium.iconset"
+mkdir "$iconset"
+for size in 16 32 128 256 512; do
+    sips -Z "$size" packaging/macos/ktorium_logo.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    sips -Z "$((size * 2))" packaging/macos/ktorium_logo.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$resources/Ktorium.icns"
+
+swift packaging/macos/render-background.swift packaging/macos/background.svg "$work/background@2x.png"
+sips -Z 600 "$work/background@2x.png" --out "$work/background.png" >/dev/null
 
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
     -ldflags "-s -w -X main.releaseVersion=$tag -X main.useBundledPreviewCore=1 -X main.forceWASMInterpreter=1 -X github.com/egoist/mygo.production=1" \
@@ -121,17 +134,16 @@ else
 fi
 codesign --verify --deep --strict "$app"
 
-ln -s /Applications "$work/image/Applications"
 attempt=1
-while ! hdiutil create -ov -srcfolder "$work/image" -volname Ktorium -fs APFS -format UDZO "$work/$dmg_name" >"$work/hdiutil.log" 2>&1; do
-    cat "$work/hdiutil.log" >&2
-    if [ "$attempt" -ge 3 ] || ! grep -Eiq 'resource (busy|temporarily unavailable)' "$work/hdiutil.log"; then
+while ! dmgbuild -s packaging/macos/dmg-settings.py -D "app=$app" Ktorium "$work/$dmg_name" >"$work/dmgbuild.log" 2>&1; do
+    cat "$work/dmgbuild.log" >&2
+    if [ "$attempt" -ge 3 ] || ! grep -Eiq 'resource (busy|temporarily unavailable)' "$work/dmgbuild.log"; then
         exit 1
     fi
     sleep "$attempt"
     attempt=$((attempt + 1))
 done
-cat "$work/hdiutil.log"
+cat "$work/dmgbuild.log"
 if [ -n "$signing_identity" ]; then
     sign --timestamp "$work/$dmg_name"
     if [ "$prepare_notarization" -eq 0 ]; then

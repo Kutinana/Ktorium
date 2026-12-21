@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1200" height="680" viewBox="0 0 600 340">
+  <defs>
+    <linearGradient id="blue">
+      <stop stop-color="#709edf"/>
+      <stop offset="1" stop-color="#d5e7f7"/>
+    </linearGradient>
+    <pattern id="dots" width="3" height="3" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r=".7" fill="#fbf5ea"/>
+    </pattern>
+    <path id="wave" d="M0 262Q100 350 320 300T600 290V340H0Z"/>
+  </defs>
+
+  <rect width="600" height="340" fill="#fbf5ea"/>
+  <text x="300" y="86" text-anchor="middle" font-family="Baskerville" font-size="48" fill="#312844">Ktorium</text>
+  <path d="M260 168H340 M331 160L340 168L331 176" stroke="#485999" stroke-width="2"
+        fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <use xlink:href="#wave" fill="url(#blue)"/>
+  <use xlink:href="#wave" fill="url(#dots)"/>
+</svg>

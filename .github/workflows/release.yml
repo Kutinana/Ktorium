@@ -103,6 +103,11 @@ jobs:
         run: >-
           go test -ldflags '-X ktorium/cmd/ktorium.forceWASMInterpreter=1'
           -run '^Test(Stage|ChoiceLoopCore|CoreDiagnosticDedupContract)' ./cmd/ktorium
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install DMG build tools
+        run: python -m pip install --require-hashes -r packaging/macos/requirements.txt
       - name: Import Developer ID and configure notarytool
         env:
           DEVELOPER_ID_P12: ${{ secrets.MACOS_DEVELOPER_ID_P12 }}

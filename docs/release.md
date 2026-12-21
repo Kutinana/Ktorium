@@ -32,12 +32,17 @@ For local builds and manual test packages, the packaging script waits up to two 
 
 The bundle identifier is `ink.ktory.ktorium`. This Developer ID build uses the identifier in `Info.plist` and has no provisioning-profile dependency. The macOS package includes the arm64 `ktory-core-host` preview helper and signs it inside `Contents/Helpers` before signing the app. If the helper fails to start, the editor uses the embedded WASM interpreter. [Apple nested code signing](https://developer.apple.com/library/archive/technotes/tn2206/)
 
-For local packaging, run these commands from a native shell on an Apple silicon Mac. The installed app needs neither Go nor Rust.
+For local packaging, use a native shell on an Apple silicon Mac running macOS 14 or later with Python 3.12. The build tools are only needed on the packaging machine. Ktorium still runs on macOS 13 or later.
 
 ```sh
 (cd core && rustup toolchain install)
+python3.12 -m venv dist/dmg-tools
+source dist/dmg-tools/bin/activate
+python -m pip install --require-hashes -r packaging/macos/requirements.txt
 sh scripts/package-macos.sh v0.1.0-alpha.1 dist/release
 ```
+
+The app and volume icons share `packaging/macos/ktorium_logo.png`. Keep the arrow in `background.svg` aligned with the icon centers in `dmg-settings.py`. Open the DMG in Finder to check that the app appears on the left and the Applications link on the right.
 
 ## Windows packaging
 
