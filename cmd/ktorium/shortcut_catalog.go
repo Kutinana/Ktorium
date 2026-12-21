@@ -26,6 +26,7 @@ var shortcutCommands = []shortcutCommand{
 	{"file.snapshot", "commandFileSnapshot", "chromeScript", "take snapshot save history", nil},
 	{"file.exportTranslations", "commandFileExportTranslations", "chromeFile", "export translation csv", nil},
 	{"file.exportWeb", "commandFileExportWeb", "chromeFile", "export html h5 web", nil},
+	{"file.exportZip", "commandFileExportZip", "chromeFile", "export project archive zip", nil},
 	{"file.importAssets", "commandFileImportAssets", "chromeFile", "import assets images audio files", nil},
 	{"file.importAssetFolder", "commandFileImportAssetFolder", "chromeFile", "import assets folder directory", nil},
 	{"file.importTranslations", "commandFileImportTranslations", "chromeFile", "import translation csv", nil},

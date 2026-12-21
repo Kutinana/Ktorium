@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -27,6 +28,7 @@ type transferDialog struct {
 	status, problem, preedit string
 	pending                  <-chan func()
 	cancel                   context.CancelFunc
+	zipPath                  string
 
 	rows                []importRow
 	list                ui.ListState
@@ -327,5 +329,55 @@ func (a *lab) importAssets() {
 			target := filepath.Join(workspace.Root(), plan.Files[0].Destination)
 			a.files.toast.Actions = []fileNoticeAction{{tr("assetsReveal"), func() { a.openOverviewPath(target, true) }}}
 		}
+	})
+}
+
+func (a *lab) exportProjectZip() {
+	workspace := a.project.workspace
+	if workspace == nil || a.transferBlocked() {
+		return
+	}
+	a.doc.Editor.FinishWritingInput()
+	if a.doc.Path == "" && a.doc.Dirty() {
+		a.saveCurrent(func(saved bool) {
+			if saved && a.project.workspace == workspace {
+				a.exportProjectZip()
+			}
+		})
+		return
+	}
+	root := workspace.Root()
+	options := mygo.OpenDialogOptions{Title: tr("commandFileExportZip"), DefaultPath: filepath.Dir(root), Filters: []mygo.FileFilter{{Name: tr("zipFormat"), Extensions: []string{"zip"}}}}
+	a.pickPath(options, filepath.Base(root)+".zip", func(path string, err error) {
+		if err != nil {
+			a.showFileToast(saveErrorMessage(err))
+			return
+		}
+		if path == "" || workspace != a.project.workspace {
+			return
+		}
+		if !strings.EqualFold(filepath.Ext(path), ".zip") {
+			path += ".zip"
+			if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+				a.showFileToast(messages().ImportConflict(filepath.Base(path)))
+				return
+			}
+		}
+		a.files.transfer = transferDialog{zipPath: path}
+		text, active := a.doc.Editor.Text, a.doc.Path
+		a.runTransfer("zipWriting", func(ctx context.Context) func() {
+			err := workspace.ExportZip(ctx, path, active, text)
+			return func() {
+				if err != nil && !errors.Is(err, context.Canceled) {
+					a.files.transfer.problem = messages().ZipFailed(err.Error())
+					return
+				}
+				a.files.transfer.open = false
+				if err == nil {
+					a.showFileToast(messages().ZipComplete(filepath.Base(path)))
+					a.files.toast.Actions = []fileNoticeAction{{tr("assetsReveal"), func() { a.openOverviewPath(path, true) }}}
+				}
+			}
+		})
 	})
 }

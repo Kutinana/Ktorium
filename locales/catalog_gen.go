@@ -10248,6 +10248,26 @@ func (msgs Messages) CommandFileImportAssetFolderKeywords() string {
 	return Catalog.Format(msgs.locale, "commandFileImportAssetFolderKeywords", nil)
 }
 
+// CommandFileExportZip says "导出当前工程为 ZIP…"
+// in the language the app shows.
+func CommandFileExportZip() string { return In(i18n.Locale()).CommandFileExportZip() }
+
+// CommandFileExportZip says "导出当前工程为 ZIP…"
+// in the language of msgs.
+func (msgs Messages) CommandFileExportZip() string {
+	return Catalog.Format(msgs.locale, "commandFileExportZip", nil)
+}
+
+// CommandFileExportZipKeywords says "项目 文件夹 压缩 打包 归档"
+// in the language the app shows.
+func CommandFileExportZipKeywords() string { return In(i18n.Locale()).CommandFileExportZipKeywords() }
+
+// CommandFileExportZipKeywords says "项目 文件夹 压缩 打包 归档"
+// in the language of msgs.
+func (msgs Messages) CommandFileExportZipKeywords() string {
+	return Catalog.Format(msgs.locale, "commandFileExportZipKeywords", nil)
+}
+
 // AssetsCG says "插画（CG）"
 // in the language the app shows.
 func AssetsCG() string { return In(i18n.Locale()).AssetsCG() }
@@ -10596,4 +10616,54 @@ func ImportSkipped(count string) string { return In(i18n.Locale()).ImportSkipped
 // in the language of msgs.
 func (msgs Messages) ImportSkipped(count string) string {
 	return Catalog.Format(msgs.locale, "importSkipped", map[string]any{"count": count})
+}
+
+// ZipNeedsProject says "请先打开工程"
+// in the language the app shows.
+func ZipNeedsProject() string { return In(i18n.Locale()).ZipNeedsProject() }
+
+// ZipNeedsProject says "请先打开工程"
+// in the language of msgs.
+func (msgs Messages) ZipNeedsProject() string {
+	return Catalog.Format(msgs.locale, "zipNeedsProject", nil)
+}
+
+// ZipFormat says "ZIP 压缩包"
+// in the language the app shows.
+func ZipFormat() string { return In(i18n.Locale()).ZipFormat() }
+
+// ZipFormat says "ZIP 压缩包"
+// in the language of msgs.
+func (msgs Messages) ZipFormat() string {
+	return Catalog.Format(msgs.locale, "zipFormat", nil)
+}
+
+// ZipWriting says "正在打包工程文件…"
+// in the language the app shows.
+func ZipWriting() string { return In(i18n.Locale()).ZipWriting() }
+
+// ZipWriting says "正在打包工程文件…"
+// in the language of msgs.
+func (msgs Messages) ZipWriting() string {
+	return Catalog.Format(msgs.locale, "zipWriting", nil)
+}
+
+// ZipFailed says "工程导出失败：{reason}"
+// in the language the app shows.
+func ZipFailed(reason string) string { return In(i18n.Locale()).ZipFailed(reason) }
+
+// ZipFailed says "工程导出失败：{reason}"
+// in the language of msgs.
+func (msgs Messages) ZipFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "zipFailed", map[string]any{"reason": reason})
+}
+
+// ZipComplete says "已导出 {file}"
+// in the language the app shows.
+func ZipComplete(file string) string { return In(i18n.Locale()).ZipComplete(file) }
+
+// ZipComplete says "已导出 {file}"
+// in the language of msgs.
+func (msgs Messages) ZipComplete(file string) string {
+	return Catalog.Format(msgs.locale, "zipComplete", map[string]any{"file": file})
 }

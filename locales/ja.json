@@ -995,6 +995,8 @@
   "commandFileImportAssetsKeywords": "画像 音声 オーディオ 追加",
   "commandFileImportAssetFolder": "素材フォルダをインポート…",
   "commandFileImportAssetFolderKeywords": "一括 ディレクトリ",
+  "commandFileExportZip": "プロジェクトを ZIP で書き出す…",
+  "commandFileExportZipKeywords": "圧縮 フォルダ アーカイブ",
   "assetsCG": "イベントCG",
   "assetsAmbience": "環境音",
   "assetsVoice": "ボイス",
@@ -1029,5 +1031,10 @@
   "importComplete": "素材を {count} 件インポートしました",
   "importStart": "{count} 件をインポート",
   "importCopyNote": "元のファイルは残し、同名ファイルは上書きしません。",
-  "importSkipped": "非対応のファイル {count} 件をスキップしました"
+  "importSkipped": "非対応のファイル {count} 件をスキップしました",
+  "zipNeedsProject": "プロジェクトを開いてください",
+  "zipFormat": "ZIP アーカイブ",
+  "zipWriting": "プロジェクトを圧縮中…",
+  "zipFailed": "プロジェクトを書き出せませんでした：{reason}",
+  "zipComplete": "{file} を書き出しました"
 }

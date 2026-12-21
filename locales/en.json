@@ -995,6 +995,8 @@
   "commandFileImportAssetsKeywords": "pictures sound media add",
   "commandFileImportAssetFolder": "Import Asset Folder…",
   "commandFileImportAssetFolderKeywords": "batch media directory",
+  "commandFileExportZip": "Export Project as ZIP…",
+  "commandFileExportZipKeywords": "compress folder archive",
   "assetsCG": "Illustration (CG)",
   "assetsAmbience": "Ambience",
   "assetsVoice": "Voice",
@@ -1029,5 +1031,10 @@
   "importComplete": "Assets imported: {count}",
   "importStart": "Import ({count})",
   "importCopyNote": "Copies files without changing originals or replacing existing files.",
-  "importSkipped": "Unsupported files skipped: {count}"
+  "importSkipped": "Unsupported files skipped: {count}",
+  "zipNeedsProject": "Open a project first",
+  "zipFormat": "ZIP archive",
+  "zipWriting": "Archiving project files…",
+  "zipFailed": "Could not export project: {reason}",
+  "zipComplete": "Exported {file}"
 }

@@ -21,6 +21,9 @@ func (a *lab) renderTransfer(c *ui.Context, pal palette) {
 	}
 	_, height := c.Size()
 	title := tr("importTitle")
+	if d.zipPath != "" {
+		title = tr("commandFileExportZip")
+	}
 	style := scriptDialogStyle{pad: 22, gap: 15, maxHeight: height - 36, dismiss: a.dismissTransfer}
 	a.scriptSettingsDialogLook(c, pal, &d.open, &d.motion, "transfer-dialog", title, 672, func(width float32) {
 		ready := len(d.rows) > 0 && d.pending == nil

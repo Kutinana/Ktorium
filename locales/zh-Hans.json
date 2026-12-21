@@ -995,6 +995,8 @@
   "commandFileImportAssetsKeywords": "图片 素材 声音 音频 添加",
   "commandFileImportAssetFolder": "导入资源文件夹…",
   "commandFileImportAssetFolderKeywords": "批量 素材 目录",
+  "commandFileExportZip": "导出当前工程为 ZIP…",
+  "commandFileExportZipKeywords": "项目 文件夹 压缩 打包 归档",
   "assetsCG": "插画（CG）",
   "assetsAmbience": "环境音",
   "assetsVoice": "语音",
@@ -1029,5 +1031,10 @@
   "importComplete": "已导入 {count} 个资源",
   "importStart": "导入 {count} 项",
   "importCopyNote": "复制所选文件，保留原件，不覆盖同名文件。",
-  "importSkipped": "已跳过 {count} 个不支持的文件"
+  "importSkipped": "已跳过 {count} 个不支持的文件",
+  "zipNeedsProject": "请先打开工程",
+  "zipFormat": "ZIP 压缩包",
+  "zipWriting": "正在打包工程文件…",
+  "zipFailed": "工程导出失败：{reason}",
+  "zipComplete": "已导出 {file}"
 }

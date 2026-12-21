@@ -1,7 +1,9 @@
 package main
 
 import (
+	"archive/zip"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,20 +66,23 @@ func TestTransferMenus(t *testing.T) {
 	}
 	tt.Key(ui.Alt, ui.Key1)
 	clickOverview(t, tt, tr("menuExport"))
-	if !tt.HasText(tr("commandFileExportWeb")) || !tt.HasText(tr("commandFileExportTranslations")) {
+	if !tt.HasText(tr("commandFileExportWeb")) || !tt.HasText(tr("commandFileExportZip")) {
 		t.Fatal("missing export submenu", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
-	if !a.menu.open || tt.HasText(tr("commandFileExportTranslations")) {
+	if !a.menu.open || tt.HasText(tr("commandFileExportZip")) {
 		t.Fatal("Escape closed both menus")
 	}
 	tt.Key(0, ui.KeyEscape)
 	menu := a.updateMacMenu()
-	for _, id := range []string{"file.importAssets", "file.importAssetFolder", "file.importTranslations", "file.exportTranslations", "file.exportWeb"} {
+	for _, id := range []string{"file.importAssets", "file.importAssetFolder", "file.exportZip", "file.importTranslations", "file.exportTranslations", "file.exportWeb"} {
 		native := menu.ItemByID(id)
 		if native == nil || native.Click == nil || !slices.ContainsFunc(a.paletteCommands(), func(p paletteCommand) bool { return p.id == id }) {
 			t.Fatal("missing command", id)
 		}
+	}
+	if menu.ItemByID("file.exportZip").IsEnabled() {
+		t.Fatal("must not archive a standalone script's parent")
 	}
 	item := menu.ItemByID("file.importAssets")
 	item.Click(item, nil)
@@ -86,7 +91,7 @@ func TestTransferMenus(t *testing.T) {
 	}
 }
 
-func TestTransferImport(t *testing.T) {
+func TestTransferImportAndZip(t *testing.T) {
 	a, tt := openTestLab(t, ": Opening", 1020)
 	t.Cleanup(a.closePreview)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -138,6 +143,29 @@ func TestTransferImport(t *testing.T) {
 		t.Fatal("new workspace lost undo")
 	}
 	tt.Frame()
+	dialogs.savePath = filepath.Join(t.TempDir(), "测试")
+	a.exportProjectZip()
+	waitTransfer(t, a, tt)
+	if d.open || !a.doc.Dirty() || len(dialogs.saveCalls) != 1 || filepath.Base(dialogs.saveCalls[0].DefaultPath) != filepath.Base(root)+".zip" {
+		t.Fatal(d.problem, dialogs.saveCalls)
+	}
+	check(a.doc.Path, edited)
+	r, err := zip.OpenReader(dialogs.savePath + ".zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for path, want := range map[string]string{"script.ktr": ": Opening", "portraits/shore.PNG": "image", "voice/hero/hello.ogg": "audio"} {
+		f, err := r.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(f)
+		f.Close()
+		if err != nil || string(data) != want {
+			t.Fatalf("%s: %q, %v", path, data, err)
+		}
+	}
 }
 
 type multiAssetDialogs struct {

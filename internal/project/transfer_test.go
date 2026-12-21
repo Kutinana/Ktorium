@@ -1,11 +1,13 @@
 package project
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -86,5 +88,60 @@ func TestImportBoundaries(t *testing.T) {
 	invalid(link, "copy.jpg")
 	if _, err = os.Stat(filepath.Join(outside, "escaped.jpg")); !os.IsNotExist(err) {
 		t.Fatal("wrote outside workspace")
+	}
+}
+
+func TestExportZipVisibleFilesOnly(t *testing.T) {
+	w, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := w.Root()
+	active := writeFile(t, root, "act1/序.ktr")
+	for _, name := range []string{"ktory.tags.json", "act2.ktr", ".git/config", ".DS_Store", "act1/.cache/hidden", "bgm/main.ogg"} {
+		writeFile(t, root, name)
+	}
+	if err := os.Mkdir(filepath.Join(root, "empty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	outside := writeFile(t, t.TempDir(), "secret.ktr")
+	_ = os.Symlink(outside, filepath.Join(root, "private.ktr"))
+	path := writeFile(t, root, "story.zip")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := w.ExportZip(ctx, path, active, "edit"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{outside, filepath.Join(root, "absent.ktr")} {
+		if err := w.ExportZip(t.Context(), path, invalid, "edit"); err == nil {
+			t.Fatal("exported without the active script", invalid)
+		}
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != ": dialogue\n" {
+		t.Fatalf("previous output changed: %s, %v", data, err)
+	}
+	if err := w.ExportZip(t.Context(), path, active, ": modified"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var names []string
+	for _, f := range r.File {
+		names = append(names, f.Name)
+	}
+	if !slices.Equal(names, []string{"act1/", "act1/序.ktr", "act2.ktr", "bgm/", "bgm/main.ogg", "empty/", "ktory.tags.json"}) {
+		t.Fatal(names)
+	}
+	if b, err := fs.ReadFile(r, "act1/序.ktr"); err != nil || string(b) != ": modified" {
+		t.Fatal(string(b), err)
+	}
+	if b, err := os.ReadFile(active); err != nil || string(b) != ": dialogue\n" {
+		t.Fatal(string(b), err)
+	}
+	if matches, _ := filepath.Glob(filepath.Join(root, ".ktorium-*.zip")); len(matches) != 0 {
+		t.Fatal(matches)
 	}
 }
