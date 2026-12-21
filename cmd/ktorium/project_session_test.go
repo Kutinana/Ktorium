@@ -370,7 +370,7 @@ func TestEmptyProjectSaveAndSaveAsOutside(t *testing.T) {
 	a, tt := openTestLab(t, ": standalone", 900)
 	folder := t.TempDir()
 	a.requestFileDrop([]string{folder})
-	tt.Frame()
+	waitTransfer(t, a, tt)
 	if a.project.workspace == nil || a.doc.Path != "" || !tt.HasText(messages().ProjectNoScripts()) {
 		t.Fatal("an empty project should open with an untitled document")
 	}

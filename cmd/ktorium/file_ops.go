@@ -22,6 +22,8 @@ type fileDialogs interface {
 type scriptBackupError struct{ error }
 
 type fileController struct {
+	transfer          transferDialog
+	openQueue         []string
 	state             fileState
 	location          string
 	dialogs           fileDialogs
@@ -115,20 +117,49 @@ func (a *lab) requestRecent(path string) {
 	a.confirmFileChange(func() { a.openFilePath(path, true) })
 }
 
+func (a *lab) queueOpenFiles(paths ...string) {
+	a.files.openQueue = append(a.files.openQueue, paths...)
+	a.ui.Invalidate()
+}
+
 func (a *lab) requestFileDrop(paths []string) {
+	if a.transferBlocked() {
+		return
+	}
+	var script string
+	var resources []string
 	for _, path := range paths {
-		if isProjectFolder(path) {
-			a.requestProjectPath(path)
-			return
-		}
-		if strings.EqualFold(filepath.Ext(path), ".ktr") {
-			a.confirmFileChange(func() { a.openFilePath(path, false) })
-			return
+		if strings.EqualFold(filepath.Ext(path), ".ktr") && !isProjectFolder(path) {
+			if script == "" {
+				script = path
+			}
+		} else {
+			resources = append(resources, path)
 		}
 	}
+	openResources := func() {
+		if len(resources) > 0 {
+			a.scanImport(resources, true)
+		}
+	}
+	if script == "" || sameFilePath(script, a.doc.Path) {
+		openResources()
+		return
+	}
+	a.confirmFileChange(func() {
+		before := a.doc
+		a.openFilePath(script, false)
+		if a.doc != before {
+			openResources()
+		}
+	})
 }
 
 func (a *lab) requestFileClose() bool {
+	if a.files.transfer.open {
+		a.dismissTransfer()
+		return false
+	}
 	a.doc.Editor.FinishWritingInput()
 	if a.files.selecting || a.files.confirm != nil {
 		return false
@@ -452,10 +483,20 @@ func (a *lab) pickFile(title, fileName string, filters []mygo.FileFilter, done f
 }
 
 func (a *lab) pickPath(options mygo.OpenDialogOptions, fileName string, done func(string, error)) {
+	a.pickPaths(options, fileName, func(paths []string, err error) {
+		if len(paths) == 0 {
+			done("", err)
+			return
+		}
+		done(paths[0], err)
+	})
+}
+
+func (a *lab) pickPaths(options mygo.OpenDialogOptions, fileName string, done func([]string, error)) {
 	dialogs := a.files.dialogs
 	if dialogs == nil {
 		if a.window == nil {
-			done("", nil)
+			done(nil, nil)
 			return
 		}
 		dialogs = mygo.Dialog
@@ -475,20 +516,17 @@ func (a *lab) pickPath(options mygo.OpenDialogOptions, fileName string, done fun
 	parent := a.window
 	options.Parent, options.DefaultPath = parent, dir
 	a.files.selecting = true
-	choose := func() (string, error) {
+	choose := func() ([]string, error) {
 		if fileName != "" {
-			return dialogs.Save(mygo.SaveDialogOptions{Parent: parent, Title: options.Title, Filters: options.Filters,
+			path, err := dialogs.Save(mygo.SaveDialogOptions{Parent: parent, Title: options.Title, Filters: options.Filters,
 				DefaultPath: filepath.Join(dir, fileName), CreateDirectories: true})
+			return []string{path}, err
 		}
-		paths, err := dialogs.Open(options)
-		if len(paths) == 0 {
-			return "", err
-		}
-		return paths[0], err
+		return dialogs.Open(options)
 	}
-	complete := func(path string, err error) {
+	complete := func(paths []string, err error) {
 		a.files.selecting = false
-		done(path, err)
+		done(paths, err)
 		a.ui.Invalidate()
 	}
 	if parent == nil {
@@ -506,7 +544,7 @@ func (a *lab) pickPath(options mygo.OpenDialogOptions, fileName string, done fun
 }
 
 func (a *lab) checkExternalFile() {
-	if a.doc.Path == "" || a.files.selecting {
+	if a.doc.Path == "" || a.files.selecting || a.files.transfer.open {
 		return
 	}
 	defer func() { a.recovery.capture(a.doc) }()

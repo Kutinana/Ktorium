@@ -147,6 +147,14 @@ func (d *Document) KeepEditsAgainst(disk *Document) {
 	d.disk, d.Missing = disk.disk, false
 }
 
+// AdoptSavedCopy switches to a copy written by a project import without
+// replacing the editor or its history. The snapshot is the exact text written.
+func (d *Document) AdoptSavedCopy(path, snapshot string) {
+	d.Path, d.Missing = path, false
+	d.disk = diskVersion{text: snapshot, size: int64(len(snapshot))}
+	d.savedRestoreSerial = d.Editor.restoreSerial
+}
+
 func (d *Document) Save() error {
 	d.Editor.FinishWritingInput()
 	if !d.Dirty() {

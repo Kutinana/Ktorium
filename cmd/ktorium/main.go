@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/stage"
 	"ktorium/locales"
 )
 
@@ -46,29 +47,33 @@ func main() {
 		log.Print(messages().StartupReadStateError(err.Error()))
 	}
 	requested := options.path
+	var pending []string
+	if len(stage.AssetKinds(requested)) != 0 && !isProjectFolder(requested) {
+		pending, requested = []string{requested}, ""
+	}
 	var editor *lab
 	mygo.App.SetName("Ktorium")
 	mygo.App.SetMenu(nil)
 	mygo.App.OnOpenFile(func(path string) {
 		defer recovery.recoverPanic("open file event")
-		if !strings.EqualFold(filepath.Ext(path), ".ktr") && !isProjectFolder(path) {
-			return
-		}
 		if editor == nil {
-			if requested == "" {
+			if requested == "" && strings.EqualFold(filepath.Ext(path), ".ktr") && !isProjectFolder(path) {
 				requested = path
+			} else {
+				pending = append(pending, path)
 			}
 			return
 		}
-		if !sameFilePath(editor.doc.Path, path) {
-			editor.requestFileDrop([]string{path})
-		}
+		// AppKit delivers a Dock drop as one callback per URL. Collect all
+		// of them before presenting a single import sheet on the next frame.
+		editor.queueOpenFiles(path)
 	})
 	mygo.App.OnReady(func() {
 		defer recovery.recoverPanic("application startup")
 		locales.SetSystemLanguageSource(mygo.App.PreferredLanguages)
 		doc, workspace, openError := startupWorkspace(requested, state, defaultScriptPath())
 		editor = newLab(doc)
+		editor.files.openQueue = pending
 		editor.project = workspace
 		editor.recovery = recovery
 		editor.diagnostics.open = recovery.openPreviewCore
@@ -99,7 +104,7 @@ func main() {
 		})
 		editor.window.OnFocus(editor.checkExternalFile)
 		editor.window.OnBlur(editor.autoSaveOnBlur)
-		editor.window.OnFileDrop(func(event *mygo.FileDropEvent) { editor.requestFileDrop(event.Paths) })
+		editor.window.OnFileDrop(func(event *mygo.FileDropEvent) { editor.queueOpenFiles(event.Paths...) })
 		if editorUpdateChecksEnabled() {
 			timer := time.AfterFunc(updateStartupDelay, func() {
 				defer recovery.recoverPanic("startup update timer")
@@ -113,6 +118,7 @@ func main() {
 			editor.window.OnClosed(func() { timer.Stop() })
 		}
 		editor.window.OnClosed(func() {
+			editor.stopImportPreview()
 			editor.leaveAssetPage()
 			editor.closePreview()
 			editor.webExport.browser.Close()

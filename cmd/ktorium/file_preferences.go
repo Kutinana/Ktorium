@@ -36,6 +36,9 @@ type idleAutoSave struct {
 }
 
 func (a *lab) tickAutoSave(c *ui.Context) {
+	if a.files.transfer.open {
+		return
+	}
 	a.updateHistoryAutoSave(c.Now())
 	if a.files.autoSavePaused {
 		return
@@ -66,7 +69,7 @@ func (a *lab) tickAutoSave(c *ui.Context) {
 }
 
 func (a *lab) canAutoSave() bool {
-	return a.doc.Path != "" && a.doc.Dirty() && !a.files.selecting &&
+	return a.doc.Path != "" && a.doc.Dirty() && !a.files.selecting && !a.files.transfer.open &&
 		a.files.confirm == nil && a.client.marked == nil && !a.historyDetailOpen() &&
 		(a.files.notice == nil || !a.files.notice.conflict)
 }

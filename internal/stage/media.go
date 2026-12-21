@@ -64,7 +64,7 @@ func DecodeAsset(ctx context.Context, path, kind string, width, height int) (Dec
 			ratio = max(widthRatio, heightRatio) // cover includes the part that pans into view
 		}
 		width, height := max(1, int(float64(b.Dx())*ratio)), max(1, int(float64(b.Dy())*ratio))
-		if kind == "portrait-tile" {
+		if kind == "portrait-tile" || kind == "asset-preview" {
 			img = ScaleThumbnail(ctx, img, b, width, height)
 		} else if ratio < 1 {
 			dst := image.NewRGBA(image.Rect(0, 0, width, height))

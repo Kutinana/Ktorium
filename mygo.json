@@ -9,7 +9,20 @@
   ],
   "macos": {
     "infoPlist": {
-      "CFBundleIconFile": "ktorium_logo.png"
+      "CFBundleIconFile": "ktorium_logo.png",
+      "CFBundleDocumentTypes": [
+        { "CFBundleTypeName": "Ktory Script", "CFBundleTypeRole": "Editor", "LSHandlerRank": "Alternate", "LSItemContentTypes": ["ink.ktory.script"] },
+        {
+          "CFBundleTypeName": "Ktorium Assets and Folders",
+          "CFBundleTypeRole": "Viewer",
+          "LSHandlerRank": "Alternate",
+          "LSItemContentTypes": ["public.folder", "public.png", "public.jpeg", "org.webmproject.webp", "public.mp3", "com.microsoft.waveform-audio", "org.xiph.ogg-audio"]
+        }
+      ],
+      "UTImportedTypeDeclarations": [
+        { "UTTypeIdentifier": "ink.ktory.script", "UTTypeConformsTo": ["public.plain-text"], "UTTypeTagSpecification": { "public.filename-extension": ["ktr"] } },
+        { "UTTypeIdentifier": "org.xiph.ogg-audio", "UTTypeConformsTo": ["public.audio"], "UTTypeTagSpecification": { "public.filename-extension": ["ogg"] } }
+      ]
     }
   },
   "linux": {

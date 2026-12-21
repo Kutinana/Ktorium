@@ -534,6 +534,9 @@ func (a *lab) fileMenuItems(includeUnavailable bool) []menuItem {
 	}
 	items = append(items, menuItem{separator: true},
 		menuItem{id: "file.import", label: tr("menuImport"), children: []menuItem{
+			a.menuCommand("file.importAssets", func() { a.chooseAssets(false) }),
+			a.menuCommand("file.importAssetFolder", func() { a.chooseAssets(true) }),
+			{separator: true},
 			a.menuCommand("file.importTranslations", a.importTranslationTable),
 		}},
 		menuItem{id: "file.export", label: tr("menuExport"), children: []menuItem{

@@ -75,6 +75,15 @@ func startupWorkspace(requested string, state fileState, sample string) (*ktory.
 	return doc, projectSession{}, err
 }
 
+func newProjectSession(workspace *project.Workspace) projectSession {
+	session := projectSession{
+		workspace: workspace, sidebar: true, expanded: make(map[string]bool),
+		diskSymbols: make(map[string]project.FileSymbols), indexChanged: true,
+	}
+	session.sidebarSlide.Snap(1)
+	return session
+}
+
 func loadProject(folder, preferred string) (projectSession, *ktory.Document, error) {
 	workspace, err := project.Open(folder)
 	if err != nil {
@@ -84,12 +93,9 @@ func loadProject(folder, preferred string) (projectSession, *ktory.Document, err
 	if err != nil {
 		return projectSession{}, nil, err
 	}
-	session := projectSession{
-		workspace: workspace, sidebar: true, expanded: make(map[string]bool),
-		scripts: listing.Scripts, entries: listing.Entries, scriptInfo: listing.ScriptInfo,
-		diskSymbols: workspace.ReadFileSymbols(listing.Scripts), indexChanged: true,
-	}
-	session.sidebarSlide.Snap(1)
+	session := newProjectSession(workspace)
+	session.scripts, session.entries, session.scriptInfo = listing.Scripts, listing.Entries, listing.ScriptInfo
+	session.diskSymbols = workspace.ReadFileSymbols(listing.Scripts)
 	session.rebuildProjectRows()
 	if file, err := workspace.Script(preferred); err == nil {
 		if doc, err := ktory.OpenDocument(file.Path); err == nil {

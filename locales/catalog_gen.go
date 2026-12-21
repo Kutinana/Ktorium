@@ -10204,6 +10204,50 @@ func (msgs Messages) MenuExport() string {
 	return Catalog.Format(msgs.locale, "menuExport", nil)
 }
 
+// CommandFileImportAssets says "导入资源…"
+// in the language the app shows.
+func CommandFileImportAssets() string { return In(i18n.Locale()).CommandFileImportAssets() }
+
+// CommandFileImportAssets says "导入资源…"
+// in the language of msgs.
+func (msgs Messages) CommandFileImportAssets() string {
+	return Catalog.Format(msgs.locale, "commandFileImportAssets", nil)
+}
+
+// CommandFileImportAssetsKeywords says "图片 素材 声音 音频 添加"
+// in the language the app shows.
+func CommandFileImportAssetsKeywords() string {
+	return In(i18n.Locale()).CommandFileImportAssetsKeywords()
+}
+
+// CommandFileImportAssetsKeywords says "图片 素材 声音 音频 添加"
+// in the language of msgs.
+func (msgs Messages) CommandFileImportAssetsKeywords() string {
+	return Catalog.Format(msgs.locale, "commandFileImportAssetsKeywords", nil)
+}
+
+// CommandFileImportAssetFolder says "导入资源文件夹…"
+// in the language the app shows.
+func CommandFileImportAssetFolder() string { return In(i18n.Locale()).CommandFileImportAssetFolder() }
+
+// CommandFileImportAssetFolder says "导入资源文件夹…"
+// in the language of msgs.
+func (msgs Messages) CommandFileImportAssetFolder() string {
+	return Catalog.Format(msgs.locale, "commandFileImportAssetFolder", nil)
+}
+
+// CommandFileImportAssetFolderKeywords says "批量 素材 目录"
+// in the language the app shows.
+func CommandFileImportAssetFolderKeywords() string {
+	return In(i18n.Locale()).CommandFileImportAssetFolderKeywords()
+}
+
+// CommandFileImportAssetFolderKeywords says "批量 素材 目录"
+// in the language of msgs.
+func (msgs Messages) CommandFileImportAssetFolderKeywords() string {
+	return Catalog.Format(msgs.locale, "commandFileImportAssetFolderKeywords", nil)
+}
+
 // AssetsCG says "插画（CG）"
 // in the language the app shows.
 func AssetsCG() string { return In(i18n.Locale()).AssetsCG() }
@@ -10232,4 +10276,324 @@ func AssetsVoice() string { return In(i18n.Locale()).AssetsVoice() }
 // in the language of msgs.
 func (msgs Messages) AssetsVoice() string {
 	return Catalog.Format(msgs.locale, "assetsVoice", nil)
+}
+
+// ImportTitle says "导入资源"
+// in the language the app shows.
+func ImportTitle() string { return In(i18n.Locale()).ImportTitle() }
+
+// ImportTitle says "导入资源"
+// in the language of msgs.
+func (msgs Messages) ImportTitle() string {
+	return Catalog.Format(msgs.locale, "importTitle", nil)
+}
+
+// ImportSupported says "图片和音频"
+// in the language the app shows.
+func ImportSupported() string { return In(i18n.Locale()).ImportSupported() }
+
+// ImportSupported says "图片和音频"
+// in the language of msgs.
+func (msgs Messages) ImportSupported() string {
+	return Catalog.Format(msgs.locale, "importSupported", nil)
+}
+
+// ImportEmpty says "未找到支持的资源。请选择 PNG、JPEG、WebP 图片或 MP3、WAV、OGG 音频。"
+// in the language the app shows.
+func ImportEmpty() string { return In(i18n.Locale()).ImportEmpty() }
+
+// ImportEmpty says "未找到支持的资源。请选择 PNG、JPEG、WebP 图片或 MP3、WAV、OGG 音频。"
+// in the language of msgs.
+func (msgs Messages) ImportEmpty() string {
+	return Catalog.Format(msgs.locale, "importEmpty", nil)
+}
+
+// ImportScanning says "正在查找图片和音频…"
+// in the language the app shows.
+func ImportScanning() string { return In(i18n.Locale()).ImportScanning() }
+
+// ImportScanning says "正在查找图片和音频…"
+// in the language of msgs.
+func (msgs Messages) ImportScanning() string {
+	return Catalog.Format(msgs.locale, "importScanning", nil)
+}
+
+// ImportCopying says "正在复制资源…"
+// in the language the app shows.
+func ImportCopying() string { return In(i18n.Locale()).ImportCopying() }
+
+// ImportCopying says "正在复制资源…"
+// in the language of msgs.
+func (msgs Messages) ImportCopying() string {
+	return Catalog.Format(msgs.locale, "importCopying", nil)
+}
+
+// ImportParent says "选择新工程的存放位置"
+// in the language the app shows.
+func ImportParent() string { return In(i18n.Locale()).ImportParent() }
+
+// ImportParent says "选择新工程的存放位置"
+// in the language of msgs.
+func (msgs Messages) ImportParent() string {
+	return Catalog.Format(msgs.locale, "importParent", nil)
+}
+
+// ImportTarget says "工程文件夹\u3000{path}"
+// in the language the app shows.
+func ImportTarget(path string) string { return In(i18n.Locale()).ImportTarget(path) }
+
+// ImportTarget says "工程文件夹\u3000{path}"
+// in the language of msgs.
+func (msgs Messages) ImportTarget(path string) string {
+	return Catalog.Format(msgs.locale, "importTarget", map[string]any{"path": path})
+}
+
+// ImportNewProject says "新工程名称"
+// in the language the app shows.
+func ImportNewProject() string { return In(i18n.Locale()).ImportNewProject() }
+
+// ImportNewProject says "新工程名称"
+// in the language of msgs.
+func (msgs Messages) ImportNewProject() string {
+	return Catalog.Format(msgs.locale, "importNewProject", nil)
+}
+
+// ImportNewNote says "导入时会新建文件夹，保存当前剧本的副本。原文件保持不变。"
+// in the language the app shows.
+func ImportNewNote() string { return In(i18n.Locale()).ImportNewNote() }
+
+// ImportNewNote says "导入时会新建文件夹，保存当前剧本的副本。原文件保持不变。"
+// in the language of msgs.
+func (msgs Messages) ImportNewNote() string {
+	return Catalog.Format(msgs.locale, "importNewNote", nil)
+}
+
+// ImportUseCurrent says "将剧本所在文件夹直接用作工程"
+// in the language the app shows.
+func ImportUseCurrent() string { return In(i18n.Locale()).ImportUseCurrent() }
+
+// ImportUseCurrent says "将剧本所在文件夹直接用作工程"
+// in the language of msgs.
+func (msgs Messages) ImportUseCurrent() string {
+	return Catalog.Format(msgs.locale, "importUseCurrent", nil)
+}
+
+// ImportChangeLocation says "更改位置…"
+// in the language the app shows.
+func ImportChangeLocation() string { return In(i18n.Locale()).ImportChangeLocation() }
+
+// ImportChangeLocation says "更改位置…"
+// in the language of msgs.
+func (msgs Messages) ImportChangeLocation() string {
+	return Catalog.Format(msgs.locale, "importChangeLocation", nil)
+}
+
+// ImportSelectAll says "全选"
+// in the language the app shows.
+func ImportSelectAll() string { return In(i18n.Locale()).ImportSelectAll() }
+
+// ImportSelectAll says "全选"
+// in the language of msgs.
+func (msgs Messages) ImportSelectAll() string {
+	return Catalog.Format(msgs.locale, "importSelectAll", nil)
+}
+
+// ImportAllImages says "图片分类"
+// in the language the app shows.
+func ImportAllImages() string { return In(i18n.Locale()).ImportAllImages() }
+
+// ImportAllImages says "图片分类"
+// in the language of msgs.
+func (msgs Messages) ImportAllImages() string {
+	return Catalog.Format(msgs.locale, "importAllImages", nil)
+}
+
+// ImportAllAudio says "音频分类"
+// in the language the app shows.
+func ImportAllAudio() string { return In(i18n.Locale()).ImportAllAudio() }
+
+// ImportAllAudio says "音频分类"
+// in the language of msgs.
+func (msgs Messages) ImportAllAudio() string {
+	return Catalog.Format(msgs.locale, "importAllAudio", nil)
+}
+
+// ImportKind says "用途"
+// in the language the app shows.
+func ImportKind() string { return In(i18n.Locale()).ImportKind() }
+
+// ImportKind says "用途"
+// in the language of msgs.
+func (msgs Messages) ImportKind() string {
+	return Catalog.Format(msgs.locale, "importKind", nil)
+}
+
+// ImportID says "资源 ID"
+// in the language the app shows.
+func ImportID() string { return In(i18n.Locale()).ImportID() }
+
+// ImportID says "资源 ID"
+// in the language of msgs.
+func (msgs Messages) ImportID() string {
+	return Catalog.Format(msgs.locale, "importID", nil)
+}
+
+// ImportIDFor says "{file} 的资源 ID"
+// in the language the app shows.
+func ImportIDFor(file string) string { return In(i18n.Locale()).ImportIDFor(file) }
+
+// ImportIDFor says "{file} 的资源 ID"
+// in the language of msgs.
+func (msgs Messages) ImportIDFor(file string) string {
+	return Catalog.Format(msgs.locale, "importIDFor", map[string]any{"file": file})
+}
+
+// ImportIDHint says "填写剧本里使用的 ID"
+// in the language the app shows.
+func ImportIDHint() string { return In(i18n.Locale()).ImportIDHint() }
+
+// ImportIDHint says "填写剧本里使用的 ID"
+// in the language of msgs.
+func (msgs Messages) ImportIDHint() string {
+	return Catalog.Format(msgs.locale, "importIDHint", nil)
+}
+
+// ImportInvalidID says "请输入有效的资源 ID，例如 sea 或 hero/smile。请省略扩展名，避开保留字 none。"
+// in the language the app shows.
+func ImportInvalidID() string { return In(i18n.Locale()).ImportInvalidID() }
+
+// ImportInvalidID says "请输入有效的资源 ID，例如 sea 或 hero/smile。请省略扩展名，避开保留字 none。"
+// in the language of msgs.
+func (msgs Messages) ImportInvalidID() string {
+	return Catalog.Format(msgs.locale, "importInvalidID", nil)
+}
+
+// ImportIDConflict says "资源 ID「{id}」已被占用，请换一个 ID。"
+// in the language the app shows.
+func ImportIDConflict(id string) string { return In(i18n.Locale()).ImportIDConflict(id) }
+
+// ImportIDConflict says "资源 ID「{id}」已被占用，请换一个 ID。"
+// in the language of msgs.
+func (msgs Messages) ImportIDConflict(id string) string {
+	return Catalog.Format(msgs.locale, "importIDConflict", map[string]any{"id": id})
+}
+
+// ImportCopyTag says "复制 .{tag}(…)"
+// in the language the app shows.
+func ImportCopyTag(tag string) string { return In(i18n.Locale()).ImportCopyTag(tag) }
+
+// ImportCopyTag says "复制 .{tag}(…)"
+// in the language of msgs.
+func (msgs Messages) ImportCopyTag(tag string) string {
+	return Catalog.Format(msgs.locale, "importCopyTag", map[string]any{"tag": tag})
+}
+
+// ImportNoPreview says "无法预览"
+// in the language the app shows.
+func ImportNoPreview() string { return In(i18n.Locale()).ImportNoPreview() }
+
+// ImportNoPreview says "无法预览"
+// in the language of msgs.
+func (msgs Messages) ImportNoPreview() string {
+	return Catalog.Format(msgs.locale, "importNoPreview", nil)
+}
+
+// ImportStartOne says "导入"
+// in the language the app shows.
+func ImportStartOne() string { return In(i18n.Locale()).ImportStartOne() }
+
+// ImportStartOne says "导入"
+// in the language of msgs.
+func (msgs Messages) ImportStartOne() string {
+	return Catalog.Format(msgs.locale, "importStartOne", nil)
+}
+
+// ImportDestination says "导入到  {project}"
+// in the language the app shows.
+func ImportDestination(project string) string { return In(i18n.Locale()).ImportDestination(project) }
+
+// ImportDestination says "导入到  {project}"
+// in the language of msgs.
+func (msgs Messages) ImportDestination(project string) string {
+	return Catalog.Format(msgs.locale, "importDestination", map[string]any{"project": project})
+}
+
+// ImportInvalidName says "请输入有效的名称，不要包含路径分隔符或特殊字符。"
+// in the language the app shows.
+func ImportInvalidName() string { return In(i18n.Locale()).ImportInvalidName() }
+
+// ImportInvalidName says "请输入有效的名称，不要包含路径分隔符或特殊字符。"
+// in the language of msgs.
+func (msgs Messages) ImportInvalidName() string {
+	return Catalog.Format(msgs.locale, "importInvalidName", nil)
+}
+
+// ImportNoFolder says "此分类没有可用的工程内目录，请更换分类或设置素材文件夹。"
+// in the language the app shows.
+func ImportNoFolder() string { return In(i18n.Locale()).ImportNoFolder() }
+
+// ImportNoFolder says "此分类没有可用的工程内目录，请更换分类或设置素材文件夹。"
+// in the language of msgs.
+func (msgs Messages) ImportNoFolder() string {
+	return Catalog.Format(msgs.locale, "importNoFolder", nil)
+}
+
+// ImportConflict says "“{path}”已存在或重名，请更换名称。"
+// in the language the app shows.
+func ImportConflict(path string) string { return In(i18n.Locale()).ImportConflict(path) }
+
+// ImportConflict says "“{path}”已存在或重名，请更换名称。"
+// in the language of msgs.
+func (msgs Messages) ImportConflict(path string) string {
+	return Catalog.Format(msgs.locale, "importConflict", map[string]any{"path": path})
+}
+
+// ImportFailed says "导入失败：{reason}"
+// in the language the app shows.
+func ImportFailed(reason string) string { return In(i18n.Locale()).ImportFailed(reason) }
+
+// ImportFailed says "导入失败：{reason}"
+// in the language of msgs.
+func (msgs Messages) ImportFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "importFailed", map[string]any{"reason": reason})
+}
+
+// ImportComplete says "已导入 {count} 个资源"
+// in the language the app shows.
+func ImportComplete(count string) string { return In(i18n.Locale()).ImportComplete(count) }
+
+// ImportComplete says "已导入 {count} 个资源"
+// in the language of msgs.
+func (msgs Messages) ImportComplete(count string) string {
+	return Catalog.Format(msgs.locale, "importComplete", map[string]any{"count": count})
+}
+
+// ImportStart says "导入 {count} 项"
+// in the language the app shows.
+func ImportStart(count string) string { return In(i18n.Locale()).ImportStart(count) }
+
+// ImportStart says "导入 {count} 项"
+// in the language of msgs.
+func (msgs Messages) ImportStart(count string) string {
+	return Catalog.Format(msgs.locale, "importStart", map[string]any{"count": count})
+}
+
+// ImportCopyNote says "复制所选文件，保留原件，不覆盖同名文件。"
+// in the language the app shows.
+func ImportCopyNote() string { return In(i18n.Locale()).ImportCopyNote() }
+
+// ImportCopyNote says "复制所选文件，保留原件，不覆盖同名文件。"
+// in the language of msgs.
+func (msgs Messages) ImportCopyNote() string {
+	return Catalog.Format(msgs.locale, "importCopyNote", nil)
+}
+
+// ImportSkipped says "已跳过 {count} 个不支持的文件"
+// in the language the app shows.
+func ImportSkipped(count string) string { return In(i18n.Locale()).ImportSkipped(count) }
+
+// ImportSkipped says "已跳过 {count} 个不支持的文件"
+// in the language of msgs.
+func (msgs Messages) ImportSkipped(count string) string {
+	return Catalog.Format(msgs.locale, "importSkipped", map[string]any{"count": count})
 }
