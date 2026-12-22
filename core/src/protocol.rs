@@ -1,13 +1,9 @@
-mod diagnostics;
-
-use std::fmt::Write as _;
-
 use ktory_core::json::Json;
 use ktory_core::{ExternalSection, SharedSpeaker, analyze_with_project};
 
 use crate::{PreviewError, PreviewRequest, PreviewResult, run};
 
-const NULL_REFERENCE: &str = "Object reference not set to an instance of an object.";
+const MISSING_TEXT: &str = "Request is missing required 'text' field.";
 
 /// Handles a request line with an optional LF, CRLF or CR and returns a reply ending in LF.
 pub fn reply_line(line: &[u8]) -> String {
@@ -23,38 +19,24 @@ pub fn reply_line(line: &[u8]) -> String {
 
 /// Handles one JSON Lines frame, without its line terminator.
 pub fn handle_line(line: &str) -> String {
-    let decoded = if line
-        .as_bytes()
-        .windows(3)
-        .any(|s| s == b"\\ud" || s == b"\\uD")
-    {
-        // The Core JSON API replaces unpaired surrogates. The reference rejects
-        // them in property names and in values deserialized as strings.
-        diagnostics::decode(line)
-    } else {
-        Json::parse(line)
-            .ok()
-            .and_then(|json| match json {
-                Json::Object(fields) => decode_fields(fields).ok(),
-                _ => None,
-            })
-            .map_or_else(|| diagnostics::decode(line), Ok)
-    };
-    let mut compact = false;
+    let decoded = Json::parse(line)
+        .map_err(|err| format!("Invalid JSON: {err}"))
+        .and_then(|json| match json {
+            Json::Object(fields) => decode_fields(fields),
+            _ => Err("Request must be a JSON object.".into()),
+        });
     let reply = decoded
         .and_then(|request| {
             let result = if let Some(text) = request.text {
                 match request.mode {
                     RequestMode::Preview => {}
                     RequestMode::WebExport => {
-                        compact = true;
                         if request.request.project_files != Json::Null {
                             return Ok(crate::project_bundle::export(&request.request));
                         }
                         return Ok(crate::web_export::analyze(&text, &request.request.project));
                     }
                     RequestMode::Analyze => {
-                        compact = true;
                         return Ok(analysis_reply(&text, &request.request));
                     }
                 }
@@ -67,7 +49,7 @@ pub fn handle_line(line: &str) -> String {
                 }
                 run(&request)
             } else {
-                PreviewResult::failed(request.request.id, PreviewError::unlocated(NULL_REFERENCE))
+                PreviewResult::failed(request.request.id, PreviewError::unlocated(MISSING_TEXT))
             };
             result.into_json().map_err(str::to_owned)
         })
@@ -80,11 +62,7 @@ pub fn handle_line(line: &str) -> String {
                 ("timing", Json::Null),
             ])
         });
-    if compact {
-        reply.stringify()
-    } else {
-        encode(reply)
-    }
+    reply.stringify()
 }
 
 fn analysis_reply(text: &str, request: &PreviewRequest) -> Json {
@@ -120,7 +98,7 @@ struct WireRequest {
     mode: RequestMode,
 }
 
-fn decode_fields(fields: Vec<(String, Json)>) -> Result<WireRequest, ()> {
+fn decode_fields(fields: Vec<(String, Json)>) -> Result<WireRequest, String> {
     let mut request = WireRequest::new();
     for (name, value) in fields {
         request.set(&name, value)?;
@@ -130,8 +108,8 @@ fn decode_fields(fields: Vec<(String, Json)>) -> Result<WireRequest, ()> {
 
 impl WireRequest {
     fn new() -> Self {
-        // STJ's generated constructor passes default(T) for omitted properties
-        // with init accessors. The in-process PreviewRequest has its own defaults.
+        // Wire requests default omitted targetLine to 0, whereas the in-process
+        // PreviewRequest defaults target_line to 1.
         Self {
             request: PreviewRequest {
                 target_line: 0,
@@ -142,18 +120,18 @@ impl WireRequest {
         }
     }
 
-    fn set(&mut self, name: &str, value: Json) -> Result<(), ()> {
+    fn set(&mut self, name: &str, value: Json) -> Result<(), String> {
         match name {
             "id" => {
                 self.request.id = if value == Json::Null {
                     None
                 } else {
-                    Some(integer(&value)?)
+                    Some(integer(&value, "id")?)
                 }
             }
-            "text" => self.text = optional_string(value)?,
+            "text" => self.text = optional_string(value, "text")?,
             "mode" => {
-                self.mode = match optional_string(value)?.as_deref() {
+                self.mode = match optional_string(value, "mode")?.as_deref() {
                     Some("analyze") => RequestMode::Analyze,
                     Some("web-export") => RequestMode::WebExport,
                     _ => RequestMode::Preview,
@@ -162,118 +140,110 @@ impl WireRequest {
             "project" => self.request.project.set_active(match value {
                 Json::Bool(active) => active,
                 Json::Null => false,
-                _ => return Err(()),
+                _ => return Err("Field 'project' must be a boolean or null.".into()),
             }),
-            "externalSections" => {
-                self.request
-                    .project
-                    .set_external_sections(project_array(value, |item| {
-                        Ok(ExternalSection {
-                            name: required_string(item, "name")?,
-                            path: required_string(item, "path")?,
-                            line: integer(item.get("line").ok_or(())?)?,
-                        })
-                    })?)
-            }
-            "sharedSpeakers" => {
-                self.request
-                    .project
-                    .set_shared_speakers(project_array(value, |item| {
-                        Ok(SharedSpeaker {
-                            source: required_string(item, "source")?,
-                            path: required_string(item, "path")?,
-                            line: integer(item.get("line").ok_or(())?)?,
-                        })
-                    })?)
-            }
-            "entryPath" => self.request.entry_path = optional_string(value)?,
+            "externalSections" => self.request.project.set_external_sections(project_array(
+                value,
+                "externalSections",
+                |item| {
+                    Ok(ExternalSection {
+                        name: required_string(item, "externalSections", "name")?,
+                        path: required_string(item, "externalSections", "path")?,
+                        line: required_integer(item, "externalSections", "line")?,
+                    })
+                },
+            )?),
+            "sharedSpeakers" => self.request.project.set_shared_speakers(project_array(
+                value,
+                "sharedSpeakers",
+                |item| {
+                    Ok(SharedSpeaker {
+                        source: required_string(item, "sharedSpeakers", "source")?,
+                        path: required_string(item, "sharedSpeakers", "path")?,
+                        line: required_integer(item, "sharedSpeakers", "line")?,
+                    })
+                },
+            )?),
+            "entryPath" => self.request.entry_path = optional_string(value, "entryPath")?,
             "projectFiles" => self.request.project_files = value,
             "projectEntry" => self.request.project_entry = value == Json::Bool(true),
-            "entryBlock" => self.request.entry_block = optional_string(value)?,
-            "targetLine" => self.request.target_line = integer(&value)?,
+            "entryBlock" => self.request.entry_block = optional_string(value, "entryBlock")?,
+            "targetLine" => self.request.target_line = integer(&value, "targetLine")?,
             "choicePath" => {
                 self.request.choice_path = match value {
                     Json::Null => Vec::new(),
-                    Json::Array(values) => values.iter().map(integer).collect::<Result<_, _>>()?,
-                    _ => return Err(()),
+                    Json::Array(values) => values
+                        .iter()
+                        .map(|v| integer(v, "choicePath"))
+                        .collect::<Result<_, _>>()?,
+                    _ => {
+                        return Err(
+                            "Field 'choicePath' must be an array of integers or null.".into()
+                        );
+                    }
                 }
             }
-            "locale" => self.request.locale = optional_string(value)?,
-            "secondaryLocale" => self.request.secondary_locale = optional_string(value)?,
-            "extraSteps" => self.request.extra_steps = integer(&value)?,
+            "locale" => self.request.locale = optional_string(value, "locale")?,
+            "secondaryLocale" => {
+                self.request.secondary_locale = optional_string(value, "secondaryLocale")?;
+            }
+            "extraSteps" => self.request.extra_steps = integer(&value, "extraSteps")?,
             _ => {}
         }
         Ok(())
     }
 }
 
-fn project_array<T>(value: Json, decode: impl Fn(&Json) -> Result<T, ()>) -> Result<Vec<T>, ()> {
+fn project_array<T>(
+    value: Json,
+    field: &str,
+    decode: impl Fn(&Json) -> Result<T, String>,
+) -> Result<Vec<T>, String> {
     if value == Json::Null {
         return Ok(Vec::new());
     }
-    value.as_array().ok_or(())?.iter().map(decode).collect()
+    value
+        .as_array()
+        .ok_or_else(|| format!("Field '{field}' must be an array or null."))?
+        .iter()
+        .map(decode)
+        .collect()
 }
 
-fn required_string(object: &Json, name: &str) -> Result<String, ()> {
+fn required_string(object: &Json, parent: &str, name: &str) -> Result<String, String> {
     object
         .get(name)
         .and_then(Json::as_str)
         .map(str::to_owned)
-        .ok_or(())
+        .ok_or_else(|| format!("Field '{parent}.{name}' must be a string."))
 }
 
-fn integer<T: std::str::FromStr>(value: &Json) -> Result<T, ()> {
+fn required_integer<T: std::str::FromStr>(
+    object: &Json,
+    parent: &str,
+    name: &str,
+) -> Result<T, String> {
+    let value = object
+        .get(name)
+        .ok_or_else(|| format!("Field '{parent}.{name}' is required and must be an integer."))?;
+    integer(value, &format!("{parent}.{name}"))
+}
+
+fn integer<T: std::str::FromStr>(value: &Json, field: &str) -> Result<T, String> {
     match value {
-        Json::Number(text) => text.parse().map_err(|_| ()),
-        _ => Err(()),
+        Json::Number(text) => text
+            .parse()
+            .map_err(|_| format!("Field '{field}' must be an integer.")),
+        _ => Err(format!("Field '{field}' must be an integer.")),
     }
 }
 
-fn optional_string(value: Json) -> Result<Option<String>, ()> {
+fn optional_string(value: Json, field: &str) -> Result<Option<String>, String> {
     match value {
         Json::String(text) => Ok(Some(text)),
         Json::Null => Ok(None),
-        _ => Err(()),
+        _ => Err(format!("Field '{field}' must be a string or null.")),
     }
-}
-
-fn encode(value: Json) -> String {
-    let json = value.stringify();
-    // Apply the default JavaScriptEncoder escapes to the Core writer's strings.
-    let mut output = String::with_capacity(json.len());
-    let mut chars = json.chars();
-    let mut in_string = false;
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => {
-                in_string = !in_string;
-                output.push(c);
-            }
-            '\\' => match chars.next().expect("JSON writer emits complete escapes") {
-                '"' => output.push_str("\\u0022"),
-                'u' => {
-                    output.push_str("\\u");
-                    for hex in chars.by_ref().take(4) {
-                        output.push(hex.to_ascii_uppercase());
-                    }
-                }
-                escaped => {
-                    output.push('\\');
-                    output.push(escaped);
-                }
-            },
-            c if in_string
-                && (!c.is_ascii()
-                    || matches!(c, '<' | '>' | '&' | '\'' | '+' | '`' | '\u{7f}')) =>
-            {
-                for unit in c.encode_utf16(&mut [0; 2]) {
-                    write!(output, "\\u{unit:04X}").unwrap();
-                }
-            }
-            _ => output.push(c),
-        }
-    }
-    output
 }
 
 #[cfg(test)]
@@ -303,5 +273,76 @@ mod tests {
         assert_eq!(reply.get("complete"), Some(&true.into()));
         assert_eq!(reply.get("diagnostics"), Some(&Json::Array(vec![])));
         assert!(reply.get("stage").is_none());
+    }
+
+    #[test]
+    fn preview_replies_emit_utf8_without_javascript_escaping() {
+        let request = Json::object([
+            ("id", 3.into()),
+            ("text", ": 你好 <world> & '朋友' 😀".into()),
+            ("targetLine", 1.into()),
+        ]);
+        let raw = handle_line(&request.stringify());
+        assert!(raw.contains("你好 <world> & '朋友' 😀"), "raw reply: {raw}");
+        assert!(!raw.contains("\\u"), "unexpected \\u escape in: {raw}");
+    }
+
+    #[test]
+    fn missing_text_returns_request_error_with_id() {
+        for payload in [r#"{"id":7}"#, r#"{"id":7,"text":null}"#] {
+            let reply = Json::parse(&handle_line(payload)).unwrap();
+            assert_eq!(reply.get("id"), Some(&7.into()));
+            assert_eq!(reply.get("ok"), Some(&false.into()));
+            let error = reply.get("error").unwrap();
+            assert_eq!(error.get("code"), Some(&"request_error".into()));
+            assert_eq!(error.get("message"), Some(&MISSING_TEXT.into()));
+        }
+    }
+
+    #[test]
+    fn invalid_frames_return_plain_request_error_envelope() {
+        let cases = [
+            ("{not json", "Invalid JSON"),
+            ("[]", "JSON object"),
+            ("null", "JSON object"),
+            (r#"{"text":true}"#, "'text'"),
+            (r#"{"targetLine":"1"}"#, "'targetLine'"),
+            (r#"{"choicePath":"bad"}"#, "'choicePath'"),
+            (r#"{"project":1}"#, "'project'"),
+            (r#"{"externalSections":[{}]}"#, "'externalSections.name'"),
+        ];
+        for (payload, expected) in cases {
+            let reply = Json::parse(&handle_line(payload)).unwrap();
+            assert_eq!(reply.get("id"), Some(&Json::Null), "payload: {payload}");
+            assert_eq!(reply.get("ok"), Some(&false.into()), "payload: {payload}");
+            assert_eq!(reply.get("stage"), Some(&Json::Null), "payload: {payload}");
+            assert_eq!(reply.get("timing"), Some(&Json::Null), "payload: {payload}");
+            assert!(reply.get("items").is_none(), "payload: {payload}");
+            let error = reply.get("error").unwrap();
+            assert_eq!(
+                error.get("code"),
+                Some(&"request_error".into()),
+                "payload: {payload}"
+            );
+            let message = error.get("message").and_then(Json::as_str).unwrap();
+            assert!(
+                message.contains(expected),
+                "payload {payload}: expected {expected:?} in {message:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn non_finite_timing_returns_domain_error() {
+        let timing = crate::PreviewTiming {
+            kind: "line",
+            minimum_hold: f64::INFINITY,
+            auto_advance: None,
+            reading: None,
+        };
+        let mut result = PreviewResult::failed(Some(1), PreviewError::unlocated("unused"));
+        result.timing = Some(timing);
+        let err = result.into_json().unwrap_err();
+        assert_eq!(err, "Timing values must be finite numbers.");
     }
 }
