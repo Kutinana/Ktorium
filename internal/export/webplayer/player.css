@@ -62,6 +62,7 @@ body { margin: 0; min-height: 100dvh; display: grid; place-items: center }
 #auxiliary { position: absolute; top: 4%; inset-inline: 8%; text-align: center; text-shadow: 0 1px 5px #000; font: 1em var(--body) }
 #auxiliary p { margin: .2em }
 #choices { display: grid; gap: .4em }
+#advance { justify-self: end; align-self: end; font: clamp(10px, 2.4cqh, 14px) var(--ui); color: var(--control-ink) }
 button, select {
   font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border);
   border-radius: .35rem; padding: .38em .7em; touch-action: manipulation;

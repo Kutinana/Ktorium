@@ -9,16 +9,19 @@ const $ = id => document.getElementById(id);
 const labels = {
   en: {start: 'Start reading', continue: 'Continue', load: 'Load', save: 'Save', saves: 'Saves', history: 'History',
     settings: 'Settings', auto: 'Auto', skip: 'Skip', close: 'Close', fullscreen: 'Fullscreen', diagnostics: 'Diagnostics',
+    advance: 'Next', shortcuts: 'Single-key shortcuts',
     primary: 'Language', automatic: 'Automatic', secondary: 'Second language', off: 'Off', master: 'Master', bgm: 'Music', ambience: 'Ambience',
     voice: 'Voice', se: 'Effects', muted: 'Mute', empty: 'Empty', end: 'End', line: 'Line', noHistory: 'No history yet',
     updated: 'The story changed. Check the restored position.', retry: 'Start again?', chapter: 'Start this section again?', unavailable: 'Save unavailable'},
   zh: {start: '开始阅读', continue: '继续阅读', load: '读取', save: '保存', saves: '存档', history: '历史',
     settings: '设置', auto: '自动', skip: '快进', close: '关闭', fullscreen: '全屏', diagnostics: '诊断',
+    advance: '继续', shortcuts: '单键快捷键',
     primary: '主语言', automatic: '自动', secondary: '副语言', off: '关闭', master: '主音量', bgm: '配乐', ambience: '环境音',
     voice: '语音', se: '音效', muted: '静音', empty: '空存档', end: '结束', line: '行', noHistory: '还没有阅读记录',
     updated: '作品已更新，请检查恢复位置。', retry: '从头开始？', chapter: '从这一节开头继续？', unavailable: '无法存读档'},
   ja: {start: '読み始める', continue: '続きから', load: 'ロード', save: 'セーブ', saves: 'セーブ', history: '履歴',
     settings: '設定', auto: 'オート', skip: 'スキップ', close: '閉じる', fullscreen: '全画面', diagnostics: '診断',
+    advance: '次へ', shortcuts: '単一キーショートカット',
     primary: '主言語', automatic: '自動', secondary: '副言語', off: 'なし', master: '全体', bgm: '音楽', ambience: '環境音',
     voice: 'ボイス', se: '効果音', muted: '消音', empty: '空きスロット', end: '終了', line: '行', noHistory: '履歴はまだありません',
     updated: '作品が更新されました。再開位置をご確認ください。', retry: '最初から読み直しますか？',
@@ -180,9 +183,10 @@ async function boot() {
   if (manifest.locales.includes(pref.primary)) primary = pref.primary;
   updateTitle();
   if (manifest.locales.includes(pref.secondary)) secondary = pref.secondary;
+  let shortcuts = pref.shortcuts !== false;
   const levels = {master: 1, bgm: 1, ambience: 1, voice: 1, se: 1, muted: false, ...pref.levels};
   audio.volume(levels);
-  const persist = () => storage(store => store.setItem(saveKey + 'preferences', JSON.stringify({primary, secondary, levels})));
+  const persist = () => storage(store => store.setItem(saveKey + 'preferences', JSON.stringify({primary, secondary, levels, shortcuts})));
 
   async function save(slot) {
     if (!state?.sessionId || !['SuspendedAtBeat', 'AwaitingChoice', 'WaitingForClock', 'WaitingForTrack'].includes(state.status)) return;
@@ -323,6 +327,7 @@ async function boot() {
       autoAt = performance.now() + 350;
     }
     renderText(menuChanged || next.outputEvents.some(event => event.kind !== 3));
+    updateAdvance();
   }
   function fail(message, code = 'story.runtime', line) {
     broken = true;
@@ -359,6 +364,9 @@ async function boot() {
       consume(next);
     });
   }
+  function updateAdvance() {
+    $('advance').hidden = !$('cover').hidden || !state || Boolean(state.choice) || state.status === 'Completed';
+  }
   function reset() {
     broken = false;
     history = [];
@@ -373,6 +381,7 @@ async function boot() {
     audio.stopShots();
     stage = initialStage();
     renderStage();
+    updateAdvance();
   }
   async function start(entry = defaultEntry) {
     reset();
@@ -534,6 +543,16 @@ async function boot() {
       label.append(text[key], input);
       settings.append(label);
     }
+    const shortcutLabel = document.createElement('label');
+    const shortcutInput = document.createElement('input');
+    shortcutInput.type = 'checkbox';
+    shortcutInput.checked = shortcuts;
+    shortcutInput.oninput = () => {
+      shortcuts = shortcutInput.checked;
+      persist();
+    };
+    shortcutLabel.append(text.shortcuts, shortcutInput);
+    settings.append(shortcutLabel);
   }
   function showPanel(name) {
     if (!panel) panelOpenedAt = performance.now();
@@ -555,9 +574,13 @@ async function boot() {
   $('continue').hidden = !loadSlot(0);
   $('start').onclick = begin;
   $('continue').onclick = () => restore(0);
+  $('advance').onclick = advance;
   $('auto').onclick = () => { auto = !auto; $('auto').setAttribute('aria-pressed', String(auto)); };
   $('skip').onclick = () => setSkip(!skip && !state?.choice);
   $('close-panel').onclick = closePanel;
+  const syncFullscreen = () => $('fullscreen').setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
+  document.addEventListener('fullscreenchange', syncFullscreen);
+  syncFullscreen();
   $('fullscreen').onclick = () => {
     const operation = document.fullscreenElement ? document.exitFullscreen() : player.requestFullscreen?.();
     operation?.catch(error => report('warning', 'view.fullscreen', error.message));
@@ -583,10 +606,16 @@ async function boot() {
       $('panel').scrollTop + $('panel').clientHeight >= $('panel').scrollHeight - 1) closePanel();
   }, {passive: false});
   document.addEventListener('keydown', event => {
+    if (event.code === 'Space' && !panel && state && player.classList.contains('ui-hidden')) {
+      event.preventDefault();
+      player.classList.remove('ui-hidden');
+      return;
+    }
     if (event.target.closest('button, input, select') && event.key !== 'Escape') return;
+    const unmodified = !event.ctrlKey && !event.metaKey && !event.altKey;
     if (event.key === 'Escape' && panel) closePanel();
-    else if (event.key.toLowerCase() === 'l' && state) panel === 'history' ? closePanel() : showPanel('history');
-    else if (event.key.toLowerCase() === 'h' && state) player.classList.toggle('ui-hidden');
+    else if (shortcuts && unmodified && event.key.toLowerCase() === 'l' && state) panel === 'history' ? closePanel() : showPanel('history');
+    else if (shortcuts && unmodified && event.key.toLowerCase() === 'h' && state) player.classList.toggle('ui-hidden');
     else if (event.code === 'Space' && !panel && state) { event.preventDefault(); advance(); }
   });
 
