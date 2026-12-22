@@ -1,6 +1,4 @@
-use ktory_core::{
-    DiagnosticCode, DiagnosticParams, ProjectContext, SyntaxError, dotnet::format_f64, json::Json,
-};
+use ktory_core::{DiagnosticCode, DiagnosticParams, ProjectContext, SyntaxError, json::Json};
 
 #[derive(Clone, Debug)]
 pub struct PreviewRequest {
@@ -177,7 +175,14 @@ fn nullable<T>(value: Option<T>, convert: impl FnOnce(T) -> Json) -> Json {
 }
 
 pub(crate) fn float(value: f64) -> Json {
-    Json::Number(format_f64(value))
+    debug_assert!(value.is_finite());
+    let abs = value.abs();
+    let text = if abs == 0.0 || (1e-4..1e16).contains(&abs) {
+        value.to_string()
+    } else {
+        format!("{value:e}")
+    };
+    Json::Number(text)
 }
 
 impl PreviewResult {
