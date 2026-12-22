@@ -114,6 +114,7 @@ func (a *lab) openManagedAssetFolder(path string, create bool) {
 }
 
 func (a *lab) refreshAssetFolders() {
+	a.invalidateStaleAssetState(a.doc.Editor, a.projectContext().root(), a.stageConfig)
 	a.assetBrowser.poll = time.Time{}
 	if a.assetBrowser.scan != nil {
 		a.assetBrowser.scanPending = true

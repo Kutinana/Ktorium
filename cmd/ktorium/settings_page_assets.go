@@ -47,8 +47,26 @@ type assetBrowser struct {
 	hovered              scriptAsset
 }
 
+type assetSnapshot struct {
+	editor         *ktory.Editor
+	base           string
+	folderRevision uint64
+}
+
+func (a *lab) currentAssetSnapshot() assetSnapshot {
+	return assetSnapshot{
+		editor:         a.doc.Editor,
+		base:           a.projectContext().root(),
+		folderRevision: a.stageConfig.folderRevision,
+	}
+}
+
+func (b *assetBrowser) matchesReferenceScope(e *ktory.Editor, base string, config *stageConfig) bool {
+	return e != nil && b.editor == e && b.base == base && b.folderRevision == config.folderRevision
+}
+
 func (b *assetBrowser) matchesReferences(e *ktory.Editor, base string, config *stageConfig) bool {
-	return b.editor == e && b.text == e.Text && b.base == base && b.folderRevision == config.folderRevision
+	return b.matchesReferenceScope(e, base, config) && b.text == e.Text
 }
 
 func (b *assetBrowser) referencesFresh(e *ktory.Editor, base string, config *stageConfig, now time.Time) bool {
@@ -56,9 +74,47 @@ func (b *assetBrowser) referencesFresh(e *ktory.Editor, base string, config *sta
 		(b.referencesAt == now || now.Before(b.referencesAt.Add(stagePoll)))
 }
 
-func (b *assetBrowser) matchesPages(e *ktory.Editor, base string, config *stageConfig) bool {
-	return b.pagesEditor == e && b.pagesText == e.Text && b.pagesBase == base &&
+func (b *assetBrowser) matchesPageScope(e *ktory.Editor, base string, config *stageConfig) bool {
+	return e != nil && base != "" && b.pagesEditor == e && b.pagesBase == base &&
 		b.pagesFolderRevision == config.folderRevision && !b.pagesAt.IsZero()
+}
+
+func (b *assetBrowser) matchesSnapshot(s assetSnapshot) bool {
+	return s.editor != nil && s.base != "" && b.pagesEditor == s.editor && b.pagesBase == s.base &&
+		b.pagesFolderRevision == s.folderRevision && !b.pagesAt.IsZero()
+}
+
+func (b *assetBrowser) matchesPages(e *ktory.Editor, base string, config *stageConfig) bool {
+	return b.matchesPageScope(e, base, config) && b.pagesText == e.Text
+}
+
+func (b *assetBrowser) clearPages() {
+	b.pages = nil
+	b.pagesEditor, b.pagesBase, b.pagesText, b.pagesFolderRevision, b.pagesAt = nil, "", "", 0, time.Time{}
+	b.hoverFile, b.hoverSince, b.hoverAnchor, b.hovered = stageFile{}, time.Time{}, ui.Rect{}, scriptAsset{}
+}
+
+func (b *assetBrowser) clearReferences() {
+	b.references = scriptReferences{}
+	b.editor, b.text, b.base, b.folderRevision, b.referencesAt = nil, "", "", 0, time.Time{}
+}
+
+func (a *lab) invalidateStaleAssetState(e *ktory.Editor, base string, config *stageConfig) {
+	b := &a.assetBrowser
+	if (b.pages != nil || !b.pagesAt.IsZero()) && !b.matchesPageScope(e, base, config) {
+		b.clearPages()
+		if !a.files.transfer.open {
+			b.stopAudio()
+		}
+		a.settingsPage.assetRows = nil
+		if a.menu.open && a.menu.settings && strings.HasPrefix(a.menu.id, "asset-") {
+			a.menu.open = false
+		}
+	}
+	if (b.editor != nil || !b.referencesAt.IsZero() || len(b.references.assets) != 0 || len(b.references.tags) != 0) &&
+		!b.matchesReferenceScope(e, base, config) {
+		b.clearReferences()
+	}
 }
 
 func (a *lab) startAssetScan(e *ktory.Editor, base string, config *stageConfig, includePages bool) {
@@ -113,14 +169,15 @@ func (a *lab) startAssetScan(e *ktory.Editor, base string, config *stageConfig, 
 
 func (a *lab) drainAssetScan(now time.Time) bool {
 	b := &a.assetBrowser
+	e := a.doc.Editor
+	base := a.projectContext().root()
+	a.invalidateStaleAssetState(e, base, a.stageConfig)
 	if b.scan == nil {
 		return false
 	}
 	select {
 	case result := <-b.scan:
 		b.scan = nil
-		e := a.doc.Editor
-		base := a.projectContext().root()
 		folderRev := a.stageConfig.folderRevision
 		if result.editor != e || result.text != e.Text || result.base != base || result.folderRevision != folderRev {
 			needPages := b.scanPages || result.includePages
@@ -178,8 +235,7 @@ func (a *lab) syncScriptOverview(c *ui.Context) {
 				state.editor, state.text, state.base, state.folderRevision = e, e.Text, "", a.stageConfig.folderRevision
 				state.referencesAt = now
 				state.references = collectScriptReferences(e, "", a.stageConfig)
-				state.pages = nil
-				state.pagesEditor, state.pagesText, state.pagesBase, state.pagesFolderRevision, state.pagesAt = nil, "", "", 0, time.Time{}
+				state.clearPages()
 				state.poll = now.Add(stagePoll)
 			}
 		} else {
@@ -308,6 +364,9 @@ func assetKindLabel(kind string) string {
 }
 
 func (a *lab) missingAssetCount() int {
+	if !a.assetBrowser.matchesReferenceScope(a.doc.Editor, a.projectContext().root(), a.stageConfig) {
+		return 0
+	}
 	count := 0
 	for _, ref := range a.assetBrowser.references.assets {
 		if ref.file.path == "" {
@@ -318,13 +377,16 @@ func (a *lab) missingAssetCount() int {
 }
 
 func (a *lab) assetSummary() string {
-	if a.projectContext().root() == "" {
+	base := a.projectContext().root()
+	if base == "" {
 		return tr("assetsSaveFirst")
 	}
 	paths := make(map[string]bool)
-	for _, assets := range a.assetBrowser.pages {
-		for _, file := range assets {
-			paths[file.file.path] = true
+	if a.assetBrowser.matchesPageScope(a.doc.Editor, base, a.stageConfig) {
+		for _, assets := range a.assetBrowser.pages {
+			for _, file := range assets {
+				paths[file.file.path] = true
+			}
 		}
 	}
 	result := counted("overviewCount", len(paths))
@@ -364,6 +426,7 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 		s.assetRows = nil
 	}
 	base := a.projectContext().root()
+	a.invalidateStaleAssetState(a.doc.Editor, base, a.stageConfig)
 	if base == "" {
 		a.centerAssetState(c, pal, width, content, tr("assetsNeedsSave"))
 		return
@@ -502,6 +565,9 @@ func (a *lab) assetMissingSection(c *ui.Context, pal palette, width float32, con
 		})
 	})
 	if s.assetsMissing {
+		snapshotEditor := a.doc.Editor
+		snapshotText := snapshotEditor.Text
+		staleRefs := !a.assetBrowser.matchesReferences(snapshotEditor, a.projectContext().root(), a.stageConfig)
 		for _, ref := range a.assetBrowser.references.assets {
 			if ref.file.path != "" {
 				continue
@@ -509,10 +575,14 @@ func (a *lab) assetMissingSection(c *ui.Context, pal palette, width float32, con
 			key := "asset-missing-" + ref.resource.kind + "-" + ref.resource.id
 			content.add(key, 28, func() {
 				b := ui.ButtonBase(c).Key(key).Size(width, 28).Radius(6).Label(ref.resource.id).
-					Bind(s.focusControl(key)).HandleInput(a.handleApplicationOverlayKey).OnClick(func() {
+					Disabled(staleRefs).Bind(s.focusControl(key, staleRefs)).HandleInput(a.handleApplicationOverlayKey).OnClick(func() {
+					if a.doc.Editor != snapshotEditor || a.doc.Editor.Text != snapshotText ||
+						!a.assetBrowser.matchesReferences(a.doc.Editor, a.projectContext().root(), a.stageConfig) {
+						return
+					}
 					a.jumpToOverviewUse(key, ref.lines)
 				})
-				if b.Hovered() {
+				if !staleRefs && b.Hovered() {
 					b.Background(pal.text.Alpha(.06))
 				}
 				b.Children(func() {
@@ -604,7 +674,7 @@ func (a *lab) assetInput(ev ui.InputEvent, index int) bool {
 		case ui.KeyRight:
 			a.focusAsset(index + 1)
 		case ui.KeySpace:
-			if row.file.kind != "audio" {
+			if row.file.kind != "audio" || !a.assetBrowser.matchesPageScope(a.doc.Editor, a.projectContext().root(), a.stageConfig) {
 				return false
 			}
 			a.toggleAssetAudio(row.file)
@@ -618,6 +688,7 @@ func (a *lab) assetInput(ev ui.InputEvent, index int) bool {
 
 func (a *lab) assetTile(c *ui.Context, pal palette, width, height float32, file scriptAsset, index int, thumbnail stageAssetKey) {
 	s := a.settingsPage
+	snapshot := a.currentAssetSnapshot()
 	key := assetKey(file)
 	frame := ui.Box(c).Key(key+"-frame").Size(width, height+34)
 	hover := frame.Hovered()
@@ -626,11 +697,14 @@ func (a *lab) assetTile(c *ui.Context, pal palette, width, height float32, file 
 			tile := ui.ButtonBase(c).Key(key).Label(file.id).Size(width, height+17).Column().
 				Bind(s.focusControl(key)).HandleInput(func(ev ui.InputEvent) bool { return a.assetInput(ev, index) })
 			tile.OnClick(func() {
+				if snapshot != a.currentAssetSnapshot() || !a.assetBrowser.matchesSnapshot(snapshot) {
+					return
+				}
 				if file.kind == "portrait" && a.assetDialogueIndex() < 0 {
 					a.openAssetMenu(key+"-menu", tile.Bounds(), a.assetMenuItems(c, file))
 					return
 				}
-				a.insertAsset(file, assetPrimaryKind(file))
+				a.insertAssetForSnapshot(snapshot, file, assetPrimaryKind(file))
 			})
 			tile.Children(func() {
 				a.assetBitmap(c, pal, thumbnail, width, height)
@@ -711,15 +785,27 @@ func (a *lab) assetUseButton(c *ui.Context, pal palette, key string, file script
 		ui.Text(c, label).FontSize(size).TextColor(ink).Height(height).SingleLine().Shrink(0)
 		return
 	}
+	snapshotEditor := a.doc.Editor
+	snapshotText := snapshotEditor.Text
+	staleUses := !a.assetBrowser.matchesPages(snapshotEditor, a.projectContext().root(), a.stageConfig)
+	if staleUses {
+		ink = ink.Alpha(.60)
+	}
 	b := ui.ButtonBase(c).Key(key + "-usage").Label(label).Height(height).Shrink(0).AlignSelf(ui.Start).
-		Bind(a.settingsPage.focusControl(key + "-usage")).HandleInput(a.handleApplicationOverlayKey).
-		OnClick(func() { a.jumpToOverviewUse(key, file.lines) })
+		Disabled(staleUses).Bind(a.settingsPage.focusControl(key+"-usage", staleUses)).HandleInput(a.handleApplicationOverlayKey).
+		OnClick(func() {
+			if a.doc.Editor != snapshotEditor || a.doc.Editor.Text != snapshotText ||
+				!a.assetBrowser.matchesPages(a.doc.Editor, a.projectContext().root(), a.stageConfig) {
+				return
+			}
+			a.jumpToOverviewUse(key, file.lines)
+		})
 	if width > 0 {
 		b.MaxWidth(width)
 	}
 	b.Children(func() {
 		text := ui.Text(c, label).FontSize(size).TextColor(ink).SingleLine()
-		if b.Hovered() {
+		if !staleUses && b.Hovered() {
 			text.Underline()
 		}
 	})
@@ -727,6 +813,7 @@ func (a *lab) assetUseButton(c *ui.Context, pal palette, key string, file script
 
 func (a *lab) assetAudioRow(c *ui.Context, pal palette, width float32, file scriptAsset, showFolder bool, index int) {
 	s, browser := a.settingsPage, &a.assetBrowser
+	snapshot := a.currentAssetSnapshot()
 	key := assetKey(file)
 	frame := ui.Box(c).Key(key+"-frame").Size(width, 44)
 	hover := frame.Hovered()
@@ -741,11 +828,16 @@ func (a *lab) assetAudioRow(c *ui.Context, pal palette, width float32, file scri
 				Border(1, pal.text.Alpha(.16)).Bind(s.focusControl(key + "-audio")).
 				HandleInput(func(ev ui.InputEvent) bool {
 					if ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyEnter {
-						a.insertAsset(file, assetPrimaryKind(file))
+						a.insertAssetForSnapshot(snapshot, file, assetPrimaryKind(file))
 						return true
 					}
 					return a.assetInput(ev, index)
-				}).OnClick(func() { a.toggleAssetAudio(file) })
+				}).OnClick(func() {
+				if snapshot != a.currentAssetSnapshot() || !a.assetBrowser.matchesSnapshot(snapshot) {
+					return
+				}
+				a.toggleAssetAudio(file)
+			})
 			if button.Hovered() || playing {
 				button.Background(pal.text.Alpha(.08))
 			}
@@ -774,7 +866,7 @@ func (a *lab) assetAudioRow(c *ui.Context, pal palette, width float32, file scri
 			duration := a.assetDuration(file)
 			ui.Text(c, duration).Width(30).Shrink(0).TextAlign(ui.End).FontSize(11).TextColor(pal.speaker)
 			a.settingActionButton(c, pal, key, settingAction{name: tr("assetsInsert"), run: func() {
-				a.insertAsset(file, assetPrimaryKind(file))
+				a.insertAssetForSnapshot(snapshot, file, assetPrimaryKind(file))
 			}}, 24, 7, 11).Shrink(0).HandleInput(func(ev ui.InputEvent) bool { return a.assetInput(ev, index) })
 		})
 		a.assetMenuButton(c, pal, file, hover, width-26, 2)
@@ -857,10 +949,14 @@ func (a *lab) openAssetMenu(key string, anchor ui.Rect, menu []menuItem) {
 
 func (a *lab) assetMenuItems(c *ui.Context, file scriptAsset) []menuItem {
 	var entries []menuItem
+	snapshot := a.currentAssetSnapshot()
+	validSnapshot := func() bool {
+		return snapshot == a.currentAssetSnapshot() && a.assetBrowser.matchesSnapshot(snapshot)
+	}
 	insert := func(key, kind, id string) menuItem {
 		file := file
 		file.id = id
-		return menuItem{label: tr(key), action: func() { a.insertAsset(file, kind) }}
+		return menuItem{label: tr(key), action: func() { a.insertAssetForSnapshot(snapshot, file, kind) }}
 	}
 	switch file.kind {
 	case "background":
@@ -878,12 +974,18 @@ func (a *lab) assetMenuItems(c *ui.Context, file scriptAsset) []menuItem {
 		entry := insert(label, "portrait", file.id)
 		entry.disabled = index < 0
 		entries = append(entries, entry, menuItem{label: tr("assetsSetDefault"), action: func() {
+			if !validSnapshot() {
+				return
+			}
 			anchor := a.menu.anchor
 			entries, _ := a.speakerSettingsState().model()
 			var choices []menuItem
 			original, _ := a.scriptSettingsLanguages()
 			for _, entry := range entries {
 				choices = append(choices, menuItem{label: speakerDisplayName(entry, original), disabled: entry.Error != "", action: func() {
+					if !validSnapshot() {
+						return
+					}
 					side := entry.PortraitSide
 					if !slices.Contains([]string{"left", "center", "right"}, side) {
 						side = "left"
@@ -921,8 +1023,16 @@ func (a *lab) assetMenuItems(c *ui.Context, file scriptAsset) []menuItem {
 		}
 	}
 	services := c.Services()
-	return append(entries, menuItem{label: tr("assetsCopyID"), action: func() { services.WriteClipboard(file.id) }},
-		menuItem{label: tr("assetsReveal"), action: func() { a.openOverviewPath(file.file.path, true) }})
+	return append(entries, menuItem{label: tr("assetsCopyID"), action: func() {
+		if validSnapshot() {
+			services.WriteClipboard(file.id)
+		}
+	}},
+		menuItem{label: tr("assetsReveal"), action: func() {
+			if validSnapshot() {
+				a.openOverviewPath(file.file.path, true)
+			}
+		}})
 }
 
 func (a *lab) assetInsertedLabel(kind, id string) string {
@@ -934,8 +1044,20 @@ var assetTagNames = map[string]string{
 	"sound": "playSe", "ambience": "playAmbience", "voice": "voice",
 }
 
+func (a *lab) insertAssetForSnapshot(snapshot assetSnapshot, file scriptAsset, kind string) {
+	current := a.currentAssetSnapshot()
+	if snapshot != current || !a.assetBrowser.matchesSnapshot(current) {
+		return
+	}
+	a.insertAsset(file, kind)
+}
+
 func (a *lab) insertAsset(file scriptAsset, kind string) {
 	if a.client.marked != nil {
+		return
+	}
+	if a.settingsPage.open && a.settingsPage.category == "assets" &&
+		!a.assetBrowser.matchesPageScope(a.doc.Editor, a.projectContext().root(), a.stageConfig) {
 		return
 	}
 	e := a.doc.Editor

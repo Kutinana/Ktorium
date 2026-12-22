@@ -213,3 +213,251 @@ func TestSyncProblemsUpdatesMissingAssetsAsyncDuringStagePoll(t *testing.T) {
 		t.Fatalf("expected missing-asset warning to clear after background poll, got %d (%+v)", warnings, a.problems.visible)
 	}
 }
+
+func TestAssetPageInvalidatesStaleCardsOnRootSwitchWhileScanBlocked(t *testing.T) {
+	oldDir := t.TempDir()
+	newDir := t.TempDir()
+	writeOverviewFile(t, oldDir, "backgrounds/OldPic.png", "")
+	writeOverviewFile(t, newDir, "backgrounds/NewPic.png", "")
+
+	a, tt := openTestLab(t, ": text", 1000)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.doc.Path = filepath.Join(oldDir, "story.ktr")
+
+	a.openSettingsPage("assets", "")
+	waitAssetScan(t, a, tt)
+	if !tt.HasText("OldPic") {
+		t.Fatalf("expected OldPic card initially, got %v", tt.Texts())
+	}
+	oldAsset := a.assetBrowser.pages["background"][0]
+
+	scanStarted := make(chan struct{}, 2)
+	releaseScan := make(chan struct{})
+	a.assetBrowser.runScan = func(text, dir string, config *stageConfig, includePages bool) (scriptReferences, map[string][]scriptAsset) {
+		scanStarted <- struct{}{}
+		<-releaseScan
+		refs := collectScriptReferencesFromText(text, dir, config)
+		var pages map[string][]scriptAsset
+		if includePages {
+			pages = scanScriptAssets(dir, config, refs)
+		}
+		return refs, pages
+	}
+
+	// Switch to a folder without OldPic and hold the replacement scan open.
+	a.doc.Path = filepath.Join(newDir, "story.ktr")
+
+	// Even clicking the old card before the next frame clears it must leave the document unchanged.
+	_ = tt.Click("OldPic")
+	if a.doc.Editor.Text != ": text" {
+		t.Fatalf("stale card click mutated document: %q", a.doc.Editor.Text)
+	}
+
+	tt.Frame()
+	select {
+	case <-scanStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("replacement asset scan did not start")
+	}
+	if a.assetBrowser.scan == nil {
+		t.Fatal("expected replacement scan to remain in flight")
+	}
+	if len(a.assetBrowser.pages) != 0 || tt.HasText("OldPic") {
+		t.Fatalf("stale cards were not cleared immediately: pages=%+v texts=%v", a.assetBrowser.pages, tt.Texts())
+	}
+	if err := tt.Click("OldPic"); err == nil {
+		t.Fatal("expected OldPic card to be absent while replacement scan is blocked")
+	}
+	a.insertAsset(oldAsset, assetPrimaryKind(oldAsset))
+	if a.doc.Editor.Text != ": text" {
+		t.Fatalf("direct insertion during mismatched snapshot mutated document: %q", a.doc.Editor.Text)
+	}
+
+	// Release the worker and verify the new folder's cards appear and insert normally.
+	close(releaseScan)
+	waitAssetScan(t, a, tt)
+	if tt.HasText("OldPic") || !tt.HasText("NewPic") {
+		t.Fatalf("expected only NewPic after scan completed, got %v", tt.Texts())
+	}
+	clickOverview(t, tt, "NewPic")
+	if got := a.doc.Editor.Text; got != ": text\n#.bg(NewPic)" {
+		t.Fatalf("clicking new card produced %q, want %q", got, ": text\n#.bg(NewPic)")
+	}
+}
+
+func TestAssetPageInvalidatesStaleCardsOnEditorAndFolderRevisionChange(t *testing.T) {
+	t.Run("editor", func(t *testing.T) {
+		a, tt := openTestLab(t, ": first", 1000)
+		t.Cleanup(a.closePreview)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		base := filepath.Dir(a.doc.Path)
+		writeOverviewFile(t, base, "backgrounds/OldPic.png", "")
+
+		a.openSettingsPage("assets", "")
+		waitAssetScan(t, a, tt)
+		if !tt.HasText("OldPic") {
+			t.Fatalf("expected OldPic card initially, got %v", tt.Texts())
+		}
+
+		scanStarted := make(chan struct{}, 2)
+		releaseScan := make(chan struct{})
+		a.assetBrowser.runScan = func(text, dir string, config *stageConfig, includePages bool) (scriptReferences, map[string][]scriptAsset) {
+			scanStarted <- struct{}{}
+			<-releaseScan
+			refs := collectScriptReferencesFromText(text, dir, config)
+			var pages map[string][]scriptAsset
+			if includePages {
+				pages = scanScriptAssets(dir, config, refs)
+			}
+			return refs, pages
+		}
+
+		firstEditor := a.doc.Editor
+		a.doc.Editor = ktory.NewEditor(": second")
+
+		_ = tt.Click("OldPic")
+		if firstEditor.Text != ": first" || a.doc.Editor.Text != ": second" {
+			t.Fatalf("stale click after editor switch mutated text: first=%q second=%q", firstEditor.Text, a.doc.Editor.Text)
+		}
+
+		tt.Frame()
+		select {
+		case <-scanStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("replacement scan did not start after editor switch")
+		}
+		if len(a.assetBrowser.pages) != 0 || tt.HasText("OldPic") {
+			t.Fatalf("stale cards not cleared after editor switch: pages=%+v texts=%v", a.assetBrowser.pages, tt.Texts())
+		}
+
+		close(releaseScan)
+		waitAssetScan(t, a, tt)
+		clickOverview(t, tt, "OldPic")
+		if got := a.doc.Editor.Text; got != ": second\n#.bg(OldPic)" {
+			t.Fatalf("clicking refreshed card produced %q, want %q", got, ": second\n#.bg(OldPic)")
+		}
+	})
+
+	t.Run("folderRevision", func(t *testing.T) {
+		a, tt := openTestLab(t, ": text", 1000)
+		t.Cleanup(a.closePreview)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		base := filepath.Dir(a.doc.Path)
+		writeOverviewFile(t, base, "backgrounds/OldPic.png", "")
+		writeOverviewFile(t, base, "alt/AltPic.png", "")
+
+		a.openSettingsPage("assets", "")
+		waitAssetScan(t, a, tt)
+		if !tt.HasText("OldPic") {
+			t.Fatalf("expected OldPic card initially, got %v", tt.Texts())
+		}
+
+		scanStarted := make(chan struct{}, 2)
+		releaseScan := make(chan struct{})
+		a.assetBrowser.runScan = func(text, dir string, config *stageConfig, includePages bool) (scriptReferences, map[string][]scriptAsset) {
+			scanStarted <- struct{}{}
+			<-releaseScan
+			refs := collectScriptReferencesFromText(text, dir, config)
+			var pages map[string][]scriptAsset
+			if includePages {
+				pages = scanScriptAssets(dir, config, refs)
+			}
+			return refs, pages
+		}
+
+		a.stageConfig.Folders["background"] = []string{"alt"}
+		a.stageConfig.folderRevision++
+		a.refreshAssetFolders()
+		if len(a.assetBrowser.pages) != 0 {
+			t.Fatalf("refreshAssetFolders did not clear stale pages immediately: %+v", a.assetBrowser.pages)
+		}
+
+		_ = tt.Click("OldPic")
+		if a.doc.Editor.Text != ": text" {
+			t.Fatalf("stale click after folderRevision change mutated document: %q", a.doc.Editor.Text)
+		}
+
+		tt.Frame()
+		select {
+		case <-scanStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("replacement scan did not start after folderRevision change")
+		}
+		if tt.HasText("OldPic") {
+			t.Fatalf("stale card remained visible after folderRevision change: %v", tt.Texts())
+		}
+
+		close(releaseScan)
+		waitAssetScan(t, a, tt)
+		if !tt.HasText("AltPic") {
+			t.Fatalf("expected AltPic after scan completed, got %v", tt.Texts())
+		}
+		clickOverview(t, tt, "AltPic")
+		if got := a.doc.Editor.Text; got != ": text\n#.bg(AltPic)" {
+			t.Fatalf("clicking new folder card produced %q, want %q", got, ": text\n#.bg(AltPic)")
+		}
+	})
+}
+
+func TestAssetPageDisablesStaleReferenceJumpsAfterTextChange(t *testing.T) {
+	a, tt := openTestLab(t, "#.bg(OldPic)\n#.bg(MissingPic)\n: body", 1000)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	base := filepath.Dir(a.doc.Path)
+	writeOverviewFile(t, base, "backgrounds/OldPic.png", "")
+
+	a.openSettingsPage("assets", "")
+	waitAssetScan(t, a, tt)
+	clickOverview(t, tt, counted("assetsMissing", 1))
+	tt.Frame()
+	if !tt.HasText("MissingPic") || !tt.HasText(assetUseLabel(1)) {
+		t.Fatalf("expected missing and usage jump buttons, got %v", tt.Texts())
+	}
+
+	scanStarted := make(chan struct{}, 2)
+	releaseScan := make(chan struct{})
+	a.assetBrowser.runScan = func(text, dir string, config *stageConfig, includePages bool) (scriptReferences, map[string][]scriptAsset) {
+		scanStarted <- struct{}{}
+		<-releaseScan
+		refs := collectScriptReferencesFromText(text, dir, config)
+		var pages map[string][]scriptAsset
+		if includePages {
+			pages = scanScriptAssets(dir, config, refs)
+		}
+		return refs, pages
+	}
+
+	// Shift all reference lines down by 2 while holding the rescan open.
+	e := a.doc.Editor
+	e.ApplyScriptSettingsEdits(ktory.ScriptSettingsEdit{Start: 0, End: 0, Text: ": line0\n: line1\n"})
+	a.paper.problemLine = 0
+	a.overviewJumps = nil
+
+	tt.Frame()
+	select {
+	case <-scanStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("rescan did not start after text edit")
+	}
+
+	// Both missing-asset and card-usage reference jumps must be disabled while references are stale.
+	_ = tt.Click("MissingPic")
+	_ = tt.Click(assetUseLabel(1))
+	if a.paper.problemLine != 0 || len(a.overviewJumps) != 0 {
+		t.Fatalf("stale reference jump fired during blocked rescan: problemLine=%d jumps=%v", a.paper.problemLine, a.overviewJumps)
+	}
+
+	// Release the worker and verify fresh jumps land on the updated line numbers (2 and 3).
+	close(releaseScan)
+	waitAssetScan(t, a, tt)
+
+	clickOverview(t, tt, "MissingPic")
+	if want := e.SourceLineID(3); a.paper.problemLine != want {
+		t.Fatalf("missing jump targeted lineID %d, want %d (line 3)", a.paper.problemLine, want)
+	}
+	clickOverview(t, tt, assetUseLabel(1))
+	if want := e.SourceLineID(2); a.paper.problemLine != want {
+		t.Fatalf("usage jump targeted lineID %d, want %d (line 2)", a.paper.problemLine, want)
+	}
+}
