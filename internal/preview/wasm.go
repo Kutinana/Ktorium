@@ -7,11 +7,24 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 	"ktorium/locales"
 )
+
+var (
+	wasmCompilationCacheOnce sync.Once
+	wasmCompilationCache     wazero.CompilationCache
+)
+
+func sharedWASMCompilationCache() wazero.CompilationCache {
+	wasmCompilationCacheOnce.Do(func() {
+		wasmCompilationCache = wazero.NewCompilationCache()
+	})
+	return wasmCompilationCache
+}
 
 type wasmCoreTransport struct {
 	ctx      context.Context
@@ -34,8 +47,17 @@ func OpenWASM(parent context.Context, data []byte, interpreter bool, guard Panic
 	if interpreter {
 		config = wazero.NewRuntimeConfigInterpreter()
 	}
+	config = config.WithCompilationCache(sharedWASMCompilationCache())
 	runtime := wazero.NewRuntimeWithConfig(parent, config)
-	module, err := runtime.Instantiate(parent, data)
+	// CompileModule + InstantiateModule (rather than Instantiate) leaves the
+	// compiled code pinned in the shared CompilationCache after runtime.Close
+	// frees this transport's module instance and linear memory.
+	compiled, err := runtime.CompileModule(parent, data)
+	if err != nil {
+		_ = runtime.Close(context.Background())
+		return nil, fmt.Errorf("compile preview WASM: %w", err)
+	}
+	module, err := runtime.InstantiateModule(parent, compiled, wazero.NewModuleConfig())
 	if err != nil {
 		_ = runtime.Close(context.Background())
 		return nil, fmt.Errorf("instantiate preview WASM: %w", err)

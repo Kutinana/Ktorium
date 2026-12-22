@@ -27,6 +27,7 @@ func TestProblemSourcesCountsAndFilters(t *testing.T) {
 		{Line: 3, Code: preview.MissingSection, Params: preview.ErrorParams{Target: "missing", Action: "call"}},
 		{Line: 6, Code: preview.UndeclaredSpeaker, Severity: preview.SeverityHint, Params: preview.ErrorParams{Target: "shop", Count: 2}},
 	}, preview.AnalysisSection{Name: "Here", StartLine: 1, EndLine: 8})
+	waitAssetScan(t, a, tt)
 	errors, warnings, hints := a.problems.counts()
 	if errors != 4 || warnings != 1 || hints != 1 {
 		t.Fatalf("errors=%d warnings=%d hints=%d, issues=%+v", errors, warnings, hints, a.problems.visible)
