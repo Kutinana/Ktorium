@@ -925,12 +925,15 @@ func TestStageCaptionAndChoiceMeasurements(t *testing.T) {
 	a.setStageMode(true)
 	r := stageJSON(t, `{"ok":true,"locale":"zh","currentIndex":1,"items":[
 	{"kind":"line","speakerName":"白夜","text":""},
-	{"kind":"choice","pending":true,"options":[{"text":"海边","canSelect":true},{"text":"灯塔","secondaryText":"Tower","canSelect":true}]}]}`)
+	{"kind":"choice","pending":true,"options":[{"text":"海边","canSelect":true},{"text":"灯塔","canSelect":true}]}]}`)
 	r.Items[0].Text = strings.Repeat("海", 100)
-	r.Items[0].SecondaryText = new(strings.Repeat("Tower ", 90))
 	for _, showSecondary := range []bool{false, true} {
 		if showSecondary {
-			r.SecondaryLocale = new("en")
+			// Section-level secondary text is independent of the toolbar toggle.
+			r.Items = slices.Clone(r.Items)
+			r.Items[0].SecondaryText = new(strings.Repeat("Tower ", 90))
+			r.Items[1].Options = slices.Clone(r.Items[1].Options)
+			r.Items[1].Options[1].SecondaryText = new("Tower")
 		}
 		deliverStage(t, tt, c, r)
 		s := a.preview.stage
@@ -952,7 +955,7 @@ func TestStageCaptionAndChoiceMeasurements(t *testing.T) {
 			t.Fatal(cap.secondary)
 		}
 		b, sub := s.options[0], s.options[1]
-		if b.box.W != 422 || b.box.H != buttonH || sub.box.H != buttonH || sub.box.Y-(b.box.Y+b.box.H) != 11 ||
+		if (sub.secondary.layout != nil) != showSecondary || b.box.W != 422 || b.box.H != buttonH || sub.box.H != buttonH || sub.box.Y-(b.box.Y+b.box.H) != 11 ||
 			!nearStage(b.main.box.X*2+b.main.box.W, b.box.W) || !nearStage(b.main.box.Y*2+b.main.box.H, b.box.H) ||
 			!nearStage(b.box.Y, cap.box.Y-sub.box.Y-sub.box.H) {
 			t.Fatal(s.options)
@@ -1120,7 +1123,7 @@ func TestStageIssuesAndFallbackName(t *testing.T) {
 	{"beat":2,"kind":"directive","name":"flash","namedArgs":{"seconds":"1"},"reached":true,"lineNumber":9}]}}`)
 	deliverStage(t, tt, c, r)
 	s := a.preview.stage
-	if a.preview.stageSpeakerName(s.line) != "磷光" || s.caption.badge.label.layout == nil {
+	if name, language := a.preview.stageSpeakerName(s.line); name != "磷光" || language != "zh" || s.caption.badge.label.layout == nil {
 		t.Fatal(a.preview.speakers, s.line)
 	}
 	if s.summary != "3 个标签参数有误" || len(s.target.Shots) != 0 {

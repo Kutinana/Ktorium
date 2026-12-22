@@ -50,15 +50,37 @@ type previewToolbar struct {
 }
 
 func (p *previewPane) activeLocale() string {
-	if p.requested && (p.waiting || p.errorBar.active) {
-		if p.request.Locale != nil {
-			return *p.request.Locale
-		}
-		if len(p.languages) != 0 {
-			return p.languages[0]
+	// The reply may report a script default. Only the request distinguishes
+	// following each section from explicitly pinning that language.
+	if p.request.Locale != nil {
+		return *p.request.Locale
+	}
+	return ""
+}
+
+func (p *previewPane) showLanguages() bool {
+	return len(p.languages) > 1 || p.activeLocale() != "" || p.activeSecondaryLocale() != "" ||
+		len(p.languages) == 1 && (p.locale == "" || p.lastReply != nil && p.lastReply.HasUnlabeledText)
+}
+
+// Only a concrete primary selection excludes a language from the secondary
+// menu. While following the script, Core suppresses duplicates per beat.
+func (p *previewPane) secondaryChoices() (only string, count int) {
+	main := p.activeLocale()
+	for _, language := range p.languages {
+		if !locale.Equal(language, main) {
+			only = language
+			count++
+			if count == 2 {
+				break
+			}
 		}
 	}
-	return p.locale
+	return only, count
+}
+
+func previewPrimaryAction(language string) previewAction {
+	return previewAction{locale: language, followScript: language == ""}
 }
 
 func (p *previewPane) activeSecondaryLocale() string {
@@ -95,7 +117,7 @@ func (p *previewPane) layoutToolbar() {
 	p.title = previewSingleLine(title, font, max(0, p.modeX-12-p.left), p.left, (previewBarHeight-16)/2)
 	p.historyY = previewBarHeight
 
-	if len(p.languages) < 2 {
+	if !p.showLanguages() {
 		return
 	}
 	old := *t
@@ -104,8 +126,9 @@ func (p *previewPane) layoutToolbar() {
 	p.historyY += previewBarHeight
 	right = p.left + p.columnWidth
 	secondary := p.activeSecondaryLocale()
+	_, choices := p.secondaryChoices()
 	secondaryLabel := messages().PreviewSecondaryAdd()
-	secondaryArrow := secondary != "" && len(p.languages) > 2
+	secondaryArrow := secondary != "" && choices > 1
 	closeSpace := float32(0)
 	if secondary != "" {
 		secondaryLabel = messages().PreviewSecondaryLanguage(previewLanguageLabel(secondary))
@@ -115,19 +138,23 @@ func (p *previewPane) layoutToolbar() {
 		label.box.X, label.box.Y = hit.X+(hit.W-label.box.W)/2, hit.Y+(hit.H-label.box.H)/2
 		t.close = previewLanguage{hit: hit, label: label, hover: old.close.hover}
 	}
-	activeMain := p.activeLocale()
-	main := activeMain
-	if main == "" {
-		main = p.languages[0]
-	}
+	main := p.activeLocale()
 	mainLabel := previewLanguageLabel(main)
+	if main == "" {
+		mainLabel = tr("previewFollowScript")
+	}
 	mainControl := newPreviewLanguage(mainLabel, main, true, p.left, 0, 0, dropdownPadding)
 	label := newPreviewLanguage(secondaryLabel, secondary, secondaryArrow, 0, 0, 0, dropdownPadding)
 	needed := mainControl.hit.W + label.hit.W + closeSpace + previewLanguageGap
 	// Reclaim the two buttons' horizontal padding before truncating either label.
 	padding := dropdownPadding
 	if needed > p.columnWidth {
-		padding = max(6, dropdownPadding-(needed-p.columnWidth+1)/4)
+		if main == "" {
+			mainLabel = tr("previewFollowScriptCompact")
+			compact := newPreviewLanguage(mainLabel, main, true, p.left, 0, 0, dropdownPadding)
+			needed -= mainControl.hit.W - compact.hit.W
+		}
+		padding = max(6, dropdownPadding-max(0, needed-p.columnWidth+1)/4)
 		mainControl = newPreviewLanguage(mainLabel, main, true, p.left, 0, 0, padding)
 	}
 	mainReserve := min(mainControl.hit.W, (p.columnWidth-previewLanguageGap)/2)
@@ -137,15 +164,19 @@ func (p *previewPane) layoutToolbar() {
 	label.hit.X = right - label.hit.W
 	label.label.box.X += label.hit.X
 	label.hover = old.secondary.hover
-	t.secondary = label
+	if choices == 0 && secondary == "" {
+		label.hit.X = right
+	} else {
+		t.secondary = label
+	}
 
-	if len(p.languages) <= 3 && p.columnWidth >= 420 && slices.Contains(p.languages, activeMain) {
+	if len(p.languages) <= 3 && p.columnWidth >= 420 && (main == "" || slices.Contains(p.languages, main)) {
 		x := p.left + 2
-		for _, locale := range p.languages {
-			segment := newPreviewLanguage(previewLanguageLabel(locale), locale, false, x, 48, 0, dropdownPadding)
+		for _, entry := range p.localeEntries(previewMainMenu) {
+			segment := newPreviewLanguage(entry.label, entry.locale, false, x, 48, 0, dropdownPadding)
 			segment.hit.Y, segment.hit.H = previewControlY+2, dropdownHeight-4
 			for _, previous := range old.segments {
-				if previous.locale == locale {
+				if previous.locale == entry.locale {
 					segment.hover = previous.hover
 					break
 				}
@@ -181,7 +212,7 @@ func (l previewLanguage) relativeLabel() previewText {
 }
 
 func (p *previewPane) toolbarAction(x, y float32) previewAction {
-	if len(p.languages) < 2 || y >= p.historyY {
+	if !p.showLanguages() || y >= p.historyY {
 		return previewAction{}
 	}
 	t := &p.toolbar
@@ -189,13 +220,9 @@ func (p *previewPane) toolbarAction(x, y float32) previewAction {
 		return previewAction{changeSecondary: true}
 	}
 	if t.secondary.hit.W != 0 && contains(t.secondary.hit, x, y) {
-		if secondary := p.activeSecondaryLocale(); len(p.languages) == 2 {
-			if secondary == "" {
-				for _, language := range p.languages {
-					if language != p.activeLocale() {
-						return previewAction{changeSecondary: true, secondaryLocale: language}
-					}
-				}
+		if language, choices := p.secondaryChoices(); choices <= 1 {
+			if choices == 1 && p.activeSecondaryLocale() == "" {
+				return previewAction{changeSecondary: true, secondaryLocale: language}
 			}
 			return previewAction{}
 		}
@@ -207,7 +234,7 @@ func (p *previewPane) toolbarAction(x, y float32) previewAction {
 	for i := range t.segments {
 		segment := &t.segments[i]
 		if contains(segment.hit, x, y) {
-			return previewAction{locale: segment.locale}
+			return previewPrimaryAction(segment.locale)
 		}
 	}
 	return previewAction{}
@@ -215,7 +242,7 @@ func (p *previewPane) toolbarAction(x, y float32) previewAction {
 
 func (p *previewPane) animateToolbarLayout(dt time.Duration) bool {
 	t := &p.toolbar
-	shown := len(p.languages) >= 2
+	shown := p.showLanguages()
 	target := 0.
 	if shown {
 		target = float64(previewBarHeight)
@@ -237,7 +264,7 @@ func (p *previewPane) animateToolbar(dt time.Duration, x, y float32, over bool) 
 	t := &p.toolbar
 	moving := false
 	animateHover := func(control *previewLanguage, enabled bool) {
-		hover := over && y < p.historyY && len(p.languages) >= 2 && enabled && control.hit.W > 0 && contains(control.hit, x, y)
+		hover := over && y < p.historyY && p.showLanguages() && enabled && control.hit.W > 0 && contains(control.hit, x, y)
 		target, period := 0.0, motion.Control
 		if hover {
 			target, period = 1, motion.Press
@@ -250,7 +277,7 @@ func (p *previewPane) animateToolbar(dt time.Duration, x, y float32, over bool) 
 	}
 	animateHover(&t.main, true)
 	closeHovered := over && p.activeSecondaryLocale() != "" && t.close.hit.W > 0 && contains(t.close.hit, x, y)
-	animateHover(&t.secondary, !closeHovered && (p.activeSecondaryLocale() == "" || len(p.languages) > 2))
+	animateHover(&t.secondary, !closeHovered && (p.activeSecondaryLocale() == "" || t.secondary.arrow))
 	animateHover(&t.close, true)
 	for i := range t.segments {
 		segment := &t.segments[i]
@@ -324,7 +351,10 @@ func (p *previewPane) drawToolbar(out *ui.Painter, viewport ui.Rect) {
 
 func (p *previewPane) localeEntries(kind previewMenu) []previewLocaleEntry {
 	main, secondary := p.activeLocale(), p.activeSecondaryLocale()
-	entries := make([]previewLocaleEntry, 0, len(p.languages))
+	entries := make([]previewLocaleEntry, 0, len(p.languages)+1)
+	if kind == previewMainMenu {
+		entries = append(entries, previewLocaleEntry{label: tr("previewFollowScript"), checked: main == ""})
+	}
 	for _, tag := range p.languages {
 		entry := previewLocaleEntry{locale: tag, label: previewLanguageLabel(tag)}
 		if kind == previewMainMenu {
@@ -355,7 +385,7 @@ func (a *lab) previewLocaleMenu(kind previewMenu) {
 	anchor := controlRect()
 	var selectLocale func(string)
 	selectLocale = func(locale string) {
-		action := previewAction{locale: locale}
+		action := previewPrimaryAction(locale)
 		if kind == previewSecondaryMenu {
 			action = previewAction{changeSecondary: true, secondaryLocale: locale}
 		}

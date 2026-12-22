@@ -1,6 +1,9 @@
 package locale
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Normalize standardizes separators and casing without substituting language
 // aliases. It also preserves the width of tags used to address source text.
@@ -55,25 +58,33 @@ func Equal(a, b string) bool {
 	return strings.EqualFold(strings.ReplaceAll(a, "_", "-"), strings.ReplaceAll(b, "_", "-"))
 }
 
-// MatchesPrimary identifies the locales Core can use as translations of the
-// request before falling back to the script baseline.
-func MatchesPrimary(actual, requested string) bool {
-	actual, requested = Normalize(actual), Normalize(requested)
-	if actual == requested {
-		return true
+// Candidates returns Core's ordered locale matches before the script baseline.
+// An unspecified language does not request a particular translation.
+func Candidates(requested string) []string {
+	requested = Normalize(requested)
+	if requested == "" {
+		return nil
 	}
 	primary, rest, hasSubtags := strings.Cut(requested, "-")
 	if !hasSubtags {
-		return false
+		return []string{requested}
 	}
 	if primary == "zh" {
-		if IsTraditionalChinese(requested) {
-			return actual == "zh-Hant"
-		}
-		first, _, _ := strings.Cut(rest, "-")
-		if (first == "Hans" || first == "CN" || first == "SG") && actual == "zh-Hans" {
-			return true
+		first, _, more := strings.Cut(rest, "-")
+		switch {
+		case requested == "zh-Hant":
+			return []string{requested}
+		case first == "Hant" || first == "TW" || first == "HK" || first == "MO":
+			return []string{requested, "zh-Hant"}
+		case first == "Hans" && more || first == "CN" || first == "SG":
+			return []string{requested, "zh-Hans", "zh"}
 		}
 	}
-	return actual == primary
+	return []string{requested, primary}
+}
+
+// MatchesPrimary identifies the locales Core can use as translations of the
+// request before falling back to the script baseline.
+func MatchesPrimary(actual, requested string) bool {
+	return Equal(actual, requested) || slices.Contains(Candidates(requested), Normalize(actual))
 }

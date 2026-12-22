@@ -1,6 +1,7 @@
 package ktory
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -110,42 +111,35 @@ func (line Line) HiddenInWriting() bool {
 }
 
 type Speaker struct {
-	ID      string
-	Names   map[string]string
-	Aliases []string // Literal references supplied by a shared declaration.
+	ID            string // Writable dialogue prefix, or empty if none can be inserted.
+	Names         map[string]string
+	NameLanguages []string // Source order, independent of the file's language list.
+	Aliases       []string // All literal references, including the declared identifier.
+	LineIndex     int      // Zero-based declaration line in the source file.
 }
 
 type Script struct {
 	Lines              []Line
 	Speakers           []Speaker
-	Language           string
+	speakerAliases     map[string]int
+	Language           string // Effective file default, including an inherited project default.
+	PrimaryLanguage    string // Explicit file-level playback overrides.
+	SecondaryLanguage  string
 	Languages          []string // Default language first, then the order of first occurrence.
-	HasDefaultLanguage bool
-	WordCount          int // Non-space Unicode characters in dialogue, narration, and option text.
+	HasDefaultLanguage bool     // This file declares its own default.
+	WordCount          int      // Non-space Unicode characters in dialogue, narration, and option text.
 }
 
 func (script Script) DisplayName(id string) string {
-	language := script.Language
-	if language == "" {
-		// Keep the suggestion labels used for scripts without a file language.
-		language = "zh"
-	}
-	return script.displayName(id, language)
+	name, _ := script.displayName(id, script.Language)
+	return name
 }
 
-func (script Script) displayName(id, language string) string {
-	for _, speaker := range script.Speakers {
-		if speaker.ID == id {
-			if name := speaker.Names[locale.Normalize(language)]; name != "" {
-				return name
-			}
-			if name := speaker.Names[locale.Normalize(script.Language)]; name != "" {
-				return name
-			}
-			break
-		}
+func (script Script) displayName(id, language string) (name, actual string) {
+	if index, ok := script.speakerAliases[id]; ok {
+		return script.Speakers[index].DisplayName(language, script.Language)
 	}
-	return id
+	return id, ""
 }
 
 // Parse builds a projection of the source. All ranges refer to byte offsets in
@@ -155,18 +149,16 @@ func Parse(text string) Script {
 }
 
 func parse(text string, provisionalStart int) Script {
-	return parseWithBareTags(text, provisionalStart, tagdef.AllowsBareCore)
+	return parseWithBareTags(text, provisionalStart, tagdef.AllowsBareCore, "")
 }
 
-func parseWithBareTags(text string, provisionalStart int, bare func(string) bool) Script {
-	var script Script
-	speakerIndices := make(map[string]int)
+func parseWithBareTags(text string, provisionalStart int, bare func(string) bool, projectLanguage string) Script {
+	script := Script{Language: projectLanguage}
 	lastBeat, attachmentOwner := -1, -1
 	var options []int
 	section := -1
 	sectionLast := -1 // Last scoped line of the open section.
 	headerOpen, sectionOpen := true, false
-	hasLocalizedText := false
 	fence, fenceLine := 0, -1
 	var languages []string
 	for start := 0; ; {
@@ -235,12 +227,21 @@ func parseWithBareTags(text string, provisionalStart int, bare func(string) bool
 				line.Language = ""
 				break
 			}
-			if name == "defaultLang" {
+			switch name {
+			case "defaultLang":
 				if section < 0 {
 					script.Language = line.Language
 					script.HasDefaultLanguage = true
 				} else {
 					script.Lines[section].OriginalLocale = line.Language
+				}
+			case "primaryLang":
+				if section < 0 {
+					script.PrimaryLanguage = line.Language
+				}
+			case "secondaryLang":
+				if section < 0 {
+					script.SecondaryLanguage = line.Language
 				}
 			}
 			if name != "secondaryLang" || !strings.EqualFold(line.Language, "off") {
@@ -251,15 +252,9 @@ func parseWithBareTags(text string, provisionalStart int, bare func(string) bool
 			for _, language := range declaredLanguages {
 				languages = addLanguage(languages, language)
 			}
-			if speaker.ID != "" {
-				if existing, ok := speakerIndices[speaker.ID]; ok {
-					for language, name := range speaker.Names {
-						script.Speakers[existing].Names[language] = name
-					}
-				} else {
-					speakerIndices[speaker.ID] = len(script.Speakers)
-					script.Speakers = append(script.Speakers, speaker)
-				}
+			if len(speaker.Aliases) > 0 {
+				speaker.LineIndex = index
+				script.addSpeaker(speaker)
 			}
 		case Section:
 			section = index
@@ -272,7 +267,6 @@ func parseWithBareTags(text string, provisionalStart int, bare func(string) bool
 			for _, label := range labels {
 				if label.language != "" {
 					languages = addLanguage(languages, label.language)
-					hasLocalizedText = true
 				}
 			}
 		case OptionTranslation:
@@ -297,7 +291,6 @@ func parseWithBareTags(text string, provisionalStart int, bare func(string) bool
 		}
 		if (line.Kind == Translation || line.Kind == OptionTranslation) && line.Language != "" {
 			languages = addLanguage(languages, line.Language)
-			hasLocalizedText = true
 		}
 		if scopeLine {
 			switch line.Kind {
@@ -339,9 +332,6 @@ func parseWithBareTags(text string, provisionalStart int, bare func(string) bool
 			break
 		}
 		start = next
-	}
-	if !script.HasDefaultLanguage && hasLocalizedText {
-		script.Language = "zh"
 	}
 	for i := range script.Lines {
 		line := &script.Lines[i]
@@ -573,16 +563,21 @@ func parseSpeaker(text string, line Line) (Speaker, []string) {
 		return Speaker{}, nil
 	}
 	speaker := Speaker{ID: id, Names: make(map[string]string)}
-	languages := make([]string, 0, len(parts))
+	if id != "" {
+		speaker.Aliases = append(speaker.Aliases, id)
+	}
 	for _, part := range parts {
 		name := part.name(text)
 		tag := locale.Normalize(part.language)
+		if !slices.Contains(speaker.Aliases, name) {
+			speaker.Aliases = append(speaker.Aliases, name)
+		}
 		speaker.Names[tag] = name
 		if len(parts) != 1 || !IsSpeakerFallbackName(id, tag, name) {
-			languages = append(languages, tag)
+			speaker.NameLanguages = addLanguage(speaker.NameLanguages, tag)
 		}
 	}
-	return speaker, languages
+	return speaker, speaker.NameLanguages
 }
 
 func skipSpace(text string, start, end int) int {

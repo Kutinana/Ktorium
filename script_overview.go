@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-
-	"ktorium/internal/locale"
 )
 
 // ScriptStatistics describes the original text, independently of the active view.
@@ -51,15 +49,10 @@ func (e *Editor) Statistics() ScriptStatistics {
 			key, name := line.Speaker, line.Speaker
 			if found {
 				key = "\x00" + strconv.Itoa(entry.Key)
-				tag := locale.Normalize(e.Script.Language)
-				if tag == "" {
-					tag = "zh"
-				}
-				if display := entry.Names[tag]; display != "" {
-					name = display
-				} else if entry.Reference != "" {
-					name = entry.Reference
-				}
+				name, _ = entry.DisplayName(e.Script.Language, "")
+			} else if shared, ok := e.sharedSpeakerAliases[line.Speaker]; ok && e.sharedSpeakerAlias(line.Speaker) {
+				key = "\x01" + strconv.Itoa(shared)
+				name, _ = e.sharedSpeakers[shared].DisplayName(e.Script.Language, "")
 			}
 			index, ok := speakers[key]
 			if !ok {

@@ -12,13 +12,13 @@ import (
 )
 
 type scriptLanguagePage struct {
-	editor         *ktory.Editor
-	text, language string
-	coreRevision   uint64
-	codes          []string
-	model          scriptLanguageModel
-	translations   []scriptTranslationSummary
-	dialog         scriptLanguageDialog
+	editor                   *ktory.Editor
+	text, language, original string
+	coreRevision             uint64
+	codes                    []string
+	model                    scriptLanguageModel
+	translations             []scriptTranslationSummary
+	dialog                   scriptLanguageDialog
 }
 
 type scriptTranslationSummary struct {
@@ -52,13 +52,13 @@ func (a *lab) refreshScriptLanguagePage() {
 	s := &a.settingsPage.languages
 	e := a.doc.Editor
 	original, codes := a.scriptSettingsLanguages()
-	if s.editor == e && s.text == e.Text && s.language == currentInterfaceLanguage() &&
+	if s.editor == e && s.text == e.Text && s.language == currentInterfaceLanguage() && s.original == original &&
 		s.coreRevision == a.diagnostics.revision && slices.Equal(codes, s.codes) {
 		return
 	}
 	line := a.scriptLanguageCoreIssueLine()
 	s.editor, s.text, s.language = e, e.Text, currentInterfaceLanguage()
-	s.coreRevision, s.codes = a.diagnostics.revision, codes
+	s.coreRevision, s.codes, s.original = a.diagnostics.revision, codes, original
 	s.model = readScriptLanguageModel(e, a.scriptSettingsDiagnostic)
 	s.translations = s.translations[:0]
 	for _, code := range codes {
@@ -77,6 +77,8 @@ func (a *lab) scriptLanguageSettings(c *ui.Context, pal palette, width float32, 
 	a.refreshScriptLanguagePage()
 	page := a.settingsPage
 	s := &page.languages
+	original, primary, secondary := a.project.headerLanguages()
+	project := [scriptLanguageFieldCount]string{original, primary, secondary}
 	if page.child != 0 {
 		section := a.settingsLanguageSection(page.child)
 		if section == nil {
@@ -84,8 +86,8 @@ func (a *lab) scriptLanguageSettings(c *ui.Context, pal palette, width float32, 
 		}
 		for field := scriptOriginalLanguage; field < scriptLanguageFieldCount; field++ {
 			resolved := s.model.file.value(field)
-			if resolved == "" && field == scriptOriginalLanguage && !a.doc.Editor.Script.HasDefaultLanguage {
-				resolved = a.doc.Editor.Script.Language
+			if resolved == "" {
+				resolved = project[field]
 			}
 			a.scriptLanguageRow(c, pal, width, content, section, page.child, field, resolved)
 		}
@@ -99,11 +101,11 @@ func (a *lab) scriptLanguageSettings(c *ui.Context, pal palette, width float32, 
 		return
 	}
 	content.heading(c, pal, tr("scriptLanguageWhole"))
-	a.scriptLanguageRow(c, pal, width, content, &s.model.file, 0, scriptOriginalLanguage, "")
+	a.scriptLanguageRow(c, pal, width, content, &s.model.file, 0, scriptOriginalLanguage, original)
 	content.space(16)
 	content.heading(c, pal, tr("scriptLanguageOverrideSection"))
 	for field := scriptPrimaryLanguage; field < scriptLanguageFieldCount; field++ {
-		a.scriptLanguageRow(c, pal, width, content, &s.model.file, 0, field, "")
+		a.scriptLanguageRow(c, pal, width, content, &s.model.file, 0, field, project[field])
 	}
 	if len(s.model.sections) > 0 {
 		content.space(20)
@@ -164,34 +166,23 @@ func (a *lab) scriptLanguageRow(c *ui.Context, pal palette, width float32, conte
 	name := tr(scriptLanguageFields[field].label)
 	value := scope.value(field)
 	key := "script-language-file-" + scriptLanguageFields[field].name
-	implicit := sectionID == 0 && field == scriptOriginalLanguage && value == "" && !a.doc.Editor.Script.HasDefaultLanguage &&
-		locale.Equal(a.doc.Editor.Script.Language, "zh")
 	if sectionID != 0 {
 		key = fmt.Sprintf("script-language-section-%d-%s", sectionID, scriptLanguageFields[field].name)
 	}
 	disabled := scope.hasIssue(field)
-	inherited := sectionID != 0 && value == ""
+	inherited := value == "" && (sectionID != 0 || resolved != "")
 	label := scriptLanguageLabel(value)
 	if value == "" {
-		label = scriptLanguageUnset(sectionID != 0, field)
-		if inherited && resolved != "" {
-			label = scriptLanguageMessage("scriptLanguageInherited", map[string]any{"language": resolved})
-		}
+		label = scriptLanguageUnset(sectionID != 0, field, resolved)
 	}
-	dropdownWidth := settingsDropdownWidth(c, label)
-	var footer func()
-	if implicit && !disabled {
-		footer = func() {
-			a.settingTextButton(c, pal, key+"-chinese", tr("scriptLanguageWriteChinese"), func() {
-				a.writeScriptLanguage(0, scriptOriginalLanguage, "zh")
-			})
-		}
-	}
+	// Inherited labels put the effective language last. Let the field name
+	// wrap before truncating the language code in the single-line control.
+	dropdownWidth := min(width*.7, settingLabelWidth(c, label, 13)+40)
 	a.settingsFormRow(c, pal, width, content, settingRow{id: key, name: name}, dropdownWidth, 28,
 		field != scriptOriginalLanguage, func() {
 			a.settingsDropdown(c, pal, key, name, label, dropdownWidth, inherited, disabled,
 				a.scriptLanguageMenu(sectionID, field, value, resolved))
-		}, footer)
+		}, nil)
 	a.scriptLanguageErrors(c, pal, width, content, scope.declarations[field])
 }
 
@@ -216,7 +207,17 @@ func (a *lab) scriptLanguageErrors(c *ui.Context, pal palette, width float32, co
 	}
 }
 
-func scriptLanguageUnset(section bool, field scriptLanguageField) string {
+func scriptLanguageUnset(section bool, field scriptLanguageField, resolved string) string {
+	if resolved != "" {
+		resolved = locale.Normalize(resolved)
+		if field == scriptSecondaryLanguage && resolved == "off" {
+			resolved = tr("scriptLanguageOff")
+		}
+		if section {
+			return messages().ScriptLanguageInherited(resolved)
+		}
+		return messages().ScriptLanguageProjectInherited(resolved)
+	}
 	if section {
 		return tr("settingsInheritScript")
 	}
@@ -260,10 +261,7 @@ func (a *lab) scriptLanguageMenu(sectionID int, field scriptLanguageField, value
 	item := func(label, code string) menuItem {
 		return menuItem{label: label, checked: locale.Equal(value, code), radio: true, action: func() { choose(code) }}
 	}
-	unset := scriptLanguageUnset(sectionID != 0, field)
-	if sectionID != 0 && resolved != "" {
-		unset = scriptLanguageMessage("scriptLanguageInherited", map[string]any{"language": resolved})
-	}
+	unset := scriptLanguageUnset(sectionID != 0, field, resolved)
 	items := []menuItem{item(unset, "")}
 	if field == scriptSecondaryLanguage {
 		items = append(items, item(tr("scriptLanguageOff"), "off"))
@@ -272,7 +270,7 @@ func (a *lab) scriptLanguageMenu(sectionID int, field scriptLanguageField, value
 		items = append(items, item(scriptLanguageLabel(code), code))
 	}
 	_, other := a.scriptSettingsLanguages()
-	other = append(other, locale.Normalize(value))
+	other = append(other, locale.Normalize(value), locale.Normalize(resolved))
 	seen := slices.Clone(commonScriptLanguages)
 	for _, code := range other {
 		if validScriptLanguage(code) && !slices.ContainsFunc(seen, func(known string) bool { return locale.Equal(known, code) }) {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/locales"
 )
 
 func TestScriptLanguageWritePreservesSourceAndUndo(t *testing.T) {
@@ -70,13 +71,17 @@ func TestScriptLanguageEditAndRestoreInheritedValues(t *testing.T) {
 	}
 }
 
-func TestScriptLanguagePageWritesChineseAndShowsErrors(t *testing.T) {
+func TestScriptLanguagePageKeepsBaselineUnsetUntilChosenAndShowsErrors(t *testing.T) {
 	const source = ": words\r\n  @ja: translation"
 	a, tt := openTestLab(t, source, 1150)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.openSettingsPage("languages", "")
 	tt.Frame()
-	clickLanguageSetting(t, tt, tr("scriptLanguageWriteChinese"))
+	if a.doc.Editor.Script.Language != "" || a.doc.Dirty() {
+		t.Fatal("a tagged translation should not set the file language")
+	}
+	clickLanguageSetting(t, tt, tr("scriptLanguageOriginal")+" · "+tr("scriptLanguageNone"))
+	clickLanguageSetting(t, tt, scriptLanguageLabel("zh"))
 	requireSource(t, a, "@defaultLang: zh\r\n"+source)
 	if !a.doc.Dirty() {
 		t.Fatal("the settings edit did not dirty the manuscript")
@@ -133,6 +138,96 @@ func TestScriptLanguageDropdownCustomCode(t *testing.T) {
 	tt.Type("zh_tw")
 	clickLanguageSetting(t, tt, tr("scriptLanguageChoose"))
 	requireSource(t, a, "@primaryLang: zh-TW\n: words")
+}
+
+func TestScriptLanguageProjectInheritanceAndFileOverride(t *testing.T) {
+	const source = ": opening\n=== Scene ===\n  : scene"
+	folder := t.TempDir()
+	writeOverviewFile(t, folder, "_project.ktr", "@defaultLang: zh_tw\n@primaryLang: en\n@secondaryLang: off")
+	path := writeOverviewFile(t, folder, "scene.ktr", source)
+	previous := locales.InterfaceChoice()
+	t.Cleanup(func() { locales.SetInterfaceChoice(previous) })
+	a, tt := openTestLab(t, ": standalone", 760)
+	a.files.state.Settings.Language = "en"
+	a.refreshLanguage()
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(folder)
+	a.requestProjectFile(path)
+	tt.Frame()
+	a.openSettingsPage("languages", "")
+	tt.Frame()
+	for _, code := range []string{"zh-TW", "en", tr("scriptLanguageOff")} {
+		label := messages().ScriptLanguageProjectInherited(code)
+		want := newPreviewText(label, interfaceFont(13, 18, 400), 0, 0, 0).box.W
+		if box, ok := tt.Find(label); !ok || box.W+.5 < want {
+			t.Fatalf("project label %q needs %.1f px, got %+v", label, want, box)
+		}
+	}
+	requireSource(t, a, source)
+	name := tr("scriptLanguageOriginal") + " · "
+	project := messages().ScriptLanguageProjectInherited("zh-TW")
+	clickLanguageSetting(t, tt, name+project)
+	clickLanguageSetting(t, tt, scriptLanguageLabel("ja"))
+	requireSource(t, a, "@defaultLang: ja\n"+source)
+	clickLanguageSetting(t, tt, name+scriptLanguageLabel("ja"))
+	clickLanguageSetting(t, tt, project)
+	requireSource(t, a, source)
+	if a.doc.Editor.Script.Language != "zh-TW" || a.doc.Editor.Script.HasDefaultLanguage {
+		t.Fatal("clearing an override should restore the inherited project language")
+	}
+	clickLanguageSetting(t, tt, "Scene")
+	if !tt.HasText(messages().ScriptLanguageInherited("zh-TW")) {
+		t.Fatalf("a section did not inherit the effective file language: %v", tt.Texts())
+	}
+}
+
+func TestTranslationMenuDistinguishesUntaggedSourceAndOnlyTranslation(t *testing.T) {
+	const source = ": Good morning.\n  @zh: 早上好。\n: Good night."
+	a, tt := openTestLab(t, source, 1150)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Key(ui.Ctrl, ui.Key3)
+	e := a.doc.Editor
+	if from, to := e.TranslationLanguages(); from != "" || to != "zh" {
+		t.Fatalf("wanted original → zh, got %q → %q", from, to)
+	}
+	items := a.translationMenu("translate-from", false)
+	if len(items) != 2 || items[0].label != messages().TranslationOriginal() || !items[0].checked ||
+		items[1].label != previewLanguageLabel("zh") || items[1].checked {
+		t.Fatalf("unexpected source menu: %+v", items)
+	}
+	e.SetTranslationLanguages("zh", "ja")
+	tt.Frame()
+	badge := a.paper.byID[e.SourceLineID(2)].sourceBadge
+	if badge == nil || badge.label.value != messages().TranslationOriginal() {
+		t.Fatalf("missing indication that untagged text was used: %+v", badge)
+	}
+	requireSource(t, a, source)
+}
+
+func TestTaggedOnlyOptionUsesItsOwnLanguageInEachView(t *testing.T) {
+	const source = ": Opening\n#choice\n  * [@zh_tw: 說明]"
+	a, tt := openTestLab(t, source, 1150)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	id := a.doc.Editor.SourceLineID(2)
+	for _, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3} {
+		tt.Key(ui.Ctrl, key)
+		var label, hint string
+		for _, text := range a.paper.byID[id].texts {
+			if text.value == "說明" {
+				label = text.font.Lang
+			}
+			if text.field == ktory.StopField {
+				hint = text.value
+			}
+		}
+		if label != "zh-TW" {
+			t.Fatalf("view %v used %q to render a Taiwanese Chinese option", key, label)
+		}
+		if key == ui.Key3 && hint != messages().TranslationSameAsOriginal(previewLanguageLabel("zh-TW")) {
+			t.Fatalf("wrong protected original hint: %q", hint)
+		}
+	}
+	requireSource(t, a, source)
 }
 
 func TestScriptLanguageSectionDropdownAndJump(t *testing.T) {

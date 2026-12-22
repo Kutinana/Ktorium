@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -102,10 +101,7 @@ func (a *lab) newScriptSpeaker() {
 	key := a.doc.Editor.NewSpeaker()
 	s.query, s.queryPreedit = "", ""
 	a.navigateSettings(settingsTarget{category: "speakers", child: key}, 1, speakerListKey(key))
-	original := a.doc.Editor.Script.Language
-	if original == "" {
-		original = "zh"
-	}
+	original := speakerNameLanguage(a.doc.Editor.Script.Language)
 	a.settingsPage.pendingFocus = a.settingsPage.control("script-speaker-name-input-" + strings.ToLower(original))
 }
 
@@ -151,16 +147,16 @@ func speakerEntryMatches(entry ktory.ScriptSpeaker, query string) bool {
 }
 
 func speakerDisplayName(entry ktory.ScriptSpeaker, original string) string {
+	name, _ := entry.DisplayName(original, "")
+	return name
+}
+
+// A speaker mapping requires a language tag even when the script has no baseline.
+func speakerNameLanguage(original string) string {
 	if original == "" {
-		original = "zh"
+		return "und"
 	}
-	if name := entry.Names[locale.Normalize(original)]; name != "" {
-		return name
-	}
-	if entry.ID == "" && len(entry.Names) > 0 {
-		return entry.Names[slices.Sorted(maps.Keys(entry.Names))[0]]
-	}
-	return entry.ID
+	return original
 }
 
 func speakerEditError(err error) string {
@@ -232,9 +228,6 @@ func (a *lab) speakerSettings(c *ui.Context, pal palette, width float32, content
 	page := a.settingsPage
 	s := a.speakerSettingsState()
 	original, languages := a.scriptSettingsLanguages()
-	if original == "" {
-		original = "zh"
-	}
 	entries, uses := s.model()
 	s.assets.frameStart = s.assets.tick + 1
 	s.assets.trim()
@@ -319,8 +312,8 @@ func (a *lab) speakerSettings(c *ui.Context, pal palette, width float32, content
 		})
 	}
 	shared := false
-	for _, entry := range a.project.symbols.SharedSpeakerDeclarations(a.doc.Path) {
-		speaker := ktory.ScriptSpeaker{ID: entry.Speaker.ID, Names: entry.Speaker.Names}
+	for _, entry := range a.project.speakerIndex.SharedSpeakerDeclarations(a.doc.Path) {
+		speaker := ktory.ScriptSpeaker{ID: entry.Speaker.ID, Names: entry.Speaker.Names, NameLanguages: entry.Speaker.NameLanguages}
 		if !speakerEntryMatches(speaker, query) && !speakerMatches(query, entry.Speaker.Aliases...) {
 			continue
 		}
@@ -416,7 +409,7 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 	content.heading(c, pal, tr("scriptSpeakerDisplayName")).id = "script-speaker-display-names"
 	codes := appendSpeakerLanguages(slices.Clone(entry.NameLanguages), s.extraCodes...)
 	if len(codes) == 0 {
-		codes = []string{original}
+		codes = []string{speakerNameLanguage(original)}
 	}
 	langWidth := float32(136)
 	for _, code := range codes {
@@ -592,7 +585,8 @@ func (a *lab) changeSpeakerNameLanguage(s *speakerSettingsState, key int, from, 
 }
 
 func (a *lab) speakerLanguageOptions(s *speakerSettingsState, current string, codes, languages []string, choose func(string)) []menuItem {
-	options := appendSpeakerLanguages(slices.Clone(commonLanguages), languages...)
+	options := appendSpeakerLanguages([]string{"und"}, commonLanguages...)
+	options = appendSpeakerLanguages(options, languages...)
 	options = appendSpeakerLanguages(options, codes...)
 	var entries []menuItem
 	for _, code := range options {

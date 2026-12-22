@@ -81,6 +81,7 @@ type Editor struct {
 	projectFlowTargets       []string
 	suggestionsDisabled      bool
 	phoneticsDisabled        bool
+	projectLanguage          string
 	sharedSpeakers           []Speaker
 	sharedSpeakerAliases     map[string]int
 	pairComposing            bool
@@ -191,6 +192,10 @@ func (e *Editor) allocateID() int {
 	return e.nextID
 }
 
+func (e *Editor) parseScript(rawStart int) {
+	e.Script = parseWithBareTags(e.Text, rawStart, e.allowsBareStageTag, e.projectLanguage)
+}
+
 func (e *Editor) reparse(lineIDs []sourceLineID) {
 	rawStart := -1
 	if e.performanceRaw != 0 {
@@ -204,7 +209,7 @@ func (e *Editor) reparse(lineIDs []sourceLineID) {
 			e.performanceRaw = 0
 		}
 	}
-	e.Script = parseWithBareTags(e.Text, rawStart, e.allowsBareStageTag)
+	e.parseScript(rawStart)
 	e.ids = make([]int, len(e.Script.Lines))
 	next := 0
 	for i, line := range e.Script.Lines {
@@ -535,7 +540,7 @@ func (e *Editor) restore(state editorState) {
 	if e.Mode == Performance && state.mode == Performance && state.performanceRawStart >= 0 {
 		e.performanceRaw, rawStart = state.cursor.Block, state.performanceRawStart
 	}
-	e.Script = parseWithBareTags(e.Text, rawStart, e.allowsBareStageTag)
+	e.parseScript(rawStart)
 	e.structure = buildStructure(e.Text, e.Script)
 	if saved := state.blockDeletion; saved != nil && e.Mode == state.mode {
 		e.draft, e.flow, e.SpeakerTyping = saved.draft, saved.flow, saved.speakerTyping
@@ -1276,7 +1281,7 @@ func (e *Editor) insertText(text string, at time.Time, paste bool) {
 	if e.Cursor.Field != RawField && e.Cursor.Field != TagField {
 		text = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(text)
 	}
-	if e.Cursor.Field == OptionField && e.Script.Lines[block.OptionLine].Language != "" {
+	if e.Cursor.Field == OptionField && e.optionFieldLanguage(block, cell) != "" {
 		text = optionTextEscapes.Replace(text)
 	}
 	if block.Draft {

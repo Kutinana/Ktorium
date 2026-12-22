@@ -22,6 +22,39 @@ func clickSpeakerSetting(t *testing.T, tt *ui.Tester, label string) {
 	}
 }
 
+func TestSpeakerLocaleShapesNamesAndGhostIndependentlyFromBody(t *testing.T) {
+	const source = "@speaker a: zh-Hant=說明 | en=Guide\na: Open"
+	a, tt := openTestLab(t, source, 1100)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	e := a.doc.Editor
+	place(t, a, tt, 1, ktory.BodyField, -1)
+	checkName := func() {
+		t.Helper()
+		row := a.paper.byID[e.SourceLineID(1)]
+		if row == nil || len(row.texts) < 2 {
+			t.Fatalf("missing speaker and body in mode %v", e.Mode)
+		}
+		name, body := row.texts[0], row.texts[1]
+		if name.value != "說明" || name.font.Lang != "zh-Hant" || body.font.Lang != "" {
+			t.Fatalf("mode %v: speaker %q (%q), body %q (%q)", e.Mode, name.value, name.font.Lang, body.value, body.font.Lang)
+		}
+	}
+	checkName()
+	tt.Key(ui.Ctrl, ui.Key2)
+	checkName()
+	tt.Key(0, ui.KeyEnter)
+	if ghost := a.paper.placeholderText; ghost.value != "說明" || ghost.font.Lang != "zh-Hant" {
+		t.Fatalf("ghost %q (%q)", ghost.value, ghost.font.Lang)
+	}
+	e.SetTranslationLanguages("", "fr")
+	tt.Key(ui.Ctrl, ui.Key3)
+	if e.Mode != ktory.TranslationMode {
+		t.Fatal("the manuscript did not switch to translation mode")
+	}
+	checkName()
+	requireSource(t, a, source)
+}
+
 func TestSpeakerSettingsNoticeAndBatchDeclaration(t *testing.T) {
 	const source = "@defaultLang: zh\n\n\u8584\u660e: hello\n\u5e97\u4e3b: welcome\n\u65c5\u4eba: thanks\n\u307f\u304d: bye\n\u8584\u660e: later\n"
 	a, tt := openTestLab(t, source, 1350)
@@ -77,6 +110,90 @@ func TestSpeakerSettingsErrorCardAndLiveSource(t *testing.T) {
 	clickSpeakerSetting(t, tt, "Pilot")
 	if tt.HasText(jump) || !tt.HasText("Pilot") || !tt.HasText(tr("scriptSpeakerDefaultPortrait")) {
 		t.Fatalf("speaker settings did not pick up the corrected source: %v", tt.Texts())
+	}
+}
+
+func TestSpeakerSettingsDeclarationLanguageWithoutBaseline(t *testing.T) {
+	const source = "みき: Hello\n薄明: Welcome"
+	for _, code := range []string{"und", "ja", "pt-BR"} {
+		t.Run(code, func(t *testing.T) {
+			a, tt := openTestLab(t, source, 1250)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			a.openSettingsPage("speakers", "")
+			tt.Frame()
+			clickSpeakerSetting(t, tt, tr("scriptSpeakerFillDeclarations"))
+			picker := tr("scriptSpeakerNameLanguage") + " · " + speakerLanguageLabel("und")
+			clickSpeakerSetting(t, tt, picker)
+			tt.Key(0, ui.KeyEscape)
+			if a.menu.open || !a.settingsPage.speakers.dialog.open {
+				t.Fatal("Escape should dismiss only the language menu")
+			}
+			if code != "und" {
+				clickSpeakerSetting(t, tt, picker)
+				if code == "pt-BR" {
+					clickSpeakerSetting(t, tt, tr("scriptSpeakerCustomLanguage"))
+					tt.Type("pt_br")
+					clickSpeakerSetting(t, tt, tr("scriptLanguageChoose"))
+				} else {
+					clickSpeakerSetting(t, tt, speakerLanguageLabel(code))
+				}
+			}
+			requireSource(t, a, source)
+			clickSpeakerSetting(t, tt, tr("scriptSpeakerFillConfirm"))
+			e := a.doc.Editor
+			entries := e.ScriptSpeakers()
+			if len(entries) != 2 || entries[0].Names[code] != "みき" || entries[1].Names[code] != "薄明" || e.Script.Language != "" {
+				t.Fatalf("unexpected declaration language: %s", e.Text)
+			}
+			if !e.Undo() || e.Text != source || e.CanUndo() {
+				t.Fatalf("declarations should be one undo step: %s", e.Text)
+			}
+		})
+	}
+}
+
+func TestSpeakerSettingsUsesDeclarationOrderAndNewNamesStartUnspecified(t *testing.T) {
+	const source = "@speaker saki: en=Sakiko | zh=丰川 祥子\n@speaker: ja=ミキ | en=Miki\nsaki: hello"
+	a, tt := openTestLab(t, source, 1250)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openSettingsPage("speakers", "")
+	tt.Frame()
+	if !tt.HasText("Sakiko") || !tt.HasText("ミキ") {
+		t.Fatalf("missing first available names: %v", tt.Texts())
+	}
+	clickSpeakerSetting(t, tt, tr("scriptSpeakerNew"))
+	if !tt.Focused(messages().ScriptSpeakerNameForLanguage(speakerLanguageLabel("und"))) {
+		t.Fatalf("new name field did not start at the unspecified language: %v", tt.Texts())
+	}
+	clickSpeakerSetting(t, tt, tr("scriptSpeakerNameLanguage")+" · "+speakerLanguageLabel("und"))
+	clickSpeakerSetting(t, tt, speakerLanguageLabel("ja"))
+	clickSpeakerSetting(t, tt, messages().ScriptSpeakerNameForLanguage(speakerLanguageLabel("ja")))
+	tt.Type("サキ")
+	tt.Key(0, ui.KeyEnter)
+	e := a.doc.Editor
+	if !strings.Contains(e.Text, "@speaker speaker: ja=サキ") || strings.Contains(e.Text, "und=speaker") || e.Script.Language != "" {
+		t.Fatalf("new name must replace the placeholder without changing the file language: %s", e.Text)
+	}
+}
+
+func TestSpeakerSettingsSharesOnlyNamesInProjectHeader(t *testing.T) {
+	folder := t.TempDir()
+	writeOverviewFile(t, folder, "_project.ktr", "@speaker guide: en=Guide | zh=向导")
+	writeOverviewFile(t, folder, "other.ktr", "@speaker guide: en=Someone\n@speaker private: en=Private")
+	path := writeOverviewFile(t, folder, "main.ktr", "guide: Welcome")
+	a, tt := openTestLab(t, ": standalone", 1250)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(folder)
+	a.requestProjectFile(path)
+	tt.Frame()
+	a.openSettingsPage("speakers", "")
+	tt.Frame()
+	if tt.HasText("Private") || tt.HasText("Someone") || !tt.HasText("Guide") {
+		t.Fatalf("speaker settings did not use the shared declaration order and scope: %v", tt.Texts())
+	}
+	clickSpeakerSetting(t, tt, "Guide")
+	if !sameFilePath(a.doc.Path, filepath.Join(a.project.workspace.Root(), "_project.ktr")) {
+		t.Fatalf("expected speaker declaration in the project header, got %q", a.doc.Path)
 	}
 }
 

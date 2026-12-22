@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"math"
 	"sort"
 	"strings"
@@ -246,6 +247,16 @@ func (p *paper) leading(px float32) float32 {
 
 func (p *paper) proseStyle(locale string, size, line float32, weight int) ui.Font {
 	return applyFontFace(styled(p.manuscriptFont(locale), p.s(size), p.leading(line), weight), p.customFont)
+}
+
+// A localized name may use a different script than the body. Keep its
+// existing metrics and user-selected typeface when switching the fallback.
+func (p *paper) speakerFont(font ui.Font, language string) ui.Font {
+	if language != "" && language != font.Lang {
+		face := applyFontFace(p.manuscriptFont(language), p.customFont)
+		font.Family, font.Lang = face.Family, face.Lang
+	}
+	return font
 }
 
 func (p *paper) shape(value string, font ui.Font, width float32, align ui.Align) shapedText {
@@ -540,7 +551,7 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 		case ktory.Option:
 			p.addMarker(&row, lineSlice(e, line.ContentStart, line.ContentStart+1), beatLine)
 			value, start, end := e.OriginalOption(block)
-			font := italic(p.proseStyle(line.OriginalLocale, paperFontSize, beatLine, 400))
+			font := italic(p.proseStyle(cmp.Or(block.SourceLocale, line.OriginalLocale), paperFontSize, beatLine, 400))
 			label := p.manuscript(value, font, room, row.body, 0, pal.text, ktory.RawField)
 			label.atomic = block.OptionLine != block.LineIndex
 			if label.atomic {
@@ -596,7 +607,7 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 
 func (p *paper) optionRow(block ktory.Block, row paperRowLayout, room float32) paperRowLayout {
 	cell, _ := block.Cell(ktory.OptionField)
-	font := italic(p.proseStyle(block.Line.OriginalLocale, paperFontSize, beatLine, 400))
+	font := italic(p.proseStyle(cmp.Or(block.SourceLocale, block.Line.OriginalLocale), paperFontSize, beatLine, 400))
 	label := p.manuscript(cell.Text, font, room, row.body, 0, p.palette.text, ktory.OptionField)
 	row.texts, row.height = []paperText{label}, max(p.leading(beatLine), label.height)
 	p.addOptionTransfer(&row, label, block.Line.OptionTransfer)
@@ -633,7 +644,8 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 		font, lineHeight = p.proseStyle(locale, branchSize, branchLine, 400), p.leading(branchLine)
 		row.spacing = p.leading(branchSpacing)
 	}
-	name := p.text(speaker.Text, styled(font, font.Size, lineHeight, 600), p.width*.22, row.x, 0, ui.End,
+	nameFont := p.speakerFont(font, block.SpeakerLocale)
+	name := p.text(speaker.Text, styled(nameFont, font.Size, lineHeight, 600), p.width*.22, row.x, 0, ui.End,
 		p.palette.speaker, ktory.SpeakerField)
 	name.atomic, name.sourceLen = !typing, max(0, speaker.End-speaker.Start)
 	row.texts = append(row.texts, name)

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
 )
@@ -48,18 +50,15 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 	}
 	room := max(1, row.right-row.body)
 	if block.Line.IsBeat() && block.SpeakerName != "" {
-		nameLocale := to
-		if nameLocale == "" {
-			nameLocale = block.Line.OriginalLocale
-		}
+		nameLocale := cmp.Or(block.SpeakerLocale, to, block.Line.OriginalLocale)
 		name := p.text(block.SpeakerName, p.proseStyle(nameLocale, 15, 25, 600), p.width*.22, row.x, 0,
 			ui.End, pal.speaker, ktory.StopField)
 		row.texts = append(row.texts, name)
 		row.height = name.height
 	}
 	original := p.manuscript(block.Original, originalFont, room, row.body, 0, pal.speaker.Alpha(.85), originalField)
-	if block.SourceFallback && block.SourceLocale != "" {
-		original, row.sourceBadge = p.translationSourceBadge(original, previewLanguageLabel(block.SourceLocale))
+	if block.SourceFallback {
+		original, row.sourceBadge = p.translationSourceBadge(original, translationLanguageName(block.SourceLocale, false))
 	}
 	row.texts = append(row.texts, original)
 	row.height = max(row.height, original.height)
@@ -78,7 +77,7 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 		row.stop = true
 	case block.TargetIsOriginal:
 		row.stop = true
-		hint := p.text(messages().TranslationSameAsOriginal(previewLanguageLabel(block.Line.OriginalLocale)), interfaceFont(p.s(12), p.s(21), 400),
+		hint := p.text(messages().TranslationSameAsOriginal(previewLanguageLabel(to)), interfaceFont(p.s(12), p.s(21), 400),
 			room, row.body, next, ui.Start, pal.speaker.Alpha(.60), ktory.StopField)
 		row.texts = append(row.texts, hint)
 		row.height = max(row.height, next+hint.height)

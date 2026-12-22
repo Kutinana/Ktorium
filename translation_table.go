@@ -52,27 +52,26 @@ type tableItem struct {
 func (e *Editor) tableProjection() *Editor {
 	return &Editor{
 		Text: e.Text, Script: e.Script, Mode: TranslationMode,
-		ids: e.ids, nextID: e.nextID, structure: e.structure,
+		projectLanguage: e.projectLanguage,
+		ids:             e.ids, nextID: e.nextID, structure: e.structure,
 		separators: maps.Clone(e.separators), performanceRaw: e.performanceRaw,
 		blockIndex: make(map[int]int), translationSlots: make(map[int]translationSlot),
 	}
 }
 
-func (e *Editor) tableItems(fileLocale string) []tableItem {
+func (e *Editor) tableItems() []tableItem {
 	e.project()
 	var items []tableItem
 	ordinals := make(map[int]int)
-	names := make(map[string]string, len(e.Script.Speakers))
-	for _, speaker := range e.Script.Speakers {
-		names[speaker.ID] = speaker.Names[locale.Normalize(fileLocale)]
-	}
 	for _, block := range e.Blocks {
-		item := tableItem{block: block.ID, sectionStart: block.Line.SectionStart, locale: block.Line.OriginalLocale, original: block.Original}
+		item := tableItem{block: block.ID, sectionStart: block.Line.SectionStart, locale: block.SourceLocale, original: block.Original}
 		switch {
 		case block.Kind == SpeakerDeclaration:
-			item.id, item.kind, item.locale = "speaker:"+block.SpeakerName, "speaker", fileLocale
-			// A missing localized name is empty in the table.
-			item.original = names[block.SpeakerName]
+			item.id, item.kind = "speaker:"+block.SpeakerName, "speaker"
+			if base := e.Script.Language; base != "" && !locale.Equal(base, item.locale) {
+				// Never copy a fallback name into a missing language column.
+				item.locale, item.original = base, ""
+			}
 		case block.Line.IsBeat(), block.Kind == Option:
 			item.kind, item.speaker = "line", block.Line.Speaker
 			if block.Kind == Option {
@@ -85,9 +84,6 @@ func (e *Editor) tableItems(fileLocale string) []tableItem {
 			}
 			ordinals[block.Line.SectionStart]++
 			item.id = section + "/" + strconv.Itoa(ordinals[block.Line.SectionStart])
-			if item.locale == "" {
-				item.locale = fileLocale
-			}
 		default:
 			continue
 		}
@@ -96,48 +92,37 @@ func (e *Editor) tableItems(fileLocale string) []tableItem {
 	return items
 }
 
-func (e *Editor) tableFileLocale() string {
-	if e.Script.Language != "" {
-		return e.Script.Language
-	}
-	return e.firstTranslationBaseLanguage("")
-}
-
 func (e *Editor) ExportTranslationTable() (string, int) {
 	view := e.tableProjection()
-	fileLocale := e.tableFileLocale()
-	items := view.tableItems(fileLocale)
-	languages := []string{fileLocale}
-	for _, language := range e.Script.Languages {
-		languages = addLanguage(languages, language)
-	}
+	items := view.tableItems()
 	records := make([][]string, len(items)+1)
-	header := append([]string{"id", "type", "section", "speaker"}, languages...)
-	for i, code := range languages {
-		primary, rest, more := strings.Cut(code, "-")
-		header[4+i] = strings.ToLower(primary)
-		if more {
-			header[4+i] += "-" + rest
-		}
+	header := []string{"id", "type", "section", "speaker"}
+	if e.Script.Language == "" {
+		header = append(header, "source")
 	}
+	firstLocale := len(header)
+	header = append(header, e.Script.Languages...)
 	records[0] = header
 	for i, item := range items {
 		row := make([]string, len(header))
 		row[0], row[1], row[2], row[3] = item.id, item.kind, item.section, item.speaker
+		if item.locale == "" {
+			row[4] = item.original
+		}
 		records[i+1] = row
 	}
-	for i, locale := range languages {
-		view.translationTo = locale
+	for i, language := range e.Script.Languages {
+		view.translationTo = language
 		view.project()
 		for j, item := range items {
 			value := item.original
-			if !strings.EqualFold(locale, item.locale) {
+			if !locale.Equal(language, item.locale) {
 				value = ""
 				if target := view.translationSlots[item.block].target; target != nil {
 					value = view.localizedText(target)
 				}
 			}
-			records[j+1][i+4] = value
+			records[j+1][i+firstLocale] = value
 		}
 	}
 	return writeTranslationCSV(records), len(items)
@@ -186,6 +171,10 @@ func (e *Editor) ImportTranslationTable(text string) (TranslationImportResult, e
 		switch name {
 		case "id", "type", "section", "speaker":
 			continue
+		case "source":
+			// Untagged originals can validate a row, but never be written back.
+			columnByLocale[""] = i
+			continue
 		}
 		primary, _, _ := strings.Cut(strings.ReplaceAll(name, "_", "-"), "-")
 		if !validLanguage(name) || primary != strings.ToLower(primary) {
@@ -203,11 +192,11 @@ func (e *Editor) ImportTranslationTable(text string) (TranslationImportResult, e
 			columns = append(columns, tableColumn{i, tag})
 		}
 	}
-	if idColumn < 0 || len(columns) == 0 {
+	if idColumn < 0 || len(columnByLocale) == 0 {
 		return result, ErrTranslationTableHeader
 	}
 	view := e.tableProjection()
-	items := view.tableItems(e.tableFileLocale())
+	items := view.tableItems()
 	byID := make(map[string]tableItem, len(items))
 	for _, item := range items {
 		byID[item.id] = item
@@ -310,22 +299,14 @@ func (e *Editor) applyTranslationTable(columns []tableColumn, rows []tableRow, r
 		// Different items have independent write ranges. Reproject only when
 		// a repeated row needs the result of an earlier edit to the same cell.
 		updated := make(map[int]bool)
-		var defaultLanguage string
-		if !e.Script.HasDefaultLanguage {
-			defaultLanguage = e.tableFileLocale()
-		}
 		flush := func() {
-			if len(edits) > 0 && defaultLanguage != "" {
-				edits = append(edits, e.addDefaultLanguage(defaultLanguage))
-				defaultLanguage = ""
-			}
 			e.apply(edits...)
 			edits = nil
 			clear(updated)
 		}
 		for i := range rows {
 			row := &rows[i]
-			if strings.EqualFold(column.locale, row.item.locale) {
+			if locale.Equal(column.locale, row.item.locale) {
 				continue
 			}
 			raw := tableCell(row.cells, column.index)
@@ -356,7 +337,7 @@ func (e *Editor) applyTranslationTable(columns []tableColumn, rows []tableRow, r
 			if slot.target != nil && e.localizedText(slot.target) == value {
 				continue
 			}
-			change, _ := e.editTranslation(block, slot, value, column.locale, row.item.locale)
+			change, _ := e.editTranslation(block, slot, value, column.locale)
 			if len(change) == 0 {
 				row.invalid = true
 				continue

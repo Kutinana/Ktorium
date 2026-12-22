@@ -257,18 +257,18 @@ func TestTranslationTableImportSkipsUnsafeOrUnmatchedCells(t *testing.T) {
 	}
 }
 
-func TestTranslationTableAddsDefaultAndPreservesCurrentView(t *testing.T) {
+func TestTranslationTablePreservesUndeclaredOriginalAndCurrentView(t *testing.T) {
 	const source = "\ufeff// keep\r\n: Original\r\n: The next line"
 	editor := NewEditor(source)
 	editor.SetMode(ScriptMode)
 	id := editor.SourceLineID(2)
 	editor.SetCursor(Position{Block: id, Field: RawField, Offset: 4}, false)
 	before := editor.Cursor
-	result, err := editor.ImportTranslationTable("id,en,zh-Hant\nroot/1, Original ,\"第一行\r\n第二行\"")
+	result, err := editor.ImportTranslationTable("id,source,zh-Hant\nroot/1, Original ,\"第一行\r\n第二行\"")
 	if err != nil || result != (TranslationImportResult{Added: 1}) || editor.Cursor != before || editor.Mode != ScriptMode {
 		t.Fatalf("import = %+v, %v, caret = %v, mode = %v", result, err, editor.Cursor, editor.Mode)
 	}
-	want := "\ufeff// keep\r\n@defaultLang: en\r\n: Original\r\n  @zh-Hant: 第一行 第二行\r\n: The next line"
+	want := "\ufeff// keep\r\n: Original\r\n  @zh-Hant: 第一行 第二行\r\n: The next line"
 	wantText(t, editor, want)
 	if !editor.Undo() || editor.Cursor != before || editor.Undo() {
 		t.Fatal("import was not one undo step with a stable caret")
@@ -278,6 +278,80 @@ func TestTranslationTableAddsDefaultAndPreservesCurrentView(t *testing.T) {
 		t.Fatal("could not redo import")
 	}
 	wantText(t, editor, want)
+}
+
+func TestTranslationTableUntypedSourceAndTaggedVariants(t *testing.T) {
+	const source = "@speaker saki: en=Sakiko | zh=丰川 祥子\n@speaker ghost: und=ghost\n" +
+		"saki: Good morning.\n  @zh: 早上好。\n#choice\n  * [@en: Go]\n  * [Stay]\n    [@zh: 留下]\n" +
+		"=== Lyrics ===\n  @defaultLang: ja\n  : 朝"
+	e := NewEditor(source)
+	data, count := e.ExportTranslationTable()
+	rows := readExportAsSpreadsheet(t, data)
+	want := [][]string{
+		{"id", "type", "section", "speaker", "source", "en", "zh", "ja"},
+		{"speaker:saki", "speaker", "", "", "", "Sakiko", "丰川 祥子", ""},
+		{"speaker:ghost", "speaker", "", "", "ghost", "", "", ""},
+		{"root/1", "line", "", "saki", "Good morning.", "", "早上好。", ""},
+		{"root/2", "option", "", "", "", "Go", "", ""},
+		{"root/3", "option", "", "", "Stay", "", "留下", ""},
+		{"Lyrics/1", "line", "Lyrics", "", "", "", "", "朝"},
+	}
+	if count != 6 || !reflect.DeepEqual(rows, want) {
+		t.Fatalf("export = %q, want %q", rows, want)
+	}
+	if result, err := e.ImportTranslationTable(data); err != nil || result != (TranslationImportResult{}) || e.CanUndo() {
+		t.Fatalf("unchanged import = %+v, %v", result, err)
+	}
+	rows[1][5] = "wrong name"
+	rows[2][7] = "幽霊"
+	rows[3][6] = "早安"
+	rows[4][7] = "行く"
+	rows[5][4], rows[5][7] = "wrong source", "ignored"
+	rows[6][5] = "Morning"
+	result, err := e.ImportTranslationTable(writeTranslationCSV(rows))
+	if err != nil || result != (TranslationImportResult{Added: 3, Changed: 1, Skipped: 2, OriginalChanged: 2}) {
+		t.Fatalf("changed import = %+v, %v", result, err)
+	}
+	wantText(t, e, strings.NewReplacer("und=ghost", "ja=幽霊", "早上好。", "早安", "[@en: Go]", "[@en: Go]\n    [@ja: \"行く\"]",
+		": 朝", ": 朝\n    @en: Morning").Replace(source))
+	if !e.Undo() || e.CanUndo() {
+		t.Fatal("multi-column table did not restore in one step")
+	}
+	wantText(t, e, source)
+}
+
+func TestTranslationTableSourceOnlyAndInheritedOriginal(t *testing.T) {
+	const source = "#choice\n  * [Go]\n    : Next"
+	e := NewEditor(source)
+	data, _ := e.ExportTranslationTable()
+	rows := readExportAsSpreadsheet(t, data)
+	if !slices.Equal(rows[0], []string{"id", "type", "section", "speaker", "source"}) ||
+		rows[1][4] != "Go" || rows[2][4] != "Next" {
+		t.Fatalf("untagged script gained a locale: %q", rows)
+	}
+	if result, err := e.ImportTranslationTable(data); err != nil || result != (TranslationImportResult{}) || e.CanUndo() {
+		t.Fatalf("unedited source-only CSV = %+v, %v", result, err)
+	}
+	result, err := e.ImportTranslationTable("id,source,zh_tw\nroot/1,Go,走\nroot/2,Next,接著")
+	if err != nil || result != (TranslationImportResult{Added: 2}) {
+		t.Fatalf("source-only import = %+v, %v", result, err)
+	}
+	wantText(t, e, "#choice\n  * [Go]\n    [@zh-TW: \"走\"]\n    : Next\n      @zh-TW: 接著")
+	if !e.Undo() {
+		t.Fatal("could not undo source-only import")
+	}
+
+	e.SetProjectDefaults("en", nil)
+	data, _ = e.ExportTranslationTable()
+	rows = readExportAsSpreadsheet(t, data)
+	if !slices.Equal(rows[0], []string{"id", "type", "section", "speaker", "en"}) {
+		t.Fatalf("inherited original not in the language column: %q", rows)
+	}
+	result, err = e.ImportTranslationTable("id,en,ja,zh\nroot/2,Next,次,接着")
+	if err != nil || result != (TranslationImportResult{Added: 2}) || e.Script.Language != "en" || e.Script.HasDefaultLanguage {
+		t.Fatalf("import overrode the inherited default: %+v, %v, %q", result, err, e.Script.Language)
+	}
+	wantText(t, e, source+"\n      @ja: 次\n      @zh: 接着")
 }
 
 func TestTranslationTableImportKeepsTheWritingDraft(t *testing.T) {

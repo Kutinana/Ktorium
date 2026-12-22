@@ -94,7 +94,7 @@ func (e *Editor) applyBeatEdit(edit sourceEdit) bool {
 	if e.Mode == ScriptMode {
 		block.Fields = []Cell{{Field: RawField, Start: line.Start, End: line.End, Text: raw, Editable: true}}
 	} else {
-		block.Fields = e.beatFields(*block)
+		e.projectBeatFields(block)
 		// Keep the edited line's compact storage. Otherwise each dirty
 		// line would retain its own historical copy of the manuscript.
 		for i := range block.Fields {

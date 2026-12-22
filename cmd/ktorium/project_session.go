@@ -36,6 +36,7 @@ type projectSession struct {
 
 	diskSymbols   map[string]project.FileSymbols
 	symbols       *project.Symbols
+	speakerIndex  *project.Symbols // Only the active file and the root project header.
 	indexChanged  bool
 	activeSymbols project.FileSymbols
 	editor        *ktory.Editor
@@ -216,6 +217,38 @@ func (a *lab) rememberProjectDocument(doc *ktory.Document) {
 	}
 }
 
+func (p *projectSession) projectHeader() (project.FileSymbols, bool) {
+	if p.workspace == nil {
+		return project.FileSymbols{}, false
+	}
+	path := filepath.Join(p.workspace.Root(), "_project.ktr")
+	if sameFilePath(p.path, path) {
+		return project.FileSymbols{}, false
+	}
+	header, ok := p.diskSymbols[path]
+	return header, ok
+}
+
+// headerLanguages returns the declarations that would apply without local
+// overrides. Editing the header itself must not inherit its saved version.
+func (p *projectSession) headerLanguages() (original, primary, secondary string) {
+	header, _ := p.projectHeader()
+	return header.DefaultLanguage, header.PrimaryLanguage, header.SecondaryLanguage
+}
+
+func (a *lab) applyProjectDefaults(e *ktory.Editor, language string, speakers []ktory.Speaker) {
+	if !e.SetProjectDefaults(language, speakers) {
+		return
+	}
+	a.paper.ready = false
+	// The inherited source language can change the automatic translation
+	// target even when no manuscript text has changed.
+	if e.Mode == ktory.TranslationMode {
+		from, to := e.TranslationLanguages()
+		a.setTranslationPreview(true, from, to, a.now)
+	}
+}
+
 func (a *lab) syncProjectSymbols() {
 	p, e := &a.project, a.doc.Editor
 	if p.workspace == nil {
@@ -233,19 +266,13 @@ func (a *lab) syncProjectSymbols() {
 		p.symbols = project.NewSymbols(append(files, p.activeSymbols))
 		p.indexChanged = false
 	}
-	speakerIndex := p.symbols
 	if changed || replaced {
-		header := filepath.Join(p.workspace.Root(), "_project.ktr")
-		files := []project.FileSymbols{p.activeSymbols}
-		if !sameFilePath(a.doc.Path, header) {
-			if headerSymbols, ok := p.diskSymbols[header]; ok {
-				files = append([]project.FileSymbols{headerSymbols}, files...)
-			}
+		header, ok := p.projectHeader()
+		p.speakerIndex = nil
+		if ok {
+			p.speakerIndex = project.NewSymbols([]project.FileSymbols{header, p.activeSymbols})
 		}
-		speakerIndex = project.NewSymbols(files)
-	}
-	if (changed || replaced) && e.SetSharedSpeakers(speakerIndex.SharedSpeakers(a.doc.Path)) {
-		a.paper.ready = false
+		a.applyProjectDefaults(e, header.DefaultLanguage, p.speakerIndex.SharedSpeakers(a.doc.Path))
 	}
 }
 
@@ -291,9 +318,7 @@ func (a *lab) resetProject(editor *ktory.Editor) {
 	}
 	a.project = projectSession{}
 	editor.SetProjectFlowTargets(nil)
-	if editor.SetSharedSpeakers(nil) {
-		a.paper.ready = false
-	}
+	a.applyProjectDefaults(editor, "", nil)
 	a.previewSession.recalculate = true
 }
 

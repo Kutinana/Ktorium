@@ -30,7 +30,7 @@ func (e *Editor) SetStageBareTags(tags map[string]bool) {
 		rawStart = block.Line.Start
 	}
 	e.stageBareTags = maps.Clone(tags)
-	e.Script = parseWithBareTags(e.Text, rawStart, e.allowsBareStageTag)
+	e.parseScript(rawStart)
 	e.structure = buildStructure(e.Text, e.Script)
 	e.project()
 	if hasCursor && (e.draft == nil || e.Cursor.Block != e.draft.id) {

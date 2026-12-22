@@ -19,15 +19,15 @@ const (
 )
 
 type previewAction struct {
-	stageControl            string
-	locale, secondaryLocale string
-	changeSecondary         bool
-	menu                    previewMenu
-	choiceLine              int
-	advance, activate       bool
-	automatic               bool
-	toggleError             bool
-	copyError               bool
+	stageControl                  string
+	locale, secondaryLocale       string
+	followScript, changeSecondary bool
+	menu                          previewMenu
+	choiceLine                    int
+	advance, activate             bool
+	automatic                     bool
+	toggleError                   bool
+	copyError                     bool
 }
 
 type previewText struct {
@@ -43,19 +43,19 @@ type previewOption struct {
 }
 
 type previewRow struct {
-	item                    coreItem
-	name, line, secondary   previewText
-	loopCaption             previewText
-	badge                   previewBadge
-	options                 []previewOption
-	y, height               float32
-	width                   float32
-	unwrappedWidth          float32
-	unwrappedLTR            bool
-	zoom                    float32
-	locale, secondaryLocale string
-	markUntranslated        bool
-	opacity, rise, dim      motion.Spring
+	item                  coreItem
+	name, line, secondary previewText
+	loopCaption           previewText
+	badge                 previewBadge
+	options               []previewOption
+	y, height             float32
+	width                 float32
+	unwrappedWidth        float32
+	unwrappedLTR          bool
+	zoom                  float32
+	secondaryLocale       string
+	markUntranslated      bool
+	opacity, rise, dim    motion.Spring
 }
 
 type previewPane struct {
@@ -353,12 +353,12 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 	}
 	zoom := p.contentZoom()
 	mark := p.settings.showUntranslated()
-	if row.locale == p.locale && row.secondaryLocale == secondaryLocale && row.zoom == zoom && row.markUntranslated == mark &&
+	if row.secondaryLocale == secondaryLocale && row.zoom == zoom && row.markUntranslated == mark &&
 		(row.width == p.columnWidth || row.unwrappedLTR && row.unwrappedWidth <= p.columnWidth) {
 		row.width = p.columnWidth
 		return
 	}
-	row.width, row.locale, row.secondaryLocale = p.columnWidth, p.locale, secondaryLocale
+	row.width, row.secondaryLocale = p.columnWidth, secondaryLocale
 	row.zoom = zoom
 	row.markUntranslated = mark
 	secondaryFont := scriptFont(secondaryLocale)
@@ -405,7 +405,8 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 	}
 	y := float32(0)
 	if row.item.SpeakerName != nil && *row.item.SpeakerName != "" {
-		row.name = newPreviewText(*row.item.SpeakerName, styled(font, 13*zoom, 18*zoom, 500), p.columnWidth, 0, 0)
+		nameFont := scriptFont(row.item.SpeakerLocale)
+		row.name = newPreviewText(*row.item.SpeakerName, styled(nameFont, 13*zoom, 18*zoom, 500), p.columnWidth, 0, 0)
 		y = row.name.box.H
 	}
 	untranslated := mark && untranslatedLocale(row.item.ActualLocale, row.item.RequestedLocale)
@@ -443,7 +444,8 @@ func (p *previewPane) layoutRow(row *previewRow, font ui.Font) {
 
 func (p *previewPane) layoutHistory(deferWidth bool) {
 	p.hint, p.footer = previewText{}, previewText{}
-	font := scriptFont(p.locale)
+	// Only each item's actual language describes the text on screen.
+	font := scriptFont("")
 	zoom := p.contentZoom()
 	p.historyWidthPending = false
 	if deferWidth {

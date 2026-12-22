@@ -81,7 +81,7 @@ func (e *Editor) finishPerformanceRaw() {
 		return
 	}
 	e.performanceRaw = 0
-	e.Script = parseWithBareTags(e.Text, -1, e.allowsBareStageTag)
+	e.parseScript(-1)
 	e.structure = buildStructure(e.Text, e.Script)
 	e.project()
 }

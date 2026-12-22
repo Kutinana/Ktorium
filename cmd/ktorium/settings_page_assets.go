@@ -400,7 +400,7 @@ func (a *lab) assetDialogueHint() string {
 		return tr("assetsNoCurrentDialogue")
 	}
 	line := e.Script.Lines[index]
-	name := e.Script.DisplayName(line.Speaker)
+	name, _ := e.SpeakerDisplayNameFor(line.Speaker, line.OriginalLocale)
 	value := []rune(strings.TrimSpace(e.DialoguePreviewText(index)))
 	excerpt := string(value[:min(12, len(value))])
 	if len(value) > 12 {

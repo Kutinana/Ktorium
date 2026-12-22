@@ -28,15 +28,16 @@ func TestPerformanceOptionsDecorateAndEditRawSource(t *testing.T) {
 	if command.raw || command.texts[0].value != "#" || len(command.chips) != 1 {
 		t.Fatal("#choice did not use the command presentation")
 	}
+	// With no baseline or bare label, each option follows its own source order.
 	for _, entry := range []struct {
-		row          *paperRow
-		marker, text string
-	}{{option, "*", "第一项"}, {second, "+", "第二项"}} {
+		row                    *paperRow
+		marker, text, language string
+	}{{option, "*", "第一项", "zh"}, {second, "+", "二番目", "ja"}} {
 		marker, label := entry.row.texts[0], entry.row.texts[1]
 		if marker.value != entry.marker || marker.font.Size != 12 || marker.color != command.texts[0].color || marker.x >= entry.row.body {
 			t.Fatalf("option marker geometry or text: %+v", marker)
 		}
-		if label.value != entry.text || !label.font.Italic || label.font.Size != 19 || label.color != a.paper.palette.text {
+		if label.value != entry.text || label.font.Lang != entry.language || !label.font.Italic || label.font.Size != 19 || label.color != a.paper.palette.text {
 			t.Fatalf("option text presentation: %+v", label)
 		}
 	}

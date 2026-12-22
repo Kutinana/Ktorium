@@ -184,7 +184,7 @@ func TestStageEndingTitleUsesScriptLanguage(t *testing.T) {
 	if got := stageEndingTitle(a.preview.scriptLanguage); got != "— 完 —" || currentInterfaceLanguage() != "en" {
 		t.Fatalf("stage ending = %q for script %q and interface %q", got, a.preview.scriptLanguage, currentInterfaceLanguage())
 	}
-	for language, want := range map[string]string{"ja-JP": "— 終 —", "en": "— The End —", "de": "— 完 —"} {
+	for language, want := range map[string]string{"ja-JP": "— 終 —", "en": "— The End —", "de": "— The End —", "": "— The End —"} {
 		if got := stageEndingTitle(language); got != want {
 			t.Errorf("ending for %q = %q, want %q", language, got, want)
 		}

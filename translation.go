@@ -14,17 +14,14 @@ func (e *Editor) TranslationLanguages() (from, to string) {
 	if to == "" {
 		to = e.translationDefaultTo
 	}
-	if to == "" || strings.EqualFold(from, to) {
+	if to == "" || locale.Equal(from, to) {
 		source := from
 		if source == "" {
 			source = e.Script.Language
-			if source == "" && len(e.Script.Languages) > 0 {
-				source = e.Script.Languages[0]
-			}
 		}
 		to = ""
 		for _, language := range e.Script.Languages {
-			if !strings.EqualFold(language, source) {
+			if !locale.Equal(language, source) {
 				to = language
 				break
 			}
@@ -119,6 +116,7 @@ type translationSlot struct {
 	target            *localizedSpan // nil means the target variant has no dedicated source range.
 	plainOption       *optionLabel
 	speaker           *speakerPart
+	placeholder       *speakerPart
 	speakerHead       int
 	insertAfter       int
 	inlineDestination int
@@ -126,40 +124,37 @@ type translationSlot struct {
 }
 
 type translationProjection struct {
-	editor     *Editor
-	from, to   string
-	linesOwned map[int][]int
+	editor       *Editor
+	from, to     string
+	linesOwned   map[int][]int
+	editingBlank int
 }
 
 func (e *Editor) newTranslationProjection(appendBlock func(Block)) *translationProjection {
 	from, to := e.TranslationLanguages()
 	tx := &translationProjection{editor: e, from: from, to: to, linesOwned: make(map[int][]int)}
+	if prev := e.translationSlots[e.Cursor.Block].source; e.Cursor.Field == TranslationField && prev != nil && prev.start == prev.end {
+		// The first keystroke on a blank beat must not make the active
+		// translation its own read-only source.
+		tx.editingBlank = e.Cursor.Block
+	}
 	clear(e.translationSlots)
-	speakers := make(map[string]int)
 	for i, line := range e.Script.Lines {
-		switch line.Kind {
-		case Translation:
+		if line.Kind == Translation {
 			tx.linesOwned[line.Owner] = append(tx.linesOwned[line.Owner], i)
-		case SpeakerDeclaration:
-			id, _, _ := speakerParts(e.Text, line)
-			if id != "" {
-				speakers[id] = i
-			}
 		}
 	}
 	for _, speaker := range e.Script.Speakers {
-		index := speakers[speaker.ID]
+		index := speaker.LineIndex
 		line := e.Script.Lines[index]
 		block := Block{ID: e.ids[index], Kind: SpeakerDeclaration, Line: line, LineIndex: index, SpeakerName: speaker.ID}
-		block.SourceLocale = from
-		if speaker.Names[locale.Normalize(from)] == "" {
-			block.SourceLocale = e.Script.Language
-		}
-		block.Original = e.Script.displayName(speaker.ID, from)
-		_, head, parts := speakerParts(e.Text, line)
+		block.Original, block.SourceLocale = speaker.DisplayName(from, e.Script.Language)
+		id, head, parts := speakerParts(e.Text, line)
 		slot := translationSlot{speakerHead: head, insertAfter: index}
 		for _, part := range parts {
-			if locale.Equal(part.language, to) {
+			if len(parts) == 1 && IsSpeakerFallbackName(id, part.language, part.name(e.Text)) {
+				slot.placeholder = &part
+			} else if locale.Equal(part.language, to) {
 				slot.speaker = &part
 				slot.target = &localizedSpan{line: index, start: part.valueStart, end: part.valueEnd}
 			}
@@ -174,18 +169,21 @@ func (tx *translationProjection) beat(block *Block) {
 	e, index, line := tx.editor, block.LineIndex, block.Line
 	start, end := e.bodyBounds(index)
 	base := &localizedSpan{line: index, start: start, end: trimSpaceEnd(e.Text, start, end)}
+	original := line.OriginalLocale
 	var source *localizedSpan
 	slot := translationSlot{insertAfter: e.lastRawLine(index), indent: e.lineIndent(index) + "  "}
 	for _, i := range tx.linesOwned[index] {
 		loc := e.Script.Lines[i]
 		span := &localizedSpan{line: i, start: loc.BodyStart, end: trimSpaceEnd(e.Text, loc.BodyStart, loc.BodyEnd)}
-		if strings.EqualFold(loc.Language, tx.from) {
+		if locale.Equal(loc.Language, tx.from) {
 			source = span
 		}
-		if strings.EqualFold(loc.Language, line.OriginalLocale) {
+		if locale.Equal(loc.Language, line.OriginalLocale) {
 			base = span
+		} else if original == "" && base.start == base.end && span.start != span.end && tx.editingBlank != block.ID {
+			base, original = span, loc.Language
 		}
-		if strings.EqualFold(loc.Language, tx.to) {
+		if locale.Equal(loc.Language, tx.to) {
 			slot.target = span
 		}
 		slot.insertAfter = e.lastRawLine(i)
@@ -197,8 +195,8 @@ func (tx *translationProjection) beat(block *Block) {
 	if nameLocale == "" {
 		nameLocale = line.OriginalLocale
 	}
-	block.SpeakerName = e.speakerDisplayName(line.Speaker, nameLocale)
-	slot.source = tx.setSource(block, source, base)
+	block.SpeakerName, block.SpeakerLocale = e.SpeakerDisplayNameFor(line.Speaker, nameLocale)
+	slot.source = tx.setSource(block, source, base, original)
 	tx.finish(block, slot)
 }
 
@@ -209,19 +207,18 @@ func (tx *translationProjection) option(block *Block, option choiceOption) {
 		slot.indent = e.lineIndent(option.afterText)
 	}
 	var source, base *localizedSpan
-	setVariant := func(locale string, span *localizedSpan) {
+	setVariant := func(language string, span *localizedSpan) {
+		if span.line == option.textLine {
+			if start, end := option.textRange(e.Script.Lines); start == span.start && end == span.end {
+				base = span
+			}
+		}
 		span.start = skipSpace(e.Text, span.start, span.end)
 		span.end = trimSpaceEnd(e.Text, span.start, span.end)
-		switch {
-		case strings.EqualFold(locale, line.OriginalLocale):
-			base = span
-		case locale == "" && base == nil:
-			base = span
-		}
-		if strings.EqualFold(locale, tx.from) {
+		if locale.Equal(language, tx.from) {
 			source = span
 		}
-		if strings.EqualFold(locale, tx.to) && tx.to != "" {
+		if locale.Equal(language, tx.to) && tx.to != "" {
 			slot.target = span
 		}
 	}
@@ -248,7 +245,7 @@ func (tx *translationProjection) option(block *Block, option choiceOption) {
 			}
 		}
 	}
-	slot.source = tx.setSource(block, source, base)
+	slot.source = tx.setSource(block, source, base, option.language)
 	// Core forbids indented labels under a shorthand branch. Place additional
 	// variants in front of the shorthand, leaving the branch itself untouched.
 	if strings.HasPrefix(remainder, "->") || strings.HasPrefix(remainder, "=>") {
@@ -260,10 +257,10 @@ func (tx *translationProjection) option(block *Block, option choiceOption) {
 	tx.finish(block, slot)
 }
 
-func (tx *translationProjection) setSource(block *Block, source, base *localizedSpan) *localizedSpan {
-	block.SourceLocale = block.Line.OriginalLocale
-	block.TargetIsOriginal = tx.to != "" && strings.EqualFold(tx.to, block.SourceLocale)
-	if tx.from == "" || strings.EqualFold(tx.from, block.SourceLocale) {
+func (tx *translationProjection) setSource(block *Block, source, base *localizedSpan, original string) *localizedSpan {
+	block.SourceLocale = original
+	block.TargetIsOriginal = tx.to != "" && locale.Equal(tx.to, original)
+	if tx.from == "" || locale.Equal(tx.from, original) {
 		source = base
 	} else if source == nil || source.start == source.end {
 		source = base

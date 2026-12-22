@@ -5082,6 +5082,18 @@ func (msgs Messages) ScriptLanguageInherit() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageInherit", nil)
 }
 
+// ScriptLanguageProjectInherited says "沿用工程（{language}）"
+// in the language the app shows.
+func ScriptLanguageProjectInherited(language string) string {
+	return In(i18n.Locale()).ScriptLanguageProjectInherited(language)
+}
+
+// ScriptLanguageProjectInherited says "沿用工程（{language}）"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageProjectInherited(language string) string {
+	return Catalog.Format(msgs.locale, "scriptLanguageProjectInherited", map[string]any{"language": language})
+}
+
 // ScriptLanguageInherited says "沿用剧本（{language}）"
 // in the language the app shows.
 func ScriptLanguageInherited(language string) string {
@@ -5286,16 +5298,6 @@ func ScriptLanguageWhole() string { return In(i18n.Locale()).ScriptLanguageWhole
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageWhole() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageWhole", nil)
-}
-
-// ScriptLanguageWriteChinese says "设为“中文”"
-// in the language the app shows.
-func ScriptLanguageWriteChinese() string { return In(i18n.Locale()).ScriptLanguageWriteChinese() }
-
-// ScriptLanguageWriteChinese says "设为“中文”"
-// in the language of msgs.
-func (msgs Messages) ScriptLanguageWriteChinese() string {
-	return Catalog.Format(msgs.locale, "scriptLanguageWriteChinese", nil)
 }
 
 // ScriptLanguageWrongLocation says "语言声明仅可置于剧本开头或节开头。"

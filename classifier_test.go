@@ -295,20 +295,23 @@ func TestParagraphLanguageDeclarationScope(t *testing.T) {
 	}
 }
 
-func TestParagraphLanguageImplicitFileDefault(t *testing.T) {
-	for _, test := range []struct {
-		source, root string
-	}{
-		{": root\n=== Section ===\n  @defaultLang: en\n  : story", ""},
-		{": root\n=== Section ===\n  @defaultLang: en\n  : story\n    @ja: 訳", "zh"},
-		{": root\n#choice\n  * [@fr: \"traduction\"]", "zh"},
-		{"@speaker id: fr=Nom\n: root", ""},
-		{": '''\n@defaultLang: ja\n@en: translation-looking prose\n'''\n: root", ""},
+func TestParagraphLanguageIsUnsetWithoutADeclaration(t *testing.T) {
+	for _, source := range []string{
+		": root\n=== Section ===\n  @defaultLang: en\n  : story",
+		": root\n=== Section ===\n  @defaultLang: en\n  : story\n    @ja: 訳",
+		": root\n#choice\n  * [@fr: \"traduction\"]",
+		"@primaryLang: en\n@secondaryLang: ja\n: root\n  @en: translation",
+		"@speaker id: fr=Nom\n: root",
+		": '''\n@defaultLang: ja\n@en: translation-looking prose\n'''\n: root",
 	} {
-		script := Parse(test.source)
-		if script.Language != test.root || script.HasDefaultLanguage ||
-			script.Lines[len(script.Lines)-1].SectionStart < 0 && script.Lines[len(script.Lines)-1].OriginalLocale != test.root {
-			t.Errorf("Parse(%q) gave file language %q, want %q", test.source, script.Language, test.root)
+		script := Parse(source)
+		if script.Language != "" || script.HasDefaultLanguage || slices.Contains(script.Languages, "zh") {
+			t.Errorf("Parse(%q) invented a file language %q, languages %v", source, script.Language, script.Languages)
+		}
+		for _, line := range script.Lines {
+			if line.SectionStart < 0 && line.OriginalLocale != "" {
+				t.Errorf("Parse(%q) invented an original language %q", source, line.OriginalLocale)
+			}
 		}
 	}
 }

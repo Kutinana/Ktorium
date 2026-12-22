@@ -312,10 +312,11 @@ func TestPreviewToolbarSwitchesByPaneWidthAndLanguageCount(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	reply := coreReply{OK: true, CurrentIndex: -1, Locale: "zh",
 		Languages: []string{"zh", "ja"}}
+	pane.follow(coreRequest{Locale: new("zh")})
 	pane.apply(reply)
 	tt.Frame()
 	toolbar := &pane.toolbar
-	if pane.historyY != 72 || len(toolbar.segments) != 2 || toolbar.track.X != pane.left ||
+	if pane.historyY != 72 || len(toolbar.segments) != 3 || toolbar.segments[0].locale != "" || toolbar.track.X != pane.left ||
 		toolbar.secondary.hit.X+toolbar.secondary.hit.W != pane.left+pane.columnWidth {
 		t.Fatalf("controls do not align with the content column: %+v", toolbar)
 	}
@@ -343,14 +344,21 @@ func TestPreviewToolbarSwitchesByPaneWidthAndLanguageCount(t *testing.T) {
 	reply.Languages = []string{"zh", "ja", "en", "zh-Hant"}
 	pane.apply(reply)
 	tt.Frame()
-	if len(toolbar.segments) != 0 || toolbar.main.hit.W == 0 || pane.localeEntries(previewMainMenu)[3].label != "繁體中文" {
+	if len(toolbar.segments) != 0 || toolbar.main.hit.W == 0 || pane.localeEntries(previewMainMenu)[4].label != "繁體中文" {
 		t.Fatal("four languages must use a menu with full language names")
 	}
 	reply.Languages, reply.SecondaryLocale = []string{"zh"}, nil
+	pane.follow(coreRequest{})
 	pane.apply(reply)
 	tt.Frame()
 	if pane.historyY != 36 || toolbar.main.hit.W != 0 || toolbar.secondary.hit.W != 0 || len(toolbar.segments) != 0 {
 		t.Fatal("single-language preview reserved a second toolbar row")
+	}
+	reply.HasUnlabeledText = true
+	pane.apply(reply)
+	tt.Frame()
+	if len(toolbar.segments) != 2 || toolbar.segments[0].locale != "" || toolbar.segments[1].locale != "zh" {
+		t.Fatal("one shared language and a file with no default must still allow a choice")
 	}
 }
 
@@ -421,6 +429,28 @@ func TestPreviewFallbackBadgeFollowsLastLineAndScalesWithContent(t *testing.T) {
 	tt.Frame()
 	if pane.rows[0] != first || pane.rows[1] == choice || pane.rows[1].options[1].badge.label.layout != nil {
 		t.Fatal("a reply changing only the option's requested locale failed to update only the choice")
+	}
+}
+
+func TestPreviewSpeakerLanguageIsIndependentOfUnlabeledDialogue(t *testing.T) {
+	var pane previewPane
+	tt := previewTester(&pane)
+	reply := coreReply{OK: true, Languages: []string{"zh-Hant"}, HasUnlabeledText: true, Items: []coreItem{{
+		Kind: "line", SpeakerID: new("saki"), SpeakerName: new("丰川 祥子"), SpeakerLocale: "zh-Hant", Text: "bla bla",
+	}}}
+	pane.apply(reply)
+	tt.Frame()
+	original := pane.rows[0]
+	if original.badge.label.layout != nil || original.item.ActualLocale != "" || pane.activeLocale() != "" {
+		t.Fatalf("the speaker name mislabeled the original dialogue: %+v", original.item)
+	}
+	if name, language := pane.stageSpeakerName(&original.item); name != "丰川 祥子" || language != "zh-Hant" {
+		t.Fatalf("stage name = %q (%s)", name, language)
+	}
+	reply.Items[0].SpeakerLocale = "ja"
+	pane.apply(reply)
+	if pane.rows[0] == original {
+		t.Fatal("a change to only the speaker language retained the previous name layout")
 	}
 }
 

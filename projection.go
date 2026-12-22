@@ -1,9 +1,10 @@
 package ktory
 
 import (
-	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"ktorium/internal/locale"
 )
 
 type Mode uint8
@@ -61,6 +62,7 @@ type Block struct {
 	Original         string
 	SourceLocale     string
 	SpeakerName      string
+	SpeakerLocale    string
 	Multiline        bool
 	SourceFallback   bool
 	TargetIsOriginal bool
@@ -94,7 +96,8 @@ type choiceGroup struct {
 
 type choiceOption struct {
 	group, textLine        int
-	startInLine, endInLine int // Label byte range relative to textLine.
+	startInLine, endInLine int    // Label byte range relative to textLine.
+	language               string // Language of the projected label. Empty for an untagged original with no baseline.
 	afterText, end         int
 }
 
@@ -205,17 +208,17 @@ func buildStructure(source string, sc Script) structure {
 			if oi+1 < len(g.options) {
 				end = g.options[oi+1]
 			}
-			s.options[lineIndex] = optionFields(source, sc, lineIndex, end, gi)
+			s.options[lineIndex] = optionFields(source, sc, lineIndex, end, gi, nil)
 		}
 	}
 	// Unfinished source can contain option rows without their group opener.
-	// An unmatched option still exposes only its default-language field.
+	// Resolve their original labels the same way as grouped options.
 	for i, line := range lines {
 		if line.Kind != Option {
 			continue
 		}
 		if _, exists := s.options[i]; !exists {
-			s.options[i] = optionFields(source, sc, i, len(lines), -1)
+			s.options[i] = optionFields(source, sc, i, len(lines), -1, nil)
 		}
 	}
 	view := Editor{Text: source, Script: sc, structure: s}
@@ -228,18 +231,43 @@ func buildStructure(source string, sc Script) structure {
 	return s
 }
 
-func optionFields(source string, sc Script, index, end, group int) choiceOption {
+func optionFields(source string, sc Script, index, end, group int, editing *string) choiceOption {
 	line := sc.Lines[index]
-	originalLocale := line.OriginalLocale
-	option := choiceOption{group: group, textLine: -1, afterText: index, end: end}
-	if line.Language == "" || strings.EqualFold(line.Language, originalLocale) {
-		option.textLine, option.startInLine, option.endInLine = index, line.BodyStart-line.Start, line.BodyEnd-line.Start
+	option := choiceOption{group: group, textLine: -1, afterText: index, end: end, language: line.OriginalLocale}
+	// Prefer the declared original, then an untagged label. A script without
+	// either can still edit its first nonempty localized label in place.
+	best := -1
+	consider := func(i, start, stop int, language string) {
+		rank := 0
+		switch {
+		case language == "":
+			language = line.OriginalLocale
+			rank = 2
+		case locale.Equal(language, line.OriginalLocale):
+			rank = 3
+		case line.OriginalLocale != "":
+			return
+		default:
+			rank = 1
+		}
+		if start == stop {
+			rank = 0
+			if editing != nil && locale.Equal(language, *editing) {
+				rank = 4
+			}
+		}
+		if rank > best {
+			best = rank
+			option.language, option.textLine = language, i
+			option.startInLine, option.endInLine = start-sc.Lines[i].Start, stop-sc.Lines[i].Start
+		}
 	}
 	labels, _ := inlineOptionLabels(source, line)
+	if len(labels) == 0 && line.BodyStart != line.BodyEnd {
+		consider(index, line.BodyStart, line.BodyEnd, line.Language)
+	}
 	for _, label := range labels {
-		if strings.EqualFold(label.language, originalLocale) {
-			option.textLine, option.startInLine, option.endInLine = index, label.start-line.Start, label.end-line.Start
-		}
+		consider(index, label.start, label.end, label.language)
 	}
 	for i := index + 1; i < end; i++ {
 		line := sc.Lines[i]
@@ -250,10 +278,10 @@ func optionFields(source string, sc Script, index, end, group int) choiceOption 
 			break
 		}
 		option.afterText = i
-		if (option.textLine < 0 || option.textLine == index && option.startInLine == option.endInLine) &&
-			(line.Language == "" || strings.EqualFold(line.Language, originalLocale)) {
-			option.textLine, option.startInLine, option.endInLine = i, line.BodyStart-line.Start, line.BodyEnd-line.Start
-		}
+		consider(i, line.BodyStart, line.BodyEnd, line.Language)
+	}
+	if len(labels) == 0 && option.textLine < 0 && option.afterText == index {
+		consider(index, line.BodyStart, line.BodyEnd, line.Language)
 	}
 	return option
 }
@@ -289,11 +317,12 @@ func (e *Editor) cell(field Field, start, end int) Cell {
 	return Cell{Field: field, Start: start, End: end, Text: e.Text[start:end], Editable: true}
 }
 
-func (e *Editor) beatFields(block Block) []Cell {
+func (e *Editor) projectBeatFields(block *Block) {
 	line := block.Line
 	speaker := e.cell(SpeakerField, line.ContentStart, line.ContentStart+len(line.Speaker))
+	block.SpeakerLocale = ""
 	if e.projectedSpeaker != block.ID {
-		speaker.Text = e.speakerDisplayName(line.Speaker, line.OriginalLocale)
+		speaker.Text, block.SpeakerLocale = e.SpeakerDisplayNameFor(line.Speaker, line.OriginalLocale)
 	}
 	start, end := e.bodyBounds(block.LineIndex)
 	held := e.Mode == Performance && e.stageTagEdit.block == block.ID
@@ -304,7 +333,7 @@ func (e *Editor) beatFields(block Block) []Cell {
 	if e.Mode == Performance && (held || len(line.Tags) > 0) {
 		fields = append(fields, e.cell(TagField, end, line.End))
 	}
-	return fields
+	block.Fields = fields
 }
 
 // OriginalOption returns the label's source range, including when it lives on
@@ -316,6 +345,21 @@ func (e *Editor) OriginalOption(block Block) (text string, start, end int) {
 	}
 	start, end = option.textRange(e.Script.Lines)
 	return e.Text[start:end], start, end
+}
+
+// An inline marker may have a different first label from the visible one.
+// Use the actual field's syntax when escaping quotes or matching delimiters.
+func (e *Editor) optionFieldLanguage(block Block, cell Cell) string {
+	line := e.Script.Lines[block.OptionLine]
+	if line.Kind == Option && line.BodyStart != cell.Start {
+		labels, _ := inlineOptionLabels(e.Text, line)
+		for _, label := range labels {
+			if label.start == cell.Start {
+				return label.language
+			}
+		}
+	}
+	return line.Language
 }
 
 // SourceChoice describes an option independently of the current editor view.
@@ -378,6 +422,10 @@ func (e *Editor) speakerProjectionBlock() int {
 }
 
 func (e *Editor) project() {
+	var editingOption Block
+	if e.Mode == Writing && e.Cursor.Field == OptionField {
+		editingOption, _ = e.CursorBlock()
+	}
 	e.projectionRevision++
 	e.localProjectionBlock = 0
 	e.projectedSpeaker = e.speakerProjectionBlock()
@@ -454,12 +502,13 @@ func (e *Editor) project() {
 				translation.beat(&block)
 				break
 			}
-			block.Fields = e.beatFields(block)
+			e.projectBeatFields(&block)
 		case e.Mode == Performance:
 			block.Depth = 0
 			block.Fields = []Cell{e.cell(RawField, line.Start, line.End)}
 			if line.Kind == Option {
-				block.OptionLine = e.structure.options[i].textLine
+				option := e.structure.options[i]
+				block.OptionLine, block.SourceLocale = option.textLine, option.language
 			}
 		case isChoice(e.Text, line):
 			for _, g := range e.structure.groups {
@@ -472,6 +521,11 @@ func (e *Editor) project() {
 			continue
 		case line.Kind == Option:
 			option := e.structure.options[i]
+			// Deleting the last character must not move the field under the
+			// caret to the next (otherwise hidden) translation.
+			if editingOption.ID == block.ID && editingOption.Line.OriginalLocale == "" && line.OriginalLocale == "" && option.language != editingOption.SourceLocale {
+				option = optionFields(e.Text, e.Script, i, option.end, option.group, &editingOption.SourceLocale)
+			}
 			block.RepeatOption = e.Text[line.ContentStart] == '+'
 			if option.group >= 0 {
 				g := e.structure.groups[option.group]
@@ -480,7 +534,7 @@ func (e *Editor) project() {
 						Rule: true, Choice: ChoiceGap})
 				}
 			}
-			block.OptionLine = option.textLine
+			block.OptionLine, block.SourceLocale = option.textLine, option.language
 			if translation != nil {
 				translation.option(&block, option)
 			} else if option.textLine >= 0 {

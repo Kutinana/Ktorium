@@ -70,6 +70,82 @@ func TestProjectFolderDialogSwitchSaveAndStartup(t *testing.T) {
 	}
 }
 
+func TestProjectHeaderLanguageRefreshAndClose(t *testing.T) {
+	root := t.TempDir()
+	const cast = "@speaker guide: ja=案内人 | zh-Hant=嚮導 | en=Guide"
+	header := writeOverviewFile(t, root, "_project.ktr", "@defaultLang: zh_tw\n@primaryLang: ja\n@secondaryLang: off\n"+cast)
+	chapter := writeOverviewFile(t, root, "chapter.ktr", "guide: hello")
+	override := writeOverviewFile(t, root, "override.ktr", "@defaultLang: en\nguide: hello")
+	session, doc, err := loadProject(root, chapter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &lab{project: session, doc: doc}
+	check := func(language, name string, explicit bool) {
+		t.Helper()
+		a.syncProjectSymbols()
+		e := a.doc.Editor
+		if e.Script.Language != language || e.Script.HasDefaultLanguage != explicit || e.SpeakerDisplayName("guide") != name ||
+			a.doc.Dirty() || e.CanUndo() {
+			t.Fatalf("%q: language %q, speaker %q, explicit %v, dirty %v", a.doc.Path, e.Script.Language, e.SpeakerDisplayName("guide"), e.Script.HasDefaultLanguage, a.doc.Dirty())
+		}
+	}
+	check("zh-TW", "嚮導", false)
+	if original, primary, secondary := a.project.headerLanguages(); original != "zh-TW" || primary != "ja" || secondary != "off" {
+		t.Fatalf("wrong inherited header %q, %q, %q", original, primary, secondary)
+	}
+	switchTo := func(path string) {
+		t.Helper()
+		doc, err := ktory.OpenDocument(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.selectProjectDocument(doc)
+		a.doc = doc
+	}
+	switchTo(override)
+	check("en", "Guide", true)
+	switchTo(header)
+	check("zh-TW", "嚮導", true)
+	if original, primary, secondary := a.project.headerLanguages(); original != "" || primary != "" || secondary != "" {
+		t.Fatal("the project header inherited its own declarations")
+	}
+	switchTo(chapter)
+	check("zh-TW", "嚮導", false)
+	writeOverviewFile(t, root, "_project.ktr", cast)
+	listing, err := a.project.workspace.Explore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.applyProjectScan(listing, a.project.workspace.ReadFileSymbols(listing.Scripts))
+	check("", "案内人", false)
+	a.resetProject(a.doc.Editor)
+	check("", "guide", false)
+}
+
+func TestProjectLanguageUpdatesAutomaticTranslationPreview(t *testing.T) {
+	root := t.TempDir()
+	writeOverviewFile(t, root, "_project.ktr", "@defaultLang: ja")
+	chapter := writeOverviewFile(t, root, "chapter.ktr", ": hello\n  @ja: こんにちは\n  @en: Hello")
+	session, doc, err := loadProject(root, chapter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &lab{project: session, doc: doc}
+	doc.Editor.SetMode(ktory.TranslationMode)
+	check := func(want string) {
+		t.Helper()
+		from, to := doc.Editor.TranslationLanguages()
+		if from != "" || to != want || a.previewSession.locale != want || a.previewSession.secondaryLocale != "" {
+			t.Fatalf("editor %q/%q, preview %q/%q, want original and %q", from, to, a.previewSession.locale, a.previewSession.secondaryLocale, want)
+		}
+	}
+	a.syncProjectSymbols()
+	check("en")
+	a.resetProject(doc.Editor)
+	check("ja")
+}
+
 func TestProjectExplorerTracksExternalChanges(t *testing.T) {
 	root := t.TempDir()
 	writeOverviewFile(t, root, "opening.ktr", "moon: Intro")

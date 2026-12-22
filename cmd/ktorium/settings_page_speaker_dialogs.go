@@ -14,7 +14,10 @@ type speakerDeclarationDraft struct {
 	checked bool
 }
 
-const speakerReplacementMenu = "script-speaker-replacement"
+const (
+	speakerReplacementMenu         = "script-speaker-replacement"
+	speakerDeclarationLanguageMenu = "script-speaker-declaration-language"
+)
 
 type speakerSettingsDialog struct {
 	open                bool
@@ -49,10 +52,7 @@ func (a *lab) openDeclareSpeakerUses(name string) {
 	a.openSettingsPage("speakers", "")
 	a.settingsPage.focusSearch = false
 	original, _ := a.scriptSettingsLanguages()
-	if original == "" {
-		original = "zh"
-	}
-	dialog := speakerSettingsDialog{open: true, language: original}
+	dialog := speakerSettingsDialog{open: true, language: speakerNameLanguage(original)}
 	var assigned []string
 	for _, use := range uses {
 		id := a.doc.Editor.SpeakerIDSuggestion(use.Name, assigned)
@@ -132,7 +132,8 @@ func (a *lab) scriptSettingsDialogLook(c *ui.Context, pal palette, open *bool, m
 		visible := true
 		ui.DialogBase(c, &visible, draw)
 		if !visible {
-			if a.menu.open && a.menu.id == speakerReplacementMenu && key == "script-speaker-delete-dialog" {
+			if a.menu.open && (a.menu.id == speakerReplacementMenu && key == "script-speaker-delete-dialog" ||
+				a.menu.id == speakerDeclarationLanguageMenu && key == "script-speaker-declare-dialog") {
 				a.menu.open = false
 			} else if style.dismiss != nil {
 				style.dismiss()
@@ -164,7 +165,21 @@ func (a *lab) renderDeclareSpeakers(c *ui.Context, pal palette, s *speakerSettin
 	title := tr("scriptSpeakerFillTitle")
 	a.scriptSettingsDialogLook(c, pal, &dialog.open, &dialog.motion, "script-speaker-declare-dialog", title, 520, func(width float32) {
 		_, windowHeight := c.Size()
-		height := min(max(36, windowHeight-152), float32(len(dialog.declarations)*38))
+		ui.Row(c).Size(width, 28).AlignItems(ui.Center).Gap(8).Children(func() {
+			name := tr("scriptSpeakerNameLanguage")
+			ui.Text(c, name).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
+			label := speakerLanguageLabel(dialog.language)
+			button := speakerDropdown(c, pal, speakerDeclarationLanguageMenu, label, min(width, max(144, settingsDropdownWidth(c, label)))).
+				Label(name + " · " + label).HasPopup(ui.PopupMenu)
+			button.OnClick(func() {
+				_, languages := a.scriptSettingsLanguages()
+				items := a.speakerLanguageOptions(s, dialog.language, []string{dialog.language}, languages, func(code string) {
+					dialog.language, dialog.errorText = code, ""
+				})
+				a.openDropdown(speakerDeclarationLanguageMenu, button.Bounds(), items)
+			})
+		})
+		height := min(max(36, windowHeight-188), float32(len(dialog.declarations)*38))
 		scroll := &dialog.scroll
 		scroll.height, scroll.limit = height, float64(max(0, float32(len(dialog.declarations)*38)-height))
 		scroll.clampEdges = true

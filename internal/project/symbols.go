@@ -55,7 +55,8 @@ type SpeakerDeclaration struct {
 
 // FileSymbols carries a manuscript's immutable source snapshot and symbols.
 type FileSymbols struct {
-	Source string
+	Source                                              string
+	DefaultLanguage, PrimaryLanguage, SecondaryLanguage string
 
 	path           string
 	sections       []namedSection
@@ -65,9 +66,12 @@ type FileSymbols struct {
 
 // Equal reports whether replacing this file's index would change resolution.
 func (f FileSymbols) Equal(other FileSymbols) bool {
-	return f.path == other.path && slices.Equal(f.sections, other.sections) && slices.Equal(f.speakerSources, other.speakerSources) &&
+	return f.path == other.path && f.DefaultLanguage == other.DefaultLanguage &&
+		f.PrimaryLanguage == other.PrimaryLanguage && f.SecondaryLanguage == other.SecondaryLanguage &&
+		slices.Equal(f.sections, other.sections) && slices.Equal(f.speakerSources, other.speakerSources) &&
 		slices.EqualFunc(f.speakers, other.speakers, func(a, b SpeakerDeclaration) bool {
 			return a.Location == b.Location && a.Speaker.ID == b.Speaker.ID &&
+				slices.Equal(a.Speaker.NameLanguages, b.Speaker.NameLanguages) &&
 				slices.Equal(a.Speaker.Aliases, b.Speaker.Aliases) && maps.Equal(a.Speaker.Names, b.Speaker.Names)
 		})
 }
@@ -79,6 +83,10 @@ func CollectSymbols(path string, e *ktory.Editor) FileSymbols {
 
 func collectSymbols(path, text string, parsed ktory.Script, speakers []ktory.ScriptSpeaker) FileSymbols {
 	file := FileSymbols{Source: text, path: path}
+	if parsed.HasDefaultLanguage {
+		file.DefaultLanguage = parsed.Language
+	}
+	file.PrimaryLanguage, file.SecondaryLanguage = parsed.PrimaryLanguage, parsed.SecondaryLanguage
 	for i, line := range parsed.Lines {
 		if line.Kind == ktory.Section {
 			file.sections = append(file.sections, namedSection{strings.Clone(line.Section), i})
@@ -100,25 +108,13 @@ func collectSymbols(path, text string, parsed ktory.Script, speakers []ktory.Scr
 		for language, value := range entry.Names {
 			names[strings.Clone(language)] = strings.Clone(value)
 		}
+		speaker := ktory.Speaker{ID: strings.Clone(entry.ID), Names: names, Aliases: aliases,
+			NameLanguages: slices.Clone(entry.NameLanguages), LineIndex: entry.Line}
 		file.speakers = append(file.speakers, SpeakerDeclaration{
-			Location: Location{path, entry.Line}, Speaker: ktory.Speaker{ID: strings.Clone(entry.ID), Names: names, Aliases: aliases},
-			reference: speakerReference(entry.ID, aliases),
+			Location: Location{path, entry.Line}, Speaker: speaker, reference: speaker.WritableID(),
 		})
 	}
 	return file
-}
-
-func speakerReference(id string, aliases []string) string {
-	if id != "" {
-		return strings.Clone(id)
-	}
-	for _, alias := range aliases {
-		line := ktory.Parse(alias + ":").Lines[0]
-		if line.Kind == ktory.Dialogue && line.Speaker == alias {
-			return alias
-		}
-	}
-	return ""
 }
 
 // SectionKey uses Core's ordinal case matching where dotless i and long s
@@ -226,6 +222,7 @@ func (s *Symbols) canShare(speaker SpeakerDeclaration) bool {
 func cloneDeclaration(item SpeakerDeclaration) SpeakerDeclaration {
 	item.Speaker.Names = maps.Clone(item.Speaker.Names)
 	item.Speaker.Aliases = slices.Clone(item.Speaker.Aliases)
+	item.Speaker.NameLanguages = slices.Clone(item.Speaker.NameLanguages)
 	return item
 }
 

@@ -575,15 +575,15 @@ func TestUnsafeDeletionMovesCaretWithoutReclassifyingVisibleText(t *testing.T) {
 }
 
 func TestOrphanOptionsStillProtectNonDefaultLanguage(t *testing.T) {
-	const raw = "* [@ja: \"保持\"]\n+ [@ja: \"保持\"]\n  [@zh: \"可改\"]"
+	const raw = "@defaultLang: zh\n* [@ja: \"保持\"]\n+ [@ja: \"保持\"]\n  [@zh: \"可改\"]"
 	e := NewEditor(raw)
-	gotoField(t, e, 0, StopField, 0)
+	gotoField(t, e, 1, StopField, 0)
 	typed(e, "ignored")
 	key(e, Delete)
 	wantText(t, e, raw)
-	gotoField(t, e, 1, OptionField, 0)
+	gotoField(t, e, 2, OptionField, 0)
 	typed(e, "新")
-	wantText(t, e, "* [@ja: \"保持\"]\n+ [@ja: \"保持\"]\n  [@zh: \"新可改\"]")
+	wantText(t, e, "@defaultLang: zh\n* [@ja: \"保持\"]\n+ [@ja: \"保持\"]\n  [@zh: \"新可改\"]")
 }
 
 func TestWritingOptionKeepsTrailingTagsProtected(t *testing.T) {

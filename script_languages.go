@@ -66,17 +66,29 @@ func (e *Editor) translationRemoval(locale string, excludedLine int) (edits []so
 	}
 	locale = tags.Normalize(locale)
 	lines := e.Script.Lines
+	// With no bare original or declared language, the first nonempty
+	// translation provides the source. Preserve it during bulk removal.
+	taggedOriginals := make(map[int]string)
 	for index, line := range lines {
+		if line.Kind == Translation && line.Owner >= 0 && line.BodyStart < line.BodyEnd && taggedOriginals[line.Owner] == "" {
+			owner := lines[line.Owner]
+			if owner.OriginalLocale == "" && owner.BodyStart == owner.BodyEnd {
+				taggedOriginals[line.Owner] = line.Language
+			}
+		}
 		if index+1 == excludedLine {
 			continue
 		}
 		switch {
 		case line.Kind == Translation || line.Kind == OptionTranslation:
-			if line.Owner < 0 || !strings.EqualFold(locale, line.Language) {
+			if line.Owner < 0 || !tags.Equal(locale, line.Language) {
 				continue
 			}
 			owner := lines[line.Owner]
-			if line.SectionStart != owner.SectionStart || line.Indent <= owner.Indent || strings.EqualFold(locale, owner.OriginalLocale) {
+			if line.SectionStart != owner.SectionStart || line.Indent <= owner.Indent || tags.Equal(locale, owner.OriginalLocale) {
+				continue
+			}
+			if tags.Equal(locale, taggedOriginals[line.Owner]) || line.Kind == OptionTranslation && tags.Equal(locale, e.structure.options[line.Owner].language) {
 				continue
 			}
 			last := e.lastRawLine(index)
@@ -85,10 +97,10 @@ func (e *Editor) translationRemoval(locale string, excludedLine int) (edits []so
 			}
 			edits = append(edits, e.removeTranslationLines(index, last))
 			count++
-		case line.Kind == Option && !strings.EqualFold(locale, line.OriginalLocale):
+		case line.Kind == Option && !tags.Equal(locale, e.structure.options[index].language):
 			labels, _ := inlineOptionLabels(e.Text, line)
 			for _, label := range labels {
-				if strings.EqualFold(locale, label.language) {
+				if tags.Equal(locale, label.language) {
 					start := trimSpaceEnd(e.Text, line.ContentStart+1, label.bracketStart)
 					edits = append(edits, sourceEdit{start: start, end: label.bracketEnd})
 					count++
@@ -96,7 +108,7 @@ func (e *Editor) translationRemoval(locale string, excludedLine int) (edits []so
 			}
 		}
 	}
-	if strings.EqualFold(locale, e.Script.Language) {
+	if tags.Equal(locale, e.Script.Language) {
 		return edits, count
 	}
 	speakers, _ := e.speakerSources(false)

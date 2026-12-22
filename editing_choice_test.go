@@ -286,7 +286,7 @@ func TestWritingChoiceWithStandalonePlainLabelCanBeTranslated(t *testing.T) {
 	e.SetTranslationLanguages("", "en")
 	selectTranslation(t, e, translationRow(t, e, Option, "[请他]"))
 	typed(e, "Invite him")
-	wantText(t, e, "@defaultLang: zh\n#choice\n  *\n    [@zh: \"[请他]\"]\n    [@en: \"Invite him\"]")
+	wantText(t, e, "#choice\n  *\n    [[请他]]\n    [@en: \"Invite him\"]")
 }
 
 func TestWritingChoiceQuotedCommentsDoNotExposeSourceSyntax(t *testing.T) {

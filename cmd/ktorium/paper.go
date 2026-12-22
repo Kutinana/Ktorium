@@ -695,8 +695,12 @@ func (p *paper) updatePlaceholder(c *ui.Context, e *ktory.Editor, now time.Time,
 	}
 	ghost := e.GhostSpeaker()
 	label := messages().PaperNarration()
+	name := row.texts[0]
 	if ghost != "" {
-		label = e.SpeakerDisplayName(ghost)
+		block, _ := e.CursorBlock()
+		var language string
+		label, language = e.SpeakerDisplayNameFor(ghost, block.Line.OriginalLocale)
+		name.font = p.speakerFont(name.font, language)
 		if p.placeholderText.value != label {
 			p.placeholder.Snap(0)
 		}
@@ -705,7 +709,6 @@ func (p *paper) updatePlaceholder(c *ui.Context, e *ktory.Editor, now time.Time,
 		c.After(wait)
 		return false
 	}
-	name := row.texts[0]
 	p.placeholderText = p.text(label, styled(name.font, 14*name.font.Size/paperFontSize, name.font.LineHeight*name.font.Size, 400),
 		name.room, name.x+row.shiftX(), row.y, ui.End,
 		p.palette.speaker.Alpha(.43), ktory.SpeakerField)

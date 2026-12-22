@@ -115,11 +115,7 @@ func (e *Editor) replaceTranslations(start, end Position, insert string, key Key
 	caret := start
 	caretSet := false
 	pending := 0
-	sourceLanguage, targetLanguage := e.TranslationLanguages()
-	var defaultLanguage string
-	if e.Script.Language == "" && insert != "" {
-		defaultLanguage = e.firstTranslationBaseLanguage(sourceLanguage)
-	}
+	_, targetLanguage := e.TranslationLanguages()
 	for _, p := range e.slots[first : last+1] {
 		slot, ok := e.translationSlots[p.Block]
 		if p.Field != TranslationField || !ok {
@@ -153,19 +149,7 @@ func (e *Editor) replaceTranslations(start, end Position, insert string, key Key
 					continue
 				}
 			}
-			originalLocale := block.Line.OriginalLocale
-			if originalLocale == "" {
-				originalLocale = defaultLanguage
-			}
-			change, empty := e.editTranslation(block, slot, value, targetLanguage, originalLocale)
-			if defaultLanguage != "" && len(change) > 0 && replacement != "" && value != "" {
-				if block.Kind != SpeakerDeclaration && strings.EqualFold(originalLocale, targetLanguage) {
-					change = nil
-					caret.Offset = 0
-					e.translationSpaces = ""
-				}
-				edits = append(edits, e.addDefaultLanguage(defaultLanguage))
-			}
+			change, empty := e.editTranslation(block, slot, value, targetLanguage)
 			edits = append(edits, change...)
 			if empty {
 				pending = p.Block
@@ -182,11 +166,16 @@ func (e *Editor) replaceTranslations(start, end Position, insert string, key Key
 	return true
 }
 
-func (e *Editor) editTranslation(block Block, slot translationSlot, value, to, originalLocale string) ([]sourceEdit, bool) {
+func (e *Editor) editTranslation(block Block, slot translationSlot, value, to string) ([]sourceEdit, bool) {
 	line := block.Line
 	if block.Kind == SpeakerDeclaration {
 		if scriptSyntaxEnd(value, 0, len(value)) < len(value) {
 			return nil, false
+		}
+		if part := slot.placeholder; part != nil && value != "" {
+			start := skipSpace(e.Text, part.start, part.end)
+			name := speakerNameLiteral(value, 0, e.Text[part.literalEnd:line.End])
+			return []sourceEdit{{start: start, end: part.literalEnd, text: to + "=" + name}}, false
 		}
 		if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' && (slot.speaker == nil || !slot.speaker.quoted) {
 			// Core removes one enclosing pair. Add it when both quotes
@@ -257,10 +246,10 @@ func (e *Editor) editTranslation(block Block, slot translationSlot, value, to, o
 		}
 		insert = sourceEdit{start: at, end: at, text: " " + localizedOptionText(to, value)}
 	}
-	if label := slot.plainOption; label != nil {
+	if label := slot.plainOption; label != nil && line.OriginalLocale != "" {
 		return []sourceEdit{insert, {
 			start: label.bracketStart, end: label.bracketEnd,
-			text: localizedOptionText(originalLocale, e.Text[label.start:label.end]),
+			text: localizedOptionText(line.OriginalLocale, e.Text[label.start:label.end]),
 		}}, false
 	}
 	return []sourceEdit{insert}, false
@@ -277,80 +266,6 @@ func (e *Editor) insertTranslationLine(after int, text string) sourceEdit {
 		return sourceEdit{start: line.End, end: line.End, text: eol + text}
 	}
 	return sourceEdit{start: line.Next, end: line.Next, text: text + eol, beforeLine: true}
-}
-
-func (e *Editor) firstTranslationBaseLanguage(from string) string {
-	primary, _, _ := strings.Cut(from, "-")
-	if from != "" && !strings.EqualFold(primary, "und") {
-		return from
-	}
-	language := "en"
-	scan := func(text string) {
-		for _, r := range text {
-			switch {
-			case unicode.Is(unicode.Hiragana, r), unicode.Is(unicode.Katakana, r):
-				language = "ja"
-				return
-			case unicode.Is(unicode.Hangul, r) && language != "ja":
-				language = "ko"
-			case unicode.Is(unicode.Han, r) && language == "en":
-				language = "zh"
-			}
-		}
-	}
-	openFence := 0
-	for _, line := range e.Script.Lines {
-		switch {
-		case line.IsBeat(), line.Kind == RawContinuation && openFence > 0:
-			start := line.BodyStart
-			end, fence := scanScriptComment(e.Text, start, line.BodyEnd, true, openFence)
-			openFence = fence
-			if openFence == 0 && (end < line.BodyEnd || line.Kind == RawContinuation) {
-				end, _ = trailingTags(e.Text, line.ContentStart, end)
-			}
-			scan(e.Text[start:max(start, end)])
-		case line.Kind == Option:
-			openFence = 0
-			labels, remainder := inlineOptionLabels(e.Text, line)
-			for _, label := range labels {
-				if label.language == "" {
-					scan(e.Text[label.start:label.end])
-				}
-			}
-			if len(labels) == 0 && !strings.HasPrefix(remainder, "->") && !strings.HasPrefix(remainder, "=>") {
-				scan(remainder)
-			}
-			if line.Multiline && line.Language == "" {
-				openFence, _ = rawFence(e.Text[line.BodyStart:line.BodyEnd], 0)
-			}
-		case line.Kind == OptionTranslation && line.Language == "":
-			scan(e.Text[line.BodyStart:line.BodyEnd])
-			openFence, _ = rawFence(e.Text[line.BodyStart:line.BodyEnd], 0)
-		default:
-			openFence = 0
-		}
-		if language == "ja" {
-			break
-		}
-	}
-	return language
-}
-
-func (e *Editor) addDefaultLanguage(language string) sourceEdit {
-	index := 0
-	for i, line := range e.Script.Lines {
-		content := e.Text[line.ContentStart:line.End]
-		if strings.HasPrefix(content, "//") && line.Next > line.End {
-			index = i + 1
-		} else if line.Kind != Blank {
-			break
-		}
-	}
-	at := e.Script.Lines[index].Start
-	if at == 0 && strings.HasPrefix(e.Text, "\ufeff") {
-		at += len("\ufeff")
-	}
-	return sourceEdit{start: at, end: at, text: "@defaultLang: " + language + e.eol(index), beforeLine: true}
 }
 
 func (e *Editor) removeTranslation(block Block, slot translationSlot) (sourceEdit, bool) {

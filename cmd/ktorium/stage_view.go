@@ -200,6 +200,7 @@ type stageView struct {
 	typedAt                      time.Time
 	typingSpeed                  float64
 	line, choice                 *coreItem
+	showSecondary                bool
 	runes                        []rune
 	visible                      int
 	frame, musicBox, issuesBox   ui.Rect
@@ -341,6 +342,10 @@ func (s *stageView) setDialogue(p *previewPane, r *coreReply, now time.Time) {
 	if s.choice == nil && p.pending != nil {
 		s.choice = &p.pending.item
 	}
+	// A section can supply secondary text even with the global preference
+	// off. Keep the caption and all choice buttons on the same layout.
+	s.showSecondary = r.SecondaryLocale != nil || s.line != nil && s.line.SecondaryText != nil ||
+		s.choice != nil && slices.ContainsFunc(s.choice.Options, func(o coreOption) bool { return o.SecondaryText != nil })
 	s.runes = nil
 	if s.line != nil {
 		s.runes = []rune(s.line.Text)

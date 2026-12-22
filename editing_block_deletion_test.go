@@ -73,13 +73,13 @@ func TestWritingBlockDeletionFirstOptionBlankLines(t *testing.T) {
 }
 
 func TestWritingBlockDeletionEmptyOptionAndSingleton(t *testing.T) {
-	const source = "#choice\n  + [@zh: \"\"]\n    [@ja: \"訳\"]\n    #.wait(1)\n\n  * [留着]\n    : 正文\n: 外面"
+	const source = "@defaultLang: zh\n#choice\n  + [@zh: \"\"]\n    [@ja: \"訳\"]\n    #.wait(1)\n\n  * [留着]\n    : 正文\n: 外面"
 	e := NewEditor(source)
-	next := Position{Block: e.SourceLineID(5), Field: OptionField}
-	gotoField(t, e, 1, OptionField, 0)
+	next := Position{Block: e.SourceLineID(6), Field: OptionField}
+	gotoField(t, e, 2, OptionField, 0)
 	cursor := e.Cursor
-	confirmWritingDeletion(t, e, Delete, 1, 4)
-	wantText(t, e, "#choice\n  * [留着]\n    : 正文\n: 外面")
+	confirmWritingDeletion(t, e, Delete, 2, 5)
+	wantText(t, e, "@defaultLang: zh\n#choice\n  * [留着]\n    : 正文\n: 外面")
 	if e.Cursor != next {
 		t.Fatalf("Delete landed at %+v, want %+v", e.Cursor, next)
 	}

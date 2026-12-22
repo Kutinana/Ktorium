@@ -171,7 +171,7 @@ func (e *Editor) handlePairText(text string, at time.Time, ime bool) (string, bo
 	}
 	if source.Field == OptionField && !e.choiceInput() && ime && utf8.RuneCountInString(input.text) > 1 {
 		block, _ := e.CursorBlock()
-		cell.escapeInput = e.Script.Lines[block.OptionLine].Language != ""
+		cell.escapeInput = e.optionFieldLanguage(block, source) != ""
 	}
 	if source.Field == TranslationField && strings.ContainsRune(input.text, '|') {
 		if block, _ := e.CursorBlock(); block.Kind == SpeakerDeclaration {
@@ -197,7 +197,7 @@ func (e *Editor) handlePairText(text string, at time.Time, ime bool) (string, bo
 		}
 		if source.Field == OptionField && !e.choiceInput() && text == `"` {
 			block, _ := e.CursorBlock()
-			if e.Script.Lines[block.OptionLine].Language != "" {
+			if e.optionFieldLanguage(block, source) != "" {
 				// Keep quoted content such as // text inside its original
 				// literal if raw quotes would expose it as source syntax.
 				cell.escapeInput = true
@@ -304,7 +304,7 @@ func (e *Editor) validOptionPairEdit(block Block, source Cell, value string, out
 	if probe.Kind == Option {
 		labels, _ := inlineOptionLabels(raw, probe)
 		for _, label := range labels {
-			if start == label.start && end == label.end && strings.EqualFold(label.language, line.OriginalLocale) {
+			if start == label.start && end == label.end && label.language == e.optionFieldLanguage(block, source) {
 				return true
 			}
 		}

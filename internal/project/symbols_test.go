@@ -30,6 +30,25 @@ func TestFileSymbolEqualityIgnoresDialogueEdits(t *testing.T) {
 	}
 }
 
+func TestFileSymbolsKeepOnlyDeclaredLanguageDefaults(t *testing.T) {
+	const header = "@defaultLang: zh_TW\n@primaryLang: en\n@secondaryLang: off\n"
+	const body = "=== Scene ===\n  @defaultLang: ja\n  : Hello"
+	file := sourceSymbols("chapter.ktr", header+body)
+	if file.DefaultLanguage != "zh-TW" || file.PrimaryLanguage != "en" || file.SecondaryLanguage != "off" {
+		t.Fatalf("section overrides leaked into file settings: %+v", file)
+	}
+	for _, value := range []string{"zh_TW", "en", "off"} {
+		if file.Equal(sourceSymbols("chapter.ktr", strings.Replace(header, value, "fr", 1)+body)) {
+			t.Errorf("changing %q did not invalidate project defaults", value)
+		}
+	}
+	e := ktory.NewEditor(body)
+	e.SetProjectDefaults("en", nil)
+	if got := CollectSymbols("chapter.ktr", e); got.DefaultLanguage != "" || !got.Equal(sourceSymbols("chapter.ktr", body)) {
+		t.Fatalf("inherited language became a local declaration: %+v", got)
+	}
+}
+
 func TestProjectSectionResolutionUsesCurrentSource(t *testing.T) {
 	const opening, later, other = "opening.ktr", "chapters/later.ktr", "chapters/other.ktr"
 	symbols := NewSymbols([]FileSymbols{
@@ -90,7 +109,10 @@ func TestSharedSpeakerAliasesAndModifiers(t *testing.T) {
 	}
 	shared[1].Names["en"] = "modified"
 	shared[1].Aliases[0] = "mutated"
-	if again := symbols.SharedSpeakers("chapter.ktr"); again[1].Names["en"] != "Tsukishima" || again[1].Aliases[0] != "yue" {
+	order := slices.Clone(shared[1].NameLanguages)
+	shared[1].NameLanguages[0] = "modified"
+	if again := symbols.SharedSpeakers("chapter.ktr"); again[1].Names["en"] != "Tsukishima" || again[1].Aliases[0] != "yue" ||
+		!slices.Equal(again[1].NameLanguages, order) {
 		t.Fatalf("an editor's presentation data mutated the project index: %+v", again)
 	}
 	declarations := symbols.SharedSpeakerDeclarations("chapter.ktr")

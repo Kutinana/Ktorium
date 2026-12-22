@@ -57,7 +57,7 @@ func stageEndingTitle(language string) string {
 	if title := stageEndingTitles[locale.Primary(language)]; title != "" {
 		return title
 	}
-	return stageEndingTitles["zh"]
+	return stageEndingTitles[locale.Primary(currentInterfaceLanguage())]
 }
 
 func stageFont(actual, fallback string, size float32) ui.Font {
@@ -71,22 +71,22 @@ func stageFont(actual, fallback string, size float32) ui.Font {
 	return styled(font, size, size*stageLabelLeading, 400)
 }
 
-func (p *previewPane) stageSpeakerName(item *coreItem) string {
+func (p *previewPane) stageSpeakerName(item *coreItem) (string, string) {
 	if item.SpeakerName == nil {
-		return ""
+		return "", ""
 	}
 	// Core can localize the speaker name even when the line itself falls back.
-	if item.SpeakerID != nil && untranslatedLocale(item.ActualLocale, item.RequestedLocale) {
+	if item.SpeakerID != nil && item.ActualLocale != "" && untranslatedLocale(item.ActualLocale, item.RequestedLocale) {
 		for _, speaker := range p.speakers {
 			if strings.EqualFold(speaker.ID, *item.SpeakerID) {
 				if name := speaker.Names[locale.Normalize(item.ActualLocale)]; name != "" {
-					return name
+					return name, item.ActualLocale
 				}
 				break
 			}
 		}
 	}
-	return *item.SpeakerName
+	return *item.SpeakerName, item.SpeakerLocale
 }
 
 func (s *stageView) captionText(value string, font ui.Font, width, x, y float32) previewText {
@@ -131,7 +131,7 @@ func (s *stageView) layoutCaption(p *previewPane) {
 		*c = stageCaption{}
 		return
 	}
-	showSecondary := p.secondaryLocale != nil
+	showSecondary := s.showSecondary
 	mark := p.settings.showUntranslated()
 	x := s.pixel(w * .12)
 	width := max(1, w-2*x)
@@ -142,13 +142,13 @@ func (s *stageView) layoutCaption(p *previewPane) {
 	if c.item != item || c.width != w || c.height != h || c.scale != s.scale || c.showSecondary != showSecondary || c.markUntranslated != mark {
 		*c = stageCaption{item: item, width: w, height: h, scale: s.scale, showSecondary: showSecondary, markUntranslated: mark,
 			visible: -1, size: max(dialogueMinFont/s.pixelScale(), h*dialogueFontSize), box: s.dialogueRect(showSecondary)}
-		if showSecondary && item.SecondaryText != nil {
+		if item.SecondaryText != nil {
 			font := s.fonts.contentFont(item.SecondaryLocale, p.activeSecondaryLocale(), h*translationFontSize)
 			font.LineHeight = translationLeading
 			c.secondary = s.secondaryText(*item.SecondaryText, font, width)
 		}
-		if name := p.stageSpeakerName(item); name != "" {
-			font := s.fonts.speakerFont(item.ActualLocale, p.locale, h*nameFontSize)
+		if name, language := p.stageSpeakerName(item); name != "" {
+			font := s.fonts.speakerFont(language, "", h*nameFontSize)
 			c.name = fitPreviewLine(s.speakerText, name, font, width, x, nameY)
 		}
 	}
@@ -156,7 +156,7 @@ func (s *stageView) layoutCaption(p *previewPane) {
 		return
 	}
 	c.visible = s.visible
-	font := s.fonts.contentFont(item.ActualLocale, p.locale, c.size)
+	font := s.fonts.contentFont(item.ActualLocale, "", c.size)
 	font.LineHeight = dialogueLeading
 	y := nameY + s.pixel(h*.05)
 	c.body, c.badge = layoutTextWithBadge(s.captionText, string(s.runes[:s.visible]), font, width, x, y, c.size/17,
@@ -185,7 +185,7 @@ func (s *stageView) layoutOptions(p *previewPane) {
 	ref := s.overlaySize()
 	w, h := ref.W, ref.H
 	width := s.pixel(w * optionWidthW)
-	showSecondary := p.secondaryLocale != nil
+	showSecondary := s.showSecondary
 	area := ui.Rect{X: s.pixel((w - width) / 2), W: width, H: s.dialogueRect(showSecondary).Y}
 	mark := p.settings.showUntranslated()
 	if area == s.optionView && s.optionItem == s.choice && s.optionScale == s.scale && s.optionMarkUntranslated == mark {
@@ -205,9 +205,9 @@ func (s *stageView) layoutOptions(p *previewPane) {
 	}
 	for _, o := range s.choice.Options {
 		var b stageButton
-		b.main, b.badge = layoutTextWithBadge(previewSingleLine, o.Text, s.fonts.contentFont(o.ActualLocale, p.locale, size), textWidth, 0, 0, size/17,
+		b.main, b.badge = layoutTextWithBadge(previewSingleLine, o.Text, s.fonts.contentFont(o.ActualLocale, "", size), textWidth, 0, 0, size/17,
 			mark && untranslatedLocale(o.ActualLocale, o.RequestedLocale))
-		if showSecondary && o.SecondaryText != nil {
+		if o.SecondaryText != nil {
 			b.secondary = previewSingleLine(*o.SecondaryText, s.fonts.contentFont(o.SecondaryLocale, p.activeSecondaryLocale(), h*.022), textWidth, 0, 0)
 		}
 		b.box = ui.Rect{X: area.X, Y: y, W: width, H: height}

@@ -6,6 +6,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/locale"
+	"ktorium/internal/project"
 	"ktorium/motion"
 )
 
@@ -31,6 +33,7 @@ type previewSession struct {
 	currentRequest  coreRequest
 
 	locale, secondaryLocale  string
+	workspace                *project.Workspace
 	savedLocales             [2]string
 	translationPair          [2]string
 	translating, recalculate bool
@@ -99,6 +102,7 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 		s.client = startCoreClient(a.recovery.openPreviewCore, c.Services().Invalidate, a.recovery)
 	}
 
+	s.workspace = a.project.workspace
 	anchor := previewAnchorAt(e)
 	cursorMoved := e.Cursor != s.cursor
 	s.cursor = e.Cursor
@@ -379,26 +383,22 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	if !s.observed {
 		return
 	}
-	main := s.locale
-	if main == "" && len(a.preview.languages) != 0 {
-		main = a.preview.languages[0]
-	}
 	switch {
 	case action.menu != noPreviewMenu:
 		a.previewLocaleMenu(action.menu)
 		return
-	case action.locale != "":
-		if action.locale == main {
+	case action.locale != "" || action.followScript:
+		if locale.Equal(action.locale, s.locale) {
 			return
 		}
-		if action.locale == s.secondaryLocale {
-			s.secondaryLocale = main
+		if action.locale != "" && locale.Equal(action.locale, s.secondaryLocale) {
+			s.secondaryLocale = s.locale
 		}
 		s.locale = action.locale
 		a.submitPreview()
 		return
 	case action.changeSecondary:
-		if action.secondaryLocale == s.secondaryLocale || action.secondaryLocale != "" && action.secondaryLocale == main {
+		if locale.Equal(action.secondaryLocale, s.secondaryLocale) || action.secondaryLocale != "" && locale.Equal(action.secondaryLocale, s.locale) {
 			return
 		}
 		s.secondaryLocale = action.secondaryLocale
@@ -459,6 +459,11 @@ func (a *lab) resetPreview() {
 	s := &a.previewSession
 	if s.client != nil {
 		s.client.resetDocument()
+	}
+	if s.requestEditor != a.doc.Editor && (s.workspace == nil || s.workspace != a.project.workspace) {
+		s.locale, s.secondaryLocale = "", ""
+		s.savedLocales, s.translationPair = [2]string{}, [2]string{}
+		s.translating = false
 	}
 	s.resetTiming()
 	s.observed, s.editing, s.recalculate = false, false, false

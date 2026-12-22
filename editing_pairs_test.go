@@ -264,9 +264,9 @@ func TestEditorPairsUseOnlyTheActiveEditableField(t *testing.T) {
 }
 
 func TestEditorPairsInWritingOptions(t *testing.T) {
-	const source = "#choice\n  * [@zh: \"第一\"] .next\n    [@ja: \"別\"]\n  * [普通]\n  * [@ja: \"原文\"]\n    [@zh: \"第三\"]\n"
+	const source = "@defaultLang: zh\n#choice\n  * [@zh: \"第一\"] .next\n    [@ja: \"別\"]\n  * [普通]\n  * [@ja: \"原文\"]\n    [@zh: \"第三\"]\n"
 	e := NewEditor(source)
-	gotoField(t, e, 1, OptionField, len("第一"))
+	gotoField(t, e, 2, OptionField, len("第一"))
 	typed(e, `"`)
 	// A straight quote immediately after a Unicode letter is ordinary input.
 	escaped := strings.Replace(source, "第一", `第一\"`, 1)
@@ -279,7 +279,7 @@ func TestEditorPairsInWritingOptions(t *testing.T) {
 	if failure := changedFragment(protectedFragments(source), protectedFragments(e.Text)); failure != "" {
 		t.Fatal(failure)
 	}
-	gotoField(t, e, 1, OptionField, 0)
+	gotoField(t, e, 2, OptionField, 0)
 	p := e.Cursor
 	p.Offset = len("第一")
 	e.SetCursor(p, true)
@@ -299,7 +299,7 @@ func TestEditorPairsInWritingOptions(t *testing.T) {
 	if e.Copy() != "第一" {
 		t.Fatalf("the localized option selection did not remain on the original text, copy = %q", e.Copy())
 	}
-	gotoField(t, e, 3, OptionField, 0)
+	gotoField(t, e, 4, OptionField, 0)
 	p = e.Cursor
 	p.Offset = len("普通")
 	e.SetCursor(p, true)
@@ -308,7 +308,7 @@ func TestEditorPairsInWritingOptions(t *testing.T) {
 	if e.Copy() != "普通" {
 		t.Fatalf("the option selection did not remain on the original text, copy = %q", e.Copy())
 	}
-	gotoField(t, e, 4, OptionField, len("第三"))
+	gotoField(t, e, 5, OptionField, len("第三"))
 	typed(e, "[")
 	cell, _ := e.positionCell(e.Cursor)
 	if cell.Text != "第三[]" || e.PairHints().Tab != nil {
