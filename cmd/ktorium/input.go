@@ -104,6 +104,11 @@ func (a *lab) previewInput(ev ui.InputEvent) bool {
 	}
 	if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape && ev.Mods == 0 {
 		a.freezePreviewAtCursor(ev.Time)
+		if a.files.state.Settings.FollowPreview {
+			a.paper.manual = time.Time{}
+			a.paper.wheel.Reset()
+			a.paper.userAction(ev.Time, false)
+		}
 		a.paperRef.Focus()
 		return true
 	}

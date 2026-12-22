@@ -282,6 +282,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	p.reduced = reduceMotion(c, p.settings.ReduceMotion)
 	focusChanged := p.focused != focused
 	p.focused = focused
+	resized := p.viewportWidth != width || p.viewportHeight != height
 	p.viewportWidth, p.viewportHeight = width, height
 	p.width = manuscriptWidthFor(width, e.Mode, p.settings.PaperWidth)
 	p.left = manuscriptLeft(width, p.width)
@@ -372,10 +373,11 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 		}
 	}
 
-	if resizeAnchor == nil && haveCaret && p.pin {
+	following := p.followPreview(preview, resized || p.rowPositionsChanged)
+	if !following && resizeAnchor == nil && haveCaret && p.pin {
 		p.viewport.Snap(min(p.limit, max(0, float64(p.viewportTop+caretY-p.pinY))))
 		p.pin = structural || p.topMoving
-	} else if resizeAnchor == nil && haveCaret && !p.pointerPlaced && !p.dragging && (cursorChanged || p.reveal || lineMid != p.lastCaretY || !p.ready) {
+	} else if !following && resizeAnchor == nil && haveCaret && !p.pointerPlaced && !p.dragging && (cursorChanged || p.reveal || lineMid != p.lastCaretY || !p.ready) {
 		allowed := p.manual.IsZero() || p.manualResume && !now.Before(p.manual.Add(motion.ManualGrace))
 		if allowed || !typewriter && p.reveal {
 			p.reveal = false
@@ -424,15 +426,17 @@ func (p *paper) updateLayout(e *ktory.Editor, key paperLayoutKey) {
 	}
 }
 
+const revealMargin = 8
+
 func (p *paper) slideTo(geom ui.Rect, lineMid float32, center bool) {
 	height := p.viewportHeight
 	target := p.viewport.Value
 	if center {
 		target = float64(lineMid - height/2)
-	} else if y := float64(geom.Y); y < target+8 {
-		target = y - 8
-	} else if y := float64(geom.Y + geom.H); y > target+float64(height)-8 {
-		target = y - float64(height) + 8
+	} else if y := float64(geom.Y); y < target+revealMargin {
+		target = y - revealMargin
+	} else if y := float64(geom.Y + geom.H); y > target+float64(height)-revealMargin {
+		target = y - float64(height) + revealMargin
 	}
 	target = min(p.limit, max(0, target))
 	if p.reduced || !p.ready {

@@ -217,7 +217,9 @@ func (a *lab) view(c *ui.Context) {
 	x, y, over := root.PointerPosition()
 	a.updateChrome(c, over && x <= 96)
 	if a.splitShown {
-		a.chromeOpacity(c, &a.chrome.previewOpacity, over && x >= width-96)
+		left := a.previewOrigin()
+		nearJump := x >= left && x <= left+96 && y >= a.preview.historyBottom-96
+		a.chromeOpacity(c, &a.chrome.previewOpacity, over && (x >= width-96 || nearJump))
 	}
 	root.Children(func() {
 		a.renderWorkspace(c, width, height, pal)
@@ -437,7 +439,11 @@ func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32
 	a.paper.topMoving = a.chrome.translationHeight.Value != a.chrome.translationHeight.Target
 	a.paper.splitResizing = a.splitResizing()
 	a.paper.settings = a.files.state.Settings
-	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), a.previewTarget())
+	target := a.previewTarget()
+	target.follow = a.paper.settings.FollowPreview && a.splitShown && a.preview.active && !a.preview.errorBar.active &&
+		!a.dragging && a.client.marked == nil && a.preview.appliedRequest.Text == a.doc.Editor.Text &&
+		(!a.preview.waiting || a.paper.previewMarker.followed.Block != 0)
+	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), target)
 	a.paper.revealSearch(c)
 	if a.staging.Phase != stagingux.Closed {
 		if !active || a.staging.editor != a.doc.Editor || a.staging.text != a.doc.Editor.Text {

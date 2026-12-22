@@ -6758,6 +6758,26 @@ func (msgs Messages) SettingsLoose() string {
 	return Catalog.Format(msgs.locale, "settingsLoose", nil)
 }
 
+// SettingsFollowPreview says "稿纸跟随试读滚动"
+// in the language the app shows.
+func SettingsFollowPreview() string { return In(i18n.Locale()).SettingsFollowPreview() }
+
+// SettingsFollowPreview says "稿纸跟随试读滚动"
+// in the language of msgs.
+func (msgs Messages) SettingsFollowPreview() string {
+	return Catalog.Format(msgs.locale, "settingsFollowPreview", nil)
+}
+
+// SettingsFollowPreviewKeywords says "编辑区 写作 左侧 自动滚动 同步 播放位置 定位 follow preview scroll"
+// in the language the app shows.
+func SettingsFollowPreviewKeywords() string { return In(i18n.Locale()).SettingsFollowPreviewKeywords() }
+
+// SettingsFollowPreviewKeywords says "编辑区 写作 左侧 自动滚动 同步 播放位置 定位 follow preview scroll"
+// in the language of msgs.
+func (msgs Messages) SettingsFollowPreviewKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsFollowPreviewKeywords", nil)
+}
+
 // SettingsMarkUntranslated says "试读中标记未译台词"
 // in the language the app shows.
 func SettingsMarkUntranslated() string { return In(i18n.Locale()).SettingsMarkUntranslated() }

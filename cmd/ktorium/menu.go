@@ -521,7 +521,7 @@ func (a *lab) renderMenu(c *ui.Context, width, height float32, pal palette) {
 
 func (a *lab) menuBackdrop(c *ui.Context) {
 	m := &a.menu
-	var anchors [chromeCount + 3 + len(stagePreviewButtons)]ui.Rect
+	var anchors [chromeCount + 4 + len(stagePreviewButtons)]ui.Rect
 	for i := range chromeLabels {
 		anchors[i] = a.chromeButtonRect(i)
 	}
@@ -531,6 +531,7 @@ func (a *lab) menuBackdrop(c *ui.Context) {
 			anchors[chromeCount+3+i] = a.previewButtonRect(i, len(buttons))
 			anchors[chromeCount+3+i].Y = float32(a.chrome.previewButtons[i].y.Value)
 		}
+		anchors[len(anchors)-1] = a.previewJumpRect()
 	}
 	anchors[chromeCount], anchors[chromeCount+1] = m.fileAnchor, m.anchor
 	bar := c.TitleBar()

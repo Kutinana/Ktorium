@@ -20,6 +20,7 @@ type programSettings struct {
 	SpeakerSuggestions  bool                `json:"speakerSuggestions"`
 	PhoneticSpeakers    bool                `json:"phoneticSpeakers"`
 	SpeakerEnglishInput bool                `json:"speakerEnglishInput"`
+	FollowPreview       bool                `json:"followPreview,omitempty"`
 	ShowStageCues       bool                `json:"showStageCues"`
 	StageSpeed          string              `json:"stageSpeed"`
 	AutoPlayHold        string              `json:"autoPlayHold"`

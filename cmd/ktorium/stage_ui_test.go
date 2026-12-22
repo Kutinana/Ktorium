@@ -1150,6 +1150,12 @@ func TestPreviewCirclesTypingAndHover(t *testing.T) {
 	if a.chrome.previewOpacity.Value != .35 {
 		t.Fatal(a.chrome.previewOpacity)
 	}
+	locate := a.previewJumpRect()
+	tt.Move(locate.X+16, locate.Y+16)
+	if a.chrome.previewOpacity.Value != 1 || a.chrome.opacity.Value != .35 {
+		t.Fatal("hovering the lower left corner did not reveal the preview controls")
+	}
+	tt.Move(330, 300)
 	r := a.previewButtonRect(3, len(stagePreviewButtons))
 	tt.Move(r.X+16, r.Y+16)
 	if a.chrome.previewOpacity.Value != 1 || a.chrome.opacity.Value != .35 {

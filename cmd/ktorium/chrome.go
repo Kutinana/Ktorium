@@ -37,6 +37,7 @@ const (
 	helpIcon = autoPlayIcon + 1 + iota
 	settingsIcon
 	displayIcon
+	previewJumpIcon
 )
 
 var chromeLabels = [chromeCount]string{
@@ -62,6 +63,7 @@ type editorChrome struct {
 	buttons                         [chromeCount]circleMotion
 	buttonHovered                   [chromeCount]bool
 	previewButtons                  [len(stagePreviewButtons)]circleMotion
+	previewJump                     circleMotion
 	previewOpacity                  motion.Spring
 	windowHeight                    float32
 	nameHoverSince                  time.Time
@@ -403,6 +405,13 @@ func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
 	case pauseIcon:
 		line(5, 2, 5, 14)
 		line(11, 2, 11, 14)
+	case previewJumpIcon:
+		p.Stroke(ui.Rect{X: x + 2.5, Y: y + 2.5, W: 11, H: 11}, ink, 5.5, 1.5)
+		p.Fill(ui.Rect{X: x + 6, Y: y + 6, W: 4, H: 4}, ink, 2)
+		line(8, 0, 8, 2.5)
+		line(8, 13.5, 8, 16)
+		line(0, 8, 2.5, 8)
+		line(13.5, 8, 16, 8)
 	}
 }
 

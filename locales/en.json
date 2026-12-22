@@ -654,6 +654,8 @@
   "settingsLineSpacing": "Line Spacing",
   "settingsLineSpacingKeywords": "line spacing line height leading compact loose",
   "settingsLoose": "Loose",
+  "settingsFollowPreview": "Scroll Manuscript with Preview",
+  "settingsFollowPreviewKeywords": "editor writing auto scroll follow sync playback position",
   "settingsMarkUntranslated": "Mark Untranslated Dialogue in Preview",
   "settingsMarkUntranslatedKeywords": "translation untranslated highlight badge",
   "settingsMusicVolume": "Music Volume",

@@ -38,7 +38,13 @@ func (a *lab) previewButtonRect(i, count int) ui.Rect {
 }
 
 func previewButtonRect(right, bottom float32, i, count int) ui.Rect {
-	return ui.Rect{X: right - 14 - 32, Y: bottom - 12 - 32 - float32(count-1-i)*40, W: 32, H: 32}
+	return ui.Rect{X: right - chromeButtonInset - chromeButtonSize, Y: bottom - 12 - chromeButtonSize - float32(count-1-i)*40, W: chromeButtonSize, H: chromeButtonSize}
+}
+
+func (a *lab) previewJumpRect() ui.Rect {
+	r := a.previewButtonRect(0, 1)
+	r.X = a.previewOrigin() + chromeButtonInset
+	return r
 }
 
 func stageButtonColumn(width, bottom float32) ui.Rect {
@@ -49,6 +55,7 @@ func stageButtonColumn(width, bottom float32) ui.Rect {
 }
 
 func (a *lab) renderPreviewButtons(c *ui.Context, width float32, pal palette) {
+	a.renderPreviewJump(c, width, pal)
 	dt, reduced := a.frameDelta(), a.reduceMotion(c)
 	count := len(previewButtonLists[a.stageMode])
 	for i, item := range stagePreviewButtons {
@@ -98,4 +105,34 @@ func (a *lab) renderPreviewButtons(c *ui.Context, width float32, pal palette) {
 		showTooltip := a.chromeHover(c, &state.hoverSince, shown && b.Hovered())
 		a.renderTooltip(c, &state.tooltip, showTooltip, r.X-6, r.Y+2, width, tr(item.label), pal, true)
 	}
+}
+
+func (a *lab) renderPreviewJump(c *ui.Context, width float32, pal palette) {
+	state := &a.chrome.previewJump
+	r := a.previewJumpRect()
+	// During a split animation both sets of controls share a narrow strip.
+	shown := a.splitShown && r.X+r.W+8 <= width-chromeButtonInset-chromeButtonSize && r.Y >= a.preview.historyY
+	if stepVisibility(&state.visible, shown, a.frameDelta(), a.reduceMotion(c) || a.previousFrame.IsZero()) {
+		c.AnimationFrame()
+	}
+	hovered := false
+	label := messages().CommandNavPreview()
+	if state.visible.Value > 0 {
+		enabled := shown && a.previewPosition().Block != 0 && a.client.marked == nil && !a.search.marked && !a.search.replaceMarked
+		b := a.circleButton(c, r, label, previewJumpIcon, false, a.chrome.previewOpacity.Value*state.visible.Value, state, pal).
+			Disabled(!enabled).IgnoreInput(!shown).AccessHidden(!shown)
+		if enabled && b.Clicked() {
+			a.menu.open = false
+			a.jumpToPreview(c.Now())
+			c.Invalidate()
+		}
+		hovered = shown && b.Hovered()
+	}
+	show := a.chromeHover(c, &state.hoverSince, hovered)
+	if show {
+		if chord := a.shortcutText("nav.preview"); chord != "" {
+			label += "  " + chord
+		}
+	}
+	a.renderTooltip(c, &state.tooltip, show, r.X+r.W+6, r.Y+2, width, label, pal, false)
 }

@@ -203,7 +203,12 @@ func (a *lab) settingsCatalog() []settingsCategory {
 				volume("MusicVolume", &s.MusicVolume),
 				volume("EffectsVolume", &s.EffectsVolume),
 			}},
-			{heading: "settingsPreviewSection", rows: []settingRow{aspectRatio, toggle("ShowStageCues", &s.ShowStageCues), toggle("MarkUntranslated", &s.MarkUntranslated)}},
+			{heading: "settingsPreviewSection", rows: []settingRow{
+				aspectRatio,
+				toggle("FollowPreview", &s.FollowPreview),
+				toggle("ShowStageCues", &s.ShowStageCues),
+				toggle("MarkUntranslated", &s.MarkUntranslated),
+			}},
 		}},
 		{id: "files", label: "settingsFiles", keywords: "settingsFilesKeywords", sections: []settingsSection{
 			{heading: "settingsSaveSection", rows: []settingRow{

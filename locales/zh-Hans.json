@@ -654,6 +654,8 @@
   "settingsLineSpacing": "行距",
   "settingsLineSpacingKeywords": "行距 间距 紧凑 宽松 line spacing leading",
   "settingsLoose": "宽松",
+  "settingsFollowPreview": "稿纸跟随试读滚动",
+  "settingsFollowPreviewKeywords": "编辑区 写作 左侧 自动滚动 同步 播放位置 定位 follow preview scroll",
   "settingsMarkUntranslated": "试读中标记未译台词",
   "settingsMarkUntranslatedKeywords": "译文 未译 标记 translation untranslated badge",
   "settingsMusicVolume": "配乐音量",

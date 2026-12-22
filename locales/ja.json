@@ -654,6 +654,8 @@
   "settingsLineSpacing": "行間",
   "settingsLineSpacingKeywords": "行間 行送り 間隔 ゆとり line spacing leading",
   "settingsLoose": "広め",
+  "settingsFollowPreview": "プレビューに合わせて原稿をスクロール",
+  "settingsFollowPreviewKeywords": "編集 執筆 自動スクロール 追従 同期 再生位置 follow preview scroll",
   "settingsMarkUntranslated": "プレビューで未翻訳のセリフを示す",
   "settingsMarkUntranslatedKeywords": "訳文 未翻訳 マーク バッジ translation untranslated badge",
   "settingsMusicVolume": "BGM の音量",

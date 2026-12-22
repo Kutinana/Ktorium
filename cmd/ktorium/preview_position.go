@@ -15,6 +15,7 @@ func (a *lab) previewPosition() ktory.Position {
 type paperPreviewTarget struct {
 	ktory.Position
 	pendingChoice bool
+	follow        bool
 }
 
 type previewSourceKey struct {
@@ -46,7 +47,7 @@ func (a *lab) previewTarget() paperPreviewTarget {
 	// manuscript commits it. Its provisional line has no source ID yet.
 	if pending {
 		if source, draftLine, ok := e.PreviewChoiceInput(); ok && source == p.appliedRequest.Text && line == draftLine+1 {
-			return paperPreviewTarget{ktory.Position{Block: e.Cursor.Block, Field: ktory.OptionField}, true}
+			return paperPreviewTarget{Position: ktory.Position{Block: e.Cursor.Block, Field: ktory.OptionField}, pendingChoice: true}
 		}
 	}
 	key := previewSourceKey{editor: e, revision: e.ProjectionRevision(), line: line}
@@ -60,7 +61,7 @@ func (a *lab) previewTarget() paperPreviewTarget {
 		}
 		a.previewSource = previewSourcePosition{key, manuscriptPosition(e, index)}
 	}
-	return paperPreviewTarget{a.previewSource.position, pending}
+	return paperPreviewTarget{Position: a.previewSource.position, pendingChoice: pending}
 }
 
 func (p *previewPane) currentSourceLine() (line int, pending, ok bool) {
@@ -147,6 +148,9 @@ func (a *lab) jumpToPreview(now time.Time) {
 		return
 	}
 	a.setPreviewActive(false, now)
+	if a.structure.active {
+		a.leaveStructureView(false)
+	}
 	a.paperRef.Focus()
 	a.dragging, a.paper.dragging, a.paper.verticalSet = false, false, false
 	a.paper.affinity = ui.TextDownstream
@@ -202,6 +206,36 @@ const (
 
 type paperPreviewMarker struct {
 	y, alpha motion.Spring
+	followed paperPreviewTarget
+}
+
+// Follow the same source position as the marker, without changing the
+// selection or sending a cursor change back to the preview session.
+func (p *paper) followPreview(target paperPreviewTarget, resized bool) bool {
+	if !target.follow || target.Block == 0 {
+		p.previewMarker.followed = paperPreviewTarget{}
+		return false
+	}
+	// A wheel gesture can take over until playback reaches a different beat.
+	// Reflow alone must not pull the reader back after a manual scroll.
+	if target != p.previewMarker.followed || resized && p.manual.IsZero() {
+		if box, middle, ok := p.documentGeometry(target.Position); ok {
+			// Reveal the whole beat if possible, or its first screen if it
+			// overflows. Typewriter mode still centers the first visual line.
+			if !p.typewriter {
+				row := p.byID[target.Block]
+				box.Y = row.y
+				box.H = min(row.height, max(0, p.viewportHeight-2*revealMargin))
+			}
+			p.manual = time.Time{}
+			p.wheel.Reset()
+			p.edge.Snap(0)
+			p.pin, p.reveal = false, false
+			p.slideTo(box, middle, p.typewriter)
+			p.previewMarker.followed = target
+		}
+	}
+	return true
 }
 
 func (p *paper) updatePreviewMarker(row *paperRow, field ktory.Field, dt time.Duration, resizing bool) bool {
