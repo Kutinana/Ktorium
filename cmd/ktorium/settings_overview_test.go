@@ -40,6 +40,18 @@ func readOverviewFile(t *testing.T, path string) string {
 	return string(data)
 }
 
+func waitAssetScan(t *testing.T, a *lab, tt *ui.Tester) {
+	t.Helper()
+	tt.Frame()
+	for deadline := time.Now().Add(5 * time.Second); a.assetBrowser.scan != nil; tt.Frame() {
+		if time.Now().After(deadline) {
+			t.Fatalf("asset scan timed out: %v", tt.Texts())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	tt.Frame()
+}
+
 func clickOverview(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
 	if err := tt.Click(label); err != nil {
@@ -93,7 +105,7 @@ func TestAssetPageInsertionSearchAndReferenceCycle(t *testing.T) {
 	}
 	place(t, a, tt, 2, ktory.BodyField, 0)
 	a.openSettingsPage("assets", "")
-	tt.Frame()
+	waitAssetScan(t, a, tt)
 	clickOverview(t, tt, "sea")
 	want := strings.Replace(source, "  p: Other", "  #.bg(sea)\n  p: Other", 1)
 	requireSource(t, a, want)
@@ -119,6 +131,7 @@ func TestAssetPageInsertionSearchAndReferenceCycle(t *testing.T) {
 		t.Fatal("dialogue portrait must be a single manuscript undo")
 	}
 	tt.Frame()
+	waitAssetScan(t, a, tt)
 	clickOverview(t, tt, tr("assetsBackground"))
 	clickOverview(t, tt, tr("assetsAll"))
 	clickOverview(t, tt, tr("assetsUsed"))
@@ -164,6 +177,7 @@ func TestAssetPageFolderRefreshAndKeyboard(t *testing.T) {
 	for range 2 {
 		clickOverview(t, tt, tr("assetsAddFolder"))
 	}
+	waitAssetScan(t, a, tt)
 	if len(dialogs.openCalls) != 2 || !dialogs.openCalls[0].Directory || !dialogs.openCalls[0].CreateDirectories ||
 		dialogs.openCalls[0].DefaultPath != base || !slices.Equal(a.stageConfig.Folders["background"], []string{"backgrounds", alternate}) {
 		t.Fatalf("folder picker or search order: %+v, %v", dialogs.openCalls, a.stageConfig.Folders)
@@ -178,6 +192,7 @@ func TestAssetPageFolderRefreshAndKeyboard(t *testing.T) {
 		t.Fatal("add action should be the last row in the folder list")
 	}
 	clickOverview(t, tt, folderAction("assetsRemoveFolder", alternate))
+	waitAssetScan(t, a, tt)
 	if _, err := os.Stat(asset); err != nil || len(a.assetBrowser.pages["background"]) != 0 {
 		t.Fatalf("removing a search entry should keep its files and refresh the browser: %v, %+v", err, a.assetBrowser.pages)
 	}
@@ -210,6 +225,7 @@ func TestAssetPageFolderRefreshAndKeyboard(t *testing.T) {
 		f.Close()
 	}
 	tt.Advance(stagePoll)
+	waitAssetScan(t, a, tt)
 	if !tt.HasText("image-00") {
 		t.Fatalf("external files not noticed: %v", tt.Texts())
 	}
@@ -406,7 +422,7 @@ func TestAssetPortraitReplacementAndDefaultMenu(t *testing.T) {
 	writeOverviewFile(t, filepath.Dir(a.doc.Path), "portraits/face.png", "")
 	place(t, a, tt, 2, ktory.BodyField, 0)
 	a.openSettingsPage("assets", "")
-	tt.Frame()
+	waitAssetScan(t, a, tt)
 	clickOverview(t, tt, tr("assetsPortrait"))
 	clickOverview(t, tt, "face")
 	requireSource(t, a, strings.Replace(source, "id='old'", "id='face'", 1))
@@ -459,7 +475,7 @@ func TestAssetHoverPreviewAndVirtualRows(t *testing.T) {
 		writeOverviewFile(t, base, fmt.Sprintf("backgrounds/item%02d.png", i), "")
 	}
 	a.openSettingsPage("assets", "")
-	tt.Frame()
+	waitAssetScan(t, a, tt)
 	bounds, ok := tt.Find("item00")
 	if !ok || tt.HasText("item39") || len(a.assetBrowser.cache.cache) >= 40 {
 		t.Fatalf("assets were not restricted to the viewport: %v", tt.Texts())
@@ -617,7 +633,7 @@ func TestAssetAudioMenuAndTranslationInsertion(t *testing.T) {
 	a.setMode(ktory.TranslationMode)
 	place(t, a, tt, 1, ktory.TranslationField, 0)
 	a.openSettingsPage("assets", "")
-	tt.Frame()
+	waitAssetScan(t, a, tt)
 	clickOverview(t, tt, tr("assetsAudio"))
 	bounds, ok := tt.Find("ocean")
 	if !ok {
@@ -657,7 +673,7 @@ func TestAssetAudioMenuOffersOnlyTypesThatResolveToTheSelectedFile(t *testing.T)
 				writeOverviewFile(t, base, "audio/theme.ogg", "")
 			}
 			a.openSettingsPage("assets", "")
-			tt.Frame()
+			waitAssetScan(t, a, tt)
 			clickOverview(t, tt, tr("assetsAudio"))
 			for _, row := range a.settingsPage.assetRows {
 				if row.file.file.path != path {

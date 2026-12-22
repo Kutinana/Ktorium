@@ -12,11 +12,29 @@ import (
 	ktory "ktorium"
 )
 
+type assetScanResult struct {
+	editor         *ktory.Editor
+	text           string
+	base           string
+	folderRevision uint64
+	includePages   bool
+	references     scriptReferences
+	pages          map[string][]scriptAsset
+}
+
 type assetBrowser struct {
 	editor               *ktory.Editor
 	base, text, category string
 	folderRevision       uint64
 	poll, referencesAt   time.Time
+	pagesEditor          *ktory.Editor
+	pagesBase, pagesText string
+	pagesFolderRevision  uint64
+	pagesAt              time.Time
+	scan                 chan assetScanResult
+	scanPending          bool
+	scanPages            bool
+	runScan              func(text, base string, config *stageConfig, includePages bool) (scriptReferences, map[string][]scriptAsset)
 	pages                map[string][]scriptAsset
 	references           scriptReferences
 	cache                stageAssets
@@ -27,6 +45,118 @@ type assetBrowser struct {
 	hoverSince           time.Time
 	hoverAnchor          ui.Rect
 	hovered              scriptAsset
+}
+
+func (b *assetBrowser) matchesReferences(e *ktory.Editor, base string, config *stageConfig) bool {
+	return b.editor == e && b.text == e.Text && b.base == base && b.folderRevision == config.folderRevision
+}
+
+func (b *assetBrowser) referencesFresh(e *ktory.Editor, base string, config *stageConfig, now time.Time) bool {
+	return b.matchesReferences(e, base, config) && !b.referencesAt.IsZero() &&
+		(b.referencesAt == now || now.Before(b.referencesAt.Add(stagePoll)))
+}
+
+func (b *assetBrowser) matchesPages(e *ktory.Editor, base string, config *stageConfig) bool {
+	return b.pagesEditor == e && b.pagesText == e.Text && b.pagesBase == base &&
+		b.pagesFolderRevision == config.folderRevision && !b.pagesAt.IsZero()
+}
+
+func (a *lab) startAssetScan(e *ktory.Editor, base string, config *stageConfig, includePages bool) {
+	b := &a.assetBrowser
+	if base == "" {
+		return
+	}
+	if b.scan != nil {
+		b.scanPending = true
+		if includePages {
+			b.scanPages = true
+		}
+		return
+	}
+	b.scanPending, b.scanPages = false, false
+	text := e.Text
+	folderRev := config.folderRevision
+	cfg := config.clone()
+	done := make(chan assetScanResult, 1)
+	b.scan = done
+	invalidate := a.ui.Invalidate
+	recovery := a.recovery
+	runner := b.runScan
+	go func() {
+		defer recovery.recoverPanic("asset scan")
+		defer func() {
+			if invalidate != nil {
+				invalidate()
+			}
+		}()
+		var refs scriptReferences
+		var pages map[string][]scriptAsset
+		if runner != nil {
+			refs, pages = runner(text, base, cfg, includePages)
+		} else {
+			refs = collectScriptReferencesFromText(text, base, cfg)
+			if includePages {
+				pages = scanScriptAssets(base, cfg, refs)
+			}
+		}
+		done <- assetScanResult{
+			editor:         e,
+			text:           text,
+			base:           base,
+			folderRevision: folderRev,
+			includePages:   includePages,
+			references:     refs,
+			pages:          pages,
+		}
+	}()
+}
+
+func (a *lab) drainAssetScan(now time.Time) bool {
+	b := &a.assetBrowser
+	if b.scan == nil {
+		return false
+	}
+	select {
+	case result := <-b.scan:
+		b.scan = nil
+		e := a.doc.Editor
+		base := a.projectContext().root()
+		folderRev := a.stageConfig.folderRevision
+		if result.editor != e || result.text != e.Text || result.base != base || result.folderRevision != folderRev {
+			needPages := b.scanPages || result.includePages
+			b.scanPending, b.scanPages = false, false
+			if result.includePages {
+				b.poll = time.Time{}
+			}
+			if base != "" {
+				a.startAssetScan(e, base, a.stageConfig, needPages)
+			}
+			return true
+		}
+		refsChanged := !b.matchesReferences(e, base, a.stageConfig) || !scriptReferencesEqual(b.references, result.references)
+		b.editor, b.text, b.base, b.folderRevision = result.editor, result.text, result.base, result.folderRevision
+		b.references = result.references
+		b.referencesAt = now
+		if result.includePages {
+			b.pages = result.pages
+			b.pagesEditor, b.pagesText, b.pagesBase, b.pagesFolderRevision = result.editor, result.text, result.base, result.folderRevision
+			b.pagesAt = now
+			b.poll = now.Add(stagePoll)
+		}
+		if refsChanged || result.includePages {
+			a.problems.scanPending = true
+		}
+		if b.scanPending {
+			needPages := b.scanPages
+			b.scanPending, b.scanPages = false, false
+			if base != "" {
+				a.startAssetScan(e, base, a.stageConfig, needPages)
+			}
+		}
+		return true
+	default:
+		return false
+	}
 }
 
 func (a *lab) syncScriptOverview(c *ui.Context) {
@@ -41,17 +171,30 @@ func (a *lab) syncScriptOverview(c *ui.Context) {
 		a.statistics.sync(c, e)
 	}
 	if s.category == "" || s.category == "assets" || s.category == "tags" {
-		poll := !now.Before(state.poll)
-		changed := state.checkReferences(e, base, a.stageConfig, now, poll)
-		if poll || changed {
-			if s.category != "tags" {
-				state.pages = scanScriptAssets(base, a.stageConfig, state.references)
-				a.problems.scanPending = true
+		a.drainAssetScan(now)
+		wantPages := s.category != "tags"
+		if base == "" {
+			if !state.matchesReferences(e, "", a.stageConfig) || len(state.pages) != 0 {
+				state.editor, state.text, state.base, state.folderRevision = e, e.Text, "", a.stageConfig.folderRevision
+				state.referencesAt = now
+				state.references = collectScriptReferences(e, "", a.stageConfig)
+				state.pages = nil
+				state.pagesEditor, state.pagesText, state.pagesBase, state.pagesFolderRevision, state.pagesAt = nil, "", "", 0, time.Time{}
+				state.poll = now.Add(stagePoll)
 			}
-			state.poll = now.Add(stagePoll)
-		}
-		if base != "" {
-			c.After(state.poll.Sub(now))
+		} else {
+			poll := state.poll.IsZero() || !now.Before(state.poll)
+			needsRefs := !state.matchesReferences(e, base, a.stageConfig)
+			needsPages := wantPages && !state.matchesPages(e, base, a.stageConfig)
+			if poll || needsRefs || needsPages {
+				if state.scan == nil {
+					state.poll = now.Add(stagePoll)
+				}
+				a.startAssetScan(e, base, a.stageConfig, wantPages)
+			}
+			if state.scan == nil && !state.poll.IsZero() && now.Before(state.poll) {
+				c.After(state.poll.Sub(now))
+			}
 		}
 	}
 	manifestPath := project.tagManifestPath()
@@ -71,17 +214,6 @@ func (a *lab) syncScriptOverview(c *ui.Context) {
 	if s.category == "assets" {
 		state.updateAudio(c)
 	}
-}
-
-func (b *assetBrowser) checkReferences(e *ktory.Editor, base string, config *stageConfig, now time.Time, poll bool) bool {
-	same := b.editor == e && b.text == e.Text && b.base == base && b.folderRevision == config.folderRevision
-	if same && (b.referencesAt == now || !poll && now.Before(b.referencesAt.Add(stagePoll))) {
-		return false
-	}
-	b.editor, b.text, b.base, b.folderRevision = e, e.Text, base, config.folderRevision
-	b.referencesAt = now
-	b.references = collectScriptReferences(e, base, config)
-	return true
 }
 
 func (a *lab) leaveAssetPage() {

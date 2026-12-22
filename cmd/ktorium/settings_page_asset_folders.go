@@ -115,6 +115,10 @@ func (a *lab) openManagedAssetFolder(path string, create bool) {
 
 func (a *lab) refreshAssetFolders() {
 	a.assetBrowser.poll = time.Time{}
+	if a.assetBrowser.scan != nil {
+		a.assetBrowser.scanPending = true
+		a.assetBrowser.scanPages = true
+	}
 	a.problems.scanPending = true
 	if stage := a.preview.stage; stage != nil {
 		stage.settingsChanged = true
