@@ -25,6 +25,9 @@ func openTestLab(t testing.TB, source string, width int) (*lab, *ui.Tester) {
 		t.Fatal(err)
 	}
 	a := newLab(doc)
+	// Avoid spawning a live background WASM preview worker in headless UI tests
+	// unless a test explicitly attaches a client.
+	a.previewSession = previewSession{started: true}
 	tt := ui.NewTesterWith(a.view, width, 640, ui.TesterOptions{Now: time.Unix(1, 0)})
 	return a, tt
 }
