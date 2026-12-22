@@ -276,6 +276,10 @@ yue: 用K .voice(音A)
 
 func TestAutospacePreviewProse(t *testing.T) {
 	a, tt := openTestLab(t, ": 一拍", 1200)
+	if a.previewSession.client != nil {
+		a.previewSession.client.close()
+	}
+	a.previewSession = previewSession{started: true, client: newPreviewTestClient()}
 	p := &a.preview
 	const name, line, secondary, choice, secondaryChoice = "月A", "用Ktory写剧本", "v2の仕様", "第3章", "選B"
 	p.apply(coreReply{OK: true, Locale: "zh", SecondaryLocale: new("ja"), CurrentIndex: 1, Items: []coreItem{

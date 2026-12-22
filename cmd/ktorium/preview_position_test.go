@@ -183,7 +183,12 @@ func TestShorthandRowsShareSectionRuleAndPreviewPosition(t *testing.T) {
 }
 
 func attachPositionTestClient(a *lab, tt *ui.Tester) *coreClient {
+	if a.previewSession.client != nil {
+		a.previewSession.client.close()
+	}
+	a.closeStage()
 	client := newPreviewTestClient()
+	a.preview = previewPane{}
 	a.previewSession = previewSession{client: client, started: true}
 	tt.Frame()
 	return client
