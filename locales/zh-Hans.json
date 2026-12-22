@@ -441,6 +441,8 @@
   "previewStageMode": "舞台",
   "previewStepLimit": "已达到试读步数上限",
   "previewTextMode": "文字",
+  "previewFollowScript": "跟随剧本",
+  "previewFollowScriptCompact": "自动",
   "previewTitle": "试读",
   "previewUntranslated": "未译",
   "problemArgumentBoolean": "{name} 仅支持 true 或 false",

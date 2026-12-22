@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	webexport "ktorium/internal/export"
+	"ktorium/internal/locale"
 	"ktorium/motion"
 )
 
@@ -147,9 +148,11 @@ func (a *lab) renderWebExportCheck(c *ui.Context, pal palette, width float32) {
 		scope = speakerMessage("webExportScopeProject", map[string]any{"entry": analysis.EntryPath, "count": webScriptCount(analysis.Files)})
 	}
 	languages := slices.Clone(analysis.Locales)
-	if primary := analysis.DefaultLocale; primary != "" {
-		languages = slices.DeleteFunc(languages, func(lang string) bool { return strings.EqualFold(lang, primary) })
-		languages = append([]string{speakerMessage("webExportDefaultLocale", map[string]any{"locale": primary})}, languages...)
+	if primary := analysis.DefaultLocale; primary != nil {
+		languages = slices.DeleteFunc(languages, func(lang string) bool { return locale.Equal(lang, *primary) })
+		languages = append([]string{speakerMessage("webExportDefaultLocale", map[string]any{"locale": *primary})}, languages...)
+	} else if ready {
+		languages = append([]string{tr("previewFollowScript")}, languages...)
 	}
 	style, assets := tr("webExportUnknown"), tr("webExportUnknown")
 	if ready {

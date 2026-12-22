@@ -24,7 +24,7 @@ func TestWriteCopiesProjectSourcesAtOriginalPaths(t *testing.T) {
 	files := projectFixture()
 	analysis := preview.ExportAnalysis{
 		Files: []string{"main.ktr", "chapters/shop.ktr", "_project.ktr"}, EntryPath: "main.ktr",
-		EntryBlock: "opening", Titles: map[string]string{"en": "Bundle"}, DefaultLocale: "en",
+		EntryBlock: "opening", Titles: map[string]string{"en": "Bundle"}, DefaultLocale: new("en"),
 	}
 	result, err := Write(t.Context(), Options{
 		Title: "Packing", Parent: t.TempDir(), Source: files["main.ktr"], ProjectFiles: files, Analysis: analysis,
@@ -46,7 +46,8 @@ func TestWriteCopiesProjectSourcesAtOriginalPaths(t *testing.T) {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Entry != "story/main.ktr" || m.EntryBlock != "opening" || m.Titles["en"] != "Bundle" || !slices.Equal(m.Files, analysis.Files) {
+	if m.Entry != "story/main.ktr" || m.EntryBlock != "opening" || m.Titles["en"] != "Bundle" ||
+		m.DefaultLocale == nil || *m.DefaultLocale != "en" || !slices.Equal(m.Files, analysis.Files) {
 		t.Fatalf("unexpected project manifest: %+v", m)
 	}
 	if _, err := os.Stat(filepath.Join(result.Path, "story", "unused")); !os.IsNotExist(err) {

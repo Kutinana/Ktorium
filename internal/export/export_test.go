@@ -29,6 +29,24 @@ func TestPlayerRevisionAcceptsWindowsLineEndings(t *testing.T) {
 	}
 }
 
+func TestManifestKeepsUnlabeledOriginalSeparateFromNamedLanguages(t *testing.T) {
+	var analysis preview.ExportAnalysis
+	if err := json.Unmarshal([]byte(`{"defaultLocale":null,"locales":["en"]}`), &analysis); err != nil {
+		t.Fatal(err)
+	}
+	m, err := exportManifest(Options{Analysis: analysis}, "story")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(m.Locales, []string{"en"}) || !strings.Contains(string(wire), `"defaultLocale":null`) {
+		t.Fatalf("unlabeled original changed on export: %s", wire)
+	}
+}
+
 func TestSingleFileExportIncludesOnlyResolvedAssets(t *testing.T) {
 	root, output := t.TempDir(), t.TempDir()
 	write := func(name, content string) {

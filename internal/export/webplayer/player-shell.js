@@ -9,17 +9,17 @@ const $ = id => document.getElementById(id);
 const labels = {
   en: {start: 'Start reading', continue: 'Continue', load: 'Load', save: 'Save', saves: 'Saves', history: 'History',
     settings: 'Settings', auto: 'Auto', skip: 'Skip', close: 'Close', fullscreen: 'Fullscreen', diagnostics: 'Diagnostics',
-    primary: 'Language', secondary: 'Second language', off: 'Off', master: 'Master', bgm: 'Music', ambience: 'Ambience',
+    primary: 'Language', automatic: 'Automatic', secondary: 'Second language', off: 'Off', master: 'Master', bgm: 'Music', ambience: 'Ambience',
     voice: 'Voice', se: 'Effects', muted: 'Mute', empty: 'Empty', end: 'End', line: 'Line', noHistory: 'No history yet',
     updated: 'The story changed. Check the restored position.', retry: 'Start again?', chapter: 'Start this section again?', unavailable: 'Save unavailable'},
   zh: {start: '开始阅读', continue: '继续阅读', load: '读取', save: '保存', saves: '存档', history: '历史',
     settings: '设置', auto: '自动', skip: '快进', close: '关闭', fullscreen: '全屏', diagnostics: '诊断',
-    primary: '语言', secondary: '副语言', off: '关闭', master: '主音量', bgm: '配乐', ambience: '环境音',
+    primary: '主语言', automatic: '自动', secondary: '副语言', off: '关闭', master: '主音量', bgm: '配乐', ambience: '环境音',
     voice: '语音', se: '音效', muted: '静音', empty: '空存档', end: '结束', line: '行', noHistory: '还没有阅读记录',
     updated: '作品已更新，请检查恢复位置。', retry: '从头开始？', chapter: '从这一节开头继续？', unavailable: '无法存读档'},
   ja: {start: '読み始める', continue: '続きから', load: 'ロード', save: 'セーブ', saves: 'セーブ', history: '履歴',
     settings: '設定', auto: 'オート', skip: 'スキップ', close: '閉じる', fullscreen: '全画面', diagnostics: '診断',
-    primary: '言語', secondary: '副言語', off: 'なし', master: '全体', bgm: '音楽', ambience: '環境音',
+    primary: '主言語', automatic: '自動', secondary: '副言語', off: 'なし', master: '全体', bgm: '音楽', ambience: '環境音',
     voice: 'ボイス', se: '効果音', muted: '消音', empty: '空きスロット', end: '終了', line: '行', noHistory: '履歴はまだありません',
     updated: '作品が更新されました。再開位置をご確認ください。', retry: '最初から読み直しますか？',
     chapter: 'この節の最初から再開しますか？', unavailable: 'セーブを利用できません'},
@@ -114,7 +114,8 @@ async function boot() {
   const ratios = {'16:9': 16 / 9, '16:10': 16 / 10, '4:3': 4 / 3};
   let stage = initialStage();
   let state;
-  let primary = manifest.defaultLocale ?? manifest.locales[0] ?? null;
+  // null lets each section use its own baseline, even when the file has one.
+  let primary = null;
   let secondary = null;
   let busy = false;
   let broken = false;
@@ -137,7 +138,7 @@ async function boot() {
   let clockWait;
 
   function updateTitle() {
-    const language = primary?.toLowerCase();
+    const language = (primary ?? manifest.defaultLocale)?.toLowerCase();
     const titles = Object.entries(manifest.titles ?? {});
     const title = titles.find(([locale]) => locale.toLowerCase() === language)?.[1] ??
       titles.find(([locale]) => locale.toLowerCase().split('-')[0] === language?.split('-')[0])?.[1] ??
@@ -395,7 +396,7 @@ async function boot() {
       const previousPrimary = primary;
       const previousSecondary = secondary;
       try {
-        primary = stored.primary ?? primary;
+        primary = stored.primary ?? null;
         updateTitle();
         secondary = stored.secondary ?? null;
         // A temporary session verifies the snapshot before replacing the live story.
@@ -492,7 +493,7 @@ async function boot() {
     caption.textContent = text[label];
     select.setAttribute('aria-labelledby', caption.id);
     const names = new Intl.DisplayNames([uiLanguage], {type: 'language'});
-    if (secondarySelect) select.append(new Option(text.off, ''));
+    select.append(new Option(secondarySelect ? text.off : text.automatic, ''));
     for (const locale of manifest.locales) {
       let name = locale;
       try { name = names.of(locale); } catch { /* Core accepts project language labels. */ }

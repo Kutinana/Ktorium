@@ -65,7 +65,7 @@ type manifest struct {
 	Title         string                          `json:"title"`
 	Entry         string                          `json:"entry"`
 	Locales       []string                        `json:"locales"`
-	DefaultLocale string                          `json:"defaultLocale"`
+	DefaultLocale *string                         `json:"defaultLocale"`
 	AspectRatio   string                          `json:"aspectRatio"`
 	Theme         string                          `json:"theme"`
 	CoverImage    string                          `json:"coverImage,omitempty"`
@@ -165,8 +165,8 @@ func exportManifest(opts Options, id string) (manifest, error) {
 		opts.Theme = "cinema-dark"
 	}
 	locales := opts.Analysis.Locales
-	if len(locales) == 0 && opts.Analysis.DefaultLocale != "" {
-		locales = []string{opts.Analysis.DefaultLocale}
+	if primary := opts.Analysis.DefaultLocale; len(locales) == 0 && primary != nil {
+		locales = []string{*primary}
 	}
 	if locales == nil {
 		locales = []string{}

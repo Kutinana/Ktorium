@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	webexport "ktorium/internal/export"
+	"ktorium/internal/locale"
 	"ktorium/internal/preview"
 	"ktorium/internal/project"
 	"ktorium/motion"
@@ -230,9 +231,9 @@ func (a *lab) syncWebExport() {
 		} else {
 			d.plan, d.blockers, d.checkError = check.plan, check.blockers, check.err
 			d.options = check.options
-			if !d.titleEdited {
-				for locale, title := range check.options.Analysis.Titles {
-					if strings.EqualFold(locale, check.options.Analysis.DefaultLocale) && title != "" {
+			if primary := check.options.Analysis.DefaultLocale; !d.titleEdited && primary != nil {
+				for language, title := range check.options.Analysis.Titles {
+					if locale.Equal(language, *primary) && title != "" {
 						d.title = title
 						break
 					}

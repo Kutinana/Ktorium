@@ -124,6 +124,7 @@ struct ScriptIndex {
     lines_by_block: HashMap<BlockId, BTreeSet<i32>>,
     control_stops: HashMap<i32, i32>,
     languages: Vec<String>,
+    has_unlabeled_text: bool,
 }
 
 struct TrackDeclaration {
@@ -174,7 +175,9 @@ impl ScriptIndex {
             .into_iter()
             .chain(locales.into_iter().flat_map(|(_, keys)| keys))
         {
-            if !locale.is_empty() && !index.languages.iter().any(|known| eq_ci(known, locale)) {
+            if locale.is_empty() {
+                index.has_unlabeled_text = true;
+            } else if !index.languages.iter().any(|known| eq_ci(known, locale)) {
                 index.languages.push(locale.into());
             }
         }
@@ -190,11 +193,12 @@ impl ScriptIndex {
         path: &mut Vec<i32>,
         locales: &mut Vec<(u32, Vec<&'a str>)>,
     ) {
+        // Linked blocks already inherit their own file's declarations. The
+        // entry file's language must not label another file's untagged text.
         let original = file[block]
             .languages
             .default_language
             .as_deref()
-            .or(file.default_lang.as_deref())
             .unwrap_or_default();
         let keys = |variants: &'a [(String, String)]| {
             variants
@@ -532,20 +536,13 @@ impl<'a> Execution<'a> {
         suppress_lookahead: bool,
     ) -> Result<ExecutionResult, PreviewError> {
         self.retry_main = retry_main;
-        let primary = self
-            .request
-            .locale
-            .as_deref()
-            .or(self.sequencer.script().default_lang.as_deref())
-            .unwrap_or("zh");
-        let secondary = self
-            .request
-            .secondary_locale
-            .as_deref()
-            .filter(|secondary| !eq_ci(primary, secondary));
-        let primary = primary.to_owned();
-        // Start resets the session for each attempt while retaining the parsed script.
-        let start = self.sequencer.start(start_block, Some(&primary), secondary);
+        // None follows the script. Pinning the entry language here overrides
+        // section defaults and can turn a fixed primary into a bilingual line.
+        let start = self.sequencer.start(
+            start_block,
+            self.request.locale.as_deref(),
+            self.request.secondary_locale.as_deref(),
+        );
         let outcome = self.advance(start).and_then(|()| {
             while !self.stopped {
                 self.advance_one()?;
@@ -579,7 +576,7 @@ impl<'a> Execution<'a> {
         } else {
             None
         };
-        let locale = Some(self.sequencer.requested_language().into());
+        let locale = self.sequencer.requested_language().map(str::to_owned);
         let secondary_locale = self.sequencer.secondary_language().map(str::to_owned);
 
         let pending = matches!(
@@ -625,6 +622,7 @@ impl<'a> Execution<'a> {
                 ended: self.ended,
                 step_limit_hit: self.limit_hit,
                 languages: self.index.languages.clone(),
+                has_unlabeled_text: self.index.has_unlabeled_text,
                 locale,
                 secondary_locale,
                 error: None,
@@ -928,6 +926,10 @@ impl<'a> Execution<'a> {
                 .speaker_name
                 .as_ref()
                 .map(|name| name.primary.content.clone()),
+            speaker_locale: text
+                .speaker_name
+                .as_ref()
+                .and_then(|name| name.primary.actual_language.clone()),
             text: preview_text(&text.text),
         });
         self.last_text = self.items.len() as i32 - 1;

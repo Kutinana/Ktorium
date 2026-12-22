@@ -425,6 +425,95 @@ fn reports_structured_preview_diagnostics() {
 }
 
 #[test]
+fn automatic_preview_keeps_untagged_text_and_uses_the_requested_secondary() {
+    let source = "@speaker saki: zh=祥子\nsaki: Original\n  @en: Translation";
+    let result = run(&PreviewRequest {
+        text: source.into(),
+        target_line: 2,
+        secondary_locale: Some("en".into()),
+        ..PreviewRequest::default()
+    });
+    assert!(result.ok, "{:?}", result.error);
+    assert_eq!(result.locale, None);
+    assert!(result.has_unlabeled_text);
+    assert_eq!(result.languages, ["zh", "en"]);
+    let PreviewItem::Line {
+        text,
+        speaker_name,
+        speaker_locale,
+        ..
+    } = &result.items[0]
+    else {
+        panic!("expected dialogue");
+    };
+    assert_eq!(speaker_name.as_deref(), Some("祥子"));
+    assert_eq!(speaker_locale.as_deref(), Some("zh"));
+    assert_eq!(text.text, "Original");
+    assert_eq!(text.requested_locale, None);
+    assert_eq!(text.actual_locale, None);
+    assert_eq!(text.secondary_text.as_deref(), Some("Translation"));
+    assert_eq!(text.secondary_text_locale.as_deref(), Some("en"));
+}
+
+#[test]
+fn automatic_preview_follows_section_defaults_without_pinning_the_entry_language() {
+    let request = PreviewRequest {
+        text: "@defaultLang: zh\n=== Hall ===\n  @defaultLang: ja\n  : 原文\n    @zh: 翻译".into(),
+        entry_block: Some("Hall".into()),
+        target_line: 4,
+        secondary_locale: Some("zh".into()),
+        ..PreviewRequest::default()
+    };
+    let result = run(&request);
+    assert_eq!(result.locale.as_deref(), Some("zh"));
+    assert!(!result.has_unlabeled_text);
+    let PreviewItem::Line { text, .. } = &result.items[0] else {
+        panic!("expected narration");
+    };
+    assert_eq!(text.text, "原文");
+    assert_eq!(text.requested_locale.as_deref(), Some("ja"));
+    assert_eq!(text.secondary_text.as_deref(), Some("翻译"));
+    let pinned = run(&PreviewRequest {
+        locale: Some("zh".into()),
+        ..request
+    });
+    let PreviewItem::Line { text, .. } = &pinned.items[0] else {
+        panic!("expected narration");
+    };
+    assert_eq!(text.text, "翻译");
+    assert_eq!(text.secondary_text, None);
+}
+
+#[test]
+fn automatic_preview_does_not_label_another_files_original() {
+    let source = "@defaultLang: zh\n: Entry\n-> other.ktr#Room";
+    let request = Json::object([
+        ("text", source.into()),
+        ("entryPath", "main.ktr".into()),
+        ("targetLine", 2.into()),
+        ("extraSteps", 1.into()),
+        (
+            "projectFiles",
+            Json::object([
+                ("main.ktr", source.into()),
+                (
+                    "other.ktr",
+                    "=== Room ===\n  : Another file\n    @zh: 翻译".into(),
+                ),
+            ]),
+        ),
+    ]);
+    let reply = Json::parse(&ktory_core_host::handle_line(&request.stringify())).unwrap();
+    assert_eq!(field(&reply, "ok"), &true.into(), "{reply:?}");
+    assert_eq!(field(&reply, "hasUnlabeledText"), &true.into());
+    assert_eq!(field(&reply, "languages"), &Json::Array(vec!["zh".into()]));
+    let line = &field(&reply, "items").as_array().unwrap()[1];
+    assert_eq!(field(line, "text"), &"Another file".into());
+    assert_eq!(field(line, "actualLocale"), &Json::Null);
+    assert_eq!(field(line, "requestedLocale"), &Json::Null);
+}
+
+#[test]
 fn library_defaults_target_the_first_directive() {
     let result = run(&PreviewRequest {
         text: "#.bg(harbor)\n: Next".into(),

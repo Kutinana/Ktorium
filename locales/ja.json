@@ -441,6 +441,8 @@
   "previewStageMode": "ステージ",
   "previewStepLimit": "プレビューのステップ数が上限に達しました",
   "previewTextMode": "テキスト",
+  "previewFollowScript": "脚本に従う",
+  "previewFollowScriptCompact": "自動",
   "previewTitle": "プレビュー",
   "previewUntranslated": "未翻訳",
   "problemArgumentBoolean": "{name} には true または false を指定してください",

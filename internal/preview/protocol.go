@@ -37,7 +37,7 @@ type ExportAnalysis struct {
 	Titles         map[string]string `json:"titles"`
 	Tags           []Event           `json:"tags"`
 	Locales        []string          `json:"locales"`
-	DefaultLocale  string            `json:"defaultLocale"`
+	DefaultLocale  *string           `json:"defaultLocale"`
 	UsesMusicClock bool              `json:"usesMusicClock"`
 	Sections       []AnalysisSection `json:"sections"`
 }
@@ -58,6 +58,7 @@ type Reply struct {
 	Ended                bool                    `json:"ended"`
 	StepLimitHit         bool                    `json:"stepLimitHit"`
 	Languages            []string                `json:"languages"`
+	HasUnlabeledText     bool                    `json:"hasUnlabeledText"`
 	Locale               string                  `json:"locale"`
 	SecondaryLocale      *string                 `json:"secondaryLocale"`
 	Error                *Error                  `json:"error"`
@@ -121,6 +122,7 @@ type Item struct {
 	LineNumber      int      `json:"lineNumber"`
 	SpeakerID       *string  `json:"speakerId"`
 	SpeakerName     *string  `json:"speakerName"`
+	SpeakerLocale   string   `json:"speakerLocale"`
 	Text            string   `json:"text"`
 	ActualLocale    string   `json:"actualLocale"`
 	RequestedLocale string   `json:"requestedLocale"`
@@ -203,7 +205,7 @@ func SameItem(a, b Item) bool {
 	return a.Kind == b.Kind && a.FilePath == b.FilePath && a.LineNumber == b.LineNumber && a.Text == b.Text && a.Pending == b.Pending &&
 		a.Loop == b.Loop && (a.LoopLimit == b.LoopLimit || a.LoopLimit != nil && b.LoopLimit != nil && *a.LoopLimit == *b.LoopLimit) &&
 		a.ActualLocale == b.ActualLocale && a.RequestedLocale == b.RequestedLocale &&
-		SameOptionalString(a.SpeakerID, b.SpeakerID) && SameOptionalString(a.SpeakerName, b.SpeakerName) &&
+		SameOptionalString(a.SpeakerID, b.SpeakerID) && SameOptionalString(a.SpeakerName, b.SpeakerName) && a.SpeakerLocale == b.SpeakerLocale &&
 		SameOptionalString(a.SecondaryText, b.SecondaryText) && a.SecondaryLocale == b.SecondaryLocale && slices.EqualFunc(a.Options, b.Options, func(a, b Option) bool {
 		return a.FilePath == b.FilePath && a.PlaybackLine == b.PlaybackLine && a.LineNumber == b.LineNumber && a.Text == b.Text && a.Chosen == b.Chosen &&
 			a.ActualLocale == b.ActualLocale && a.RequestedLocale == b.RequestedLocale &&

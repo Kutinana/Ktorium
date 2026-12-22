@@ -441,6 +441,8 @@
   "previewStageMode": "Stage",
   "previewStepLimit": "Preview step limit reached",
   "previewTextMode": "Text",
+  "previewFollowScript": "Follow script",
+  "previewFollowScriptCompact": "Auto",
   "previewTitle": "Preview",
   "previewUntranslated": "Untranslated",
   "problemArgumentBoolean": "{name} must be true or false",

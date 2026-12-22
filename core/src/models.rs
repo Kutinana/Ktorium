@@ -48,6 +48,7 @@ pub struct PreviewResult {
     pub ended: bool,
     pub step_limit_hit: bool,
     pub languages: Vec<String>,
+    pub has_unlabeled_text: bool,
     pub locale: Option<String>,
     pub secondary_locale: Option<String>,
     pub error: Option<PreviewError>,
@@ -66,6 +67,7 @@ impl PreviewResult {
             ended: false,
             step_limit_hit: false,
             languages: Vec::new(),
+            has_unlabeled_text: false,
             locale: None,
             secondary_locale: None,
             error: Some(error),
@@ -141,6 +143,7 @@ pub enum PreviewItem {
         line_number: u32,
         speaker_id: Option<String>,
         speaker_name: Option<String>,
+        speaker_locale: Option<String>,
         text: PreviewText,
     },
     Choice {
@@ -207,6 +210,7 @@ impl PreviewResult {
                 "languages",
                 Json::Array(self.languages.into_iter().map(Json::from).collect()),
             ),
+            ("hasUnlabeledText", self.has_unlabeled_text.into()),
             ("locale", nullable(self.locale, Json::from)),
             (
                 "secondaryLocale",
@@ -289,6 +293,7 @@ impl PreviewItem {
                 line_number,
                 speaker_id,
                 speaker_name,
+                speaker_locale,
                 text,
             } => {
                 let mut fields = ObjectFields::new([
@@ -296,11 +301,15 @@ impl PreviewItem {
                     ("lineNumber", line_number.into()),
                     ("speakerId", nullable(speaker_id, Json::from)),
                     ("speakerName", nullable(speaker_name, Json::from)),
+                    ("speakerLocale", nullable(speaker_locale, Json::from)),
                     ("text", text.text.into()),
+                    ("actualLocale", nullable(text.actual_locale, Json::from)),
+                    (
+                        "requestedLocale",
+                        nullable(text.requested_locale, Json::from),
+                    ),
+                    ("secondaryText", nullable(text.secondary_text, Json::from)),
                 ]);
-                fields.optional("actualLocale", text.actual_locale);
-                fields.optional("requestedLocale", text.requested_locale);
-                fields.add("secondaryText", nullable(text.secondary_text, Json::from));
                 fields.optional("secondaryTextLocale", text.secondary_text_locale);
                 fields.finish()
             }

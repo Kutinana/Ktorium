@@ -4556,6 +4556,26 @@ func (msgs Messages) PreviewTextMode() string {
 	return Catalog.Format(msgs.locale, "previewTextMode", nil)
 }
 
+// PreviewFollowScript says "跟随剧本"
+// in the language the app shows.
+func PreviewFollowScript() string { return In(i18n.Locale()).PreviewFollowScript() }
+
+// PreviewFollowScript says "跟随剧本"
+// in the language of msgs.
+func (msgs Messages) PreviewFollowScript() string {
+	return Catalog.Format(msgs.locale, "previewFollowScript", nil)
+}
+
+// PreviewFollowScriptCompact says "自动"
+// in the language the app shows.
+func PreviewFollowScriptCompact() string { return In(i18n.Locale()).PreviewFollowScriptCompact() }
+
+// PreviewFollowScriptCompact says "自动"
+// in the language of msgs.
+func (msgs Messages) PreviewFollowScriptCompact() string {
+	return Catalog.Format(msgs.locale, "previewFollowScriptCompact", nil)
+}
+
 // PreviewTitle says "试读"
 // in the language the app shows.
 func PreviewTitle() string { return In(i18n.Locale()).PreviewTitle() }
