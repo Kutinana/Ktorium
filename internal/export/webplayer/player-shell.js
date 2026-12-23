@@ -310,7 +310,12 @@ async function boot() {
       if (request) fail(`No evaluator for: ${request.expression}`, 'story.condition', request.lineNumber);
     }
     if (next.status === 'Error') fail('The story stopped during execution.', 'story.runtime');
-    if (next.choice || next.status === 'Completed') setSkip(false);
+    if (next.status === 'Completed') {
+      setAuto(false);
+      setSkip(false);
+    } else if (next.choice) {
+      setSkip(false);
+    }
 
     const lane = next.activePresentations.find(lane => lane.isMain && lane.payload?.stepType === 0);
     const retained = next.retainedPresentations.find(lane => lane.isMain && lane.payload?.stepType === 0);
@@ -327,7 +332,7 @@ async function boot() {
       autoAt = performance.now() + 350;
     }
     renderText(menuChanged || next.outputEvents.some(event => event.kind !== 3));
-    updateAdvance();
+    updateControls();
   }
   function fail(message, code = 'story.runtime', line) {
     broken = true;
@@ -364,8 +369,11 @@ async function boot() {
       consume(next);
     });
   }
-  function updateAdvance() {
-    $('advance').hidden = !$('cover').hidden || !state || Boolean(state.choice) || state.status === 'Completed';
+  function updateControls() {
+    const completed = state?.status === 'Completed';
+    $('advance').hidden = !$('cover').hidden || !state || Boolean(state.choice) || completed;
+    $('auto').disabled = completed;
+    $('skip').disabled = completed;
   }
   function reset() {
     broken = false;
@@ -378,10 +386,12 @@ async function boot() {
     holdUntil = 0;
     deferredTick = 0;
     visibleVoice = undefined;
+    setAuto(false);
+    setSkip(false);
     audio.stopShots();
     stage = initialStage();
     renderStage();
-    updateAdvance();
+    updateControls();
   }
   async function start(entry = defaultEntry) {
     reset();
@@ -450,8 +460,12 @@ async function boot() {
     });
   }
 
+  function setAuto(enabled) {
+    auto = Boolean(enabled);
+    $('auto').setAttribute('aria-pressed', String(auto));
+  }
   function setSkip(enabled) {
-    skip = enabled;
+    skip = Boolean(enabled);
     $('skip').setAttribute('aria-pressed', String(skip));
   }
   function renderSaves() {
@@ -575,8 +589,8 @@ async function boot() {
   $('start').onclick = begin;
   $('continue').onclick = () => restore(0);
   $('advance').onclick = advance;
-  $('auto').onclick = () => { auto = !auto; $('auto').setAttribute('aria-pressed', String(auto)); };
-  $('skip').onclick = () => setSkip(!skip && !state?.choice);
+  $('auto').onclick = () => { if (state?.status !== 'Completed') setAuto(!auto); };
+  $('skip').onclick = () => { if (state?.status !== 'Completed') setSkip(!skip && !state?.choice); };
   $('close-panel').onclick = closePanel;
   const syncFullscreen = () => $('fullscreen').setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
   document.addEventListener('fullscreenchange', syncFullscreen);
