@@ -2,6 +2,8 @@ package main
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -21,6 +23,7 @@ const (
 	noPreviewMenu previewMenu = iota
 	previewMainMenu
 	previewSecondaryMenu
+	previewConditionsMenu
 )
 
 type previewMenu uint8
@@ -42,6 +45,7 @@ type previewToolbar struct {
 	modes                         [2]motion.Spring
 	modeWidths                    [2]float32
 	main, secondary, close        previewLanguage
+	conditions                    previewLanguage
 	segments                      []previewLanguage
 	track                         ui.Rect
 	slider                        rectangleMotion
@@ -61,6 +65,54 @@ func (p *previewPane) activeLocale() string {
 func (p *previewPane) showLanguages() bool {
 	return len(p.languages) > 1 || p.activeLocale() != "" || p.activeSecondaryLocale() != "" ||
 		len(p.languages) == 1 && (p.locale == "" || p.lastReply != nil && p.lastReply.HasUnlabeledText)
+}
+
+func (p *previewPane) activeVariables() map[string]bool {
+	return p.request.Variables
+}
+
+func (p *previewPane) activeUnknownFalse() bool {
+	return p.request.UnknownConditionMode != nil && !*p.request.UnknownConditionMode
+}
+
+func (p *previewPane) showConditions() bool {
+	return len(p.conditions) > 0 || len(p.activeVariables()) > 0 || p.activeUnknownFalse()
+}
+
+func (p *previewPane) showToolbarRow() bool {
+	return p.showLanguages() || p.showConditions()
+}
+
+func (p *previewPane) conditionsButtonLabel() string {
+	if count := len(p.activeVariables()); count > 0 {
+		return messages().PreviewConditionsCount(strconv.Itoa(count))
+	}
+	return messages().PreviewConditions()
+}
+
+func (p *previewPane) conditionNames() []string {
+	overrides := p.activeVariables()
+	names := make([]string, 0, len(p.conditions)+len(overrides))
+	names = append(names, p.conditions...)
+	for name := range overrides {
+		if !slices.ContainsFunc(names, func(existing string) bool { return strings.EqualFold(existing, name) }) {
+			names = append(names, name)
+		}
+	}
+	slices.SortFunc(names, func(a, b string) int {
+		if cmp := strings.Compare(strings.ToLower(a), strings.ToLower(b)); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a, b)
+	})
+	return names
+}
+
+func (p *previewPane) conditionValue(name string) bool {
+	if value, ok := p.activeVariables()[name]; ok {
+		return value
+	}
+	return !p.activeUnknownFalse()
 }
 
 // Only a concrete primary selection excludes a language from the secondary
@@ -117,14 +169,33 @@ func (p *previewPane) layoutToolbar() {
 	p.title = previewSingleLine(title, font, max(0, p.modeX-12-p.left), p.left, (previewBarHeight-16)/2)
 	p.historyY = previewBarHeight
 
-	if !p.showLanguages() {
+	old := *t
+	t.main, t.secondary, t.close, t.conditions = previewLanguage{}, previewLanguage{}, previewLanguage{}, previewLanguage{}
+	t.segments, t.track = nil, ui.Rect{}
+	if !p.showToolbarRow() {
 		return
 	}
-	old := *t
-	t.main, t.secondary = previewLanguage{}, previewLanguage{}
-	t.segments, t.track = nil, ui.Rect{}
 	p.historyY += previewBarHeight
 	right = p.left + p.columnWidth
+	showLanguages := p.showLanguages()
+	showConditions := p.showConditions()
+	if showConditions {
+		condLimit := p.columnWidth
+		if showLanguages {
+			condLimit = max(1, (p.columnWidth-previewLanguageGap)/2)
+		}
+		condControl := newPreviewLanguage(p.conditionsButtonLabel(), "", true, 0, 0, condLimit, dropdownPadding)
+		condControl.hit.X = right - condControl.hit.W
+		condControl.label.box.X += condControl.hit.X
+		condControl.hover = old.conditions.hover
+		t.conditions = condControl
+		right = condControl.hit.X - previewLanguageGap
+	}
+	if !showLanguages {
+		t.slideInitialized = false
+		return
+	}
+	langWidth := max(1, right-p.left)
 	secondary := p.activeSecondaryLocale()
 	_, choices := p.secondaryChoices()
 	secondaryLabel := messages().PreviewSecondaryAdd()
@@ -148,17 +219,17 @@ func (p *previewPane) layoutToolbar() {
 	needed := mainControl.hit.W + label.hit.W + closeSpace + previewLanguageGap
 	// Reclaim the two buttons' horizontal padding before truncating either label.
 	padding := dropdownPadding
-	if needed > p.columnWidth {
+	if needed > langWidth {
 		if main == "" {
 			mainLabel = tr("previewFollowScriptCompact")
 			compact := newPreviewLanguage(mainLabel, main, true, p.left, 0, 0, dropdownPadding)
 			needed -= mainControl.hit.W - compact.hit.W
 		}
-		padding = max(6, dropdownPadding-max(0, needed-p.columnWidth+1)/4)
+		padding = max(6, dropdownPadding-max(0, needed-langWidth+1)/4)
 		mainControl = newPreviewLanguage(mainLabel, main, true, p.left, 0, 0, padding)
 	}
-	mainReserve := min(mainControl.hit.W, (p.columnWidth-previewLanguageGap)/2)
-	secondaryLimit := max(1, p.columnWidth-mainReserve-previewLanguageGap-closeSpace)
+	mainReserve := min(mainControl.hit.W, (langWidth-previewLanguageGap)/2)
+	secondaryLimit := max(1, langWidth-mainReserve-previewLanguageGap-closeSpace)
 	label = newPreviewLanguage(secondaryLabel, secondary, secondaryArrow, 0, 0, secondaryLimit, padding)
 	label.hit.W += closeSpace
 	label.hit.X = right - label.hit.W
@@ -170,7 +241,7 @@ func (p *previewPane) layoutToolbar() {
 		t.secondary = label
 	}
 
-	if len(p.languages) <= 3 && p.columnWidth >= 420 && (main == "" || slices.Contains(p.languages, main)) {
+	if len(p.languages) <= 3 && langWidth >= 420 && (main == "" || slices.Contains(p.languages, main)) {
 		x := p.left + 2
 		for _, entry := range p.localeEntries(previewMainMenu) {
 			segment := newPreviewLanguage(entry.label, entry.locale, false, x, 48, 0, dropdownPadding)
@@ -212,10 +283,16 @@ func (l previewLanguage) relativeLabel() previewText {
 }
 
 func (p *previewPane) toolbarAction(x, y float32) previewAction {
-	if !p.showLanguages() || y >= p.historyY {
+	if !p.showToolbarRow() || y >= p.historyY {
 		return previewAction{}
 	}
 	t := &p.toolbar
+	if t.conditions.hit.W != 0 && contains(t.conditions.hit, x, y) {
+		return previewAction{menu: previewConditionsMenu}
+	}
+	if !p.showLanguages() {
+		return previewAction{}
+	}
 	if p.activeSecondaryLocale() != "" && t.close.hit.W != 0 && contains(t.close.hit, x, y) {
 		return previewAction{changeSecondary: true}
 	}
@@ -242,17 +319,17 @@ func (p *previewPane) toolbarAction(x, y float32) previewAction {
 
 func (p *previewPane) animateToolbarLayout(dt time.Duration) bool {
 	t := &p.toolbar
-	shown := p.showLanguages()
+	shown := p.showToolbarRow()
 	target := 0.
 	if shown {
 		target = float64(previewBarHeight)
 	}
 	moving := stepVisibility(&t.visibility, shown, dt, p.reduced)
 	moving = step(&t.height, target, dt, motion.Layout, false, p.reduced) || moving
-	moving = stepVisibility(&t.closeFade, shown && p.activeSecondaryLocale() != "", dt, p.reduced) || moving
+	moving = stepVisibility(&t.closeFade, p.showLanguages() && p.activeSecondaryLocale() != "", dt, p.reduced) || moving
 	p.historyY = previewBarHeight + float32(t.height.Value)
 	if !shown && t.visibility.Value == 0 {
-		t.main, t.secondary, t.close = previewLanguage{}, previewLanguage{}, previewLanguage{}
+		t.main, t.secondary, t.close, t.conditions = previewLanguage{}, previewLanguage{}, previewLanguage{}, previewLanguage{}
 		t.segments, t.track, t.slideInitialized = nil, ui.Rect{}, false
 	} else if t.closeFade.Value == 0 && p.activeSecondaryLocale() == "" {
 		t.close = previewLanguage{}
@@ -264,7 +341,7 @@ func (p *previewPane) animateToolbar(dt time.Duration, x, y float32, over bool) 
 	t := &p.toolbar
 	moving := false
 	animateHover := func(control *previewLanguage, enabled bool) {
-		hover := over && y < p.historyY && p.showLanguages() && enabled && control.hit.W > 0 && contains(control.hit, x, y)
+		hover := over && y < p.historyY && p.showToolbarRow() && enabled && control.hit.W > 0 && contains(control.hit, x, y)
 		target, period := 0.0, motion.Control
 		if hover {
 			target, period = 1, motion.Press
@@ -275,10 +352,11 @@ func (p *previewPane) animateToolbar(dt time.Duration, x, y float32, over bool) 
 		}
 		moving = step(&control.hover, target, elapsed, period, true, p.reduced) || moving
 	}
-	animateHover(&t.main, true)
+	animateHover(&t.main, p.showLanguages())
 	closeHovered := over && p.activeSecondaryLocale() != "" && t.close.hit.W > 0 && contains(t.close.hit, x, y)
-	animateHover(&t.secondary, !closeHovered && (p.activeSecondaryLocale() == "" || t.secondary.arrow))
-	animateHover(&t.close, true)
+	animateHover(&t.secondary, p.showLanguages() && !closeHovered && (p.activeSecondaryLocale() == "" || t.secondary.arrow))
+	animateHover(&t.close, p.showLanguages())
+	animateHover(&t.conditions, p.showConditions())
 	for i := range t.segments {
 		segment := &t.segments[i]
 		animateHover(segment, true)
@@ -330,22 +408,34 @@ func (p *previewPane) drawToolbar(out *ui.Painter, viewport ui.Rect) {
 	if t.main.hit.W > 0 {
 		paintLanguageDropdown(out, offsetRect(t.main.hit, viewport.X, viewport.Y), t.main.relativeLabel(), float32(t.main.hover.Value), alpha, pal)
 	}
-	if t.secondary.hit.W == 0 {
-		return
+	if t.secondary.hit.W != 0 {
+		hover := float32(t.secondary.hover.Value)
+		color := pal.speaker.Mix(pal.text, hover)
+		if p.activeSecondaryLocale() == "" {
+			drawBox(t.secondary.hit, pal.text.Alpha(.05*hover), 8, pal.text.Alpha(.15))
+		} else {
+			drawBox(t.secondary.hit, pal.text.Alpha(.07+.02*hover), 8, ui.Color{})
+			color = pal.text
+		}
+		paintLanguageLabel(out, offsetRect(t.secondary.hit, viewport.X, viewport.Y), t.secondary.relativeLabel(), t.secondary.arrow, color.Alpha(alpha))
+		if t.close.hit.W != 0 {
+			closeAlpha := alpha * float32(t.closeFade.Value)
+			closeRect := offsetRect(t.close.hit, viewport.X, viewport.Y)
+			out.Fill(closeRect, pal.text.Alpha(.10*float32(t.close.hover.Value)*closeAlpha), 11)
+			paintPreviewText(out, t.close.label, viewport.X, viewport.Y, pal.speaker.Alpha(closeAlpha))
+		}
 	}
-	hover := float32(t.secondary.hover.Value)
-	color := pal.speaker.Mix(pal.text, hover)
-	if p.activeSecondaryLocale() == "" {
-		drawBox(t.secondary.hit, pal.text.Alpha(.05*hover), 8, pal.text.Alpha(.15))
-	} else {
-		drawBox(t.secondary.hit, pal.text.Alpha(.07+.02*hover), 8, ui.Color{})
-		color = pal.text
-	}
-	paintLanguageLabel(out, offsetRect(t.secondary.hit, viewport.X, viewport.Y), t.secondary.relativeLabel(), t.secondary.arrow, color.Alpha(alpha))
-	if t.close.hit.W != 0 {
-		alpha *= float32(t.closeFade.Value)
-		drawBox(t.close.hit, pal.text.Alpha(.10*float32(t.close.hover.Value)), 11, ui.Color{})
-		paintPreviewText(out, t.close.label, viewport.X, viewport.Y, pal.speaker.Alpha(alpha))
+	if t.conditions.hit.W > 0 {
+		box := offsetRect(t.conditions.hit, viewport.X, viewport.Y)
+		hover := float32(t.conditions.hover.Value)
+		active := len(p.activeVariables()) > 0 || p.activeUnknownFalse()
+		if active {
+			fill := pal.text.Alpha((.88 + .12*hover) * alpha)
+			out.Fill(box, fill, dropdownRadius)
+			paintLanguageLabel(out, box, t.conditions.relativeLabel(), true, popupFill(pal).Alpha(alpha))
+		} else {
+			paintLanguageDropdown(out, box, t.conditions.relativeLabel(), hover, alpha, pal)
+		}
 	}
 }
 
@@ -412,6 +502,85 @@ func previewLocaleMenuItems(options []previewLocaleEntry, selectLocale func(stri
 			action: func() { selectLocale(option.locale) },
 		})
 	}
+	return items
+}
+
+func (a *lab) previewConditionsMenu() {
+	const id = "preview-conditions"
+	controlRect := func() ui.Rect {
+		return offsetRect(a.preview.toolbar.conditions.hit, a.previewOrigin(), 0)
+	}
+	anchor := controlRect()
+	var refresh func()
+	refresh = func() {
+		a.preview.layoutToolbar()
+		if latest := controlRect(); latest.W > 0 {
+			anchor = latest
+		}
+		a.refreshDropdown(id, a.previewConditionsMenuItems(refresh), anchor)
+	}
+	a.openDropdown(id, anchor, a.previewConditionsMenuItems(refresh))
+}
+
+func (a *lab) previewConditionsMenuItems(refresh func()) []menuItem {
+	p := &a.preview
+	unknownFalse := p.activeUnknownFalse()
+	overrides := p.activeVariables()
+	names := p.conditionNames()
+	items := make([]menuItem, 0, len(names)+6)
+	items = append(items,
+		menuItem{label: messages().PreviewConditionsUnknownHeading(), heading: true},
+		menuItem{
+			label:    messages().PreviewConditionsUnknownTrue(),
+			checked:  !unknownFalse,
+			keepOpen: true,
+			radio:    true,
+			action: func() {
+				a.applyPreviewAction(previewAction{setUnknownDefault: true, unknownDefault: true}, a.now)
+				refresh()
+			},
+		},
+		menuItem{
+			label:    messages().PreviewConditionsUnknownFalse(),
+			checked:  unknownFalse,
+			keepOpen: true,
+			radio:    true,
+			action: func() {
+				a.applyPreviewAction(previewAction{setUnknownDefault: true, unknownDefault: false}, a.now)
+				refresh()
+			},
+		},
+	)
+	if len(names) > 0 {
+		items = append(items, menuItem{separator: true})
+		for _, name := range names {
+			value := p.conditionValue(name)
+			detail := messages().PreviewConditionsFalse()
+			if value {
+				detail = messages().PreviewConditionsTrue()
+			}
+			items = append(items, menuItem{
+				label:    name,
+				detail:   detail,
+				checked:  value,
+				keepOpen: true,
+				action: func() {
+					a.applyPreviewAction(previewAction{toggleCondition: name}, a.now)
+					refresh()
+				},
+			})
+		}
+	}
+	items = append(items,
+		menuItem{separator: true},
+		menuItem{
+			label:    messages().PreviewConditionsResetAll(),
+			disabled: len(overrides) == 0 && !unknownFalse,
+			action: func() {
+				a.applyPreviewAction(previewAction{resetConditions: true}, a.now)
+			},
+		},
+	)
 	return items
 }
 

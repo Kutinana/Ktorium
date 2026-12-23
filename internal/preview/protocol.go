@@ -11,17 +11,19 @@ import (
 
 // Request locates the current beat and playback path in an immutable script.
 type Request struct {
-	ID               uint64                        `json:"id"`
-	DocVersion       uint64                        `json:"docVersion,omitempty"`
-	Text             string                        `json:"text"`
-	Mode             string                        `json:"mode,omitempty"`
-	EntryBlock       *string                       `json:"entryBlock"`
-	TargetLine       int                           `json:"targetLine"`
-	ChoicePath       []int                         `json:"choicePath"`
-	Locale           *string                       `json:"locale"`
-	SecondaryLocale  *string                       `json:"secondaryLocale"`
-	ExtraSteps       int                           `json:"extraSteps"`
-	ProjectFiles     map[string]string             `json:"projectFiles,omitempty"`
+	ID                   uint64                        `json:"id"`
+	DocVersion           uint64                        `json:"docVersion,omitempty"`
+	Text                 string                        `json:"text"`
+	Mode                 string                        `json:"mode,omitempty"`
+	EntryBlock           *string                       `json:"entryBlock"`
+	TargetLine           int                           `json:"targetLine"`
+	ChoicePath           []int                         `json:"choicePath"`
+	Locale               *string                       `json:"locale"`
+	SecondaryLocale      *string                       `json:"secondaryLocale"`
+	ExtraSteps           int                           `json:"extraSteps"`
+	Variables            map[string]bool               `json:"variables,omitempty"`
+	UnknownConditionMode *bool                         `json:"unknownConditionMode,omitempty"`
+	ProjectFiles         map[string]string             `json:"projectFiles,omitempty"`
 	EntryPath        string                        `json:"entryPath,omitempty"`
 	ProjectEntry     bool                          `json:"projectEntry,omitempty"`
 	Project          bool                          `json:"project,omitempty"`
@@ -61,6 +63,7 @@ type Reply struct {
 	StepLimitHit         bool                    `json:"stepLimitHit"`
 	Languages            []string                `json:"languages"`
 	HasUnlabeledText     bool                    `json:"hasUnlabeledText"`
+	Conditions           []string                `json:"conditions"`
 	Locale               string                  `json:"locale"`
 	SecondaryLocale      *string                 `json:"secondaryLocale"`
 	Error                *Error                  `json:"error"`
@@ -195,10 +198,16 @@ func SameOptionalString(a, b *string) bool {
 	return a == b || a != nil && b != nil && *a == *b
 }
 
+func SameOptionalBool(a, b *bool) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
 func SameRequest(a, b Request) bool {
 	return a.Mode == b.Mode && a.EntryPath == b.EntryPath && a.ProjectEntry == b.ProjectEntry && maps.Equal(a.ProjectFiles, b.ProjectFiles) && a.Project == b.Project && a.TargetLine == b.TargetLine && a.ExtraSteps == b.ExtraSteps &&
 		SameOptionalString(a.EntryBlock, b.EntryBlock) && SameOptionalString(a.Locale, b.Locale) &&
 		SameOptionalString(a.SecondaryLocale, b.SecondaryLocale) &&
+		SameOptionalBool(a.UnknownConditionMode, b.UnknownConditionMode) &&
+		maps.Equal(a.Variables, b.Variables) &&
 		a.Text == b.Text && slices.Equal(a.ChoicePath, b.ChoicePath) &&
 		slices.Equal(a.ExternalSections, b.ExternalSections) && slices.Equal(a.SharedSpeakers, b.SharedSpeakers)
 }
@@ -237,17 +246,19 @@ type Stage struct {
 }
 
 type wireRequest struct {
-	ID               uint64                        `json:"id"`
-	DocVersion       uint64                        `json:"docVersion,omitempty"`
-	Text             *string                       `json:"text,omitempty"`
-	Mode             string                        `json:"mode,omitempty"`
-	EntryBlock       *string                       `json:"entryBlock"`
-	TargetLine       int                           `json:"targetLine"`
-	ChoicePath       []int                         `json:"choicePath"`
-	Locale           *string                       `json:"locale"`
-	SecondaryLocale  *string                       `json:"secondaryLocale"`
-	ExtraSteps       int                           `json:"extraSteps"`
-	ProjectFiles     map[string]string             `json:"projectFiles,omitempty"`
+	ID                   uint64                        `json:"id"`
+	DocVersion           uint64                        `json:"docVersion,omitempty"`
+	Text                 *string                       `json:"text,omitempty"`
+	Mode                 string                        `json:"mode,omitempty"`
+	EntryBlock           *string                       `json:"entryBlock"`
+	TargetLine           int                           `json:"targetLine"`
+	ChoicePath           []int                         `json:"choicePath"`
+	Locale               *string                       `json:"locale"`
+	SecondaryLocale      *string                       `json:"secondaryLocale"`
+	ExtraSteps           int                           `json:"extraSteps"`
+	Variables            map[string]bool               `json:"variables,omitempty"`
+	UnknownConditionMode *bool                         `json:"unknownConditionMode,omitempty"`
+	ProjectFiles         map[string]string             `json:"projectFiles,omitempty"`
 	EntryPath        string                        `json:"entryPath,omitempty"`
 	ProjectEntry     bool                          `json:"projectEntry,omitempty"`
 	Project          bool                          `json:"project,omitempty"`
@@ -301,16 +312,18 @@ func (c *transportDocumentCache) marshal(request Request) ([]byte, error) {
 
 	if same {
 		wire, err := json.Marshal(wireRequest{
-			ID:              request.ID,
-			DocVersion:      c.version,
-			EntryBlock:      request.EntryBlock,
-			TargetLine:      request.TargetLine,
-			ChoicePath:      request.ChoicePath,
-			Locale:          request.Locale,
-			SecondaryLocale: request.SecondaryLocale,
-			ExtraSteps:      request.ExtraSteps,
-			EntryPath:       request.EntryPath,
-			ProjectEntry:    request.ProjectEntry,
+			ID:                   request.ID,
+			DocVersion:           c.version,
+			EntryBlock:           request.EntryBlock,
+			TargetLine:           request.TargetLine,
+			ChoicePath:           request.ChoicePath,
+			Locale:               request.Locale,
+			SecondaryLocale:      request.SecondaryLocale,
+			ExtraSteps:           request.ExtraSteps,
+			Variables:            request.Variables,
+			UnknownConditionMode: request.UnknownConditionMode,
+			EntryPath:            request.EntryPath,
+			ProjectEntry:         request.ProjectEntry,
 		})
 		if err != nil {
 			return nil, err
@@ -321,20 +334,22 @@ func (c *transportDocumentCache) marshal(request Request) ([]byte, error) {
 	nextVersion := c.version + 1
 	text := request.Text
 	wire, err := json.Marshal(wireRequest{
-		ID:               request.ID,
-		DocVersion:       nextVersion,
-		Text:             &text,
-		EntryBlock:       request.EntryBlock,
-		TargetLine:       request.TargetLine,
-		ChoicePath:       request.ChoicePath,
-		Locale:           request.Locale,
-		SecondaryLocale:  request.SecondaryLocale,
-		ExtraSteps:       request.ExtraSteps,
-		EntryPath:        request.EntryPath,
-		ProjectEntry:     request.ProjectEntry,
-		Project:          request.Project,
-		ExternalSections: request.ExternalSections,
-		SharedSpeakers:   request.SharedSpeakers,
+		ID:                   request.ID,
+		DocVersion:           nextVersion,
+		Text:                 &text,
+		EntryBlock:           request.EntryBlock,
+		TargetLine:           request.TargetLine,
+		ChoicePath:           request.ChoicePath,
+		Locale:               request.Locale,
+		SecondaryLocale:      request.SecondaryLocale,
+		ExtraSteps:           request.ExtraSteps,
+		Variables:            request.Variables,
+		UnknownConditionMode: request.UnknownConditionMode,
+		EntryPath:            request.EntryPath,
+		ProjectEntry:         request.ProjectEntry,
+		Project:              request.Project,
+		ExternalSections:     request.ExternalSections,
+		SharedSpeakers:       request.SharedSpeakers,
 	})
 	if err != nil {
 		return nil, err

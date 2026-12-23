@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,10 @@ type previewAction struct {
 	stageControl                  string
 	locale, secondaryLocale       string
 	followScript, changeSecondary bool
+	toggleCondition               string
+	setUnknownDefault             bool
+	unknownDefault                bool
+	resetConditions               bool
 	menu                          previewMenu
 	choiceLine                    int
 	advance, activate             bool
@@ -82,6 +87,7 @@ type previewPane struct {
 	locale                     string
 	secondaryLocale            *string
 	languages                  []string
+	conditions                 []string
 	ended, limitHit            bool
 	errorBar                   previewErrorBar
 	errorSource                string
@@ -115,7 +121,9 @@ type previewPane struct {
 
 func (p *previewPane) follow(request coreRequest) {
 	before := p.request
-	if p.stage != nil && (!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale)) {
+	conditionsChanged := !maps.Equal(before.Variables, request.Variables) ||
+		!sameOptionalBool(before.UnknownConditionMode, request.UnknownConditionMode)
+	if p.stage != nil && (!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale) || conditionsChanged) {
 		p.stage.baseline = stageBaseline{}
 		p.stage.stopTyping()
 	}
@@ -123,13 +131,15 @@ func (p *previewPane) follow(request coreRequest) {
 	if section != previewSection(request.EntryBlock) ||
 		before.TargetLine != request.TargetLine ||
 		!slices.Equal(before.ChoicePath, request.ChoicePath) ||
-		before.ExtraSteps != request.ExtraSteps {
+		before.ExtraSteps != request.ExtraSteps ||
+		conditionsChanged {
 		p.manual = false
 		p.wheel.Reset()
 		p.edge.Snap(0)
 	}
 	p.reflow = p.reflow || section != previewSection(request.EntryBlock) ||
-		!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale)
+		!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale) ||
+		conditionsChanged
 	p.request, p.waiting, p.requested = request, true, true
 }
 
@@ -181,7 +191,7 @@ func (p *previewPane) apply(reply coreReply) {
 		p.current = len(items) - 1
 	}
 	p.ended, p.limitHit = reply.Ended, reply.StepLimitHit
-	p.locale, p.secondaryLocale, p.languages = reply.Locale, reply.SecondaryLocale, reply.Languages
+	p.locale, p.secondaryLocale, p.languages, p.conditions = reply.Locale, reply.SecondaryLocale, reply.Languages, reply.Conditions
 	p.reflow = true
 
 	common := 0

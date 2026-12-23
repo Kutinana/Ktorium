@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"slices"
 	"time"
 
@@ -33,6 +34,8 @@ type previewSession struct {
 	currentRequest  coreRequest
 
 	locale, secondaryLocale  string
+	conditionOverrides       map[string]bool
+	unknownFalse             bool
 	workspace                *project.Workspace
 	savedLocales             [2]string
 	translationPair          [2]string
@@ -352,6 +355,16 @@ func (a *lab) submitPreview() {
 		req.SecondaryLocale = new(s.secondaryLocale)
 	}
 	req.ExtraSteps = s.extraSteps
+	if len(s.conditionOverrides) > 0 {
+		req.Variables = maps.Clone(s.conditionOverrides)
+	} else {
+		req.Variables = nil
+	}
+	if s.unknownFalse {
+		req.UnknownConditionMode = new(false)
+	} else {
+		req.UnknownConditionMode = nil
+	}
 	if len(s.choicePath) != 0 {
 		req.ChoicePath = append(slices.Clone(req.ChoicePath), s.choicePath...)
 	}
@@ -385,7 +398,38 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	}
 	switch {
 	case action.menu != noPreviewMenu:
-		a.previewLocaleMenu(action.menu)
+		if action.menu == previewConditionsMenu {
+			a.previewConditionsMenu()
+		} else {
+			a.previewLocaleMenu(action.menu)
+		}
+		return
+	case action.toggleCondition != "":
+		current := !s.unknownFalse
+		if value, ok := s.conditionOverrides[action.toggleCondition]; ok {
+			current = value
+		}
+		if s.conditionOverrides == nil {
+			s.conditionOverrides = make(map[string]bool)
+		}
+		s.conditionOverrides[action.toggleCondition] = !current
+		a.submitPreview()
+		return
+	case action.setUnknownDefault:
+		wantFalse := !action.unknownDefault
+		if s.unknownFalse == wantFalse {
+			return
+		}
+		s.unknownFalse = wantFalse
+		a.submitPreview()
+		return
+	case action.resetConditions:
+		if len(s.conditionOverrides) == 0 && !s.unknownFalse {
+			return
+		}
+		s.conditionOverrides = nil
+		s.unknownFalse = false
+		a.submitPreview()
 		return
 	case action.locale != "" || action.followScript:
 		if locale.Equal(action.locale, s.locale) {
@@ -464,6 +508,8 @@ func (a *lab) resetPreview() {
 		s.locale, s.secondaryLocale = "", ""
 		s.savedLocales, s.translationPair = [2]string{}, [2]string{}
 		s.translating = false
+		s.conditionOverrides = nil
+		s.unknownFalse = false
 	}
 	s.resetTiming()
 	s.observed, s.editing, s.recalculate = false, false, false
