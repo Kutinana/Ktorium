@@ -203,7 +203,15 @@ func (a *lab) renderWebExportCheck(c *ui.Context, pal palette, width float32) {
 				ui.Text(c, webCheckError(d.checkError)).FontSize(12).TextColor(pal.text)
 			}
 			for _, issue := range d.blockers {
-				webDiagnosticLine(c, diagnosticLocation(issue.Params.Path, d.scriptName, issue.Line), webScriptDiagnostic(issue), pal, errorInk(pal.dark))
+				path, line := issue.Params.Path, issue.Line
+				var onClick func()
+				if a.canJumpDiagnosticLocation(path, line) {
+					onClick = func() {
+						a.dismissWebExport()
+						a.jumpToDiagnosticLocation(path, line)
+					}
+				}
+				webDiagnosticLine(c, diagnosticLocation(path, d.scriptName, line), webScriptDiagnostic(issue), pal, errorInk(pal.dark), onClick)
 			}
 			barButton(c, tr("webExportRecheck"), pal, false, a.checkWebExport).AlignSelf(ui.Start)
 		})
@@ -461,8 +469,16 @@ func (a *lab) renderWebWarnings(c *ui.Context, pal palette, warnings []webexport
 		ink := untranslatedColor(pal.dark)
 		ui.Text(c, tr("webExportWarnings")).FontSize(13).TextColor(ink)
 		for _, warning := range warnings {
-			webDiagnosticLine(c, diagnosticLocation(warning.File, a.webExport.dialog.scriptName, warning.Line),
-				webWarningText(warning), pal, ink)
+			path, line := warning.File, warning.Line
+			var onClick func()
+			if a.canJumpDiagnosticLocation(path, line) {
+				onClick = func() {
+					a.dismissWebExport()
+					a.jumpToDiagnosticLocation(path, line)
+				}
+			}
+			webDiagnosticLine(c, diagnosticLocation(path, a.webExport.dialog.scriptName, line),
+				webWarningText(warning), pal, ink, onClick)
 		}
 	})
 }
@@ -491,8 +507,8 @@ func diagnosticLocation(file, fallback string, line int) string {
 	return fmt.Sprintf("%s:%d", file, line)
 }
 
-func webDiagnosticLine(c *ui.Context, location, message string, pal palette, accent ui.Color) {
-	ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
+func webDiagnosticLine(c *ui.Context, location, message string, pal palette, accent ui.Color, onClick func()) {
+	body := func() {
 		ui.Box(c).Size(5, 5).Shrink(0).MarginTop(6).Radius(2.5).Background(accent)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			if location != "" {
@@ -500,7 +516,21 @@ func webDiagnosticLine(c *ui.Context, location, message string, pal palette, acc
 			}
 			ui.Text(c, message).FontSize(12).TextColor(pal.text)
 		})
-	})
+	}
+	if onClick == nil {
+		ui.Row(c).Gap(6).AlignItems(ui.Start).Children(body)
+		return
+	}
+	label := message
+	if location != "" {
+		label = location + " " + message
+	}
+	row := ui.ButtonBase(c).Label(label).FillWidth().Padding(4).Radius(6).
+		Row().Gap(6).AlignItems(ui.Start).OnClick(onClick)
+	if row.Hovered() {
+		row.Background(pal.text.Alpha(.06))
+	}
+	row.Children(body)
 }
 
 func (a *lab) renderWebPreviewStatus(c *ui.Context, pal palette, width float32) {

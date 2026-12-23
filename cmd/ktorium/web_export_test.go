@@ -7,11 +7,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	webexport "ktorium/internal/export"
+	"ktorium/internal/preview"
 	"ktorium/internal/project"
 )
 
@@ -213,5 +216,101 @@ func TestWebExportWizardProjectTitleAndFreshFileCheck(t *testing.T) {
 	if d.checkError != nil || len(d.blockers) != 0 || analysis.EntryPath != "script.ktr" ||
 		webScriptCount(analysis.Files) != 2 || d.title != "燐光" || analysis.Titles["en"] != "Phosphorescence" {
 		t.Fatalf("wrong project preflight: %+v %v %+v title=%q", analysis, d.checkError, d.blockers, d.title)
+	}
+}
+
+func TestWebExportDiagnosticRowsJumpAndGuardUnsavedEdits(t *testing.T) {
+	a, tt := openTestLab(t, ": Line one\n: Line two\n: Line three\n", 1120)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.goToSourceLine(0)
+
+	// Blocker row with valid line jumps to source and dismisses the dialog without "1 / 0" toast.
+	a.exportWeb()
+	d := &a.webExport.dialog
+	waitForWebExport(t, tt, func() bool { return d.check == nil })
+	d.blockers = []coreError{
+		{Line: 3, Code: preview.RuntimeError, Message: "Line three blocker"},
+		{Line: 0, Code: preview.RuntimeError, Message: "Global blocker"},
+	}
+	tt.Frame()
+	if _, found := tt.AccessByRole(ui.RoleButton, "Global blocker"); found {
+		t.Fatal("diagnostic row without a valid line should not be clickable")
+	}
+	blockerLabel := diagnosticLocation("", d.scriptName, 3) + " Line three blocker"
+	if err := tt.Click(blockerLabel); err != nil {
+		t.Fatalf("click blocker row %q: %v", blockerLabel, err)
+	}
+	tt.Frame()
+	if d.open {
+		t.Fatal("clicking a blocker row did not dismiss the Web Export dialog")
+	}
+	if block, ok := a.doc.Editor.CursorBlock(); !ok || block.LineIndex != 2 {
+		t.Fatalf("blocker jump moved cursor to line %d (ok=%v), want 2", block.LineIndex, ok)
+	}
+	if strings.Contains(a.files.toast.Text, "/ 0") {
+		t.Fatalf("blocker jump showed a 1 / 0 toast: %q", a.files.toast.Text)
+	}
+
+	// Warning row with valid line jumps to source and dismisses the dialog.
+	a.goToSourceLine(0)
+	a.exportWeb()
+	waitForWebExport(t, tt, func() bool { return d.check == nil })
+	d.plan.Warnings = []webexport.Diagnostic{
+		{Line: 2, Message: "Line two warning"},
+	}
+	tt.Frame()
+	warningLabel := diagnosticLocation("", d.scriptName, 2) + " Line two warning"
+	if err := tt.Click(warningLabel); err != nil {
+		t.Fatalf("click warning row %q: %v", warningLabel, err)
+	}
+	tt.Frame()
+	if d.open {
+		t.Fatal("clicking a warning row did not dismiss the Web Export dialog")
+	}
+	if block, ok := a.doc.Editor.CursorBlock(); !ok || block.LineIndex != 1 {
+		t.Fatalf("warning jump moved cursor to line %d (ok=%v), want 1", block.LineIndex, ok)
+	}
+
+	// Cross-file diagnostic guards unsaved edits before switching files.
+	root := filepath.Dir(a.doc.Path)
+	other := filepath.Join(root, "other.ktr")
+	if err := os.WriteFile(other, []byte(": Other one\n: Other two\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	a.requestProjectPath(root)
+	tt.Frame()
+	// Mark current document dirty.
+	tt.Type(" edited")
+	if !a.doc.Dirty() {
+		t.Fatal("expected current document to be dirty")
+	}
+	a.exportWeb()
+	waitForWebExport(t, tt, func() bool { return d.check == nil })
+	crossFile := coreError{Line: 2, Code: preview.RuntimeError, Message: "Other file issue"}
+	crossFile.Params.Path = "other.ktr"
+	d.blockers = []coreError{crossFile}
+	tt.Frame()
+	crossLabel := diagnosticLocation("other.ktr", d.scriptName, 2) + " Other file issue"
+	if err := tt.Click(crossLabel); err != nil {
+		t.Fatalf("click cross-file blocker %q: %v", crossLabel, err)
+	}
+	tt.Frame()
+	if d.open {
+		t.Fatal("clicking cross-file blocker did not dismiss the Web Export dialog")
+	}
+	if a.files.confirm == nil {
+		t.Fatal("switching away from unsaved edits did not open confirmation dialog")
+	}
+	if sameFilePath(a.doc.Path, other) {
+		t.Fatal("switched files before unsaved-edit confirmation")
+	}
+	a.answerFileConfirmation(fileDiscard)
+	tt.Frame()
+	if !sameFilePath(a.doc.Path, other) {
+		t.Fatalf("discarding edits did not open target file: got %q, want %q", a.doc.Path, other)
+	}
+	if block, ok := a.doc.Editor.CursorBlock(); !ok || block.LineIndex != 1 {
+		t.Fatalf("cross-file jump moved cursor to line %d (ok=%v), want 1", block.LineIndex, ok)
 	}
 }
