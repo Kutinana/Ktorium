@@ -68,6 +68,8 @@ type paper struct {
 	problemAlpha                               motion.Spring
 	layouts                                    map[textSpec]cachedText
 	previousLayouts                            map[textSpec]cachedText
+	chipLayouts                                map[chipLayoutSpec]cachedChipLayout
+	previousChipLayouts                        map[chipLayoutSpec]cachedChipLayout
 	font                                       ui.Font
 	customFont                                 storyfont.Face
 	palette                                    palette
@@ -75,6 +77,7 @@ type paper struct {
 	byID                                       map[int]*paperRow
 	layoutEditor                               *ktory.Editor
 	layoutRevision                             uint64
+	layoutSelection                            bool
 	choices                                    []paperChoice
 	sectionRules                               map[int]*sectionRule
 	previewMarker                              paperPreviewMarker
@@ -89,6 +92,7 @@ type paper struct {
 	layoutKey                                  paperLayoutKey
 	writingBeat                                ktory.Line
 	writingLayouts                             map[textSpec]cachedText
+	writingChipLayouts                         map[chipLayoutSpec]cachedChipLayout
 	zoom                                       float32
 	settings                                   programSettings
 	search                                     *searchState
@@ -418,8 +422,9 @@ func (p *paper) updateLayout(e *ktory.Editor, key paperLayoutKey) {
 	}
 	p.layoutKey = key
 	p.layoutEditor, p.layoutRevision = e, e.ProjectionRevision()
+	p.layoutSelection = e.Anchor != e.Cursor
 	p.writingBeat = ktory.Line{}
-	if key.mode == ktory.Writing && key.cell == ktory.BodyField {
+	if (key.mode == ktory.Writing || key.mode == ktory.Performance) && key.cell == ktory.BodyField {
 		if block, ok := e.CursorBlock(); ok && !block.Draft && block.Line.IsBeat() {
 			p.writingBeat = block.Line
 		}
@@ -452,6 +457,8 @@ func (p *paper) rotateLayoutCache() {
 	// reuse them. Only layouts used by this pass advance to the next one.
 	clear(p.previousLayouts)
 	p.layouts, p.previousLayouts = p.previousLayouts, p.layouts
+	clear(p.previousChipLayouts)
+	p.chipLayouts, p.previousChipLayouts = p.previousChipLayouts, p.chipLayouts
 }
 
 func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
@@ -493,6 +500,7 @@ func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
 	} else {
 		p.widthLayout.projection = paperWidthProjection{}
 	}
+	p.widthLayout.projectionDirty = false
 	for i, block := range blocks {
 		layouts[i] = p.projectedRow(e, projection, i)
 		if e.Mode != ktory.ScriptMode && (block.Kind == ktory.Jump || block.Kind == ktory.Call) {

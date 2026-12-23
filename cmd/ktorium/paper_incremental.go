@@ -9,19 +9,61 @@ import (
 func (p *paper) reuseWritingLayout(e *ktory.Editor, key paperLayoutKey) bool {
 	previous := p.layoutKey
 	if !p.ready || p.layoutEditor != e || p.layoutRevision != e.ProjectionRevision() ||
-		key.mode != ktory.Writing || previous.cell != ktory.BodyField || key.cell != ktory.BodyField || key.typing {
+		(key.mode != ktory.Writing && key.mode != ktory.Performance) ||
+		previous.cell != ktory.BodyField || key.cell != ktory.BodyField || key.typing {
 		return false
 	}
-	// In writing mode, body-to-body moves affect row motion and caret geometry
-	// in render. The same projection uses the same text and adornment layouts.
+	if key.mode == ktory.Performance {
+		if e.Anchor != e.Cursor || p.layoutSelection {
+			return false
+		}
+		previousRow, currentRow := p.byID[previous.block], p.byID[key.block]
+		if previousRow == nil || currentRow == nil || previousRow.raw || currentRow.raw ||
+			p.search.rawPerformance(previous.block) || p.search.rawPerformance(key.block) {
+			return false
+		}
+	}
+	// In writing and performance modes, body-to-body moves between non-raw rows
+	// affect row motion and caret geometry in render. The same projection uses
+	// the same text and adornment layouts.
 	previous.block = key.block
 	return previous == key
 }
 
+func sameBeatTags(beforeSource string, before ktory.Line, afterSource string, after ktory.Line) bool {
+	if len(before.Tags) != len(after.Tags) {
+		return false
+	}
+	if before.BodyEnd < 0 || before.End < before.BodyEnd || before.End > len(beforeSource) ||
+		after.BodyEnd < 0 || after.End < after.BodyEnd || after.End > len(afterSource) {
+		return false
+	}
+	if beforeSource[before.BodyEnd:before.End] != afterSource[after.BodyEnd:after.End] {
+		return false
+	}
+	for i := range before.Tags {
+		b, a := before.Tags[i], after.Tags[i]
+		if b.Start-before.BodyEnd != a.Start-after.BodyEnd ||
+			b.End-before.BodyEnd != a.End-after.BodyEnd ||
+			b.Name != a.Name || b.Category != a.Category {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *paper) reconcileWritingBeat(e *ktory.Editor, key paperLayoutKey) bool {
 	previous := p.layoutKey
-	if !p.ready || key.mode != ktory.Writing || key.cell != ktory.BodyField || key.typing ||
-		previous.source == key.source || !p.writingBeat.IsBeat() || len(p.rows) != len(e.Blocks) {
+	if !p.ready || (key.mode != ktory.Writing && key.mode != ktory.Performance) ||
+		key.cell != ktory.BodyField || key.typing ||
+		previous.source == key.source || !p.writingBeat.IsBeat() {
+		return false
+	}
+	if key.mode == ktory.Performance {
+		if e.Anchor != e.Cursor || p.layoutSelection || len(p.rows) != len(p.widthLayout.projection.blocks) {
+			return false
+		}
+	} else if len(p.rows) != len(e.Blocks) {
 		return false
 	}
 	previous.source = key.source
@@ -45,22 +87,51 @@ func (p *paper) reconcileWritingBeat(e *ktory.Editor, key paperLayoutKey) bool {
 	if row == nil {
 		return false
 	}
+	if key.mode == ktory.Performance {
+		if row.raw || p.search.rawPerformance(block.ID) ||
+			!sameBeatTags(p.layoutKey.source, before, key.source, after) ||
+			row.order < 0 || row.order >= len(p.widthLayout.projection.blocks) ||
+			p.widthLayout.projection.blocks[row.order].ID != block.ID {
+			return false
+		}
+	}
+	var refreshedBlocks []ktory.Block
 	if p.layoutEditor != e || e.SingleBlockChangeSince(p.layoutRevision) != block.ID {
 		if p.layoutKey.source[:before.BodyStart] != key.source[:after.BodyStart] ||
 			p.layoutKey.source[before.BodyEnd:] != key.source[after.BodyEnd:] {
 			return false
 		}
+		blocks := e.Blocks
+		if key.mode == ktory.Performance {
+			blocks = e.PaperBlocks()
+			if len(blocks) != len(p.rows) {
+				return false
+			}
+			refreshedBlocks = blocks
+		}
 		indent := p.s(choiceIndent)
-		for i := range e.Blocks {
-			projected, existing := &e.Blocks[i], p.rows[i]
+		for i := range blocks {
+			projected, existing := &blocks[i], p.rows[i]
+			wantIndent := float32(projected.Depth) * indent
+			if key.mode == ktory.Performance {
+				sectionIndent := p.widthLayout.projection.sectionIndent[projected.Line.SectionStart]
+				wantIndent = float32(max(0, projected.Line.Indent-sectionIndent)) * p.s(9)
+			}
 			if existing.exiting || projected.Draft || projected.Flow != 0 || projected.ID != existing.id ||
 				projected.LineIndex != existing.lineIndex || projected.Kind != existing.kind ||
-				float32(projected.Depth)*indent != existing.indent || projected.Choice != existing.choice {
+				wantIndent != existing.indent || projected.Choice != existing.choice {
 				return false
 			}
 			if projected.Line.IsBeat() && existing != row {
 				// Undo can restore field boundaries outside the changed text.
-				if len(projected.Fields) != 2 || len(existing.texts) != 2 ||
+				if key.mode == ktory.Performance && existing.raw {
+					if len(projected.Fields) != 3 || len(existing.texts) != 2 ||
+						projected.Fields[0].Text != existing.texts[0].value ||
+						projected.Fields[1].Text+projected.Fields[2].Text != existing.texts[1].value {
+						return false
+					}
+				} else if len(projected.Fields) < 2 || (key.mode == ktory.Writing && len(projected.Fields) != 2) ||
+					len(existing.texts) != 2 ||
 					projected.Fields[0].Text != existing.texts[0].value ||
 					projected.Fields[1].Text != existing.texts[1].value {
 					return false
@@ -69,15 +140,20 @@ func (p *paper) reconcileWritingBeat(e *ktory.Editor, key paperLayoutKey) bool {
 		}
 	}
 
-	// Keep the manuscript-wide cache for the next full pass. Only the current
-	// beat's shapes are retained in the small cache used during typing.
+	// Keep the manuscript-wide caches for the next full pass. Only the current
+	// beat's shapes are retained in the small caches used during typing.
 	full, previousFull := p.layouts, p.previousLayouts
+	fullChips, previousFullChips := p.chipLayouts, p.previousChipLayouts
 	clear(p.writingLayouts)
+	clear(p.writingChipLayouts)
 	p.layouts, p.previousLayouts = p.writingLayouts, full
+	p.chipLayouts, p.previousChipLayouts = p.writingChipLayouts, fullChips
 	next := row.paperRowLayout
 	next.texts = nil
+	next.chips = nil
 	next = p.beat(e, block, next)
 	p.writingLayouts, p.layouts, p.previousLayouts = p.layouts, full, previousFull
+	p.writingChipLayouts, p.chipLayouts, p.previousChipLayouts = p.chipLayouts, fullChips, previousFullChips
 	for i := range next.texts {
 		next.texts[i].value = strings.Clone(next.texts[i].value)
 	}
@@ -92,6 +168,15 @@ func (p *paper) reconcileWritingBeat(e *ktory.Editor, key paperLayoutKey) bool {
 		p.sectionGeometry.endpointDirty = true
 	}
 	row.paperRowLayout = next
+	if key.mode == ktory.Performance {
+		if refreshedBlocks != nil {
+			p.widthLayout.projection.blocks = refreshedBlocks
+			p.widthLayout.projectionDirty = false
+		} else {
+			p.widthLayout.projection.blocks[row.order] = block
+			p.widthLayout.projectionDirty = true
+		}
+	}
 	p.invalidateRowLayout(row, previousHeight)
 	return true
 }
