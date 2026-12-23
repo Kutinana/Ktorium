@@ -1,6 +1,4 @@
-use ktory_core::{
-    DiagnosticCode, DiagnosticParams, ProjectContext, SyntaxError, dotnet::format_f64, json::Json,
-};
+use ktory_core::{DiagnosticCode, DiagnosticParams, ProjectContext, SyntaxError, json::Json};
 
 #[derive(Clone, Debug)]
 pub struct PreviewRequest {
@@ -177,18 +175,14 @@ fn nullable<T>(value: Option<T>, convert: impl FnOnce(T) -> Json) -> Json {
 }
 
 pub(crate) fn float(value: f64) -> Json {
-    // The Core formatter preserves two .NET 9 snapshot spellings. STJ in
-    // .NET 10 writes the round-tripping value at these power-of-two boundaries.
-    let updated = match value.abs().to_bits() {
-        0x0410_0000_0000_0000 => Some("4.1045368012983762E-289"),
-        0x3e60_0000_0000_0000 => Some("2.9802322387695312E-08"),
-        _ => None,
+    debug_assert!(value.is_finite());
+    let abs = value.abs();
+    let text = if abs == 0.0 || (1e-4..1e16).contains(&abs) {
+        value.to_string()
+    } else {
+        format!("{value:e}")
     };
-    Json::Number(match updated {
-        Some(text) if value.is_sign_negative() => format!("-{text}"),
-        Some(text) => text.into(),
-        None => format_f64(value),
-    })
+    Json::Number(text)
 }
 
 impl PreviewResult {
@@ -243,9 +237,7 @@ impl PreviewTiming {
             .flatten()
             .any(|n| !n.is_finite())
         {
-            return Err(
-                ".NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://docs.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling).",
-            );
+            return Err("Timing values must be finite numbers.");
         }
         Ok(Json::object([
             ("kind", self.kind.into()),
