@@ -1,6 +1,6 @@
 use std::io::{self, BufRead, Read, Write};
 
-use ktory_core_host::reply_line;
+use ktory_core_host::Session;
 
 fn main() -> io::Result<()> {
     if std::env::args_os()
@@ -13,10 +13,11 @@ fn main() -> io::Result<()> {
     }
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
+    let mut session = Session::default();
     let mut skip_lf = false;
     let mut line = Vec::new();
     while read_line(&mut input, &mut line, &mut skip_lf)? {
-        output.write_all(reply_line(&line).as_bytes())?;
+        output.write_all(session.reply_line(&line).as_bytes())?;
         output.flush()?;
         line.clear();
     }

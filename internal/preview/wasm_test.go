@@ -347,3 +347,192 @@ func TestOpenWASMConcurrentIsolation(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestTransportDocumentCacheOmitsUnchangedTextAndInvalidatesOnChange(t *testing.T) {
+	var cache transportDocumentCache
+
+	decode := func(t *testing.T, raw []byte) map[string]any {
+		t.Helper()
+		var out map[string]any
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatalf("unmarshal %s: %v", raw, err)
+		}
+		return out
+	}
+
+	// Empty script still includes "text":"" on first send, then omits it on unchanged follow-up.
+	emptyFirst, err := cache.marshal(Request{ID: 1, Text: "", TargetLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := decode(t, emptyFirst)
+	if m["docVersion"] != float64(1) {
+		t.Fatalf("expected docVersion 1, got %v", m["docVersion"])
+	}
+	if text, ok := m["text"]; !ok || text != "" {
+		t.Fatalf("expected empty text field on initial empty script, got %s", emptyFirst)
+	}
+
+	emptySecond, err := cache.marshal(Request{ID: 2, Text: "", TargetLine: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = decode(t, emptySecond)
+	if m["docVersion"] != float64(1) {
+		t.Fatalf("expected docVersion 1 on cache hit, got %v", m["docVersion"])
+	}
+	if _, hasText := m["text"]; hasText {
+		t.Fatalf("expected text to be omitted on cache hit, got %s", emptySecond)
+	}
+
+	// Text change increments docVersion and resends text.
+	script := "@speaker s: en=Alice\ns: Line 1\ns: Line 2"
+	req := Request{
+		ID:               3,
+		Text:             script,
+		TargetLine:       2,
+		Project:          true,
+		ExternalSections: []project.ExternalSection{{Name: "End", Path: "end.ktr", Line: 1}},
+		SharedSpeakers:   []project.SharedSpeakerSource{{Source: "@speaker b: en=Bob", Path: "cast.ktr", Line: 1}},
+	}
+	firstScript, err := cache.marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = decode(t, firstScript)
+	if m["docVersion"] != float64(2) || m["text"] != script {
+		t.Fatalf("expected docVersion 2 with full text, got %s", firstScript)
+	}
+
+	// Cursor move on unchanged script omits text and project metadata.
+	req.ID = 4
+	req.TargetLine = 3
+	cachedMove, err := cache.marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = decode(t, cachedMove)
+	if m["docVersion"] != float64(2) {
+		t.Fatalf("expected docVersion 2 on cursor move, got %v", m["docVersion"])
+	}
+	for _, omitted := range []string{"text", "externalSections", "sharedSpeakers"} {
+		if _, present := m[omitted]; present {
+			t.Fatalf("expected %q omitted on cache hit, got %s", omitted, cachedMove)
+		}
+	}
+
+	// Changing project context increments docVersion and resends full text.
+	req.ID = 5
+	req.ExternalSections = []project.ExternalSection{{Name: "End", Path: "end.ktr", Line: 2}}
+	changedProject, err := cache.marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = decode(t, changedProject)
+	if m["docVersion"] != float64(3) || m["text"] != script {
+		t.Fatalf("expected docVersion 3 with full text after project change, got %s", changedProject)
+	}
+
+	// AnalyzeMode and ProjectFiles requests send full text without docVersion.
+	analyzeRaw, err := cache.marshal(Request{ID: 6, Mode: AnalyzeMode, Text: script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = decode(t, analyzeRaw)
+	if _, hasVersion := m["docVersion"]; hasVersion || m["text"] != script {
+		t.Fatalf("analyze request should omit docVersion and include text, got %s", analyzeRaw)
+	}
+
+	multiRaw, err := cache.marshal(Request{
+		ID:           7,
+		Text:         script,
+		EntryPath:    "main.ktr",
+		ProjectFiles: map[string]string{"main.ktr": script},
+		TargetLine:   2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = decode(t, multiRaw)
+	if _, hasVersion := m["docVersion"]; hasVersion || m["text"] != script {
+		t.Fatalf("multi-file request should omit docVersion and include text, got %s", multiRaw)
+	}
+
+	// Returning to single-file after multi-file sends full text with a new docVersion.
+	afterMulti, err := cache.marshal(Request{ID: 8, Text: script, TargetLine: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = decode(t, afterMulti)
+	if m["docVersion"] != float64(4) || m["text"] != script {
+		t.Fatalf("expected docVersion 4 with full text after multi-file, got %s", afterMulti)
+	}
+}
+
+func TestWASMCachedCursorNavigationMatchesStateless(t *testing.T) {
+	ctx := t.Context()
+	data := loadTestWASM(t)
+
+	cachedTransport, err := OpenWASM(ctx, data, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cachedTransport.Close()
+
+	statelessTransport, err := OpenWASM(ctx, data, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer statelessTransport.Close()
+	statelessWASM := statelessTransport.(*wasmCoreTransport)
+
+	script := "@defaultLang: zh\n@speaker alice: zh=爱丽丝 | en=Alice\n=== Intro ===\n  alice: 第一句\n    @en: First\n  alice: 第二句\n    @en: Second\n  alice: 第三句\n    @en: Third"
+	requests := []Request{
+		{ID: 1, Text: script, EntryBlock: new("Intro"), TargetLine: 4, SecondaryLocale: new("en")},
+		{ID: 2, Text: script, EntryBlock: new("Intro"), TargetLine: 6, SecondaryLocale: new("en")},
+		{ID: 3, Text: script, EntryBlock: new("Intro"), TargetLine: 8, Locale: new("en")},
+		{ID: 4, Text: "@defaultLang: en\n: Edited", TargetLine: 2},
+		{ID: 5, Text: "@defaultLang: en\n: Edited", TargetLine: 2},
+	}
+
+	for _, req := range requests {
+		if err := cachedTransport.Send(req); err != nil {
+			t.Fatalf("send %d: %v", req.ID, err)
+		}
+		var cachedReply Reply
+		select {
+		case resp, ok := <-cachedTransport.Replies():
+			if !ok || resp.Err != nil {
+				t.Fatalf("reply %d: ok=%t err=%v", req.ID, ok, resp.Err)
+			}
+			cachedReply = resp.Reply
+		case <-time.After(10 * time.Second):
+			t.Fatalf("timeout waiting for reply %d", req.ID)
+		}
+
+		wire, err := marshalRequest(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rawStateless, err := statelessWASM.invoke(wire)
+		if err != nil {
+			t.Fatalf("stateless invoke %d: %v", req.ID, err)
+		}
+		var statelessReply Reply
+		if err := json.Unmarshal(rawStateless, &statelessReply); err != nil {
+			t.Fatalf("stateless decode %d: %v", req.ID, err)
+		}
+
+		gotJSON, err := json.Marshal(cachedReply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantJSON, err := json.Marshal(statelessReply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(gotJSON) != string(wantJSON) {
+			t.Fatalf("request %d mismatch:\ncached:    %s\nstateless: %s", req.ID, gotJSON, wantJSON)
+		}
+	}
+}

@@ -1,6 +1,11 @@
+use std::cell::RefCell;
 use std::{ptr, slice};
 
-use crate::reply_line;
+use crate::Session;
+
+thread_local! {
+    static SESSION: RefCell<Session> = RefCell::new(Session::default());
+}
 
 /// Allocates a request buffer of exactly `len` bytes in the module's memory.
 #[unsafe(no_mangle)]
@@ -21,7 +26,10 @@ pub unsafe extern "C" fn dealloc(buffer: *mut u8, len: u32) {
 pub unsafe extern "C" fn preview(request: *const u8, len: u32) -> u64 {
     // The caller must keep the allocated request buffer live for this call.
     let line = unsafe { slice::from_raw_parts(request, len as usize) };
-    let reply = reply_line(line).into_bytes().into_boxed_slice();
+    let reply = SESSION
+        .with(|session| session.borrow_mut().reply_line(line))
+        .into_bytes()
+        .into_boxed_slice();
     let len = reply.len() as u32;
     let buffer = Box::into_raw(reply).cast::<u8>();
     (buffer as u64) << 32 | u64::from(len)
