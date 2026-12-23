@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"encoding/binary"
 	"math"
 	"sort"
 	"strings"
@@ -148,6 +149,25 @@ type shapedText struct {
 type cachedText struct {
 	text  string
 	shape shapedText
+}
+
+type chipLayoutSpec struct {
+	text       string
+	spacingEnd int
+	hasBody    bool
+	font       ui.Font
+	room       float32
+	descent    float32
+	count      int
+	dims       [4][2]float32
+	extraDims  string
+}
+
+type cachedChipLayout struct {
+	text      string
+	extraDims string
+	shape     shapedText
+	boxes     []ui.Rect
 }
 
 type paperText struct {
@@ -321,6 +341,13 @@ func (p *paper) text(value string, font ui.Font, width, x, y float32, align ui.A
 
 func (p *paper) manuscript(value string, font ui.Font, width, x, y float32, color ui.Color, field ktory.Field) paperText {
 	return p.textThrough(value, font, width, x, y, ui.Start, color, field, len(value))
+}
+
+func manuscriptText(value string, font ui.Font, width, x, y float32, color ui.Color, field ktory.Field) paperText {
+	return paperText{
+		value: value, spacingEnd: len(value),
+		x: x, y: y, room: width, font: font, align: ui.Start, color: color, field: field, sourceLen: len(value),
+	}
 }
 
 func (p *paper) textThrough(value string, font ui.Font, width, x, y float32, align ui.Align, color ui.Color, field ktory.Field, spacingEnd int) paperText {
@@ -552,7 +579,12 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 			p.addMarker(&row, lineSlice(e, line.ContentStart, line.ContentStart+1), beatLine)
 			value, start, end := e.OriginalOption(block)
 			font := italic(p.proseStyle(cmp.Or(block.SourceLocale, line.OriginalLocale), paperFontSize, beatLine, 400))
-			label := p.manuscript(value, font, room, row.body, 0, pal.text, ktory.RawField)
+			var label paperText
+			if len(line.Tags) > 0 {
+				label = manuscriptText(value, font, room, row.body, 0, pal.text, ktory.RawField)
+			} else {
+				label = p.manuscript(value, font, room, row.body, 0, pal.text, ktory.RawField)
+			}
 			label.atomic = block.OptionLine != block.LineIndex
 			if label.atomic {
 				start, end = line.BodyStart, line.BodyEnd
@@ -649,57 +681,124 @@ func (p *paper) beat(e *ktory.Editor, block ktory.Block, row paperRowLayout) pap
 		p.palette.speaker, ktory.SpeakerField)
 	name.atomic, name.sourceLen = !typing, max(0, speaker.End-speaker.Start)
 	row.texts = append(row.texts, name)
-	label := p.manuscript(body.Text, font, room, row.body, 0, p.palette.text, ktory.BodyField)
-	row.height = max(lineHeight, name.height, label.height)
+	row.height = max(lineHeight, name.height)
 	if e.Mode == ktory.Performance {
 		if tags, ok := block.Cell(ktory.TagField); ok {
 			if e.Cursor.Block == block.ID && e.Cursor.Field == ktory.TagField || e.InSelection(block.ID) || p.search.rawPerformance(block.ID) {
-				label.value = body.Text + tags.Text
-				label.sourceLen = len(label.value)
+				label := manuscriptText(body.Text+tags.Text, font, room, row.body, 0, p.palette.text, ktory.BodyField)
+				label.spacingEnd = len(body.Text)
 				label.shapedText = p.shapeTagText(body.Text, tags.Text, font, room)
 				label.suffix, label.hasSuffix = len(body.Text), true
 				row.raw = true
+				row.texts = append(row.texts, label)
+				row.height = max(row.height, label.height)
+				return row
 			} else if len(block.Line.Tags) > 0 {
+				label := manuscriptText(body.Text, font, room, row.body, 0, p.palette.text, ktory.BodyField)
 				p.addChips(&row, e, block.Line.Tags, &label, tags.Start, ktory.TagField)
 				return row
 			}
 		}
 	}
+	label := p.manuscript(body.Text, font, room, row.body, 0, p.palette.text, ktory.BodyField)
 	row.texts = append(row.texts, label)
 	row.height = max(row.height, label.height)
 	return row
+}
+
+func (p *paper) shapeChips(spec chipLayoutSpec, dims [][2]float32) cachedChipLayout {
+	if cached, ok := p.chipLayouts[spec]; ok {
+		return cached
+	}
+	cached, ok := p.previousChipLayouts[spec]
+	if !ok {
+		text := strings.Clone(spec.text)
+		extraDims := strings.Clone(spec.extraDims)
+		spans := make([]ui.Span, 0, len(dims)*2+2)
+		if spec.hasBody {
+			spans = append(spans, ui.Span{Text: text}, ui.Span{Text: " "})
+		}
+		for i, dim := range dims {
+			if i > 0 {
+				spans = append(spans, ui.Span{Text: " "})
+			}
+			spans = append(spans, ui.Span{Text: "\uFFFC", ObjectWidth: dim[0], ObjectHeight: dim[1], ObjectDescent: spec.descent})
+		}
+		var gaps []int
+		if spec.hasBody {
+			gaps = autospaceOffsets(nil, text[:spec.spacingEnd], 0)
+		}
+		layout := shapeProse(spans, spec.font, spec.room, ui.Start, gaps)
+		w, h := layout.Size()
+		objects := layout.Objects()
+		boxes := make([]ui.Rect, len(objects))
+		for i, object := range objects {
+			boxes[i] = object.Rect
+		}
+		cached = cachedChipLayout{
+			text:      text,
+			extraDims: extraDims,
+			shape:     shapedText{layout: layout, lines: layout.Lines(), width: w, height: h},
+			boxes:     boxes,
+		}
+	}
+	if p.chipLayouts == nil {
+		p.chipLayouts = make(map[chipLayoutSpec]cachedChipLayout)
+	}
+	spec.text = cached.text
+	spec.extraDims = cached.extraDims
+	p.chipLayouts[spec] = cached
+	return cached
 }
 
 func (p *paper) addChips(row *paperRowLayout, e *ktory.Editor, tags []ktory.Tag, body *paperText, start int, field ktory.Field) {
 	room := max(1, row.right-row.body)
 	font := p.style(p.font, 12, 19, 400)
 	shapeFont := p.style(p.font, 15, 25, 400)
-	var spans []ui.Span
-	var chips []paperChip
+	descent := p.s(5)
+	spec := chipLayoutSpec{
+		font:    shapeFont,
+		room:    room,
+		descent: descent,
+		count:   len(tags),
+	}
 	if body != nil {
-		shapeFont = body.font
-		spans = append(spans, ui.Span{Text: body.value}, ui.Span{Text: " "})
+		spec.text = body.value
+		spec.spacingEnd = body.spacingEnd
+		spec.hasBody = true
+		spec.font = body.font
+	}
+	chips := make([]paperChip, len(tags))
+	var inlineDims [4][2]float32
+	dims := inlineDims[:0]
+	if len(tags) > len(inlineDims) {
+		dims = make([][2]float32, 0, len(tags))
+	}
+	var extraBuf []byte
+	if len(tags) > len(spec.dims) {
+		extraBuf = make([]byte, 0, (len(tags)-len(spec.dims))*8)
 	}
 	for i, tag := range tags {
-		if i > 0 {
-			spans = append(spans, ui.Span{Text: " "})
-		}
 		raw := lineSlice(e, tag.Start, tag.End)
 		label := p.shape(raw, font, max(1, room-p.s(14)), ui.Start)
 		w := min(room, label.width+p.s(14))
 		h := max(p.s(20), label.height+p.s(2))
-		spans = append(spans, ui.Span{Text: "\uFFFC", ObjectWidth: w, ObjectHeight: h - p.s(5), ObjectDescent: p.s(5)})
-		chips = append(chips, paperChip{label: label, ink: p.palette.tags[tag.Category], field: field, offset: max(0, tag.Start-start)})
+		dim := [2]float32{w, h - descent}
+		dims = append(dims, dim)
+		if i < len(spec.dims) {
+			spec.dims[i] = dim
+		} else {
+			extraBuf = binary.LittleEndian.AppendUint32(extraBuf, math.Float32bits(dim[0]))
+			extraBuf = binary.LittleEndian.AppendUint32(extraBuf, math.Float32bits(dim[1]))
+		}
+		chips[i] = paperChip{label: label, ink: p.palette.tags[tag.Category], field: field, offset: max(0, tag.Start-start)}
 	}
-	var gaps []int
-	if body != nil {
-		gaps = autospaceOffsets(nil, body.value[:body.spacingEnd], 0)
+	if len(extraBuf) > 0 {
+		spec.extraDims = string(extraBuf)
 	}
-	layout := shapeProse(spans, shapeFont, room, ui.Start, gaps)
-	w, h := layout.Size()
-	for i, object := range layout.Objects() {
+	cached := p.shapeChips(spec, dims)
+	for i, box := range cached.boxes {
 		if i < len(chips) {
-			box := object.Rect
 			box.X += row.body
 			chips[i].box = box
 		}
@@ -708,11 +807,11 @@ func (p *paper) addChips(row *paperRowLayout, e *ktory.Editor, tags []ktory.Tag,
 	if body != nil {
 		// Keep the body's coordinate system for taps and selection while
 		// the retained inline objects supply the placement of its tags.
-		body.shapedText = shapedText{layout: layout, lines: layout.Lines(), width: w, height: h}
+		body.shapedText = cached.shape
 		body.inlineObjects = true
 		row.texts = append(row.texts, *body)
-		row.height = max(row.height, h)
+		row.height = max(row.height, cached.shape.height)
 	} else {
-		row.height = max(p.s(25), h)
+		row.height = max(p.s(25), cached.shape.height)
 	}
 }

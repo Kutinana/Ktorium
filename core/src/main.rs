@@ -9,11 +9,7 @@ fn main() -> io::Result<()> {
     {
         let mut source = String::new();
         io::stdin().lock().read_to_string(&mut source)?;
-        return writeln!(
-            io::stdout().lock(),
-            "{}",
-            ktory_core::analyze(&source).stringify()
-        );
+        return writeln!(io::stdout().lock(), "{}", ktory_core::analyze_json(&source));
     }
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();

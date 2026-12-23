@@ -51,35 +51,31 @@ pub(super) fn analysis_reply(request: &PreviewRequest) -> Json {
         unreachable!("analysis is an object");
     };
     for (key, value) in &mut fields {
-        match key.as_str() {
-            "languages" => *key = "languageDeclarations".into(),
-            "diagnostics" => {
-                let Json::Array(base) = value else { continue };
-                base.retain(|item| {
-                    !matches!(item.get("severity"), Some(Json::Number(n)) if n == "1")
-                        && item.get("code").and_then(Json::as_str) != Some("external_section")
-                });
-                if current == "_project.ktr" {
-                    base.clear();
-                }
-                for issue in inspected
-                    .get("diagnostics")
-                    .and_then(Json::as_array)
-                    .unwrap_or_default()
-                {
-                    if let Json::Object(mut entries) = issue.clone() {
-                        entries.push((
-                            "params".into(),
-                            Json::object([(
-                                "path",
-                                issue.get("filePath").cloned().unwrap_or(Json::Null),
-                            )]),
-                        ));
-                        base.push(Json::Object(entries));
-                    }
+        if key == "diagnostics" {
+            let Json::Array(base) = value else { continue };
+            base.retain(|item| {
+                !matches!(item.get("severity"), Some(Json::Number(n)) if n == "1")
+                    && item.get("code").and_then(Json::as_str) != Some("external_section")
+            });
+            if current == "_project.ktr" {
+                base.clear();
+            }
+            for issue in inspected
+                .get("diagnostics")
+                .and_then(Json::as_array)
+                .unwrap_or_default()
+            {
+                if let Json::Object(mut entries) = issue.clone() {
+                    entries.push((
+                        "params".into(),
+                        Json::object([(
+                            "path",
+                            issue.get("filePath").cloned().unwrap_or(Json::Null),
+                        )]),
+                    ));
+                    base.push(Json::Object(entries));
                 }
             }
-            _ => {}
         }
     }
     fields.extend([
