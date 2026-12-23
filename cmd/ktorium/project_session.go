@@ -22,6 +22,8 @@ type projectSession struct {
 	rows                    []project.Entry
 	expanded                map[string]bool
 	sidebar                 bool
+	searchOpen              bool
+	search                  projectSearchState
 	showAllFiles            bool
 	sidebarSlide            motion.Spring
 	scroll                  panelScroll
@@ -35,6 +37,7 @@ type projectSession struct {
 	refreshPress            motion.Spring
 
 	diskSymbols   map[string]project.FileSymbols
+	diskRevision  uint64
 	symbols       *project.Symbols
 	speakerIndex  *project.Symbols // Only the active file and the root project header.
 	indexChanged  bool
@@ -81,7 +84,7 @@ func startupWorkspace(requested string, state fileState, sample string) (*ktory.
 func newProjectSession(workspace *project.Workspace) projectSession {
 	session := projectSession{
 		workspace: workspace, sidebar: true, expanded: make(map[string]bool),
-		diskSymbols: make(map[string]project.FileSymbols), indexChanged: true,
+		diskSymbols: make(map[string]project.FileSymbols), diskRevision: 1, indexChanged: true,
 	}
 	session.sidebarSlide.Snap(1)
 	return session
@@ -146,7 +149,21 @@ func (a *lab) requestProjectFile(path string) {
 
 func (a *lab) requestProjectLocation(path string, line int) {
 	workspace := a.project.workspace
-	if workspace == nil || sameFilePath(path, a.doc.Path) {
+	if workspace == nil {
+		return
+	}
+	if sameFilePath(path, a.doc.Path) {
+		if line > 0 {
+			if a.settingsPage.open {
+				a.closeSettingsPage()
+			}
+			placeFileCursor(a.doc.Editor, line)
+			a.paper.manual = time.Time{}
+			a.paper.verticalSet = false
+			a.paper.userAction(a.now, false)
+			a.paperRef.Focus()
+			a.ui.Invalidate()
+		}
 		return
 	}
 	a.confirmFileChange(func() {
@@ -210,6 +227,7 @@ func (a *lab) rememberProjectDocument(doc *ktory.Document) {
 	symbols := project.CollectSymbols(doc.Path, doc.Editor)
 	if old, ok := p.diskSymbols[doc.Path]; !ok || old.Source != symbols.Source || !old.Equal(symbols) {
 		p.diskSymbols[doc.Path] = symbols
+		p.diskRevision++
 		if p.refreshing {
 			a.startProjectScan(true)
 		} else {

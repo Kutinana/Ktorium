@@ -28,16 +28,23 @@ func (a *lab) toggleReplace() {
 }
 
 func (s *searchState) canReplace(hit searchMatch) bool {
-	return hit.span.End > hit.span.Start &&
-		(s.key.mode != ktory.TranslationMode || s.replaceOriginal || hit.field == ktory.TranslationField)
+	if hit.span.End <= hit.span.Start {
+		return false
+	}
+	if hit.speaker && !s.replaceSpeakers {
+		return false
+	}
+	return s.key.mode != ktory.TranslationMode || s.replaceOriginal || hit.field == ktory.TranslationField
 }
 
 func (s *searchState) hasReplaceMatch() bool {
-	return s.replaceable || s.replaceOriginal && s.replaceableOriginal
+	return s.replaceable ||
+		s.replaceSpeakers && s.replaceableSpeakers ||
+		s.replaceOriginal && s.replaceableOriginal
 }
 
 func (s *searchState) replaceHint() string {
-	if len(s.matches) == 0 || s.key.mode == ktory.ScriptMode || s.key.mode == structureMode {
+	if len(s.matches) == 0 || s.key.mode == structureMode {
 		return ""
 	}
 	if s.hasReplaceMatch() {
@@ -51,21 +58,31 @@ func (s *searchState) replaceHint() string {
 
 func (a *lab) replaceSearch(all bool) {
 	s, e := &a.search, a.doc.Editor
-	if a.structure.active || !s.open || !s.replaceOpen || e.Mode == ktory.ScriptMode || a.client.marked != nil || s.marked || s.replaceMarked {
+	if a.structure.active || !s.open || !s.replaceOpen || a.client.marked != nil || s.marked || s.replaceMarked {
 		return
 	}
 	e.FinishWritingInput()
 	a.syncSearch()
+	if s.patternErr != nil {
+		return
+	}
 	var spans []ktory.TextRange
+	var replacements []string
 	skipped, selected := 0, -1
 	for i := range s.matches {
 		index := (i + s.current) % len(s.matches)
 		match := s.matches[index]
-		if match.speaker {
+		if match.speaker && !s.replaceSpeakers {
 			skipped++
 		}
 		if s.canReplace(match) {
+			rep := s.replacement
+			if s.options.regex && s.matcher != nil && len(match.submatch) >= 2 {
+				matched := e.Text[match.span.Start:match.span.End]
+				rep = string(s.matcher.ExpandString(nil, s.replacement, matched, match.submatch))
+			}
 			spans = append(spans, match.span)
+			replacements = append(replacements, rep)
 			if !all {
 				selected = index
 				break
@@ -80,7 +97,7 @@ func (a *lab) replaceSearch(all bool) {
 	if selected >= 0 {
 		oldMatches = slices.Clone(s.matches)
 	}
-	changed := e.ReplaceSearchText(source, spans, s.replacement)
+	changed := e.ReplaceSearchText(source, spans, replacements...)
 	a.syncSearch()
 	if selected >= 0 && len(s.matches) > 0 {
 		// Choose the next match from the old ordering after the edit. The
@@ -143,14 +160,6 @@ func (a *lab) renderReplaceRow(c *ui.Context, width float32, pal palette) {
 	ui.Row(c).Key("replace-row").Width(width).Height(35).Shrink(0).PaddingX(8).Gap(5).AlignItems(ui.Center).
 		BorderWidth(1, 0, 0, 0).BorderColor(pal.text.Alpha(.08)).
 		IgnoreInput(!s.replaceOpen).AccessHidden(!s.replaceOpen).Children(func() {
-		if a.doc.Editor.Mode == ktory.ScriptMode {
-			ui.Text(c, messages().SearchReplaceScript()).FontSize(11).TextColor(pal.speaker).Grow(1).MinWidth(0)
-			replaceRowButton(c, pal, messages().SearchSwitchPerformance(), "", false, func() {
-				a.setMode(ktory.Performance)
-				s.replaceFocus = true
-			})
-			return
-		}
 		if a.doc.Editor.Mode == ktory.TranslationMode {
 			ui.Row(c).Height(24).Shrink(0).Padding(2).Radius(6).Background(pal.text.Alpha(.06)).Children(func() {
 				for i, label := range []string{messages().SearchReplaceTranslation(), messages().SearchReplaceBoth()} {
@@ -170,7 +179,7 @@ func (a *lab) renderReplaceRow(c *ui.Context, width float32, pal palette) {
 		label := messages().SearchReplacement()
 		input := ui.TextInputBase(c, &s.replacement).Label(label).Placeholder(label).PlaceholderColor(pal.speaker).
 			FontSize(13).TextColor(pal.text).Height(28).Grow(1).MinWidth(0).PaddingX(4).FocusRing(false).
-			Bind(&s.replaceInput).HandleInput(a.searchApplicationShortcut).
+			Bind(&s.replaceInput).HandleInput(a.searchBarShortcut).
 			ObserveInput(func(ev ui.InputEvent) { trackReplacePreedit(&s.replaceMarked, ev) }).
 			OnTextKey(func(key ui.TextKey) bool {
 				if s.replaceMarked {
@@ -195,6 +204,24 @@ func (a *lab) renderReplaceRow(c *ui.Context, width float32, pal palette) {
 		if s.replaceFocus {
 			input.Focus()
 			s.replaceFocus = false
+		}
+		if a.doc.Editor.Mode != ktory.TranslationMode {
+			speakerToggle := ui.ButtonBase(c).Key("replace-speakers").
+				Label(messages().SearchReplaceSpeakers()).
+				Tooltip(messages().SearchReplaceSpeakersTooltip()).
+				Role(ui.RoleCheckBox).Checked(s.replaceSpeakers).KeepFocus().
+				Height(24).PaddingX(6).Radius(6).Shrink(0).
+				Border(1, pal.text.Alpha(.15))
+			ink := pal.speaker
+			if s.replaceSpeakers {
+				speakerToggle.Background(pal.text)
+				ink = pal.paper
+			} else if speakerToggle.Hovered() {
+				speakerToggle.Background(pal.text.Alpha(.08))
+			}
+			speakerToggle.Children(func() {
+				ui.Text(c, messages().SearchReplaceSpeakers()).FontSize(12).TextColor(ink).SingleLine()
+			}).OnClick(func() { s.replaceSpeakers = !s.replaceSpeakers })
 		}
 		disabled := !s.hasReplaceMatch()
 		replaceRowButton(c, pal, messages().CommandEditReplace(), "Enter", disabled, func() { a.replaceSearch(false) })

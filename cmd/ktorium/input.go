@@ -56,7 +56,7 @@ func (a *lab) windowShortcuts(c *ui.Context, primary ui.Modifiers) {
 	// Native text input must see a chord before some platforms translate
 	// Option+key into text. Focused inputs dispatch through the same registry.
 	if a.applicationOverlayOpen() || a.paperRef.Focused(c) ||
-		a.search.input.Focused(c) || a.search.replaceInput.Focused(c) || a.previewRef.Focused(c) {
+		a.search.input.Focused(c) || a.search.replaceInput.Focused(c) || a.project.search.input.Focused(c) || a.previewRef.Focused(c) {
 		return
 	}
 	for _, cmd := range shortcutCommands {

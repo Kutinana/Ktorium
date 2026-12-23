@@ -35,7 +35,7 @@ type macMenuState struct {
 }
 
 func (a *lab) macMenuBlocked() bool {
-	return a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.overlayComposing() ||
+	return a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.project.search.marked || a.overlayComposing() ||
 		a.files.confirm != nil || a.files.selecting || a.webExport.dialog.open || a.files.transfer.open
 }
 
