@@ -3,7 +3,7 @@ mod diagnostics;
 use std::fmt::Write as _;
 
 use ktory_core::json::Json;
-use ktory_core::{ExternalSection, SharedSpeaker, analyze_with_project};
+use ktory_core::{ExternalSection, SharedSpeaker, analyze_with_project_json};
 
 use crate::{PreviewError, PreviewRequest, PreviewResult, run};
 
@@ -40,22 +40,21 @@ pub fn handle_line(line: &str) -> String {
             })
             .map_or_else(|| diagnostics::decode(line), Ok)
     };
-    let mut compact = false;
-    let reply = decoded
-        .and_then(|request| {
-            let result = if let Some(text) = request.text {
+    let reply = match decoded {
+        Ok(request) => {
+            if let Some(text) = request.text {
                 match request.mode {
                     RequestMode::Preview => {}
                     RequestMode::WebExport => {
-                        compact = true;
-                        if request.request.project_files != Json::Null {
-                            return Ok(crate::project_bundle::export(&request.request));
-                        }
-                        return Ok(crate::web_export::analyze(&text, &request.request.project));
+                        let reply = if request.request.project_files != Json::Null {
+                            crate::project_bundle::export(&request.request)
+                        } else {
+                            crate::web_export::analyze(&text, &request.request.project)
+                        };
+                        return reply.stringify();
                     }
                     RequestMode::Analyze => {
-                        compact = true;
-                        return Ok(analysis_reply(&text, &request.request));
+                        return analysis_reply(&text, &request.request);
                     }
                 }
                 let request = PreviewRequest {
@@ -63,46 +62,41 @@ pub fn handle_line(line: &str) -> String {
                     ..request.request
                 };
                 if request.project_files != Json::Null {
-                    return crate::project_bundle::preview(&request).map_err(str::to_owned);
+                    crate::project_bundle::preview(&request).map_err(str::to_owned)
+                } else {
+                    run(&request).into_json().map_err(str::to_owned)
                 }
-                run(&request)
             } else {
                 PreviewResult::failed(request.request.id, PreviewError::unlocated(NULL_REFERENCE))
-            };
-            result.into_json().map_err(str::to_owned)
-        })
-        .unwrap_or_else(|message| {
-            Json::object([
-                ("id", Json::Null),
-                ("ok", false.into()),
-                ("error", PreviewError::unlocated(message).into_json()),
-                ("stage", Json::Null),
-                ("timing", Json::Null),
-            ])
-        });
-    if compact {
-        reply.stringify()
-    } else {
-        encode(reply)
+                    .into_json()
+                    .map_err(str::to_owned)
+            }
+        }
+        Err(message) => Err(message),
     }
+    .unwrap_or_else(|message| {
+        Json::object([
+            ("id", Json::Null),
+            ("ok", false.into()),
+            ("error", PreviewError::unlocated(message).into_json()),
+            ("stage", Json::Null),
+            ("timing", Json::Null),
+        ])
+    });
+    encode(reply)
 }
 
-fn analysis_reply(text: &str, request: &PreviewRequest) -> Json {
+fn analysis_reply(text: &str, request: &PreviewRequest) -> String {
     if request.project_files != Json::Null {
-        return crate::project_bundle::analysis_reply(request);
+        return crate::project_bundle::analysis_reply(request).stringify();
     }
-    let Json::Object(mut analysis) = analyze_with_project(text, &request.project, false) else {
-        unreachable!("analyze returns an object");
-    };
-    for (name, _) in &mut analysis {
-        if name == "languages" {
-            *name = "languageDeclarations".into();
-            break;
-        }
+    let mut json = analyze_with_project_json(text, &request.project, false);
+    assert_eq!(json.pop(), Some('}'), "analyze returns an object");
+    match request.id {
+        Some(id) => write!(json, ",\"id\":{id},\"ok\":true}}").unwrap(),
+        None => json.push_str(",\"id\":null,\"ok\":true}"),
     }
-    analysis.push(("id".into(), request.id.map_or(Json::Null, Json::from)));
-    analysis.push(("ok".into(), true.into()));
-    Json::Object(analysis)
+    json
 }
 
 #[derive(Default)]
@@ -303,5 +297,68 @@ mod tests {
         assert_eq!(reply.get("complete"), Some(&true.into()));
         assert_eq!(reply.get("diagnostics"), Some(&Json::Array(vec![])));
         assert!(reply.get("stage").is_none());
+    }
+
+    #[test]
+    fn streamed_single_file_analyze_matches_dom_serialization() {
+        let source =
+            "@language en\n@speaker alice = Alice\n\n== intro ==\nalice: Hello!\n-> missing\n";
+        for (id, request) in [
+            (
+                Some(42_i64),
+                Json::object([
+                    ("id", 42_i64.into()),
+                    ("mode", "analyze".into()),
+                    ("text", source.into()),
+                ]),
+            ),
+            (
+                None,
+                Json::object([
+                    ("id", Json::Null),
+                    ("mode", "analyze".into()),
+                    ("text", source.into()),
+                ]),
+            ),
+            (
+                None,
+                Json::object([("mode", "analyze".into()), ("text", source.into())]),
+            ),
+        ] {
+            let streamed_raw = handle_line(&request.stringify());
+            let streamed = Json::parse(&streamed_raw).unwrap();
+
+            let Json::Object(mut expected_fields) = ktory_core::analyze_with_project(
+                source,
+                &ktory_core::ProjectContext::default(),
+                false,
+            ) else {
+                unreachable!("analyze_with_project returns an object");
+            };
+            expected_fields.push(("id".into(), id.map_or(Json::Null, Json::from)));
+            expected_fields.push(("ok".into(), true.into()));
+            let expected = Json::Object(expected_fields);
+
+            assert_eq!(streamed_raw, expected.stringify());
+            for field in [
+                "complete",
+                "sections",
+                "speakers",
+                "languageDeclarations",
+                "diagnostics",
+                "id",
+                "ok",
+            ] {
+                assert_eq!(
+                    streamed.get(field),
+                    expected.get(field),
+                    "mismatch on field {field} for id={id:?}"
+                );
+                assert!(
+                    streamed.get(field).is_some(),
+                    "missing field {field} for id={id:?}"
+                );
+            }
+        }
     }
 }
