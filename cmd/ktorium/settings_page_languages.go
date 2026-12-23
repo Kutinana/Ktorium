@@ -51,15 +51,16 @@ func (a *lab) scriptLanguageCoreIssueLine() int {
 func (a *lab) refreshScriptLanguagePage() {
 	s := &a.settingsPage.languages
 	e := a.doc.Editor
+	text := e.SourceText()
 	original, codes := a.scriptSettingsLanguages()
-	if s.editor == e && s.text == e.Text && s.language == currentInterfaceLanguage() && s.original == original &&
+	if s.editor == e && s.text == text && s.language == currentInterfaceLanguage() && s.original == original &&
 		s.coreRevision == a.diagnostics.revision && slices.Equal(codes, s.codes) {
 		return
 	}
 	line := a.scriptLanguageCoreIssueLine()
-	s.editor, s.text, s.language = e, e.Text, currentInterfaceLanguage()
+	s.editor, s.text, s.language = e, text, currentInterfaceLanguage()
 	s.coreRevision, s.codes, s.original = a.diagnostics.revision, codes, original
-	s.model = readScriptLanguageModel(e, a.scriptSettingsDiagnostic)
+	s.model = readScriptLanguageModelText(e, text, a.scriptSettingsDiagnostic)
 	s.translations = s.translations[:0]
 	for _, code := range codes {
 		if locale.Equal(code, original) || locale.Equal(code, s.model.file.value(scriptOriginalLanguage)) {
@@ -365,12 +366,12 @@ func (a *lab) confirmScriptTranslationRemoval(code string) {
 	}
 	titleArgs := map[string]any{"language": scriptLanguageName(code)}
 	detailArgs := map[string]any{"language": scriptLanguageName(code), "count": count}
-	original := e.Text
+	original := e.SourceText()
 	a.files.confirm = &fileConfirmation{
 		Title:   scriptLanguageMessage("scriptLanguageDeleteTitle", titleArgs),
 		Detail:  scriptLanguageMessage("scriptLanguageDeleteDetail", detailArgs),
 		Primary: tr("scriptLanguageDelete"), run: func() {
-			if a.doc.Editor == e && e.Text == original {
+			if a.doc.Editor == e && e.TextEquals(original) {
 				line := a.scriptLanguageCoreIssueLine()
 				if e.DeleteTranslationLanguage(code, line) {
 					a.ui.Invalidate()

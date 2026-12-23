@@ -94,12 +94,16 @@ type scriptLanguageModel struct {
 }
 
 func readScriptLanguageModel(e *ktory.Editor, diagnostic func(int) string) scriptLanguageModel {
+	return readScriptLanguageModelText(e, e.SourceText(), diagnostic)
+}
+
+func readScriptLanguageModelText(e *ktory.Editor, text string, diagnostic func(int) string) scriptLanguageModel {
 	var model scriptLanguageModel
 	scope := &model.file
 	fileHeader, sectionHeader := true, false
 	for index, line := range e.Script.Lines {
 		lineNumber := index + 1
-		content := e.Text[line.ContentStart:line.End]
+		content := text[line.ContentStart:line.End]
 		if line.Kind == ktory.Blank || line.Kind == ktory.RawContinuation || strings.HasPrefix(content, "//") {
 			continue
 		}
@@ -113,7 +117,7 @@ func readScriptLanguageModel(e *ktory.Editor, diagnostic func(int) string) scrip
 			scope, sectionHeader = &model.file, false
 		}
 		allowed := scope.line == 0 && fileHeader || scope.line != 0 && sectionHeader
-		if declaration, ok := readScriptLanguageDeclaration(e.Text, line, lineNumber); ok {
+		if declaration, ok := readScriptLanguageDeclaration(text, line, lineNumber); ok {
 			if !allowed {
 				declaration.issue = tr("scriptLanguageWrongLocation")
 			} else {
@@ -167,6 +171,10 @@ func readScriptLanguageDeclaration(text string, line ktory.Line, number int) (sc
 }
 
 func (scope *scriptLanguageScope) write(e *ktory.Editor, field scriptLanguageField, value string) bool {
+	return scope.writeText(e, e.SourceText(), field, value)
+}
+
+func (scope *scriptLanguageScope) writeText(e *ktory.Editor, text string, field scriptLanguageField, value string) bool {
 	value = locale.Normalize(value)
 	if scope.hasIssue(field) || value != "" && !(field == scriptSecondaryLanguage && value == "off") && !validScriptLanguage(value) {
 		return false
@@ -180,7 +188,7 @@ func (scope *scriptLanguageScope) write(e *ktory.Editor, field scriptLanguageFie
 				edits = append(edits, ktory.ScriptSettingsEdit{Start: line.ContentStart, End: declaration.comment})
 			} else {
 				start := line.Start
-				if start == 0 && strings.HasPrefix(e.Text, "\ufeff") {
+				if start == 0 && strings.HasPrefix(text, "\ufeff") {
 					start = len("\ufeff")
 				}
 				edits = append(edits, ktory.ScriptSettingsEdit{Start: start, End: line.Next, DropLine: declaration.line})
@@ -195,10 +203,10 @@ func (scope *scriptLanguageScope) write(e *ktory.Editor, field scriptLanguageFie
 		}
 		return e.ApplyScriptSettingsEdits(ktory.ScriptSettingsEdit{Start: last.start, End: last.end, Text: value})
 	}
-	return e.ApplyScriptSettingsEdits(scope.insertion(e, field, value))
+	return e.ApplyScriptSettingsEdits(scope.insertion(e, text, field, value))
 }
 
-func (scope *scriptLanguageScope) insertion(e *ktory.Editor, field scriptLanguageField, value string) ktory.ScriptSettingsEdit {
+func (scope *scriptLanguageScope) insertion(e *ktory.Editor, text string, field scriptLanguageField, value string) ktory.ScriptSettingsEdit {
 	after := scope.lastHeader
 	var indent string
 	if scope.line > 0 {
@@ -209,9 +217,9 @@ func (scope *scriptLanguageScope) insertion(e *ktory.Editor, field scriptLanguag
 		}
 		if child > 0 {
 			line = e.Script.Lines[child-1]
-			indent = e.Text[line.Start:line.ContentStart]
+			indent = text[line.Start:line.ContentStart]
 		} else {
-			indent = strings.TrimPrefix(e.Text[line.Start:line.ContentStart], "\ufeff") + "  "
+			indent = strings.TrimPrefix(text[line.Start:line.ContentStart], "\ufeff") + "  "
 		}
 	} else if field == scriptOriginalLanguage {
 		after = 0
@@ -219,28 +227,28 @@ func (scope *scriptLanguageScope) insertion(e *ktory.Editor, field scriptLanguag
 	declaration := indent + "@" + scriptLanguageFields[field].name + ": " + value
 	if after == 0 {
 		start := 0
-		if strings.HasPrefix(e.Text, "\ufeff") {
+		if strings.HasPrefix(text, "\ufeff") {
 			start = len("\ufeff")
 		}
-		if start < len(e.Text) {
-			declaration += scriptLanguageEOL(e, 0)
+		if start < len(text) {
+			declaration += scriptLanguageEOL(e, text, 0)
 		}
 		return ktory.ScriptSettingsEdit{Start: start, End: start, Text: declaration, BeforeLine: true}
 	}
 	line := e.Script.Lines[after-1]
-	eol := scriptLanguageEOL(e, after-1)
+	eol := scriptLanguageEOL(e, text, after-1)
 	if line.Next == line.End {
 		return ktory.ScriptSettingsEdit{Start: line.End, End: line.End, Text: eol + declaration}
 	}
 	return ktory.ScriptSettingsEdit{Start: line.Next, End: line.Next, Text: declaration + eol, BeforeLine: true}
 }
 
-func scriptLanguageEOL(e *ktory.Editor, index int) string {
+func scriptLanguageEOL(e *ktory.Editor, text string, index int) string {
 	lines := e.Script.Lines
 	for distance := 0; distance < len(lines); distance++ {
 		for _, candidate := range [2]int{index - distance, index + distance} {
 			if candidate >= 0 && candidate < len(lines) && lines[candidate].Next > lines[candidate].End {
-				return e.Text[lines[candidate].End:lines[candidate].Next]
+				return text[lines[candidate].End:lines[candidate].Next]
 			}
 		}
 	}
@@ -249,7 +257,8 @@ func scriptLanguageEOL(e *ktory.Editor, index int) string {
 
 func (a *lab) writeScriptLanguage(sectionID int, field scriptLanguageField, code string) {
 	e := a.doc.Editor
-	model := readScriptLanguageModel(e, a.scriptSettingsDiagnostic)
+	text := e.SourceText()
+	model := readScriptLanguageModelText(e, text, a.scriptSettingsDiagnostic)
 	scope := &model.file
 	if sectionID != 0 {
 		scope = nil
@@ -261,7 +270,7 @@ func (a *lab) writeScriptLanguage(sectionID int, field scriptLanguageField, code
 			}
 		}
 	}
-	if scope != nil && scope.write(e, field, code) {
+	if scope != nil && scope.writeText(e, text, field, code) {
 		a.ui.Invalidate()
 	}
 }

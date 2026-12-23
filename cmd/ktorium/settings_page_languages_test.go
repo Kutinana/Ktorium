@@ -362,3 +362,43 @@ func TestLegacyLocaleUsesOneMenuItemAndRestoresTranslationPreferences(t *testing
 	assertOneChecked(a.scriptLanguageMenu(0, scriptPrimaryLanguage, "zh_tw", ""), scriptLanguageLabel("zh-TW"))
 	assertOneChecked(a.speakerLanguageOptions(new(speakerSettingsState), "zh_tw", []string{"zh-TW"}, e.Script.Languages, func(string) {}), speakerLanguageLabel("zh-TW"))
 }
+
+func TestScriptLanguageSummaryAndWriteDuringLiveTyping(t *testing.T) {
+	a, tt := openTestLab(t, ": a", 840)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	e := a.doc.Editor
+	tt.Type("ABCD")
+	if got := e.Text; got != ": a" {
+		t.Fatalf("expected active-beat overlay before flush, got materialized e.Text=%q", got)
+	}
+	if got := e.Script.Lines[0].End; got != 7 {
+		t.Fatalf("active line end = %d, want 7", got)
+	}
+	a.openSettingsRoot(true, false)
+	beforeFrame := a.settingsCategorySummary("languages")
+	if beforeFrame != tr("settingsSummaryNoOriginal") {
+		t.Fatalf("summary before frame = %q, want %q", beforeFrame, tr("settingsSummaryNoOriginal"))
+	}
+	tt.Frame()
+	afterFrame := a.settingsCategorySummary("languages")
+	if afterFrame != beforeFrame {
+		t.Fatalf("summary after frame = %q, want %q", afterFrame, beforeFrame)
+	}
+	requireSource(t, a, ": ABCDa")
+
+	a.closeSettingsPage()
+	tt.Frame()
+	tt.Type("EF")
+	if got := e.Text; got != ": ABCDa" {
+		t.Fatalf("expected active-beat overlay before writeScriptLanguage, got materialized e.Text=%q", got)
+	}
+	a.writeScriptLanguage(0, scriptOriginalLanguage, "zh")
+	if got := a.settingsCategorySummary("languages"); got != "zh" {
+		t.Fatalf("summary after writeScriptLanguage = %q, want %q", got, "zh")
+	}
+	tt.Frame()
+	if got := a.settingsCategorySummary("languages"); got != "zh" {
+		t.Fatalf("summary after frame = %q, want %q", got, "zh")
+	}
+	requireSource(t, a, "@defaultLang: zh\n: ABCDEFa")
+}
