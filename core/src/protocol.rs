@@ -348,65 +348,263 @@ mod tests {
 
     #[test]
     fn streamed_single_file_analyze_matches_dom_serialization() {
-        let source =
-            "@language en\n@speaker alice = Alice\n\n== intro ==\nalice: Hello!\n-> missing\n";
-        for (id, request) in [
-            (
-                Some(42_i64),
-                Json::object([
-                    ("id", 42_i64.into()),
-                    ("mode", "analyze".into()),
-                    ("text", source.into()),
-                ]),
-            ),
-            (
-                None,
-                Json::object([
-                    ("id", Json::Null),
-                    ("mode", "analyze".into()),
-                    ("text", source.into()),
-                ]),
-            ),
-            (
-                None,
-                Json::object([("mode", "analyze".into()), ("text", source.into())]),
-            ),
-        ] {
-            let streamed_raw = handle_line(&request.stringify());
-            let streamed = Json::parse(&streamed_raw).unwrap();
+        let valid_unicode = "@defaultLang: zh\n@speaker alice: zh=爱丽丝 | en=Alice\n\n=== intro ===\n  alice: 你好 <world> & '朋友' 😀\n  -> missing\n";
+        let invalid_syntax = "=== bad name ===\n->\n";
 
-            let Json::Object(mut expected_fields) = ktory_core::analyze_with_project(
-                source,
-                &ktory_core::ProjectContext::default(),
-                false,
-            ) else {
-                unreachable!("analyze_with_project returns an object");
-            };
-            expected_fields.push(("id".into(), id.map_or(Json::Null, Json::from)));
-            expected_fields.push(("ok".into(), true.into()));
-            let expected = Json::Object(expected_fields);
-
-            assert_eq!(streamed_raw, expected.stringify());
-            for field in [
-                "complete",
-                "sections",
-                "speakers",
-                "languageDeclarations",
-                "diagnostics",
-                "id",
-                "ok",
+        for source in [valid_unicode, invalid_syntax] {
+            for (id, request) in [
+                (
+                    Some(42_i64),
+                    Json::object([
+                        ("id", 42_i64.into()),
+                        ("mode", "analyze".into()),
+                        ("text", source.into()),
+                    ]),
+                ),
+                (
+                    None,
+                    Json::object([
+                        ("id", Json::Null),
+                        ("mode", "analyze".into()),
+                        ("text", source.into()),
+                    ]),
+                ),
+                (
+                    None,
+                    Json::object([("mode", "analyze".into()), ("text", source.into())]),
+                ),
             ] {
-                assert_eq!(
-                    streamed.get(field),
-                    expected.get(field),
-                    "mismatch on field {field} for id={id:?}"
-                );
-                assert!(
-                    streamed.get(field).is_some(),
-                    "missing field {field} for id={id:?}"
-                );
+                let streamed_raw = handle_line(&request.stringify());
+                let streamed = Json::parse(&streamed_raw).unwrap();
+
+                let Json::Object(mut expected_fields) = ktory_core::analyze_with_project(
+                    source,
+                    &ktory_core::ProjectContext::default(),
+                    false,
+                ) else {
+                    unreachable!("analyze_with_project returns an object");
+                };
+                expected_fields.push(("id".into(), id.map_or(Json::Null, Json::from)));
+                expected_fields.push(("ok".into(), true.into()));
+                let expected = Json::Object(expected_fields);
+
+                assert_eq!(streamed_raw, expected.stringify());
+                for field in [
+                    "complete",
+                    "sections",
+                    "speakers",
+                    "languageDeclarations",
+                    "diagnostics",
+                    "id",
+                    "ok",
+                ] {
+                    assert_eq!(
+                        streamed.get(field),
+                        expected.get(field),
+                        "mismatch on field {field} for id={id:?}"
+                    );
+                    assert!(
+                        streamed.get(field).is_some(),
+                        "missing field {field} for id={id:?}"
+                    );
+                }
             }
         }
+
+        // Valid Unicode via raw JSON surrogate pair escape emits unescaped UTF-8 and matches DOM.
+        let surrogate_raw = handle_line(
+            r#"{"id":7,"mode":"analyze","text":"@defaultLang: zh\n@speaker alice: zh=爱丽丝\n=== 序幕 ===\n  alice: 你好 <world> & \uD83D\uDE00"}"#,
+        );
+        assert!(
+            surrogate_raw.contains("爱丽丝")
+                && surrogate_raw.contains("序幕")
+                && !surrogate_raw.contains("\\u"),
+            "unexpected escaping in streamed reply: {surrogate_raw}"
+        );
+        let decoded_text =
+            "@defaultLang: zh\n@speaker alice: zh=爱丽丝\n=== 序幕 ===\n  alice: 你好 <world> & 😀";
+        let Json::Object(mut expected_fields) = ktory_core::analyze_with_project(
+            decoded_text,
+            &ktory_core::ProjectContext::default(),
+            false,
+        ) else {
+            unreachable!("analyze_with_project returns an object");
+        };
+        expected_fields.push(("id".into(), 7_i64.into()));
+        expected_fields.push(("ok".into(), true.into()));
+        assert_eq!(surrogate_raw, Json::Object(expected_fields).stringify());
+    }
+
+    #[test]
+    fn analyze_mode_rejects_invalid_inputs_with_request_error_envelope() {
+        for payload in [
+            r#"{"id":9,"mode":"analyze"}"#,
+            r#"{"id":9,"mode":"analyze","text":null}"#,
+        ] {
+            let reply = Json::parse(&handle_line(payload)).unwrap();
+            assert_eq!(reply.get("id"), Some(&9.into()), "payload: {payload}");
+            assert_eq!(reply.get("ok"), Some(&false.into()), "payload: {payload}");
+            let error = reply.get("error").unwrap();
+            assert_eq!(error.get("code"), Some(&"request_error".into()));
+            assert_eq!(error.get("message"), Some(&MISSING_TEXT.into()));
+        }
+
+        for payload in [
+            r#"{"id":9,"mode":"analyze","text":"\uD800"}"#,
+            r#"{"id":9,"mode":"analyze","text":123}"#,
+            r#"{"id":9,"mode":"analyze","project":"yes","text":": hi"}"#,
+        ] {
+            let reply = Json::parse(&handle_line(payload)).unwrap();
+            assert_eq!(reply.get("id"), Some(&Json::Null), "payload: {payload}");
+            assert_eq!(reply.get("ok"), Some(&false.into()), "payload: {payload}");
+            assert_eq!(reply.get("stage"), Some(&Json::Null), "payload: {payload}");
+            assert_eq!(reply.get("timing"), Some(&Json::Null), "payload: {payload}");
+            let error = reply.get("error").unwrap();
+            assert_eq!(error.get("code"), Some(&"request_error".into()));
+        }
+    }
+
+    #[test]
+    fn streamed_single_file_analyze_preserves_project_context_parity() {
+        let source = "@defaultLang: zh\nalice: 开篇\n=> Étage\n";
+        let request = Json::object([
+            ("id", 15_i64.into()),
+            ("mode", "analyze".into()),
+            ("text", source.into()),
+            ("project", true.into()),
+            (
+                "externalSections",
+                Json::Array(vec![Json::object([
+                    ("name", "étage".into()),
+                    ("path", "scenes/塔.ktr".into()),
+                    ("line", 41.into()),
+                ])]),
+            ),
+            (
+                "sharedSpeakers",
+                Json::Array(vec![Json::object([
+                    ("source", "@speaker alice: zh=爱丽丝 | en=Alice".into()),
+                    ("path", "speakers.ktr".into()),
+                    ("line", 20.into()),
+                ])]),
+            ),
+        ]);
+        let streamed_raw = handle_line(&request.stringify());
+
+        let mut project = ktory_core::ProjectContext::default();
+        project.set_active(true);
+        project.set_external_sections(vec![ExternalSection {
+            name: "étage".into(),
+            path: "scenes/塔.ktr".into(),
+            line: 41,
+        }]);
+        project.set_shared_speakers(vec![SharedSpeaker {
+            source: "@speaker alice: zh=爱丽丝 | en=Alice".into(),
+            path: "speakers.ktr".into(),
+            line: 20,
+        }]);
+        let Json::Object(mut expected_fields) =
+            ktory_core::analyze_with_project(source, &project, false)
+        else {
+            unreachable!("analyze_with_project returns an object");
+        };
+        expected_fields.push(("id".into(), 15_i64.into()));
+        expected_fields.push(("ok".into(), true.into()));
+        assert_eq!(streamed_raw, Json::Object(expected_fields).stringify());
+    }
+
+    #[test]
+    fn multi_file_analyze_filters_diagnostics_and_reports_project_metadata() {
+        let main_source = "@defaultLang: en\n: Hello\n-> other.ktr#Missing\n";
+        let project_files = Json::object([
+            ("_project.ktr", "@title: en=Demo\n".into()),
+            ("main.ktr", main_source.into()),
+            ("other.ktr", "=== Room ===\n  : Inside\n".into()),
+        ]);
+
+        let main_request = Json::object([
+            ("id", 21_i64.into()),
+            ("mode", "analyze".into()),
+            ("text", main_source.into()),
+            ("entryPath", "main.ktr".into()),
+            ("projectFiles", project_files.clone()),
+        ]);
+        let main_reply = Json::parse(&handle_line(&main_request.stringify())).unwrap();
+        assert_eq!(main_reply.get("id"), Some(&21_i64.into()));
+        assert_eq!(main_reply.get("ok"), Some(&true.into()));
+        assert!(main_reply.get("languageDeclarations").is_some());
+        assert!(main_reply.get("languages").is_none());
+        assert!(main_reply.get("projectDefinitions").is_some());
+        assert!(main_reply.get("projectFiles").is_some());
+        let diagnostics = main_reply
+            .get("diagnostics")
+            .and_then(Json::as_array)
+            .unwrap();
+        assert!(
+            diagnostics
+                .iter()
+                .all(|d| d.get("code").and_then(Json::as_str) != Some("external_section")),
+            "expected external_section filtered out: {diagnostics:?}"
+        );
+        assert!(
+            diagnostics.iter().any(|d| {
+                d.get("params")
+                    .and_then(|p| p.get("path"))
+                    .and_then(Json::as_str)
+                    == Some("main.ktr")
+            }),
+            "expected project diagnostic with params.path: {diagnostics:?}"
+        );
+
+        let manifest_request = Json::object([
+            ("id", 22_i64.into()),
+            ("mode", "analyze".into()),
+            ("text", "@title: en=Demo\n".into()),
+            ("entryPath", "_project.ktr".into()),
+            ("projectFiles", project_files),
+        ]);
+        let manifest_reply = Json::parse(&handle_line(&manifest_request.stringify())).unwrap();
+        assert_eq!(manifest_reply.get("id"), Some(&22_i64.into()));
+        assert_eq!(manifest_reply.get("ok"), Some(&true.into()));
+    }
+
+    #[test]
+    fn web_export_handles_single_file_and_multi_file_projects() {
+        let single_request = Json::object([
+            ("mode", "web-export".into()),
+            ("text", "@defaultLang: en\n: Hello world\n".into()),
+        ]);
+        let single_reply = Json::parse(&handle_line(&single_request.stringify())).unwrap();
+        assert_eq!(single_reply.get("ok"), Some(&true.into()));
+        assert!(single_reply.get("export").is_some());
+
+        let multi_request = Json::object([
+            ("mode", "web-export".into()),
+            (
+                "text",
+                "@defaultLang: en\n: Entry\n-> other.ktr#Room\n".into(),
+            ),
+            ("entryPath", "main.ktr".into()),
+            ("projectEntry", true.into()),
+            (
+                "projectFiles",
+                Json::object([
+                    (
+                        "main.ktr",
+                        "@defaultLang: en\n: Entry\n-> other.ktr#Room\n".into(),
+                    ),
+                    ("other.ktr", "=== Room ===\n  : Inside\n".into()),
+                ]),
+            ),
+        ]);
+        let multi_reply = Json::parse(&handle_line(&multi_request.stringify())).unwrap();
+        assert_eq!(multi_reply.get("ok"), Some(&true.into()));
+        let export = multi_reply.get("export").unwrap();
+        assert_eq!(export.get("entryPath"), Some(&"main.ktr".into()));
+        assert_eq!(
+            export.get("files"),
+            Some(&Json::Array(vec!["main.ktr".into(), "other.ktr".into()]))
+        );
     }
 
     #[test]
