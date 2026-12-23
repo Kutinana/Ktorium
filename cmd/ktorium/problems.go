@@ -97,18 +97,31 @@ func (a *lab) syncProblems(c *ui.Context) {
 		s.project, s.folderRevision, s.language = workspace, a.stageConfig.folderRevision, language
 		s.scanPending = true
 	}
+	a.drainAssetScan(now)
+	base := workspace.root()
 	// The stage already polls for file changes. Refresh local assets on the
-	// same cadence while it is showing a saved script.
-	if stage := a.preview.stage; stage != nil && workspace.root() != "" && !now.Before(stage.check) {
-		s.scanPending = true
+	// same cadence while it is showing a saved script without blocking the UI.
+	debouncing := !s.editedAt.IsZero() && !s.forceScan && s.editedAt.Add(problemEditDelay).After(now)
+	if stage := a.preview.stage; stage != nil && base != "" && !now.Before(stage.check) && !debouncing {
+		if !a.assetBrowser.referencesFresh(e, base, a.stageConfig, now) {
+			a.startAssetScan(e, base, a.stageConfig, false)
+		}
 	}
 	scanned := false
 	if s.scanPending {
 		if wait := s.editedAt.Add(problemEditDelay).Sub(now); wait > 0 && !s.editedAt.IsZero() && !s.forceScan {
 			c.After(wait)
 		} else {
-			a.assetBrowser.checkReferences(e, workspace.root(), a.stageConfig, now, false)
-			s.scan = scanScriptProblemsWithAssets(e, workspace, a.assetBrowser.references.assets)
+			var assets []scriptAssetReference
+			if base != "" {
+				if a.assetBrowser.matchesReferences(e, base, a.stageConfig) {
+					assets = a.assetBrowser.references.assets
+				}
+				if !a.assetBrowser.referencesFresh(e, base, a.stageConfig, now) {
+					a.startAssetScan(e, base, a.stageConfig, false)
+				}
+			}
+			s.scan = scanScriptProblemsWithAssets(e, workspace, assets)
 			s.scanPending, s.forceScan, scanned = false, false, true
 		}
 	}

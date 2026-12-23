@@ -23,16 +23,24 @@ type scriptReferences struct {
 }
 
 func collectScriptReferences(e *ktory.Editor, base string, config *stageConfig) scriptReferences {
+	return collectScriptReferencesFromLines(e.Text, e.Script.Lines, base, config)
+}
+
+func collectScriptReferencesFromText(text, base string, config *stageConfig) scriptReferences {
+	return collectScriptReferencesFromLines(text, ktory.Parse(text).Lines, base, config)
+}
+
+func collectScriptReferencesFromLines(text string, lines []ktory.Line, base string, config *stageConfig) scriptReferences {
 	refs := scriptReferences{tags: make(map[string][]int)}
 	assets := make(map[stageResource]int)
-	for i := range e.Script.Lines {
-		for _, tag := range ktory.SourceLineTags(e.Text, e.Script.Lines, i) {
+	for i := range lines {
+		for _, tag := range ktory.SourceLineTags(text, lines, i) {
 			name := strings.ToLower(tag.Name)
 			refs.tags[name] = append(refs.tags[name], i)
 			if base == "" {
 				continue
 			}
-			args := tag.Arguments(e.Text)
+			args := tag.Arguments(text)
 			resource, ok := problemStageResource(stageEvent{Name: tag.Name, Positional: args.Positional, Named: args.Named})
 			if !ok {
 				continue
@@ -48,6 +56,25 @@ func collectScriptReferences(e *ktory.Editor, base string, config *stageConfig) 
 		}
 	}
 	return refs
+}
+
+func scriptReferencesEqual(a, b scriptReferences) bool {
+	if len(a.assets) != len(b.assets) || len(a.tags) != len(b.tags) {
+		return false
+	}
+	for i := range a.assets {
+		left, right := a.assets[i], b.assets[i]
+		if left.resource != right.resource || left.file != right.file || left.detail != right.detail || !slices.Equal(left.lines, right.lines) {
+			return false
+		}
+	}
+	for name, left := range a.tags {
+		right, ok := b.tags[name]
+		if !ok || !slices.Equal(left, right) {
+			return false
+		}
+	}
+	return true
 }
 
 type scriptAsset struct {
