@@ -55,6 +55,12 @@ func isProjectFolder(path string) bool {
 	return err == nil && info.IsDir()
 }
 
+func shouldOfferNewProjectOnStartup(requested string, pending []string, state fileState, snapshot bool) bool {
+	return !snapshot && requested == "" && len(pending) == 0 &&
+		state.LastPath == "" && state.ProjectRoot == "" &&
+		state.Settings.Startup != "blank"
+}
+
 func startupWorkspace(requested string, state fileState, sample string) (*ktory.Document, projectSession, error) {
 	folder := ""
 	switch {

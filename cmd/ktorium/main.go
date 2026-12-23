@@ -71,6 +71,7 @@ func main() {
 	mygo.App.OnReady(func() {
 		defer recovery.recoverPanic("application startup")
 		locales.SetSystemLanguageSource(mygo.App.PreferredLanguages)
+		offerNewProject := shouldOfferNewProjectOnStartup(requested, pending, state, options.snapshot)
 		doc, workspace, openError := startupWorkspace(requested, state, defaultScriptPath())
 		editor = newLab(doc)
 		editor.files.openQueue = pending
@@ -81,6 +82,9 @@ func main() {
 		editor.applyFileState(state, location, options.theme)
 		editor.refreshLanguage()
 		editor.promptRecovery()
+		if offerNewProject && editor.files.confirm == nil {
+			editor.openNewProjectWizard()
+		}
 		mygo.Theme.SetSource(editor.appearance)
 		windowStateKey := ""
 		if location != "" {

@@ -316,7 +316,7 @@ func (a *lab) shortcutForEvent(ev ui.InputEvent) string {
 }
 
 func (a *lab) applicationOverlayOpen() bool {
-	return a.settingsPage.open || a.commandPalette.open || a.files.transfer.open
+	return a.settingsPage.open || a.commandPalette.open || a.files.transfer.open || a.files.newProject.open
 }
 
 func (a *lab) applicationShortcut(ev ui.InputEvent) bool {
@@ -345,7 +345,7 @@ func (a *lab) applicationShortcut(ev ui.InputEvent) bool {
 
 func (a *lab) invokeShortcut(id string, repeat bool) bool {
 	if a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.overlayComposing() ||
-		a.files.confirm != nil || a.files.selecting || a.files.transfer.open {
+		a.files.confirm != nil || a.files.selecting || a.files.transfer.open || a.files.newProject.open {
 		return false
 	}
 	if a.structure.active && structureReadOnlyShortcut(id) {
