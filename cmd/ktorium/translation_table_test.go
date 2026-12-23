@@ -395,7 +395,11 @@ func TestProjectTranslationTableExportImportAndReportModal(t *testing.T) {
 	if err != nil || !strings.Contains(string(act2Disk), "@en: Harbor") {
 		t.Fatalf("non-active script was not updated on disk: %q, %v", act2Disk, err)
 	}
-	if sym, ok := a.project.diskSymbols[act2Path]; !ok || !strings.Contains(sym.Source, "@en: Harbor") {
+	resolvedAct2Path, err := filepath.EvalSymlinks(act2Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sym, ok := a.project.diskSymbols[resolvedAct2Path]; !ok || !strings.Contains(sym.Source, "@en: Harbor") {
 		t.Fatalf("project symbols were not refreshed after project CSV import: %+v", sym)
 	}
 	// Outside file must never be touched.
@@ -441,7 +445,7 @@ func TestProjectTranslationTableExportImportAndReportModal(t *testing.T) {
 	if a.files.translationReport.open {
 		t.Fatal("clicking skipped row did not dismiss import summary modal")
 	}
-	if !sameFilePath(a.doc.Path, act2Path) {
-		t.Fatalf("clicking skipped row opened %q, want %q", a.doc.Path, act2Path)
+	if !sameFilePath(a.doc.Path, resolvedAct2Path) {
+		t.Fatalf("clicking skipped row opened %q, want %q", a.doc.Path, resolvedAct2Path)
 	}
 }
