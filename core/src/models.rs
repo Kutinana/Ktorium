@@ -82,7 +82,7 @@ pub struct PreviewTiming {
     pub reading: Option<f64>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PreviewError {
     pub line: u32,
     pub column: u32,

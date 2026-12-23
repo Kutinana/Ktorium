@@ -3,77 +3,152 @@ use std::fmt::Write;
 use ktory_core::json::Json;
 use ktory_core::{ExternalSection, SharedSpeaker, analyze_with_project_json};
 
+use crate::engine::CachedScript;
 use crate::{PreviewError, PreviewRequest, PreviewResult, run};
 
 const MISSING_TEXT: &str = "Request is missing required 'text' field.";
+const CACHE_MISS: &str = "Cached document version is not loaded; resend request with 'text'.";
 
-/// Handles a request line with an optional LF, CRLF or CR and returns a reply ending in LF.
-pub fn reply_line(line: &[u8]) -> String {
-    let line = line
-        .strip_suffix(b"\r\n")
-        .or_else(|| line.strip_suffix(b"\n"))
-        .or_else(|| line.strip_suffix(b"\r"))
-        .unwrap_or(line);
-    let mut reply = handle_line(&String::from_utf8_lossy(line));
-    reply.push('\n');
-    reply
+/// Holds the active cached document for one JSON-line host session.
+#[derive(Default)]
+pub struct Session {
+    cached: Option<CachedDocument>,
+    #[cfg(test)]
+    compile_count: usize,
 }
 
-/// Handles one JSON Lines frame, without its line terminator.
-pub fn handle_line(line: &str) -> String {
-    let decoded = Json::parse(line)
-        .map_err(|err| format!("Invalid JSON: {err}"))
-        .and_then(|json| {
-            validate_surrogates(line)?;
-            match json {
-                Json::Object(fields) => decode_fields(fields),
-                _ => Err("Request must be a JSON object.".into()),
-            }
-        });
-    let reply = match decoded {
-        Ok(request) => {
-            if let Some(text) = request.text {
-                match request.mode {
-                    RequestMode::Preview => {}
-                    RequestMode::WebExport => {
-                        let reply = if request.request.project_files != Json::Null {
-                            crate::project_bundle::export(&request.request)
-                        } else {
-                            crate::web_export::analyze(&text, &request.request.project)
-                        };
-                        return reply.stringify();
-                    }
-                    RequestMode::Analyze => {
-                        return analysis_reply(&text, &request.request);
-                    }
-                }
-                let request = PreviewRequest {
-                    text,
-                    ..request.request
-                };
-                if request.project_files != Json::Null {
-                    crate::project_bundle::preview(&request).map_err(str::to_owned)
-                } else {
-                    run(&request).into_json().map_err(str::to_owned)
-                }
-            } else {
-                PreviewResult::failed(request.request.id, PreviewError::unlocated(MISSING_TEXT))
-                    .into_json()
-                    .map_err(str::to_owned)
-            }
+struct CachedDocument {
+    version: u64,
+    entry: Result<CachedScript, PreviewError>,
+}
+
+impl CachedDocument {
+    fn run(&mut self, request: &PreviewRequest) -> PreviewResult {
+        match &mut self.entry {
+            Ok(script) => script.run(request),
+            Err(error) => PreviewResult::failed(request.id, error.clone()),
         }
-        Err(message) => Err(message),
     }
-    .unwrap_or_else(|message| {
-        Json::object([
-            ("id", Json::Null),
-            ("ok", false.into()),
-            ("error", PreviewError::unlocated(message).into_json()),
-            ("stage", Json::Null),
-            ("timing", Json::Null),
-        ])
-    });
-    reply.stringify()
+}
+
+impl Session {
+    /// Handles a request line with an optional LF, CRLF or CR and returns a reply ending in LF.
+    pub fn reply_line(&mut self, line: &[u8]) -> String {
+        let line = line
+            .strip_suffix(b"\r\n")
+            .or_else(|| line.strip_suffix(b"\n"))
+            .or_else(|| line.strip_suffix(b"\r"))
+            .unwrap_or(line);
+        let mut reply = self.handle_line(&String::from_utf8_lossy(line));
+        reply.push('\n');
+        reply
+    }
+
+    /// Handles one JSON Lines frame, without its line terminator.
+    pub fn handle_line(&mut self, line: &str) -> String {
+        let decoded = Json::parse(line)
+            .map_err(|err| format!("Invalid JSON: {err}"))
+            .and_then(|json| {
+                validate_surrogates(line)?;
+                match json {
+                    Json::Object(fields) => decode_fields(fields),
+                    _ => Err("Request must be a JSON object.".into()),
+                }
+            });
+        let reply = match decoded {
+            Ok(request) => {
+                if let Some(text) = request.text {
+                    match request.mode {
+                        RequestMode::Preview => {}
+                        RequestMode::WebExport => {
+                            let reply = if request.request.project_files != Json::Null {
+                                crate::project_bundle::export(&request.request)
+                            } else {
+                                crate::web_export::analyze(&text, &request.request.project)
+                            };
+                            return reply.stringify();
+                        }
+                        RequestMode::Analyze => {
+                            return analysis_reply(&text, &request.request);
+                        }
+                    }
+                    if request.request.project_files != Json::Null {
+                        if request.doc_version.is_some() {
+                            self.cached = None;
+                        }
+                        let preview_request = PreviewRequest {
+                            text,
+                            ..request.request
+                        };
+                        crate::project_bundle::preview(&preview_request).map_err(str::to_owned)
+                    } else if let Some(version) = request.doc_version {
+                        #[cfg(test)]
+                        {
+                            self.compile_count += 1;
+                        }
+                        let entry = CachedScript::compile(&text, request.request.project.clone());
+                        let cached = self.cached.insert(CachedDocument { version, entry });
+                        cached
+                            .run(&request.request)
+                            .into_json()
+                            .map_err(str::to_owned)
+                    } else {
+                        let preview_request = PreviewRequest {
+                            text,
+                            ..request.request
+                        };
+                        run(&preview_request).into_json().map_err(str::to_owned)
+                    }
+                } else if let Some(version) = request.doc_version
+                    && matches!(request.mode, RequestMode::Preview)
+                    && request.request.project_files == Json::Null
+                {
+                    if let Some(cached) = self
+                        .cached
+                        .as_mut()
+                        .filter(|cached| cached.version == version)
+                    {
+                        cached
+                            .run(&request.request)
+                            .into_json()
+                            .map_err(str::to_owned)
+                    } else {
+                        PreviewResult::failed(
+                            request.request.id,
+                            PreviewError::unlocated(CACHE_MISS),
+                        )
+                        .into_json()
+                        .map_err(str::to_owned)
+                    }
+                } else {
+                    PreviewResult::failed(request.request.id, PreviewError::unlocated(MISSING_TEXT))
+                        .into_json()
+                        .map_err(str::to_owned)
+                }
+            }
+            Err(message) => Err(message),
+        }
+        .unwrap_or_else(|message| {
+            Json::object([
+                ("id", Json::Null),
+                ("ok", false.into()),
+                ("error", PreviewError::unlocated(message).into_json()),
+                ("stage", Json::Null),
+                ("timing", Json::Null),
+            ])
+        });
+        reply.stringify()
+    }
+}
+
+/// Handles a stateless request line with an optional LF, CRLF or CR and returns a reply ending in LF.
+pub fn reply_line(line: &[u8]) -> String {
+    Session::default().reply_line(line)
+}
+
+/// Handles one stateless JSON Lines frame, without its line terminator.
+pub fn handle_line(line: &str) -> String {
+    Session::default().handle_line(line)
 }
 
 fn analysis_reply(text: &str, request: &PreviewRequest) -> String {
@@ -101,6 +176,7 @@ enum RequestMode {
 struct WireRequest {
     request: PreviewRequest,
     text: Option<String>,
+    doc_version: Option<u64>,
     mode: RequestMode,
 }
 
@@ -122,6 +198,7 @@ impl WireRequest {
                 ..PreviewRequest::default()
             },
             text: None,
+            doc_version: None,
             mode: RequestMode::Preview,
         }
     }
@@ -133,6 +210,13 @@ impl WireRequest {
                     None
                 } else {
                     Some(integer(&value, "id")?)
+                }
+            }
+            "docVersion" => {
+                self.doc_version = if value == Json::Null {
+                    None
+                } else {
+                    Some(integer(&value, "docVersion")?)
                 }
             }
             "text" => self.text = optional_string(value, "text")?,
@@ -798,5 +882,138 @@ mod tests {
                 "payload: {payload}"
             );
         }
+    }
+
+    #[test]
+    fn cached_preview_reuses_ast_without_reparsing_and_matches_stateless_output() {
+        let script = "@defaultLang: zh\n@speaker alice: zh=爱丽丝 | en=Alice\n=== Intro ===\n  alice: 第一句\n    @en: First line\n  #choice\n    * [选项A]\n      alice: 分支A\n    * [选项B]\n      alice: 分支B\n  alice: 尾声\n";
+        let mut session = Session::default();
+
+        // First request parses and caches under docVersion 1.
+        let req1 = Json::object([
+            ("id", 1_i64.into()),
+            ("docVersion", 1_i64.into()),
+            ("text", script.into()),
+            ("entryBlock", "Intro".into()),
+            ("targetLine", 4.into()),
+            ("secondaryLocale", "en".into()),
+        ]);
+        let cached1 = session.handle_line(&req1.stringify());
+        let stateless1 = handle_line(&req1.stringify());
+        assert_eq!(cached1, stateless1);
+        assert_eq!(session.compile_count, 1);
+
+        // Follow-up cursor moves omit `text` and reuse the cached Sequencer & ScriptIndex.
+        let follow_ups = [
+            Json::object([
+                ("id", 2_i64.into()),
+                ("docVersion", 1_i64.into()),
+                ("entryBlock", "Intro".into()),
+                ("targetLine", 8.into()),
+                ("choicePath", Json::Array(vec![7.into()])),
+                ("secondaryLocale", "en".into()),
+            ]),
+            Json::object([
+                ("id", 3_i64.into()),
+                ("docVersion", 1_i64.into()),
+                ("entryBlock", "Intro".into()),
+                ("targetLine", 10.into()),
+                ("choicePath", Json::Array(vec![9.into()])),
+                ("locale", "en".into()),
+            ]),
+            Json::object([
+                ("id", 4_i64.into()),
+                ("docVersion", 1_i64.into()),
+                ("entryBlock", "Intro".into()),
+                ("targetLine", 11.into()),
+                ("choicePath", Json::Array(vec![7.into()])),
+            ]),
+        ];
+        for req in follow_ups {
+            let cached = session.handle_line(&req.stringify());
+            let mut stateless_req = req.clone();
+            if let Json::Object(ref mut fields) = stateless_req {
+                fields.push(("text".into(), script.into()));
+            }
+            let stateless = handle_line(&stateless_req.stringify());
+            assert_eq!(cached, stateless);
+        }
+        assert_eq!(
+            session.compile_count, 1,
+            "follow-up cursor moves must not reparse"
+        );
+    }
+
+    #[test]
+    fn cached_preview_handles_edits_syntax_errors_and_version_mismatches() {
+        let mut session = Session::default();
+
+        // Cache miss on empty session returns structured error with id.
+        let miss = Json::parse(&session.handle_line(r#"{"id":10,"docVersion":1,"targetLine":1}"#))
+            .unwrap();
+        assert_eq!(miss.get("id"), Some(&10_i64.into()));
+        assert_eq!(miss.get("ok"), Some(&false.into()));
+        assert_eq!(
+            miss.get("error").and_then(|e| e.get("code")),
+            Some(&"request_error".into())
+        );
+        assert_eq!(
+            miss.get("error").and_then(|e| e.get("message")),
+            Some(&CACHE_MISS.into())
+        );
+
+        // Cache docVersion 1, then replace with docVersion 2.
+        let v1 = session.handle_line(r#"{"id":11,"docVersion":1,"text":": First","targetLine":1}"#);
+        assert_eq!(Json::parse(&v1).unwrap().get("ok"), Some(&true.into()));
+        assert_eq!(session.compile_count, 1);
+
+        let v2 =
+            session.handle_line(r#"{"id":12,"docVersion":2,"text":": Second","targetLine":1}"#);
+        let v2_cached = session.handle_line(r#"{"id":13,"docVersion":2,"targetLine":1}"#);
+        let v2_stateless = handle_line(r#"{"id":13,"text":": Second","targetLine":1}"#);
+        assert_eq!(Json::parse(&v2).unwrap().get("ok"), Some(&true.into()));
+        assert_eq!(v2_cached, v2_stateless);
+        assert_eq!(session.compile_count, 2);
+
+        // Old docVersion 1 is evicted and returns cache miss.
+        let stale = Json::parse(&session.handle_line(r#"{"id":14,"docVersion":1,"targetLine":1}"#))
+            .unwrap();
+        assert_eq!(stale.get("id"), Some(&14_i64.into()));
+        assert_eq!(stale.get("ok"), Some(&false.into()));
+        assert_eq!(
+            stale.get("error").and_then(|e| e.get("message")),
+            Some(&CACHE_MISS.into())
+        );
+
+        // Syntax error under docVersion 3 is cached and replayed identically on follow-up moves.
+        let bad_script = "=== bad name ===\n  : Hi";
+        let bad_load = Json::object([
+            ("id", 15_i64.into()),
+            ("docVersion", 3_i64.into()),
+            ("text", bad_script.into()),
+            ("targetLine", 1.into()),
+        ]);
+        let bad_reply1 = session.handle_line(&bad_load.stringify());
+        assert_eq!(bad_reply1, handle_line(&bad_load.stringify()));
+        let bad_reply2 = session.handle_line(r#"{"id":16,"docVersion":3,"targetLine":2}"#);
+        let bad_stateless2 = handle_line(
+            &Json::object([
+                ("id", 16_i64.into()),
+                ("text", bad_script.into()),
+                ("targetLine", 2.into()),
+            ])
+            .stringify(),
+        );
+        assert_eq!(bad_reply2, bad_stateless2);
+        assert_eq!(session.compile_count, 3);
+
+        // Legacy request omitting both text and docVersion still returns MISSING_TEXT.
+        let legacy = Json::parse(&session.handle_line(r#"{"id":17,"text":null}"#)).unwrap();
+        assert_eq!(legacy.get("id"), Some(&17_i64.into()));
+        assert_eq!(legacy.get("ok"), Some(&false.into()));
+        assert_eq!(
+            legacy.get("error").and_then(|e| e.get("message")),
+            Some(&MISSING_TEXT.into())
+        );
     }
 }

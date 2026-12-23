@@ -37,6 +37,7 @@ type wasmCoreTransport struct {
 	requests chan []byte
 	events   chan Response
 	done     chan struct{}
+	cache    transportDocumentCache
 }
 
 // OpenWASM instantiates Core and transfers requests through its linear memory.
@@ -81,7 +82,7 @@ func OpenWASM(parent context.Context, data []byte, interpreter bool, guard Panic
 }
 
 func (p *wasmCoreTransport) Send(request Request) error {
-	wire, err := marshalRequest(request)
+	wire, err := p.cache.marshal(request)
 	if err != nil {
 		return err
 	}

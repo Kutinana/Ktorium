@@ -8,4 +8,4 @@ mod web_export;
 
 pub use engine::run;
 pub use models::*;
-pub use protocol::{handle_line, reply_line};
+pub use protocol::{Session, handle_line, reply_line};

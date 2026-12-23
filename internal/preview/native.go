@@ -14,6 +14,7 @@ type nativeCoreTransport struct {
 	stdin  io.WriteCloser
 	events chan Response
 	done   chan struct{}
+	cache  transportDocumentCache
 }
 
 // OpenNative starts a Core helper that exchanges JSON lines over pipes.
@@ -42,7 +43,7 @@ func OpenNative(parent context.Context, path string, guard PanicGuard) (Transpor
 }
 
 func (p *nativeCoreTransport) Send(req Request) error {
-	wire, err := marshalRequest(req)
+	wire, err := p.cache.marshal(req)
 	if err != nil {
 		return err
 	}

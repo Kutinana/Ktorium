@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"sync"
 
 	"ktorium/internal/project"
 )
@@ -11,6 +12,7 @@ import (
 // Request locates the current beat and playback path in an immutable script.
 type Request struct {
 	ID               uint64                        `json:"id"`
+	DocVersion       uint64                        `json:"docVersion,omitempty"`
 	Text             string                        `json:"text"`
 	Mode             string                        `json:"mode,omitempty"`
 	EntryBlock       *string                       `json:"entryBlock"`
@@ -232,6 +234,123 @@ type Event struct {
 
 type Stage struct {
 	Events []Event `json:"events"`
+}
+
+type wireRequest struct {
+	ID               uint64                        `json:"id"`
+	DocVersion       uint64                        `json:"docVersion,omitempty"`
+	Text             *string                       `json:"text,omitempty"`
+	Mode             string                        `json:"mode,omitempty"`
+	EntryBlock       *string                       `json:"entryBlock"`
+	TargetLine       int                           `json:"targetLine"`
+	ChoicePath       []int                         `json:"choicePath"`
+	Locale           *string                       `json:"locale"`
+	SecondaryLocale  *string                       `json:"secondaryLocale"`
+	ExtraSteps       int                           `json:"extraSteps"`
+	ProjectFiles     map[string]string             `json:"projectFiles,omitempty"`
+	EntryPath        string                        `json:"entryPath,omitempty"`
+	ProjectEntry     bool                          `json:"projectEntry,omitempty"`
+	Project          bool                          `json:"project,omitempty"`
+	ExternalSections []project.ExternalSection     `json:"externalSections,omitempty"`
+	SharedSpeakers   []project.SharedSpeakerSource `json:"sharedSpeakers,omitempty"`
+}
+
+type documentSnapshot struct {
+	text             string
+	project          bool
+	externalSections []project.ExternalSection
+	sharedSpeakers   []project.SharedSpeakerSource
+	projectFiles     map[string]string
+	entryPath        string
+	projectEntry     bool
+}
+
+// transportDocumentCache tracks the active single-file document snapshot for
+// one Core transport instance so unchanged follow-up preview requests omit
+// Text and reference the cached document by DocVersion.
+type transportDocumentCache struct {
+	mu          sync.Mutex
+	hasSnapshot bool
+	version     uint64
+	snapshot    documentSnapshot
+}
+
+func (c *transportDocumentCache) marshal(request Request) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if request.DocVersion != 0 {
+		return marshalRequest(request)
+	}
+	if request.Mode != "" || len(request.ProjectFiles) > 0 {
+		if len(request.ProjectFiles) > 0 {
+			c.hasSnapshot = false
+			c.snapshot = documentSnapshot{}
+		}
+		return marshalRequest(request)
+	}
+
+	same := c.hasSnapshot &&
+		c.snapshot.text == request.Text &&
+		c.snapshot.project == request.Project &&
+		c.snapshot.entryPath == request.EntryPath &&
+		c.snapshot.projectEntry == request.ProjectEntry &&
+		maps.Equal(c.snapshot.projectFiles, request.ProjectFiles) &&
+		slices.Equal(c.snapshot.externalSections, request.ExternalSections) &&
+		slices.Equal(c.snapshot.sharedSpeakers, request.SharedSpeakers)
+
+	if same {
+		wire, err := json.Marshal(wireRequest{
+			ID:              request.ID,
+			DocVersion:      c.version,
+			EntryBlock:      request.EntryBlock,
+			TargetLine:      request.TargetLine,
+			ChoicePath:      request.ChoicePath,
+			Locale:          request.Locale,
+			SecondaryLocale: request.SecondaryLocale,
+			ExtraSteps:      request.ExtraSteps,
+			EntryPath:       request.EntryPath,
+			ProjectEntry:    request.ProjectEntry,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return append(wire, '\n'), nil
+	}
+
+	nextVersion := c.version + 1
+	text := request.Text
+	wire, err := json.Marshal(wireRequest{
+		ID:               request.ID,
+		DocVersion:       nextVersion,
+		Text:             &text,
+		EntryBlock:       request.EntryBlock,
+		TargetLine:       request.TargetLine,
+		ChoicePath:       request.ChoicePath,
+		Locale:           request.Locale,
+		SecondaryLocale:  request.SecondaryLocale,
+		ExtraSteps:       request.ExtraSteps,
+		EntryPath:        request.EntryPath,
+		ProjectEntry:     request.ProjectEntry,
+		Project:          request.Project,
+		ExternalSections: request.ExternalSections,
+		SharedSpeakers:   request.SharedSpeakers,
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.version = nextVersion
+	c.hasSnapshot = true
+	c.snapshot = documentSnapshot{
+		text:             request.Text,
+		project:          request.Project,
+		externalSections: slices.Clone(request.ExternalSections),
+		sharedSpeakers:   slices.Clone(request.SharedSpeakers),
+		projectFiles:     maps.Clone(request.ProjectFiles),
+		entryPath:        request.EntryPath,
+		projectEntry:     request.ProjectEntry,
+	}
+	return append(wire, '\n'), nil
 }
 
 func marshalRequest(request Request) ([]byte, error) {

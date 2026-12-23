@@ -80,6 +80,19 @@ func TestWASMMatchesNativeCore(t *testing.T) {
 		`{"text":"","id":18446744073709551615}`, `{"text":"","id":18446744073709551616}`,
 		`{"text":": x","targetLine":-1,"extraSteps":-3,"choicePath":null}`,
 		"{\"text\":\": CRLF\"}\r",
+		// Session document cache: miss, invalid docVersion, cached cursor moves, edits, stale miss, legacy null text.
+		`{"id":100,"docVersion":1,"targetLine":1}`,
+		`{"id":101,"docVersion":"1","targetLine":1}`,
+		`{"id":102,"docVersion":-1,"targetLine":1}`,
+		`{"id":103,"docVersion":1,"text":"@defaultLang: zh\n@speaker alice: zh=爱丽丝 | en=Alice\n=== Intro ===\n  alice: 第一句\n    @en: First\n  alice: 第二句\n    @en: Second","entryBlock":"Intro","targetLine":4,"secondaryLocale":"en"}`,
+		`{"id":104,"docVersion":1,"entryBlock":"Intro","targetLine":6,"secondaryLocale":"en"}`,
+		`{"id":105,"docVersion":1,"entryBlock":"Intro","targetLine":4,"locale":"en"}`,
+		`{"id":106,"docVersion":2,"text":"@defaultLang: en\n: Edited line","targetLine":2}`,
+		`{"id":107,"docVersion":2,"targetLine":2}`,
+		`{"id":108,"docVersion":1,"targetLine":2}`,
+		`{"id":109,"docVersion":3,"text":"=== bad name ===\n  : Hi","targetLine":1}`,
+		`{"id":110,"docVersion":3,"targetLine":2}`,
+		`{"id":111,"text":null}`,
 	}
 	for _, wire := range wireCases {
 		compare(fmt.Sprintf("wire %q", wire), []byte(wire+"\n"))

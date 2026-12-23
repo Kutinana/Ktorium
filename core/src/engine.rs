@@ -23,6 +23,42 @@ const STEP_LIMIT: i32 = 2000;
 const ENTRY_ATTEMPT_LIMIT: usize = 8;
 const ENTRY_DEPTH_LIMIT: usize = 4;
 
+pub(crate) struct CachedScript {
+    sequencer: Sequencer,
+    index: ScriptIndex,
+    line_count: usize,
+    project: ProjectContext,
+}
+
+impl CachedScript {
+    pub(crate) fn compile(text: &str, project: ProjectContext) -> Result<Self, PreviewError> {
+        let file = project.parse(text).map_err(PreviewError::from)?;
+        let index = ScriptIndex::new(&file);
+        let line_count = text.split('\n').count();
+        let mut sequencer = Sequencer::new(file);
+        sequencer.condition_mode = UnknownConditionMode::TreatUnknownAsTrue;
+        sequencer.max_instruction_budget_per_advance = STEP_LIMIT;
+        sequencer.max_instruction_budget_per_batch = STEP_LIMIT;
+        Ok(Self {
+            sequencer,
+            index,
+            line_count,
+            project,
+        })
+    }
+
+    pub(crate) fn run(&mut self, request: &PreviewRequest) -> PreviewResult {
+        run_prepared(
+            &mut self.sequencer,
+            &self.index,
+            self.line_count,
+            &self.project,
+            request,
+        )
+        .unwrap_or_else(|error| PreviewResult::failed(request.id, error))
+    }
+}
+
 pub fn run(request: &PreviewRequest) -> PreviewResult {
     run_preview(request).unwrap_or_else(|error| PreviewResult::failed(request.id, error))
 }
@@ -40,14 +76,32 @@ pub(crate) fn run_script(
     file: Script,
 ) -> Result<PreviewResult, PreviewError> {
     let index = ScriptIndex::new(&file);
-    let target = index.target_line(&file, request);
+    let line_count = request.text.split('\n').count();
     let mut sequencer = Sequencer::new(file);
     sequencer.condition_mode = UnknownConditionMode::TreatUnknownAsTrue;
     sequencer.max_instruction_budget_per_advance = STEP_LIMIT;
     sequencer.max_instruction_budget_per_batch = STEP_LIMIT;
-    let mut root = Execution::new(
+    run_prepared(
         &mut sequencer,
         &index,
+        line_count,
+        &request.project,
+        request,
+    )
+}
+
+fn run_prepared(
+    sequencer: &mut Sequencer,
+    index: &ScriptIndex,
+    line_count: usize,
+    project: &ProjectContext,
+    request: &PreviewRequest,
+) -> Result<PreviewResult, PreviewError> {
+    let target = index.target_line(sequencer.script(), line_count, request);
+    let mut root = Execution::new(
+        sequencer,
+        index,
+        project,
         request,
         target,
         request.choice_path.clone(),
@@ -64,7 +118,7 @@ pub(crate) fn run_script(
         .expect("only a section can be missed");
     for mut path in index.entry_paths(sequencer.script(), entry) {
         path.extend(&request.choice_path);
-        let attempt = Execution::new(&mut sequencer, &index, request, target, path, false)
+        let attempt = Execution::new(sequencer, index, project, request, target, path, false)
             .execute(None, true, false)?;
         if attempt.entry_found {
             return Ok(attempt.result);
@@ -72,8 +126,9 @@ pub(crate) fn run_script(
     }
 
     let mut fallback = Execution::new(
-        &mut sequencer,
-        &index,
+        sequencer,
+        index,
+        project,
         request,
         target,
         request.choice_path.clone(),
@@ -312,10 +367,10 @@ impl ScriptIndex {
         }
     }
 
-    fn target_line(&self, file: &Script, request: &PreviewRequest) -> i32 {
+    fn target_line(&self, file: &Script, line_count: usize, request: &PreviewRequest) -> i32 {
         let mut target = request.target_line;
         if target >= 1
-            && target as usize <= request.text.split('\n').count()
+            && target as usize <= line_count
             && !self
                 .lines_by_block
                 .values()
@@ -428,6 +483,7 @@ struct StageBeat<'a> {
 
 struct Execution<'a> {
     index: &'a ScriptIndex,
+    project: &'a ProjectContext,
     request: &'a PreviewRequest,
     target: i32,
     target_block: Option<BlockId>,
@@ -472,6 +528,7 @@ impl<'a> Execution<'a> {
     fn new(
         sequencer: &'a mut Sequencer,
         index: &'a ScriptIndex,
+        project: &'a ProjectContext,
         request: &'a PreviewRequest,
         target: i32,
         path: Vec<i32>,
@@ -488,6 +545,7 @@ impl<'a> Execution<'a> {
         });
         Self {
             index,
+            project,
             request,
             target,
             sequencer,
@@ -552,7 +610,7 @@ impl<'a> Execution<'a> {
         if let Err(error) = outcome {
             if error.kind == RuntimeErrorKind::InstructionBudget {
                 self.limit_hit |= !self.stopped;
-            } else if let Some(handoff) = external_transfer(&self.request.project, &error) {
+            } else if let Some(handoff) = external_transfer(self.project, &error) {
                 if self.recording_main || self.track_id.is_some() {
                     return Err(handoff);
                 }
