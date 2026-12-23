@@ -155,10 +155,20 @@ func TestRecoveryCrashFixture(t *testing.T) {
 }
 
 func injectEditorPanic(a *lab) {
-	before := a.doc.Editor.Text
-	a.doc.Editor.SetTextObserver(func(text string) {
-		if text != before {
-			a.recovery.capture(a.doc)
+	before := a.doc.Editor.TextPatch()
+	a.doc.Editor.SetTextPatchObserver(func(patch ktory.TextPatch) {
+		text := ""
+		if !patch.HasPatch {
+			text = patch.Base
+		}
+		a.recovery.store.Record(recovery.Draft{
+			Path:  a.doc.Path,
+			Text:  text,
+			Base:  a.doc.SavedTextDigest(),
+			Dirty: a.doc.Dirty(),
+			Patch: patch,
+		})
+		if patch != before && patch.HasPatch {
 			panic("injected immediately after a committed edit")
 		}
 	})

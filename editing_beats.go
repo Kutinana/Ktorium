@@ -39,6 +39,7 @@ func (e *Editor) blankSpacing(index int) bool {
 }
 
 func (e *Editor) makeDraft(atLine int, indent string, depth, option int, initialField Field) *draftBeat {
+	e.materialize()
 	lines := e.Script.Lines
 	eol := e.eol(atLine - 1)
 	var id int
@@ -460,6 +461,7 @@ func (e *Editor) canMerge(left, right Block) bool {
 }
 
 func (e *Editor) joinBeats(left, right Block) bool {
+	e.materialize()
 	a, _ := left.Cell(BodyField)
 	b, _ := right.Cell(BodyField)
 	text := e.Text[b.Start:b.End]

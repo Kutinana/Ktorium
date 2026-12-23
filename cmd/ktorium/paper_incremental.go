@@ -30,15 +30,11 @@ func (p *paper) reuseWritingLayout(e *ktory.Editor, key paperLayoutKey) bool {
 	return previous == key
 }
 
-func sameBeatTags(beforeSource string, before ktory.Line, afterSource string, after ktory.Line) bool {
+func sameBeatTags(beforeTail string, before ktory.Line, afterTail string, after ktory.Line) bool {
 	if len(before.Tags) != len(after.Tags) {
 		return false
 	}
-	if before.BodyEnd < 0 || before.End < before.BodyEnd || before.End > len(beforeSource) ||
-		after.BodyEnd < 0 || after.End < after.BodyEnd || after.End > len(afterSource) {
-		return false
-	}
-	if beforeSource[before.BodyEnd:before.End] != afterSource[after.BodyEnd:after.End] {
+	if beforeTail != afterTail {
 		return false
 	}
 	for i := range before.Tags {
@@ -54,9 +50,10 @@ func sameBeatTags(beforeSource string, before ktory.Line, afterSource string, af
 
 func (p *paper) reconcileWritingBeat(e *ktory.Editor, key paperLayoutKey) bool {
 	previous := p.layoutKey
+	sameEditor := p.layoutEditor == e
 	if !p.ready || (key.mode != ktory.Writing && key.mode != ktory.Performance) ||
 		key.cell != ktory.BodyField || key.typing ||
-		previous.source == key.source || !p.writingBeat.IsBeat() {
+		(sameEditor && previous.textRevision == key.textRevision) || !p.writingBeat.IsBeat() {
 		return false
 	}
 	if key.mode == ktory.Performance {
@@ -66,7 +63,7 @@ func (p *paper) reconcileWritingBeat(e *ktory.Editor, key paperLayoutKey) bool {
 	} else if len(p.rows) != len(e.Blocks) {
 		return false
 	}
-	previous.source = key.source
+	previous.editor, previous.textRevision = key.editor, key.textRevision
 	if previous != key {
 		return false
 	}
@@ -88,17 +85,23 @@ func (p *paper) reconcileWritingBeat(e *ktory.Editor, key paperLayoutKey) bool {
 		return false
 	}
 	if key.mode == ktory.Performance {
+		afterTail := e.LineSlice(block.LineIndex, after.BodyEnd, after.End)
 		if row.raw || p.search.rawPerformance(block.ID) ||
-			!sameBeatTags(p.layoutKey.source, before, key.source, after) ||
+			!sameBeatTags(p.writingBeatTail, before, afterTail, after) ||
 			row.order < 0 || row.order >= len(p.widthLayout.projection.blocks) ||
 			p.widthLayout.projection.blocks[row.order].ID != block.ID {
 			return false
 		}
 	}
 	var refreshedBlocks []ktory.Block
-	if p.layoutEditor != e || e.SingleBlockChangeSince(p.layoutRevision) != block.ID {
-		if p.layoutKey.source[:before.BodyStart] != key.source[:after.BodyStart] ||
-			p.layoutKey.source[before.BodyEnd:] != key.source[after.BodyEnd:] {
+	singleBlock := sameEditor && e.SingleBlockChangeSince(p.layoutRevision) == block.ID
+	if !singleBlock {
+		beforeSource := p.layoutPatch.Materialize()
+		afterSource := e.SourceText()
+		if before.BodyStart > len(beforeSource) || before.BodyEnd > len(beforeSource) ||
+			after.BodyStart > len(afterSource) || after.BodyEnd > len(afterSource) ||
+			beforeSource[:before.BodyStart] != afterSource[:after.BodyStart] ||
+			beforeSource[before.BodyEnd:] != afterSource[after.BodyEnd:] {
 			return false
 		}
 		blocks := e.Blocks
@@ -138,6 +141,9 @@ func (p *paper) reconcileWritingBeat(e *ktory.Editor, key paperLayoutKey) bool {
 				}
 			}
 		}
+		p.layoutPatch = ktory.TextPatch{Base: afterSource}
+	} else {
+		p.layoutPatch = e.TextPatch()
 	}
 
 	// Keep the manuscript-wide caches for the next full pass. Only the current

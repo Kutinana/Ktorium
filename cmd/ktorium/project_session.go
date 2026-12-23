@@ -40,7 +40,9 @@ type projectSession struct {
 	indexChanged  bool
 	activeSymbols project.FileSymbols
 	editor        *ktory.Editor
-	path, text    string
+	path          string
+	textRevision  uint64
+	projRevision  uint64
 
 	contextSymbols  *project.Symbols
 	contextPath     string
@@ -255,10 +257,15 @@ func (a *lab) syncProjectSymbols() {
 		return
 	}
 	replaced := p.editor != e
-	if replaced || p.path != a.doc.Path || p.text != e.Text {
-		symbols := project.CollectSymbols(a.doc.Path, e)
-		p.indexChanged = p.indexChanged || !p.activeSymbols.Equal(symbols)
-		p.activeSymbols, p.editor, p.path, p.text = symbols, e, a.doc.Path, e.Text
+	if replaced || p.path != a.doc.Path || p.textRevision != e.TextRevision() {
+		if !replaced && p.path == a.doc.Path && e.SingleBlockChangeSince(p.projRevision) != 0 {
+			p.textRevision, p.projRevision = e.TextRevision(), e.ProjectionRevision()
+		} else {
+			symbols := project.CollectSymbols(a.doc.Path, e)
+			p.indexChanged = p.indexChanged || !p.activeSymbols.Equal(symbols)
+			p.activeSymbols, p.editor, p.path = symbols, e, a.doc.Path
+			p.textRevision, p.projRevision = e.TextRevision(), e.ProjectionRevision()
+		}
 	}
 	changed := p.indexChanged
 	if changed {

@@ -23,7 +23,7 @@ type scriptReferences struct {
 }
 
 func collectScriptReferences(e *ktory.Editor, base string, config *stageConfig) scriptReferences {
-	return collectScriptReferencesFromLines(e.Text, e.Script.Lines, base, config)
+	return collectScriptReferencesFromLines(e.SourceText(), e.Script.Lines, base, config)
 }
 
 func collectScriptReferencesFromText(text, base string, config *stageConfig) scriptReferences {

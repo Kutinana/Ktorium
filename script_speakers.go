@@ -113,6 +113,7 @@ func (e *Editor) UndeclaredSpeakers() []SpeakerUse {
 }
 
 func (e *Editor) speakerDeclarations() ([]speakerSource, map[string]int) {
+	e.materialize()
 	var declarations []speakerSource
 	aliases := make(map[string]int)
 	for index, line := range e.Script.Lines {

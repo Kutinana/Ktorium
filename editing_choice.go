@@ -159,6 +159,7 @@ func (e *Editor) FinishWritingInput() {
 	e.CancelDeletionConfirmation()
 	e.FinishChoiceInput()
 	e.CancelFlow()
+	e.materialize()
 }
 
 func (e *Editor) choiceInputEdits() (edits []sourceEdit, optionIndent string) {

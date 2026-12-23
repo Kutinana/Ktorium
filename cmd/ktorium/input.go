@@ -379,7 +379,8 @@ func (a *lab) key(ev ui.InputEvent) bool {
 	} else {
 		a.paper.verticalSet = false
 	}
-	before := e.Text
+	beforeRev := e.TextRevision()
+	beforeLen := e.TextLen()
 	pairJumps, _ := e.PairActions()
 	handled := e.Handle(input)
 	if handled {
@@ -388,14 +389,14 @@ func (a *lab) key(ev ui.InputEvent) bool {
 			case ktory.Left, ktory.Right, ktory.Up, ktory.Down, ktory.Home, ktory.End:
 				a.stagingMoved(false, ev.Time)
 			case ktory.Backspace, ktory.Delete:
-				a.stagingCommittedText("", len(e.Text)-len(before), ev.Time)
+				a.stagingCommittedText("", e.TextLen()-beforeLen, ev.Time)
 			default:
 				if a.staging.Phase != stagingux.Closed {
 					a.closeStaging(false)
 				}
 			}
 		}
-		a.paper.userAction(ev.Time, before != e.Text || input.Key == ktory.Enter)
+		a.paper.userAction(ev.Time, beforeRev != e.TextRevision() || input.Key == ktory.Enter)
 		switch input.Key {
 		case ktory.Left, ktory.Right, ktory.Up, ktory.Down, ktory.Home, ktory.End:
 			a.paper.revealPairTab()

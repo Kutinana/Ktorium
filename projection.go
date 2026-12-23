@@ -293,7 +293,7 @@ func (e *Editor) bodyBounds(index int) (start, end int) {
 		return start, end
 	}
 	colon := line.ContentStart + len(line.Speaker)
-	_, width := utf8.DecodeRuneInString(e.Text[colon:line.End])
+	_, width := utf8.DecodeRuneInString(e.beatSlice(index, colon, line.End))
 	colonEnd := colon + width
 	if n, ok := e.separators[e.ids[index]]; ok {
 		start = min(colonEnd+n, end)
@@ -305,7 +305,7 @@ func (e *Editor) bodyBounds(index int) (start, end int) {
 		// In an inherited tags-only line a single space is the tag separator.
 		// If there are multiple spaces, keep the first with the colon.
 		beginTags := line.Tags[0].Start
-		_, size := utf8.DecodeRuneInString(e.Text[colonEnd:beginTags])
+		_, size := utf8.DecodeRuneInString(e.beatSlice(index, colonEnd, beginTags))
 		if size < beginTags-colonEnd {
 			start, end = colonEnd+size, colonEnd+size
 		}
@@ -317,9 +317,13 @@ func (e *Editor) cell(field Field, start, end int) Cell {
 	return Cell{Field: field, Start: start, End: end, Text: e.Text[start:end], Editable: true}
 }
 
+func (e *Editor) beatCell(lineIndex int, field Field, start, end int) Cell {
+	return Cell{Field: field, Start: start, End: end, Text: e.beatSlice(lineIndex, start, end), Editable: true}
+}
+
 func (e *Editor) projectBeatFields(block *Block) {
 	line := block.Line
-	speaker := e.cell(SpeakerField, line.ContentStart, line.ContentStart+len(line.Speaker))
+	speaker := e.beatCell(block.LineIndex, SpeakerField, line.ContentStart, line.ContentStart+len(line.Speaker))
 	block.SpeakerLocale = ""
 	if e.projectedSpeaker != block.ID {
 		speaker.Text, block.SpeakerLocale = e.SpeakerDisplayNameFor(line.Speaker, line.OriginalLocale)
@@ -329,9 +333,9 @@ func (e *Editor) projectBeatFields(block *Block) {
 	if held {
 		end = min(end, max(start, line.Start+e.stageTagEdit.start))
 	}
-	fields := []Cell{speaker, e.cell(BodyField, start, end)}
+	fields := []Cell{speaker, e.beatCell(block.LineIndex, BodyField, start, end)}
 	if e.Mode == Performance && (held || len(line.Tags) > 0) {
-		fields = append(fields, e.cell(TagField, end, line.End))
+		fields = append(fields, e.beatCell(block.LineIndex, TagField, end, line.End))
 	}
 	block.Fields = fields
 }
@@ -339,6 +343,7 @@ func (e *Editor) projectBeatFields(block *Block) {
 // OriginalOption returns the label's source range, including when it lives on
 // a separate line or follows another language's label on the same line.
 func (e *Editor) OriginalOption(block Block) (text string, start, end int) {
+	e.materialize()
 	option, ok := e.structure.options[block.LineIndex]
 	if !ok || option.textLine < 0 {
 		return "", block.Line.BodyStart, block.Line.BodyEnd
@@ -374,6 +379,7 @@ type SourceChoice struct {
 // SourceChoices returns choices in source order and the innermost option
 // owning each source line (-1 outside a choice branch).
 func (e *Editor) SourceChoices() ([]SourceChoice, []int) {
+	e.materialize()
 	var choices []SourceChoice
 	owners := make([]int, len(e.Script.Lines))
 	for i, line := range e.Script.Lines {
@@ -422,6 +428,7 @@ func (e *Editor) speakerProjectionBlock() int {
 }
 
 func (e *Editor) project() {
+	e.materialize()
 	var editingOption Block
 	if e.Mode == Writing && e.Cursor.Field == OptionField {
 		editingOption, _ = e.CursorBlock()
@@ -570,6 +577,7 @@ func (e *Editor) ChoiceGroupRange(optionLine int) (start, end int) {
 // PaperBlocks adds the performance view's choice padding without adding
 // positions to the editable source projection.
 func (e *Editor) PaperBlocks() []Block {
+	e.materialize()
 	if e.Mode != Performance || len(e.structure.groups) == 0 {
 		return e.Blocks
 	}

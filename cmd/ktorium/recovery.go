@@ -17,8 +17,12 @@ func (r *draftRecovery) watch(doc *ktory.Document) {
 		return
 	}
 	path, base := doc.Path, doc.SavedTextDigest()
-	doc.Editor.SetTextObserver(func(text string) {
-		r.store.Record(recovery.Draft{Path: path, Text: text, Base: base, Dirty: doc.Dirty()})
+	doc.Editor.SetTextPatchObserver(func(patch ktory.TextPatch) {
+		text := ""
+		if !patch.HasPatch {
+			text = patch.Base
+		}
+		r.store.Record(recovery.Draft{Path: path, Text: text, Base: base, Dirty: doc.Dirty(), Patch: patch})
 	})
 }
 
@@ -31,7 +35,7 @@ func (r *draftRecovery) capture(doc *ktory.Document) {
 		return
 	}
 	current, observed := r.store.Latest()
-	if observed && current.Path == doc.Path && current.Text == doc.Editor.Text && current.Dirty == doc.Dirty() {
+	if observed && current.Path == doc.Path && doc.Editor.TextEquals(current.FullText()) && current.Dirty == doc.Dirty() {
 		return
 	}
 	r.watch(doc)
@@ -67,6 +71,7 @@ func (a *lab) finishRecovery(keep bool) {
 		}
 	}
 	a.doc.Editor.SetTextObserver(nil)
+	a.doc.Editor.SetTextPatchObserver(nil)
 	if a.recovery != nil {
 		a.recovery.store.Finish(keep)
 	}

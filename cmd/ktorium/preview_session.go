@@ -65,7 +65,7 @@ func (s *previewSession) rememberTarget(e *ktory.Editor) {
 
 func (s *previewSession) targetAtSpeaker(e *ktory.Editor) coreRequest {
 	req := s.base
-	req.Text = e.Text
+	req.Text = e.SourceText()
 	if line := e.SourceLineIndex(s.targetLineID); line >= 0 {
 		req.TargetLine = line + 1
 	}
@@ -90,13 +90,13 @@ func (s *previewSession) requestAt(e *ktory.Editor) coreRequest {
 func (a *lab) syncPreview(c *ui.Context, visible bool) {
 	s := &a.previewSession
 	e := a.doc.Editor
-	next := s.requestAt(e)
 	if !visible {
-		if s.observed && (s.cursor != e.Cursor || s.base.Text != next.Text) {
+		if s.observed && (s.cursor != e.Cursor || !e.TextEquals(s.base.Text)) {
 			a.setPreviewActive(false, c.Now())
 		}
 		return
 	}
+	next := s.requestAt(e)
 	if !s.started {
 		s.started = true
 		s.client = startCoreClient(a.recovery.openPreviewCore, c.Services().Invalidate, a.recovery)
@@ -206,7 +206,7 @@ func (a *lab) restartPreview(now time.Time) {
 		return
 	}
 	e := a.doc.Editor
-	req := coreRequest{Text: e.Text, TargetLine: 1, ChoicePath: []int{}}
+	req := coreRequest{Text: e.SourceText(), TargetLine: 1, ChoicePath: []int{}}
 	for i, line := range e.Script.Lines {
 		if line.SectionStart < 0 && line.Depth == 0 && (line.IsBeat() || line.Kind == ktory.Command || line.IsTransfer()) {
 			req.TargetLine = i + 1

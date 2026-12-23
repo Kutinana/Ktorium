@@ -13,7 +13,7 @@ func RequestAt(editor *ktory.Editor) Request {
 			}
 		}
 	}
-	req := Request{Text: editor.Text, TargetLine: 1, ChoicePath: []int{}}
+	req := Request{Text: editor.SourceText(), TargetLine: 1, ChoicePath: []int{}}
 	block, ok := editor.CursorBlock()
 	if !ok {
 		return req

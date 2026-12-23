@@ -255,6 +255,7 @@ func (a *lab) replaceDocument(doc *ktory.Document, line int, remember bool) {
 	a.doc = doc
 	a.rememberProjectDocument(doc)
 	before.SetTextObserver(nil)
+	before.SetTextPatchObserver(nil)
 	a.recovery.watch(doc)
 	a.recovery.clear()
 	a.leaveAssetPage()

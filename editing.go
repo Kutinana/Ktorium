@@ -53,6 +53,10 @@ type Editor struct {
 	SpeakerTyping bool
 	textObserver  func(string)
 
+	textPatchObserver func(TextPatch)
+	textRevision      uint64
+	overlay           *beatOverlay
+
 	ids                  []int
 	nextID               int
 	separators           map[int]int
@@ -147,20 +151,130 @@ func NewEditor(text string) *Editor {
 	return e
 }
 
+// TextPatch describes an immutable source snapshot, optionally represented as a
+// single byte-range replacement over Base. When HasPatch is false, Base is the
+// complete source text.
+type TextPatch struct {
+	Base     string
+	Start    int
+	End      int
+	Text     string
+	HasPatch bool
+}
+
+// Materialize returns the full UTF-8 source text represented by the patch.
+func (p TextPatch) Materialize() string {
+	if !p.HasPatch {
+		return p.Base
+	}
+	return p.Base[:p.Start] + p.Text + p.Base[p.End:]
+}
+
 // SetTextObserver sets a callback for source changes made by editor commands.
 // It receives the current text immediately and runs on the editor's owner
 // thread before the changed source is reparsed.
 func (e *Editor) SetTextObserver(observe func(string)) {
 	e.textObserver = observe
 	if observe != nil {
-		observe(e.Text)
+		observe(e.SourceText())
 	}
+}
+
+// SetTextPatchObserver sets a callback for source changes made by editor
+// commands. During active-beat typing bursts it receives an immutable patch
+// against the base text without copying the full manuscript.
+func (e *Editor) SetTextPatchObserver(observe func(TextPatch)) {
+	e.textPatchObserver = observe
+	if observe != nil {
+		observe(e.currentTextPatch())
+	}
+}
+
+// TextPatch returns the current immutable source snapshot without
+// materializing an active-beat overlay.
+func (e *Editor) TextPatch() TextPatch {
+	return e.currentTextPatch()
+}
+
+func (e *Editor) currentTextPatch() TextPatch {
+	if o := e.overlay; o != nil {
+		return TextPatch{Base: o.base, Start: o.baseStart, End: o.baseEnd, Text: o.raw, HasPatch: true}
+	}
+	return TextPatch{Base: e.Text}
+}
+
+// TextRevision changes whenever the logical manuscript source text changes.
+func (e *Editor) TextRevision() uint64 { return e.textRevision }
+
+// TextLen returns the current byte length of the manuscript without
+// materializing an active-beat overlay.
+func (e *Editor) TextLen() int {
+	if o := e.overlay; o != nil {
+		return len(o.base) + o.shift
+	}
+	return len(e.Text)
+}
+
+// TextEmpty reports whether the manuscript is currently empty without
+// materializing an active-beat overlay.
+func (e *Editor) TextEmpty() bool {
+	return e.TextLen() == 0
+}
+
+// TextEquals reports whether the logical manuscript text equals other without
+// materializing an active-beat overlay.
+func (e *Editor) TextEquals(other string) bool {
+	o := e.overlay
+	if o == nil {
+		return e.Text == other
+	}
+	if len(o.base)+o.shift != len(other) {
+		return false
+	}
+	tailStart := o.baseStart + len(o.raw)
+	return other[o.baseStart:tailStart] == o.raw &&
+		other[:o.baseStart] == o.base[:o.baseStart] &&
+		other[tailStart:] == o.base[o.baseEnd:]
+}
+
+// SourceText flushes any active-beat overlay and returns the canonical
+// manuscript source string.
+func (e *Editor) SourceText() string {
+	e.materialize()
+	return e.Text
+}
+
+// LineSlice returns a slice of source text for the given line without
+// materializing an active-beat overlay when reading the active beat.
+func (e *Editor) LineSlice(lineIndex, start, end int) string {
+	if o := e.overlay; o != nil && o.lineIndex == lineIndex {
+		s, t := start-o.baseStart, end-o.baseStart
+		if s < 0 || t < s || t > len(o.raw) {
+			return ""
+		}
+		return o.raw[s:t]
+	}
+	if start < 0 || end < start || end > len(e.Text) {
+		return ""
+	}
+	return e.Text[start:end]
+}
+
+func (e *Editor) beatSlice(lineIndex, start, end int) string {
+	if o := e.overlay; o != nil && o.lineIndex == lineIndex {
+		return o.raw[start-o.baseStart : end-o.baseStart]
+	}
+	return e.Text[start:end]
 }
 
 func (e *Editor) setText(text string) {
 	e.Text = text
+	e.textRevision++
 	if e.textObserver != nil {
 		e.textObserver(text)
+	}
+	if e.textPatchObserver != nil {
+		e.textPatchObserver(TextPatch{Base: text})
 	}
 }
 
@@ -305,11 +419,16 @@ func (e *Editor) normalize(p Position) Position {
 			p.Offset = cell.End - cell.Start
 		}
 	} else {
-		for p.Offset > 0 && p.Offset < cell.End-cell.Start && !utf8.RuneStart(e.Text[cell.Start+p.Offset]) {
+		raw := e.Text
+		base := 0
+		if o := e.overlay; o != nil && o.blockID == p.Block {
+			raw, base = o.raw, o.baseStart
+		}
+		for p.Offset > 0 && p.Offset < cell.End-cell.Start && !utf8.RuneStart(raw[cell.Start-base+p.Offset]) {
 			p.Offset--
 		}
 		if p.Field == OptionField {
-			p.Offset = escapeBoundary(e.Text[cell.Start:cell.End], p.Offset, false)
+			p.Offset = escapeBoundary(raw[cell.Start-base:cell.End-base], p.Offset, false)
 		}
 	}
 	return p
@@ -318,6 +437,9 @@ func (e *Editor) normalize(p Position) Position {
 func (e *Editor) SetCursor(p Position, extend bool) {
 	e.CancelDeletionConfirmation()
 	e.flowNotice = ""
+	if e.overlay != nil && p.Block != e.overlay.blockID {
+		e.materialize()
+	}
 	p = e.normalize(p)
 	if e.flow != nil && !e.isFlowPosition(p) {
 		e.FinishWritingInput()
@@ -495,6 +617,7 @@ func (e *Editor) nearest(lineIndex int) Position {
 }
 
 func (e *Editor) state() editorState {
+	e.materialize()
 	cursor, anchor := e.Cursor, e.Anchor
 	if e.draft != nil && e.draft.id == cursor.Block {
 		cursor, anchor = e.draftUndoTarget(), e.draftUndoTarget()
@@ -524,6 +647,7 @@ func (e *Editor) record(key Key, at time.Time, group bool) {
 }
 
 func (e *Editor) restore(state editorState) {
+	e.overlay = nil
 	e.restoreAt = state.restoreAt
 	e.setText(state.text)
 	e.ids, e.separators = state.ids, maps.Clone(state.separators)
@@ -577,6 +701,7 @@ func (e *Editor) hasUncommittedChoiceText() bool {
 
 func (e *Editor) Undo() bool {
 	e.CancelDeletionConfirmation()
+	e.materialize()
 	if e.activeChoiceUndo(e.past) {
 		return e.restoreChoiceUndo(&e.past, &e.future)
 	}
@@ -599,6 +724,7 @@ func (e *Editor) Undo() bool {
 
 func (e *Editor) Redo() bool {
 	e.CancelDeletionConfirmation()
+	e.materialize()
 	if e.activeChoiceUndo(e.future) {
 		return e.restoreChoiceUndo(&e.future, &e.past)
 	}
@@ -628,6 +754,7 @@ func (e *Editor) apply(edits ...sourceEdit) {
 	if len(edits) == 1 && e.applyBeatEdit(edits[0]) {
 		return
 	}
+	e.materialize()
 	slices.SortStableFunc(edits, func(a, b sourceEdit) int { return cmp.Compare(b.start, a.start) })
 	starts := make([]sourceLineID, len(e.ids), len(e.ids)+1)
 	for i, line := range e.Script.Lines {
@@ -792,6 +919,7 @@ func (e *Editor) finishSpeaker(explicit string, colon bool) {
 		e.SpeakerTyping = false
 		return
 	}
+	e.materialize()
 	raw := e.Text[cell.Start:cell.End]
 	id := explicit
 	if explicit == "" && e.SpeakerTyping {
@@ -823,6 +951,9 @@ func (e *Editor) validSpeaker(id string) bool {
 }
 
 func (e *Editor) leaveBeat(id int) {
+	if e.overlay != nil {
+		e.materialize()
+	}
 	if e.draft != nil && e.draft.id == id {
 		e.draft = nil
 		e.project()
@@ -924,6 +1055,7 @@ func (e *Editor) Copy() string {
 	if e.Anchor == e.Cursor {
 		return ""
 	}
+	e.materialize()
 	a, b := e.orderedSelection()
 	if e.isFlowPosition(a) && e.isFlowPosition(b) {
 		return e.flow.text[a.Offset:b.Offset]
@@ -999,6 +1131,9 @@ func (e *Editor) eraseSelectionKeepingStart(keepStart bool) bool {
 // Bounds may be clipped to the only touched beat. The original anchor and
 // cursor stay in place until the edit is recorded for undo.
 func (e *Editor) eraseProjectedSelection(start, end Position, keepStart bool) bool {
+	if start.Block != end.Block {
+		e.materialize()
+	}
 	first, last := e.slotIndex(start), e.slotIndex(end)
 	if first < 0 || last < 0 {
 		return false
@@ -1106,7 +1241,7 @@ func (e *Editor) selectedFieldEdit(block Block, cell Cell, start, end Position) 
 	case BodyField:
 		return e.bodyEdit(block, from, to, "")
 	case SpeakerField:
-		if !e.validSpeaker(e.Text[cell.Start:from] + e.Text[to:cell.End]) {
+		if !e.validSpeaker(e.beatSlice(block.LineIndex, cell.Start, from) + e.beatSlice(block.LineIndex, to, cell.End)) {
 			return sourceEdit{}, false
 		}
 	}
@@ -1128,7 +1263,7 @@ func (e *Editor) keepSeparator(block Block) {
 	}
 	start, _ := e.bodyBounds(block.LineIndex)
 	colon := block.Line.ContentStart + len(block.Line.Speaker)
-	_, size := utf8.DecodeRuneInString(e.Text[colon:block.Line.End])
+	_, size := utf8.DecodeRuneInString(e.beatSlice(block.LineIndex, colon, block.Line.End))
 	e.separators[block.ID] = max(0, start-colon-size)
 }
 
@@ -1222,6 +1357,7 @@ func (e *Editor) typeText(text string, at time.Time, ime bool) {
 
 func (e *Editor) Paste(text string) {
 	e.CancelDeletionConfirmation()
+	e.materialize()
 	e.insertText(text, time.Time{}, true)
 }
 
@@ -1300,7 +1436,7 @@ func (e *Editor) insertText(text string, at time.Time, paste bool) {
 			return
 		}
 	}
-	if edit.text == e.Text[edit.start:edit.end] {
+	if edit.text == e.beatSlice(block.LineIndex, edit.start, edit.end) {
 		e.place(last, false)
 		return
 	}
@@ -1350,16 +1486,17 @@ func shorthandSeparator(body string) string {
 func (e *Editor) bodyEdit(block Block, start, end int, value string) (sourceEdit, bool) {
 	edit := sourceEdit{start: start, end: end, text: value}
 	if block.Line.shorthandNarration() {
-		body := e.Text[block.Line.ContentStart:start] + value + e.Text[end:block.Line.BodyEnd]
+		body := e.beatSlice(block.LineIndex, block.Line.ContentStart, start) + value + e.beatSlice(block.LineIndex, end, block.Line.BodyEnd)
 		if separator := shorthandSeparator(body); separator != "" {
 			edit.start = block.Line.ContentStart
-			edit.text = separator + e.Text[edit.start:start] + value
+			edit.text = separator + e.beatSlice(block.LineIndex, edit.start, start) + value
 		} else if start == block.Line.ContentStart {
 			// Leading spaces in shorthand belong to source indentation.
 			// Keep an edit to the body from changing the beat's scope.
 			edit.text = strings.TrimLeftFunc(edit.text, unicode.IsSpace)
 			if edit.text == "" {
-				edit.end = skipSpace(e.Text, end, block.Line.BodyEnd)
+				raw := e.beatSlice(block.LineIndex, block.Line.Start, block.Line.BodyEnd)
+				edit.end = block.Line.Start + skipSpace(raw, end-block.Line.Start, len(raw))
 			}
 		}
 	}
@@ -1371,14 +1508,14 @@ func (e *Editor) bodyEdit(block Block, start, end int, value string) (sourceEdit
 
 func (e *Editor) validBodyEdit(block Block, start, end int, value string) bool {
 	line := block.Line
-	raw := e.Text[line.Start:start] + value + e.Text[end:line.End]
+	raw := e.beatSlice(block.LineIndex, line.Start, start) + value + e.beatSlice(block.LineIndex, end, line.End)
 	next := classifyLineWithBareTags(raw, 0, len(raw), len(raw), e.allowsBareStageTag)
 	oldTags := line.Tags
 	if !next.IsBeat() || len(next.Tags) != len(oldTags) {
 		return false
 	}
 	if e.Mode == Writing {
-		oldOpen, oldFound := rawFence(e.Text[line.BodyStart:line.BodyEnd], 0)
+		oldOpen, oldFound := rawFence(e.beatSlice(block.LineIndex, line.BodyStart, line.BodyEnd), 0)
 		newOpen, newFound := rawFence(raw[next.BodyStart:next.BodyEnd], 0)
 		if oldOpen != newOpen || oldFound != newFound {
 			return false
@@ -1389,7 +1526,7 @@ func (e *Editor) validBodyEdit(block Block, start, end int, value string) bool {
 	}
 	oldStart := oldTags[0].Start
 	newStart := next.Tags[0].Start
-	return raw[newStart:] == e.Text[oldStart:line.End]
+	return raw[newStart:] == e.beatSlice(block.LineIndex, oldStart, line.End)
 }
 
 func (e *Editor) speakerEdit(block Block, start, end int, id string) sourceEdit {
@@ -1406,7 +1543,17 @@ func (e *Editor) hasPosition(position Position) bool {
 }
 
 func (e *Editor) positionAt(absolute int, preferred Field) Position {
-	line := max(0, sort.Search(len(e.Script.Lines), func(i int) bool { return e.Script.Lines[i].Start > absolute })-1)
+	line := 0
+	if o := e.overlay; o != nil {
+		if absolute >= o.baseStart && absolute <= o.baseStart+len(o.raw) {
+			line = o.lineIndex
+		} else {
+			e.materialize()
+			line = max(0, sort.Search(len(e.Script.Lines), func(i int) bool { return e.Script.Lines[i].Start > absolute })-1)
+		}
+	} else {
+		line = max(0, sort.Search(len(e.Script.Lines), func(i int) bool { return e.Script.Lines[i].Start > absolute })-1)
+	}
 	block, ok := e.block(e.ids[line])
 	if !ok {
 		return e.nearest(line)
@@ -1439,7 +1586,7 @@ func (e *Editor) typeSpeaker(block Block, cell Cell, text string, at time.Time, 
 		return r
 	}, text)
 	if text != "" {
-		raw := e.Text[cell.Start:cell.End]
+		raw := e.beatSlice(block.LineIndex, cell.Start, cell.End)
 		size := len(text)
 		if e.SpeakerTyping {
 			text = raw[:from] + text + raw[to:]

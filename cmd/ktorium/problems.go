@@ -41,7 +41,8 @@ type scriptProblem struct {
 
 type problemState struct {
 	editor                 *ktory.Editor
-	text, language         string
+	textRevision           uint64
+	language               string
 	project                projectContext
 	symbols                *project.Symbols
 	folderRevision         uint64
@@ -67,12 +68,12 @@ func (a *lab) syncProblems(c *ui.Context) {
 	e, s, diagnostics := a.doc.Editor, &a.problems, &a.diagnostics
 	line, _ := e.CursorBlock()
 	now := c.Now()
-	sourceChanged := s.editor != e || s.text != e.Text
+	sourceChanged := s.editor != e || s.textRevision != e.TextRevision()
 	switch {
 	case s.editor != e:
-		*s = problemState{editor: e, text: e.Text, editedLine: -1, hiddenLine: -1, scanPending: true}
+		*s = problemState{editor: e, textRevision: e.TextRevision(), editedLine: -1, hiddenLine: -1, scanPending: true}
 	case sourceChanged:
-		s.text, s.editedAt, s.editedLine = e.Text, now, line.LineIndex
+		s.textRevision, s.editedAt, s.editedLine = e.TextRevision(), now, line.LineIndex
 		s.scanPending = true
 		// Source line IDs from the previous text no longer describe this revision.
 		s.scan, s.visible = nil, nil
@@ -127,7 +128,7 @@ func (a *lab) syncProblems(c *ui.Context) {
 	}
 	runtimeIssue := coreError{}
 	bar := &a.preview.errorBar
-	if bar.active && a.preview.errorSource == e.Text && bar.issue.Code == preview.RuntimeError {
+	if bar.active && e.TextEquals(a.preview.errorSource) && bar.issue.Code == preview.RuntimeError {
 		runtimeIssue = bar.issue
 	}
 	if !scanned && !languageChanged && !diagnostics.changed && s.core == runtimeIssue && s.hiddenLine == s.editedLine {
@@ -196,25 +197,26 @@ func scanScriptProblems(e *ktory.Editor, path string, config *stageConfig) []scr
 }
 
 func scanScriptProblemsWithAssets(e *ktory.Editor, workspace projectContext, assets []scriptAssetReference) []scriptProblem {
+	source := e.SourceText()
 	var problems []scriptProblem
 	lines := e.Script.Lines
 	manifest, hasManifest := readProblemTagManifest(workspace.tagManifestPath())
 	checkManifest := hasManifest && !tagCheckOff(e)
 
 	for i := range lines {
-		for _, tag := range ktory.SourceLineTags(e.Text, lines, i) {
+		for _, tag := range ktory.SourceLineTags(source, lines, i) {
 			var reason string
 			switch {
 			case checkManifest:
 				if decl, exists := manifest[strings.ToLower(tag.Name)]; exists {
-					reason = decl.validate(tag.Arguments(e.Text))
+					reason = decl.validate(tag.Arguments(source))
 				}
 			case !hasManifest:
 				params, builtin := stage.Parameters(tag.Name)
 				if !builtin {
 					continue
 				}
-				args := tag.Arguments(e.Text)
+				args := tag.Arguments(source)
 				event := stageEvent{Name: tag.Name, Positional: args.Positional, Named: args.Named}
 				if args.Duplicate != "" {
 					reason = messages().StageDuplicateArgument(args.Duplicate)
@@ -315,12 +317,13 @@ func tagCheckOff(e *ktory.Editor) bool {
 }
 
 func tagCheckOffRange(e *ktory.Editor) (int, int, int) {
+	source := e.SourceText()
 	for index, line := range e.Script.Lines {
 		switch line.Kind {
 		case ktory.Blank, ktory.LanguageDeclaration:
 			continue
 		case ktory.Header:
-			content := e.Text[line.ContentStart:line.CommentStart(e.Text)]
+			content := source[line.ContentStart:line.CommentStart(source)]
 			key, value, found := strings.Cut(content, ":")
 			if found && strings.EqualFold(strings.TrimSpace(key), "@tagCheck") && strings.EqualFold(strings.TrimSpace(value), "off") {
 				start := line.ContentStart + len(key) + 1 + strings.Index(strings.ToLower(value), "off")

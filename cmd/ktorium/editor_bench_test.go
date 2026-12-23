@@ -317,7 +317,7 @@ func benchmarkEditorType(b *testing.B, mode ktory.Mode) {
 			tester.Type("x")
 			typed++
 		}
-		if len(a.doc.Editor.Text) != len(source)+typed {
+		if len(a.doc.Editor.SourceText()) != len(source)+typed {
 			b.Fatal("keyboard input did not reach the manuscript")
 		}
 	})
@@ -383,7 +383,7 @@ func TestLongManuscriptReusesLayoutsWhileTypingAndScrolling(t *testing.T) {
 
 	for i := range 6 {
 		tester.Type("x")
-		if len(a.doc.Editor.Text) != len(source)+i+1 {
+		if a.doc.Editor.TextLen() != len(source)+i+1 {
 			t.Fatalf("input %d did not edit the manuscript", i+1)
 		}
 		before := p.scrollY()

@@ -94,6 +94,7 @@ func (e *Editor) Handle(input KeyInput) bool {
 }
 
 func (e *Editor) enterKey(input KeyInput) {
+	e.materialize()
 	// Erasing a selection may have moved the caret out of the body.
 	if e.Mode.editsBeats() && input.Ctrl && e.Cursor.Field != BodyField {
 		return
@@ -426,7 +427,7 @@ func (e *Editor) eraseSpeaker(block Block, cell Cell, input KeyInput) {
 	if start == end {
 		return
 	}
-	raw := e.Text[cell.Start:cell.Start+start] + e.Text[cell.Start+end:cell.End]
+	raw := e.beatSlice(block.LineIndex, cell.Start, cell.Start+start) + e.beatSlice(block.LineIndex, cell.Start+end, cell.End)
 	if !e.validSpeaker(raw) {
 		e.SetCursor(e.horizontal(e.Cursor, input.Key == Delete, input.Ctrl), false)
 		return
@@ -445,6 +446,7 @@ func (e *Editor) eraseSpeaker(block Block, cell Cell, input KeyInput) {
 }
 
 func (e *Editor) eraseBoundary(block Block, input KeyInput) {
+	e.materialize()
 	switch e.Cursor.Field {
 	case BodyField:
 		if input.Key == Backspace {
