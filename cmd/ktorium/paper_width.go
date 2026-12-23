@@ -15,8 +15,9 @@ type paperWidthProjection struct {
 }
 
 type paperWidthLayout struct {
-	projection paperWidthProjection
-	pending    bool
+	projection      paperWidthProjection
+	projectionDirty bool
+	pending         bool
 	first, end int // Contiguous range already laid out at the current width.
 	version    uint64
 	above      bool
@@ -64,6 +65,10 @@ func (p *paper) layoutWidth(c *ui.Context, e *ktory.Editor, key paperLayoutKey, 
 		state.first, state.end = anchor.index, anchor.index
 		p.layoutKey = key
 		if key.mode != ktory.ScriptMode {
+			if state.projectionDirty {
+				state.projection.blocks = e.PaperBlocks()
+				state.projectionDirty = false
+			}
 			p.rotateLayoutCache()
 			// An open choice can surround the viewport even when its
 			// opening row is outside it. Its background uses that row's width.
