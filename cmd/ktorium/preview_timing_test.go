@@ -140,17 +140,18 @@ func TestPreviewAutoPlayButtonBothModes(t *testing.T) {
 		a.setStageMode(stage)
 		tt.Frame()
 		play, ok := tt.Find("播放")
+		stepBack, ok1 := tt.Find("回退一步")
 		restart, ok2 := tt.Find("从头播放")
 		auto, ok3 := tt.Find("自动播放：关")
-		if !ok || !ok2 || !ok3 || restart.Y-play.Y != 40 || auto.Y-restart.Y != 40 {
-			t.Fatal("preview button positions", play, restart, auto)
+		if !ok || !ok1 || !ok2 || !ok3 || stepBack.Y-play.Y != 40 || restart.Y-stepBack.Y != 40 || auto.Y-restart.Y != 40 {
+			t.Fatal("preview button positions", play, stepBack, restart, auto)
 		}
 		timingClick(t, tt, "自动播放：关")
-		if !a.preview.active || !a.previewAutoPlay || a.chrome.previewButtons[2].active.Target != 1 {
+		if !a.preview.active || !a.previewAutoPlay || a.chrome.previewButtons[3].active.Target != 1 {
 			t.Fatal("AUTO not selected or active")
 		}
 		timingClick(t, tt, "自动播放：开")
-		if !a.preview.active || a.previewAutoPlay || a.chrome.previewButtons[2].active.Target != 0 {
+		if !a.preview.active || a.previewAutoPlay || a.chrome.previewButtons[3].active.Target != 0 {
 			t.Fatal("disabling AUTO changed activity or selection")
 		}
 		timingClick(t, tt, "暂停")

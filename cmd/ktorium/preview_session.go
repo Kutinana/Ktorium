@@ -41,6 +41,7 @@ type previewSession struct {
 	targetLineID             int
 	targetChoiceIDs          []int
 	extraSteps               int
+	stepWasChoice            []bool
 	timingReply              *coreReply
 	holdSince                time.Time
 }
@@ -125,7 +126,10 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 			s.rememberTarget(e)
 		}
 		s.replay = nil
-		s.choicePath, s.extraSteps = nil, 0
+		s.choicePath, s.extraSteps, s.stepWasChoice = nil, 0, nil
+		if stage := a.preview.stage; stage != nil {
+			stage.closeBacklog()
+		}
 		switch {
 		case !s.observed || moved:
 			s.due = c.Now()
@@ -191,6 +195,9 @@ func (a *lab) setPreviewActive(active bool, now time.Time) {
 }
 
 func (a *lab) playPreviewBeat(now time.Time) {
+	if s := a.preview.stage; s != nil {
+		s.closeBacklog()
+	}
 	if !a.preview.active {
 		a.setPreviewActive(true, now)
 		a.preview.playBackground = true
@@ -214,7 +221,7 @@ func (a *lab) restartPreview(now time.Time) {
 		}
 	}
 	s.replay = &req
-	s.choicePath, s.extraSteps, s.lineID = nil, 0, 0
+	s.choicePath, s.extraSteps, s.stepWasChoice, s.lineID = nil, 0, nil, 0
 	s.recalculate = false
 	if s.client != nil {
 		s.client.resetDocument()
@@ -239,9 +246,12 @@ func (a *lab) restartPreview(now time.Time) {
 
 func (a *lab) freezePreviewAtCursor(now time.Time) {
 	a.setPreviewActive(false, now)
+	if stage := a.preview.stage; stage != nil {
+		stage.closeBacklog()
+	}
 	s := &a.previewSession
-	if s.replay != nil || s.extraSteps != 0 || len(s.choicePath) != 0 {
-		s.replay, s.choicePath, s.extraSteps = nil, nil, 0
+	if s.replay != nil || s.extraSteps != 0 || len(s.choicePath) != 0 || len(s.stepWasChoice) != 0 {
+		s.replay, s.choicePath, s.extraSteps, s.stepWasChoice = nil, nil, 0, nil
 		s.recalculate = true
 	}
 }
@@ -269,7 +279,7 @@ func (a *lab) togglePreviewAutoPlay(now time.Time) {
 func (a *lab) tickPreviewTiming(c *ui.Context) {
 	p, s := &a.preview, &a.previewSession
 	r := p.lastReply
-	if !a.splitShown || !p.active || !p.canAdvance() || r == nil || r.Timing == nil || s.client == nil {
+	if !a.splitShown || !p.active || p.stage != nil && p.stage.backlogOpen || !p.canAdvance() || r == nil || r.Timing == nil || s.client == nil {
 		s.resetTiming()
 		return
 	}
@@ -409,12 +419,32 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 			return
 		}
 		s.choicePath = append(s.choicePath, action.choiceLine)
+		s.stepWasChoice = append(s.stepWasChoice, true)
 		s.extraSteps++
 	case action.advance:
 		if s.client == nil {
 			return
 		}
+		s.stepWasChoice = append(s.stepWasChoice, false)
 		s.extraSteps++
+	case action.stepBack:
+		if s.client == nil || s.extraSteps == 0 {
+			return
+		}
+		s.extraSteps--
+		wasChoice := false
+		if n := len(s.stepWasChoice); n > 0 {
+			wasChoice = s.stepWasChoice[n-1]
+			s.stepWasChoice = s.stepWasChoice[:n-1]
+		}
+		if wasChoice && len(s.choicePath) > 0 {
+			s.choicePath = s.choicePath[:len(s.choicePath)-1]
+		}
+		a.previewAutoPlay = false
+		a.setPreviewActive(false, now)
+		if stage := a.preview.stage; stage != nil {
+			stage.closeBacklog()
+		}
 	default:
 		return
 	}
@@ -470,7 +500,7 @@ func (a *lab) resetPreview() {
 	s.requestEditor, s.currentRequest = nil, coreRequest{}
 	s.base, s.replay, s.anchor, s.due = coreRequest{}, nil, previewAnchor{}, time.Time{}
 	s.lineID, s.targetLineID, s.extraSteps = 0, 0, 0
-	s.targetChoiceIDs, s.choicePath = nil, nil
+	s.targetChoiceIDs, s.choicePath, s.stepWasChoice = nil, nil, nil
 	a.preview = previewPane{}
 }
 

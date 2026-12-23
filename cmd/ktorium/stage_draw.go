@@ -43,6 +43,29 @@ type stageButton struct {
 	main, secondary previewText
 	badge           previewBadge
 }
+type stageBacklogEntry struct {
+	choice                bool
+	speaker               string
+	text                  string
+	secondaryText         string
+	name, body, secondary previewText
+	y, height             float32
+}
+type stageBacklog struct {
+	reply    *coreReply
+	current  int
+	width    float32
+	height   float32
+	scale    float32
+	language string
+	panel    ui.Rect
+	header   previewText
+	empty    previewText
+	content  ui.Rect
+	entries  []stageBacklogEntry
+	contentH float32
+	limit    float32
+}
 
 var stageEndingTitles = map[string]string{
 	"zh": "— 完 —",
@@ -245,6 +268,7 @@ func (s *stageView) layout(p *previewPane, dt time.Duration) bool {
 	}
 	s.layoutCaption(p)
 	s.layoutOptions(p)
+	s.layoutBacklog(p)
 	frame := s.frame
 	font := interfaceFont(12, 16, 400)
 	y := frame.Y + frame.H
@@ -330,11 +354,19 @@ func (s *stageView) draw(out *ui.Painter, p *previewPane, viewport ui.Rect) {
 			black := smoothstep(min(1, max(0, float32(elapsed)/float32(stageEndingFade))))
 			out.Fill(frame, ui.RGB(0, 0, 0).Alpha(black), 0)
 			title := min(1, max(0, float32(elapsed-stageEndingTitleAt)/float32(stageEndingTitleIn)))
-			if title == 0 {
-				return
+			if title > 0 {
+				end := stageEndingTitle(p.scriptLanguage)
+				stageCentered(out, end, frame, stageFont(p.scriptLanguage, "", frame.H*endFontSize), stageInk.Alpha(.65*title))
 			}
-			end := stageEndingTitle(p.scriptLanguage)
-			stageCentered(out, end, frame, stageFont(p.scriptLanguage, "", frame.H*endFontSize), stageInk.Alpha(.65*title))
+		}
+		if s.backlogOpen {
+			if sx == 1 && sy == 1 {
+				s.drawBacklog(out, frame)
+			} else {
+				out.Transform(ui.Scaling(sx, sy), frame.X, frame.Y, func() {
+					s.drawBacklog(out, frame)
+				})
+			}
 		}
 	})
 	font := interfaceFont(12, 16, 400)
@@ -593,4 +625,180 @@ func (s *stageView) drawOptions(out *ui.Painter, frame ui.Rect) {
 			paintPreviewText(out, b.secondary, rect.X, rect.Y, ink.Alpha(.58*opacity))
 		}
 	})
+}
+
+func (s *stageView) layoutBacklog(p *previewPane) {
+	if !s.backlogOpen {
+		return
+	}
+	ref := s.overlaySize()
+	w, h := ref.W, ref.H
+	if w <= 0 || h <= 0 {
+		s.backlog = stageBacklog{}
+		return
+	}
+	lang := currentInterfaceLanguage()
+	b := &s.backlog
+	if b.reply == p.lastReply && b.current == p.current && b.width == w && b.height == h && b.scale == s.scale && b.language == lang {
+		return
+	}
+	panelW := s.pixel(max(1, min(w-24, w*.78)))
+	panelH := s.pixel(max(1, min(h-24, h*.82)))
+	panel := ui.Rect{X: s.pixel((w - panelW) / 2), Y: s.pixel((h - panelH) / 2), W: panelW, H: panelH}
+	padX := s.pixel(max(14, panelW*.05))
+	padY := s.pixel(max(10, panelH*.04))
+	headerSize := max(13/s.pixelScale(), h*.028)
+	headerFont := interfaceFont(headerSize, headerSize*1.35, 500)
+	header := previewSingleLine(tr("stageBacklog"), headerFont, max(1, panelW-2*padX), panel.X+padX, panel.Y+padY)
+	headerBottom := panel.Y + padY + header.box.H + s.pixel(max(8, h*.018))
+	content := ui.Rect{
+		X: panel.X + padX,
+		Y: headerBottom + s.pixel(padY*.6),
+		W: max(1, panelW-2*padX),
+		H: max(1, panel.Y+panel.H-headerBottom-s.pixel(padY*1.6)),
+	}
+	*b = stageBacklog{
+		reply:    p.lastReply,
+		current:  p.current,
+		width:    w,
+		height:   h,
+		scale:    s.scale,
+		language: lang,
+		panel:    panel,
+		header:   header,
+		content:  content,
+	}
+	bodySize := max(dialogueMinFont/s.pixelScale(), h*.030)
+	speakerSize := max(11/s.pixelScale(), h*.024)
+	secondarySize := max(11/s.pixelScale(), h*.023)
+	gap := s.pixel(max(10, h*.024))
+	choicePadX := s.pixel(max(10, bodySize*.75))
+	choicePadY := s.pixel(max(6, bodySize*.4))
+	choiceIndent := s.pixel(max(14, bodySize*.9))
+
+	y := float32(0)
+	if p.lastReply != nil && p.current >= 0 && len(p.lastReply.Items) > 0 {
+		end := min(p.current+1, len(p.lastReply.Items))
+		for i := range end {
+			item := &p.lastReply.Items[i]
+			switch item.Kind {
+			case "line":
+				if len(b.entries) > 0 {
+					y += gap
+				}
+				entry := stageBacklogEntry{text: item.Text, y: y}
+				entryY := float32(0)
+				if name, speakerLang := p.stageSpeakerName(item); name != "" {
+					entry.speaker = name
+					font := s.fonts.speakerFont(speakerLang, "", speakerSize)
+					entry.name = fitPreviewLine(s.speakerText, name, font, content.W, 0, 0)
+					entryY += entry.name.box.H + s.pixel(max(2, h*.005))
+				}
+				font := s.fonts.contentFont(item.ActualLocale, "", bodySize)
+				font.LineHeight = dialogueLeading
+				entry.body = newPreviewProse(item.Text, font, content.W, 0, entryY)
+				entryY += entry.body.box.H
+				if item.SecondaryText != nil && *item.SecondaryText != "" {
+					entry.secondaryText = *item.SecondaryText
+					secFont := s.fonts.contentFont(item.SecondaryLocale, p.activeSecondaryLocale(), secondarySize)
+					secFont.LineHeight = translationLeading
+					entryY += s.pixel(max(2, h*.006))
+					entry.secondary = newPreviewProse(*item.SecondaryText, secFont, content.W, 0, entryY)
+					entryY += entry.secondary.box.H
+				}
+				entry.height = entryY
+				y += entry.height
+				b.entries = append(b.entries, entry)
+			case "choice":
+				for _, opt := range item.Options {
+					if !opt.Chosen {
+						continue
+					}
+					if len(b.entries) > 0 {
+						y += gap
+					}
+					entry := stageBacklogEntry{choice: true, text: opt.Text, y: y}
+					textW := max(1, content.W-choicePadX*2-choiceIndent)
+					entryY := choicePadY
+					font := s.fonts.contentFont(opt.ActualLocale, "", bodySize)
+					font.LineHeight = dialogueLeading
+					entry.body = newPreviewProse(opt.Text, font, textW, choicePadX+choiceIndent, entryY)
+					entryY += entry.body.box.H
+					if opt.SecondaryText != nil && *opt.SecondaryText != "" {
+						entry.secondaryText = *opt.SecondaryText
+						secFont := s.fonts.contentFont(opt.SecondaryLocale, p.activeSecondaryLocale(), secondarySize)
+						secFont.LineHeight = translationLeading
+						entryY += s.pixel(max(2, h*.005))
+						entry.secondary = newPreviewProse(*opt.SecondaryText, secFont, textW, choicePadX+choiceIndent, entryY)
+						entryY += entry.secondary.box.H
+					}
+					entry.height = entryY + choicePadY
+					y += entry.height
+					b.entries = append(b.entries, entry)
+				}
+			}
+		}
+	}
+	if len(b.entries) == 0 {
+		b.empty = previewSingleLine(tr("stageBacklogEmpty"), interfaceFont(bodySize, bodySize*1.4, 400), content.W, 0, 0)
+	}
+	b.contentH = y
+	b.limit = max(0, y-content.H)
+}
+
+func (s *stageView) drawBacklog(out *ui.Painter, frame ui.Rect) {
+	b := &s.backlog
+	if b.panel.W <= 0 || b.panel.H <= 0 {
+		return
+	}
+	out.Fill(ui.Rect{X: frame.X, Y: frame.Y, W: b.width, H: b.height}, stageShade.Alpha(.72), 0)
+	panel := offsetRect(b.panel, frame.X, frame.Y)
+	radius := s.pixel(10)
+	out.Fill(panel, stageBlack.Alpha(.94), radius)
+	out.Stroke(panel, stageInk.Alpha(.14), radius, 1/s.pixelScale())
+	paintPreviewText(out, b.header, frame.X, frame.Y, stageInk.Alpha(.92))
+	dividerY := frame.Y + b.content.Y - s.pixel(max(4, b.height*.01))
+	out.Fill(ui.Rect{X: panel.X + s.pixel(12), Y: dividerY, W: max(0, panel.W-s.pixel(24)), H: 1 / s.pixelScale()}, stageInk.Alpha(.10), 0)
+
+	clip := offsetRect(b.content, frame.X, frame.Y)
+	out.Clip(clip, 0, func() {
+		if len(b.entries) == 0 {
+			x := clip.X + (clip.W-b.empty.box.W)/2
+			y := clip.Y + (clip.H-b.empty.box.H)/2
+			paintPreviewText(out, b.empty, x, y, stageInk.Alpha(.52))
+			return
+		}
+		originY := clip.Y - s.backlogScrollY
+		for i := range b.entries {
+			entry := &b.entries[i]
+			ey := originY + entry.y
+			if ey+entry.height < clip.Y || ey > clip.Y+clip.H {
+				continue
+			}
+			if entry.choice {
+				pill := ui.Rect{X: clip.X, Y: ey, W: clip.W, H: entry.height}
+				out.Fill(pill, stageGold.Alpha(.10), s.pixel(6))
+				out.Stroke(pill, stageGold.Alpha(.24), s.pixel(6), 1/s.pixelScale())
+				dot := s.pixel(max(4, b.height*.009))
+				dotX := clip.X + entry.body.box.X - s.pixel(max(10, b.height*.02))
+				dotY := ey + entry.body.box.Y + min(entry.body.box.H, s.pixel(b.height*.04))/2 - dot/2
+				out.Fill(ui.Rect{X: dotX, Y: dotY, W: dot, H: dot}, stageGold, dot/2)
+				paintPreviewText(out, entry.body, clip.X, ey, stageGold)
+				paintPreviewText(out, entry.secondary, clip.X, ey, stageGold.Alpha(.68))
+				continue
+			}
+			paintPreviewText(out, entry.name, clip.X, ey, stageGold)
+			paintPreviewText(out, entry.body, clip.X, ey, stageInk)
+			paintPreviewText(out, entry.secondary, clip.X, ey, stageInk.Alpha(.58))
+		}
+	})
+	if b.limit > 0 && b.contentH > 0 {
+		trackH := clip.H
+		thumbH := max(s.pixel(24), trackH*(clip.H/b.contentH))
+		progress := min(1, max(0, s.backlogScrollY/b.limit))
+		thumbY := clip.Y + progress*(trackH-thumbH)
+		thumbW := s.pixel(3)
+		thumbX := panel.X + panel.W - s.pixel(7)
+		out.Fill(ui.Rect{X: thumbX, Y: thumbY, W: thumbW, H: thumbH}, stageInk.Alpha(.28), thumbW/2)
+	}
 }

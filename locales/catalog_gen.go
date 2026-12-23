@@ -8746,6 +8746,26 @@ func (msgs Messages) StageAutoOn() string {
 	return Catalog.Format(msgs.locale, "stageAutoOn", nil)
 }
 
+// StageBacklog says "对话记录"
+// in the language the app shows.
+func StageBacklog() string { return In(i18n.Locale()).StageBacklog() }
+
+// StageBacklog says "对话记录"
+// in the language of msgs.
+func (msgs Messages) StageBacklog() string {
+	return Catalog.Format(msgs.locale, "stageBacklog", nil)
+}
+
+// StageBacklogEmpty says "暂无对话记录"
+// in the language the app shows.
+func StageBacklogEmpty() string { return In(i18n.Locale()).StageBacklogEmpty() }
+
+// StageBacklogEmpty says "暂无对话记录"
+// in the language of msgs.
+func (msgs Messages) StageBacklogEmpty() string {
+	return Catalog.Format(msgs.locale, "stageBacklogEmpty", nil)
+}
+
 // StageDirectionValues says "direction 参数仅支持 down、up、left、right 或 none"
 // in the language the app shows.
 func StageDirectionValues() string { return In(i18n.Locale()).StageDirectionValues() }
@@ -8918,6 +8938,16 @@ func StageSoundOn() string { return In(i18n.Locale()).StageSoundOn() }
 // in the language of msgs.
 func (msgs Messages) StageSoundOn() string {
 	return Catalog.Format(msgs.locale, "stageSoundOn", nil)
+}
+
+// StageStepBack says "回退一步"
+// in the language the app shows.
+func StageStepBack() string { return In(i18n.Locale()).StageStepBack() }
+
+// StageStepBack says "回退一步"
+// in the language of msgs.
+func (msgs Messages) StageStepBack() string {
+	return Catalog.Format(msgs.locale, "stageStepBack", nil)
 }
 
 // StageStrengthRange says "strength 参数需介于 0 到 1 之间"
