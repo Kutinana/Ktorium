@@ -236,6 +236,7 @@ func (a *lab) view(c *ui.Context) {
 		a.renderFileDropHint(c, width, height, pal, filesOver)
 		a.renderWebExportDialog(c, pal)
 		a.renderTransfer(c, pal)
+		a.renderTranslationImportReport(c, pal)
 		a.renderFileConfirmation(c, width, height, pal)
 	})
 	a.tickPreviewTiming(c)

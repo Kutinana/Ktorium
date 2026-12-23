@@ -96,7 +96,7 @@ func TestTranslationTableRoundTripAndProjection(t *testing.T) {
 				}
 			}
 			result, err := editor.ImportTranslationTable(table)
-			if err != nil || result != (TranslationImportResult{}) ||
+			if err != nil || !importResultMatches(result, TranslationImportResult{}) ||
 				result.Message() != "译文表与剧本内容一致，无需导入" || doc.Dirty() || editor.Cursor != caret || editor.Undo() {
 				t.Fatalf("reimport modified editor or history: %+v, %v", result, err)
 			}
@@ -134,7 +134,7 @@ func TestTranslationTableExportKeepsFencesAndQuotes(t *testing.T) {
 		t.Fatalf("export = %q, want %q", rows, want)
 	}
 	result, err := editor.ImportTranslationTable(data)
-	if err != nil || result != (TranslationImportResult{}) || editor.Text != source {
+	if err != nil || !importResultMatches(result, TranslationImportResult{}) || editor.Text != source {
 		t.Fatalf("unchanged fenced rows were reported as skipped: %+v, %v", result, err)
 	}
 }
@@ -182,7 +182,7 @@ func TestTranslationTableRelocatesAndReportsChangedOriginal(t *testing.T) {
 			inserted := strings.Replace(source, first, "  : Inserted original."+eol+first, 1)
 			editor := NewEditor(inserted)
 			result, err := editor.ImportTranslationTable(writeTranslationCSV(records))
-			if err != nil || result != (TranslationImportResult{Changed: 3}) {
+			if err != nil || !importResultMatches(result, TranslationImportResult{Changed: 3}) {
 				t.Fatalf("moved rows import = %+v, %v", result, err)
 			}
 
@@ -201,7 +201,7 @@ func TestTranslationTableRelocatesAndReportsChangedOriginal(t *testing.T) {
 			msgs := locales.Interface()
 			reason := msgs.TranslationCSVSkipReason(msgs.TranslationCSVOriginalChanged(), "1")
 			message := msgs.TranslationCSVSkipped(msgs.TranslationCSVImported("2", "0"), 1, reason)
-			if err != nil || result != (TranslationImportResult{Changed: 2, Skipped: 1, OriginalChanged: 1}) ||
+			if err != nil || !importResultMatches(result, TranslationImportResult{Changed: 2, Skipped: 1, OriginalChanged: 1}) ||
 				result.Message() != message {
 				t.Fatalf("changed original import = %+v, %v, message %q", result, err, result.Message())
 			}
@@ -228,13 +228,13 @@ func TestTranslationTableImportSkipsUnsafeOrUnmatchedCells(t *testing.T) {
 	editor := NewEditor(source)
 	const data = "id,type,zh,ja,ko,notes,EN\n" +
 		"speaker:a,speaker,甲,bad|name,새 이름,ignore,ignore\n" +
-		"root/1,line,\"'''\n  protected\n  '''\",blocked\n" +
-		"root/2,line,一,,'''blocked'''\n" +
+		"root/1,line,\"'''\n  protected\n  '''\",\"'''\n  unclosed\"\n" +
+		"root/2,line,一,,\"'''\n  also unclosed\"\n" +
 		"root/3,line,同じ,ambiguous\n" +
 		"root/99,line,missing,missing\n"
 	result, err := editor.ImportTranslationTable(data)
 	want := TranslationImportResult{Added: 1, Skipped: 5, OriginalChanged: 1, Missing: 1, Multiline: 2, Invalid: 1}
-	if err != nil || result != want {
+	if err != nil || !importResultMatches(result, want) || len(result.Skips) != 5 {
 		t.Fatalf("import = %+v, %v, want %+v", result, err, want)
 	}
 	wantText(t, editor, strings.Replace(source, "ja=名前", "ja=名前 | ko=새 이름", 1))
@@ -248,6 +248,11 @@ func TestTranslationTableImportSkipsUnsafeOrUnmatchedCells(t *testing.T) {
 	message := msgs.TranslationCSVSkipped(msgs.TranslationCSVImported("0", "1"), 5, strings.Join(reasons, msgs.TranslationCSVReasonSeparator()))
 	if result.Message() != message {
 		t.Fatalf("message = %q", result.Message())
+	}
+	if result.Skips[0].CSVRow != 2 || result.Skips[0].ID != "speaker:a" || result.Skips[0].Locale != "ja" ||
+		result.Skips[1].CSVRow != 3 || result.Skips[1].ID != "root/1" || result.Skips[1].Reason != msgs.TranslationCSVUnbalancedFence() ||
+		result.Skips[4].CSVRow != 6 || result.Skips[4].ID != "root/99" || result.Skips[4].Reason != msgs.TranslationCSVLocationMissing() {
+		t.Fatalf("unexpected skip diagnostics: %+v", result.Skips)
 	}
 
 	for _, invalid := range []string{"", "\ufeffid,type,section,speaker\r\n", "type,zh\n", "id,EN,no_language\n"} {
@@ -265,7 +270,7 @@ func TestTranslationTablePreservesUndeclaredOriginalAndCurrentView(t *testing.T)
 	editor.SetCursor(Position{Block: id, Field: RawField, Offset: 4}, false)
 	before := editor.Cursor
 	result, err := editor.ImportTranslationTable("id,source,zh-Hant\nroot/1, Original ,\"第一行\r\n第二行\"")
-	if err != nil || result != (TranslationImportResult{Added: 1}) || editor.Cursor != before || editor.Mode != ScriptMode {
+	if err != nil || !importResultMatches(result, TranslationImportResult{Added: 1}) || editor.Cursor != before || editor.Mode != ScriptMode {
 		t.Fatalf("import = %+v, %v, caret = %v, mode = %v", result, err, editor.Cursor, editor.Mode)
 	}
 	want := "\ufeff// keep\r\n: Original\r\n  @zh-Hant: 第一行 第二行\r\n: The next line"
@@ -299,7 +304,7 @@ func TestTranslationTableUntypedSourceAndTaggedVariants(t *testing.T) {
 	if count != 6 || !reflect.DeepEqual(rows, want) {
 		t.Fatalf("export = %q, want %q", rows, want)
 	}
-	if result, err := e.ImportTranslationTable(data); err != nil || result != (TranslationImportResult{}) || e.CanUndo() {
+	if result, err := e.ImportTranslationTable(data); err != nil || !importResultMatches(result, TranslationImportResult{}) || e.CanUndo() {
 		t.Fatalf("unchanged import = %+v, %v", result, err)
 	}
 	rows[1][5] = "wrong name"
@@ -309,7 +314,7 @@ func TestTranslationTableUntypedSourceAndTaggedVariants(t *testing.T) {
 	rows[5][4], rows[5][7] = "wrong source", "ignored"
 	rows[6][5] = "Morning"
 	result, err := e.ImportTranslationTable(writeTranslationCSV(rows))
-	if err != nil || result != (TranslationImportResult{Added: 3, Changed: 1, Skipped: 2, OriginalChanged: 2}) {
+	if err != nil || !importResultMatches(result, TranslationImportResult{Added: 3, Changed: 1, Skipped: 2, OriginalChanged: 2}) {
 		t.Fatalf("changed import = %+v, %v", result, err)
 	}
 	wantText(t, e, strings.NewReplacer("und=ghost", "ja=幽霊", "早上好。", "早安", "[@en: Go]", "[@en: Go]\n    [@ja: \"行く\"]",
@@ -329,11 +334,11 @@ func TestTranslationTableSourceOnlyAndInheritedOriginal(t *testing.T) {
 		rows[1][4] != "Go" || rows[2][4] != "Next" {
 		t.Fatalf("untagged script gained a locale: %q", rows)
 	}
-	if result, err := e.ImportTranslationTable(data); err != nil || result != (TranslationImportResult{}) || e.CanUndo() {
+	if result, err := e.ImportTranslationTable(data); err != nil || !importResultMatches(result, TranslationImportResult{}) || e.CanUndo() {
 		t.Fatalf("unedited source-only CSV = %+v, %v", result, err)
 	}
 	result, err := e.ImportTranslationTable("id,source,zh_tw\nroot/1,Go,走\nroot/2,Next,接著")
-	if err != nil || result != (TranslationImportResult{Added: 2}) {
+	if err != nil || !importResultMatches(result, TranslationImportResult{Added: 2}) {
 		t.Fatalf("source-only import = %+v, %v", result, err)
 	}
 	wantText(t, e, "#choice\n  * [Go]\n    [@zh-TW: \"走\"]\n    : Next\n      @zh-TW: 接著")
@@ -348,7 +353,7 @@ func TestTranslationTableSourceOnlyAndInheritedOriginal(t *testing.T) {
 		t.Fatalf("inherited original not in the language column: %q", rows)
 	}
 	result, err = e.ImportTranslationTable("id,en,ja,zh\nroot/2,Next,次,接着")
-	if err != nil || result != (TranslationImportResult{Added: 2}) || e.Script.Language != "en" || e.Script.HasDefaultLanguage {
+	if err != nil || !importResultMatches(result, TranslationImportResult{Added: 2}) || e.Script.Language != "en" || e.Script.HasDefaultLanguage {
 		t.Fatalf("import overrode the inherited default: %+v, %v, %q", result, err, e.Script.Language)
 	}
 	wantText(t, e, source+"\n      @ja: 次\n      @zh: 接着")
@@ -367,5 +372,112 @@ func TestTranslationTableImportKeepsTheWritingDraft(t *testing.T) {
 	editor.Type("新一拍", time.Time{})
 	if !strings.HasSuffix(editor.Text, "  @en: First\n: 新一拍\n: 下一拍") {
 		t.Fatalf("draft wrote at the wrong location: %q", editor.Text)
+	}
+}
+
+func importResultMatches(got, want TranslationImportResult) bool {
+	return got.Changed == want.Changed &&
+		got.Added == want.Added &&
+		got.Skipped == want.Skipped &&
+		got.OriginalChanged == want.OriginalChanged &&
+		got.Missing == want.Missing &&
+		got.Multiline == want.Multiline &&
+		got.Invalid == want.Invalid
+}
+
+func TestTranslationTableMultilineFencedRoundTrip(t *testing.T) {
+	const source = "@defaultLang: zh\n: '''\n  第一行\n  第二行\n  ''' .voice(raw) // keep\n  @ja: '''\n  古い一行目\n  古い二行目\n  ''' // ja-note\n: 单行原文\n"
+	editor := NewEditor(source)
+	data, count := editor.ExportTranslationTable()
+	if count != 2 {
+		t.Fatalf("exported %d rows, want 2", count)
+	}
+	rows := readExportAsSpreadsheet(t, data)
+	rows[0] = append(rows[0], "en")
+	rows[1] = append(rows[1], "'''\n  Line one\n  Line two\n  '''")
+	rows[1][5] = "'''\n  新しい一行目\n  新しい二行目\n  '''"
+	rows[2] = append(rows[2], "'''\n  Fenced on single beat\n  '''")
+
+	result, err := editor.ImportTranslationTable(writeTranslationCSV(rows))
+	if err != nil || !importResultMatches(result, TranslationImportResult{Changed: 1, Added: 2}) || len(result.Skips) != 0 {
+		t.Fatalf("multiline import = %+v, %v", result, err)
+	}
+	if !strings.Contains(editor.Text, "// ja-note") || !strings.Contains(editor.Text, ".voice(raw) // keep") {
+		t.Fatalf("multiline replacement lost trailing tags or comments:\n%s", editor.Text)
+	}
+
+	reexported, _ := editor.ExportTranslationTable()
+	gotRows := readExportAsSpreadsheet(t, reexported)
+	jaCol := slices.Index(gotRows[0], "ja")
+	enCol := slices.Index(gotRows[0], "en")
+	if gotRows[1][jaCol] != "'''\n  新しい一行目\n  新しい二行目\n  '''" ||
+		gotRows[1][enCol] != "'''\n  Line one\n  Line two\n  '''" ||
+		gotRows[2][enCol] != "'''\n  Fenced on single beat\n  '''" {
+		t.Fatalf("re-exported multiline rows did not match localizedText: %q", gotRows)
+	}
+	// Re-importing the re-exported CSV must be a no-op.
+	noop, err := editor.ImportTranslationTable(reexported)
+	if err != nil || !importResultMatches(noop, TranslationImportResult{}) {
+		t.Fatalf("re-import of multiline CSV was not a no-op: %+v, %v", noop, err)
+	}
+}
+
+func TestProjectTranslationTableExportAndImport(t *testing.T) {
+	e1 := NewEditor("@defaultLang: zh\n: 你好\n  @ja: こんにちは\n")
+	e2 := NewEditor("@defaultLang: zh\n=== Act2 ===\n  : 再见\n    @en: Goodbye\n")
+
+	csvData, count := ExportProjectTranslationTable([]ProjectTranslationScript{
+		{Relative: "a.ktr", Editor: e1},
+		{Relative: "chapters/b.ktr", Editor: e2},
+	})
+	if count != 2 || !strings.HasPrefix(csvData, "\ufeff") {
+		t.Fatalf("export count = %d, bom = %v", count, strings.HasPrefix(csvData, "\ufeff"))
+	}
+	rows := readExportAsSpreadsheet(t, csvData)
+	wantHeader := []string{"file", "id", "type", "section", "speaker", "en", "ja", "zh"}
+	if !slices.Equal(rows[0], wantHeader) {
+		t.Fatalf("header = %q, want %q", rows[0], wantHeader)
+	}
+	if rows[1][0] != "a.ktr" || rows[1][1] != "root/1" || rows[2][0] != "chapters/b.ktr" || rows[2][1] != "Act2/1" {
+		t.Fatalf("unexpected rows: %q", rows)
+	}
+
+	// Modify translations for both scripts and add a missing file row.
+	rows[1][5] = "Hello"
+	rows[2][6] = "さようなら"
+	rows = append(rows, []string{"missing.ktr", "root/1", "line", "", "", "Missing", "", "缺"})
+
+	saved := map[string]string{}
+	result, err := ImportProjectTranslationTable(writeTranslationCSV(rows), ProjectTranslationImportOptions{
+		ActiveRelative: "a.ktr",
+		ActiveEditor:   e1,
+		Resolve: func(rel string) (string, string, error) {
+			switch rel {
+			case "a.ktr", "chapters/b.ktr":
+				return "/proj/" + rel, rel, nil
+			default:
+				return "", "", os.ErrNotExist
+			}
+		},
+		Load: func(path, rel string) (*Editor, error) {
+			if rel == "chapters/b.ktr" {
+				return e2, nil
+			}
+			return nil, os.ErrNotExist
+		},
+		Save: func(path, text string) error {
+			saved[path] = text
+			return nil
+		},
+	})
+	if err != nil || !result.Project || !importResultMatches(result, TranslationImportResult{Added: 2, Skipped: 1, Missing: 1}) ||
+		result.FilesUpdated != 2 || len(result.Skips) != 1 || result.Skips[0].File != "missing.ktr" || result.Skips[0].CSVRow != 4 {
+		t.Fatalf("project import = %+v, %v", result, err)
+	}
+	if !strings.Contains(e1.Text, "@en: Hello") || !e1.CanUndo() {
+		t.Fatalf("active editor not updated with undo history:\n%s", e1.Text)
+	}
+	if !strings.Contains(saved["/proj/chapters/b.ktr"], "@ja: さようなら") {
+		t.Fatalf("non-active script not saved:\n%v", saved)
 	}
 }

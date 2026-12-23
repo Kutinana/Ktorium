@@ -23,6 +23,7 @@ type scriptBackupError struct{ error }
 
 type fileController struct {
 	transfer          transferDialog
+	translationReport translationImportReportDialog
 	openQueue         []string
 	state             fileState
 	location          string

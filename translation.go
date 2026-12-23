@@ -309,10 +309,10 @@ func (e *Editor) lastRawLine(index int) int {
 	return last
 }
 
-func (e *Editor) localizedText(span *localizedSpan) string {
+func (e *Editor) localizedRange(span *localizedSpan) (int, int) {
 	last := e.lastRawLine(span.line)
 	if last == span.line {
-		return e.Text[span.start:span.end]
+		return span.start, span.end
 	}
 	// The closing physical line can carry the beat's tags and comment.
 	// Keep the fence and its contents while excluding that suffix.
@@ -328,5 +328,10 @@ func (e *Editor) localizedText(span *localizedSpan) string {
 			end = trimSpaceEnd(e.Text, line.Start, end)
 		}
 	}
-	return e.Text[span.start:end]
+	return span.start, end
+}
+
+func (e *Editor) localizedText(span *localizedSpan) string {
+	start, end := e.localizedRange(span)
+	return e.Text[start:end]
 }

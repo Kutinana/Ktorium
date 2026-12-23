@@ -545,6 +545,10 @@ func (a *lab) fileMenuItems(includeUnavailable bool) []menuItem {
 	if a.project.workspace == nil {
 		archive.disabled, archive.detail = true, tr("zipNeedsProject")
 	}
+	projectTranslations := a.menuCommand("file.exportProjectTranslations", a.exportProjectTranslationTable)
+	if a.project.workspace == nil {
+		projectTranslations.disabled, projectTranslations.detail = true, tr("zipNeedsProject")
+	}
 	items = append(items, menuItem{separator: true},
 		menuItem{id: "file.import", label: tr("menuImport"), children: []menuItem{
 			a.menuCommand("file.importAssets", func() { a.chooseAssets(false) }),
@@ -557,6 +561,7 @@ func (a *lab) fileMenuItems(includeUnavailable bool) []menuItem {
 			archive,
 			{separator: true},
 			a.menuCommand("file.exportTranslations", a.exportTranslationTable),
+			projectTranslations,
 		}})
 	if len(a.files.state.Recent) > 0 {
 		items = append(items, menuItem{separator: true}, menuItem{heading: true, label: messages().MenuRecent()})

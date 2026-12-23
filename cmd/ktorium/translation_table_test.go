@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
 )
 
@@ -95,7 +96,7 @@ func TestTranslationTableImportMatchesHandEditing(t *testing.T) {
 			}
 			before := editor.Cursor
 			result, err := editor.ImportTranslationTable(table.String())
-			if err != nil || result != (ktory.TranslationImportResult{Changed: 1, Added: 5}) ||
+			if err != nil || result.Changed != 1 || result.Added != 5 || result.Skipped != 0 ||
 				editor.Cursor != before || editor.Text != manual.Text {
 				t.Fatalf("import = %+v, %v, caret = %v (was %v)\nimported:\n%s\nmanual:\n%s",
 					result, err, editor.Cursor, before, editor.Text, manual.Text)
@@ -235,8 +236,8 @@ func TestTranslationTableFileMenuAndDialogs(t *testing.T) {
 	skipReason := messages().TranslationCSVSkipReason(messages().TranslationCSVLocationMissing(), "1")
 	want := messages().TranslationCSVSkipped(messages().TranslationCSVImported("0", "1"), 1, skipReason)
 	if !a.doc.Dirty() || a.doc.Path != path || a.doc.Editor.Cursor != before ||
-		a.files.toast.Hold != 6*time.Second || a.files.toast.Text != want {
-		t.Fatalf("wrong import result: %v, %+v", a.doc.Dirty(), a.files.toast)
+		a.files.toast.Hold != 6*time.Second || a.files.toast.Text != want || !a.files.translationReport.open {
+		t.Fatalf("wrong import result: %v, %+v, report open %v", a.doc.Dirty(), a.files.toast, a.files.translationReport.open)
 	}
 	if a.previewSession.base.Text != a.doc.Editor.Text {
 		t.Fatal("preview was not invalidated after import")
@@ -261,5 +262,186 @@ func TestTranslationTableExportRetry(t *testing.T) {
 	if data, err := os.ReadFile(dialogs.savePath); err != nil || !strings.HasPrefix(string(data), "\ufeffid,") ||
 		a.files.notice != nil || a.doc.Path != path || a.doc.Dirty() {
 		t.Fatalf("export retry did not save its CSV independently of the script: %q, %v, notice %+v", data, err, a.files.notice)
+	}
+}
+
+func TestProjectTranslationTableExportImportAndReportModal(t *testing.T) {
+	dir := t.TempDir()
+	writeOverviewFile(t, dir, "_project.ktr", "@defaultLang: zh\n@speaker hero: zh=主角\n")
+	act1Path := writeOverviewFile(t, dir, "act1.ktr", "hero: '''\n  第一行\n  第二行\n  '''\n: 初始台词\n")
+	act2Path := writeOverviewFile(t, dir, "chapters/act2.ktr", "=== Harbor ===\n  : 港口\n    @ja: 港\n")
+	writeOverviewFile(t, dir, "notes.txt", "not a script\n")
+	outsidePath := filepath.Join(t.TempDir(), "outside.ktr")
+	writeTestScript(t, outsidePath, "@defaultLang: zh\n: 外部\n")
+	linkPath := filepath.Join(dir, "link.ktr")
+	symlinkOK := os.Symlink(act1Path, linkPath) == nil
+
+	// Without a project, project CSV export must be disabled.
+	standalone, _ := openTestLab(t, "@defaultLang: zh\n: 单独", 1020)
+	t.Cleanup(standalone.closePreview)
+	for _, parent := range standalone.fileMenu() {
+		if parent.id == "file.export" {
+			for _, child := range parent.children {
+				if child.id == "file.exportProjectTranslations" && !child.disabled {
+					t.Fatal("project CSV export should be disabled without an open project")
+				}
+			}
+		}
+	}
+	// Importing a CSV with a file column without an open project shows a clear message.
+	standaloneCSV := filepath.Join(t.TempDir(), "proj.csv")
+	writeTestScript(t, standaloneCSV, "file,id,zh,en\nact1.ktr,root/1,单独,Alone\n")
+	standalone.files.dialogs = &testFileDialogs{openPath: standaloneCSV}
+	standalone.importTranslationTable()
+	if standalone.files.toast.Text != tr("translationCSVNeedsProject") {
+		t.Fatalf("expected project-required toast, got %q", standalone.files.toast.Text)
+	}
+
+	// Open the multi-file project.
+	a, tt := openTestLab(t, ": placeholder", 1080)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(dir)
+	a.requestProjectFile(act1Path)
+	tt.Frame()
+
+	// Make an unsaved edit in the active editor so export captures live edits.
+	originalAct1 := a.doc.Editor.Text
+	updatedAct1 := strings.Replace(originalAct1, "初始台词", "未保存台词", 1)
+	a.doc.RestoreSnapshot(updatedAct1)
+	tt.Frame()
+
+	exportPath := filepath.Join(t.TempDir(), "project.translations.csv")
+	dialogs := &testFileDialogs{savePath: exportPath}
+	a.files.dialogs = dialogs
+	a.exportProjectTranslationTable()
+	waitTransfer(t, a, tt)
+
+	rawCSV, err := os.ReadFile(exportPath)
+	if err != nil {
+		t.Fatalf("project CSV was not written: %v", err)
+	}
+	if !strings.HasPrefix(string(rawCSV), "\ufeff") {
+		t.Fatal("project CSV missing UTF-8 BOM")
+	}
+	records, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(rawCSV), "\ufeff"))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHeader := []string{"file", "id", "type", "section", "speaker", "ja", "zh"}
+	if !slices.Equal(records[0], wantHeader) {
+		t.Fatalf("project CSV header = %q, want %q", records[0], wantHeader)
+	}
+	// Verify unsaved live text from act1.ktr was exported.
+	foundUnsaved := false
+	for _, row := range records[1:] {
+		if row[0] == "act1.ktr" && row[6] == "未保存台词" {
+			foundUnsaved = true
+		}
+	}
+	if !foundUnsaved {
+		t.Fatalf("exported project CSV did not include unsaved active editor edits: %q", records)
+	}
+
+	// Add an English column with balanced multiline translation on act1,
+	// normal translation on act2, plus bad rows (unclosed fence, missing ID, traversal, non-.ktr, symlink).
+	records[0] = append(records[0], "en")
+	for i := 1; i < len(records); i++ {
+		enVal := ""
+		switch {
+		case records[i][0] == "act1.ktr" && records[i][1] == "root/1":
+			enVal = "'''\n  First line\n  Second line\n  '''"
+		case records[i][0] == "chapters/act2.ktr" && records[i][1] == "Harbor/1":
+			enVal = "Harbor"
+		}
+		records[i] = append(records[i], enVal)
+	}
+	records = append(records,
+		[]string{"chapters/act2.ktr", "Harbor/99", "line", "Harbor", "", "", "不存在", "Missing"},
+		[]string{"act1.ktr", "root/2", "line", "", "", "", "未保存台词", "'''\n  unclosed fence"},
+		[]string{"../outside.ktr", "root/1", "line", "", "", "", "外部", "Outside"},
+		[]string{"notes.txt", "root/1", "line", "", "", "", "not a script", "Bad"},
+	)
+	if symlinkOK {
+		records = append(records, []string{"link.ktr", "root/2", "line", "", "", "", "未保存台词", "Symlink"})
+	}
+
+	var modifiedCSV strings.Builder
+	if err := csv.NewWriter(&modifiedCSV).WriteAll(records); err != nil {
+		t.Fatal(err)
+	}
+	importPath := filepath.Join(t.TempDir(), "returned.csv")
+	writeTestScript(t, importPath, modifiedCSV.String())
+
+	// Save active doc before import so we can verify click-to-open navigation cleanly after undo test.
+	if err := a.doc.Save(); err != nil {
+		t.Fatal(err)
+	}
+	beforeImportText := a.doc.Editor.Text
+
+	dialogs.openPath = importPath
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+
+	// Active editor must be updated in memory with undo intact (not overwritten on disk).
+	if !strings.Contains(a.doc.Editor.Text, "@en: '''\n  First line\n  Second line\n  '''") {
+		t.Fatalf("active editor did not receive balanced multiline translation:\n%s", a.doc.Editor.Text)
+	}
+	if !a.doc.Dirty() {
+		t.Fatal("active document should be dirty (edited via commitSourceProjection, not overwritten on disk)")
+	}
+	// Non-active script must be written to disk and refreshed in project symbols.
+	act2Disk, err := os.ReadFile(act2Path)
+	if err != nil || !strings.Contains(string(act2Disk), "@en: Harbor") {
+		t.Fatalf("non-active script was not updated on disk: %q, %v", act2Disk, err)
+	}
+	if sym, ok := a.project.diskSymbols[act2Path]; !ok || !strings.Contains(sym.Source, "@en: Harbor") {
+		t.Fatalf("project symbols were not refreshed after project CSV import: %+v", sym)
+	}
+	// Outside file must never be touched.
+	outsideDisk, _ := os.ReadFile(outsidePath)
+	if strings.Contains(string(outsideDisk), "Outside") {
+		t.Fatal("path traversal wrote outside workspace root")
+	}
+
+	// Verify import summary modal opened with structured skips.
+	if !a.files.translationReport.open {
+		t.Fatal("import summary modal did not open after project CSV import")
+	}
+	wantSkips := 4
+	if symlinkOK {
+		wantSkips = 5
+	}
+	if len(a.files.translationReport.result.Skips) != wantSkips {
+		t.Fatalf("got %d skips (%+v), want %d", len(a.files.translationReport.result.Skips), a.files.translationReport.result.Skips, wantSkips)
+	}
+	tt.Frame()
+	if !tt.HasText(tr("translationCSVReportTitle")) || !tt.HasText(tr("translationCSVReportCopy")) {
+		t.Fatalf("import summary modal missing expected UI elements: %v", tt.Texts())
+	}
+
+	// Undo must restore the active editor to pre-import text in one step.
+	if !a.doc.Editor.Undo() || a.doc.Editor.Text != beforeImportText {
+		t.Fatalf("undo did not restore active editor:\n%s", a.doc.Editor.Text)
+	}
+
+	// Clicking a skipped row for chapters/act2.ktr opens it via requestProjectFile.
+	var targetHeadline string
+	for _, skip := range a.files.translationReport.result.Skips {
+		if skip.File == "chapters/act2.ktr" {
+			targetHeadline = skip.File + " · " + messages().TranslationCSVReportRow(skip.CSVRow) + " · " + skip.ID
+			break
+		}
+	}
+	if targetHeadline == "" {
+		t.Fatal("missing skip entry for chapters/act2.ktr")
+	}
+	clickOverview(t, tt, targetHeadline)
+	tt.Frame()
+	if a.files.translationReport.open {
+		t.Fatal("clicking skipped row did not dismiss import summary modal")
+	}
+	if !sameFilePath(a.doc.Path, act2Path) {
+		t.Fatalf("clicking skipped row opened %q, want %q", a.doc.Path, act2Path)
 	}
 }
