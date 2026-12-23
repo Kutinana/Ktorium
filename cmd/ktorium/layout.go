@@ -779,7 +779,7 @@ func (p *paper) addChips(row *paperRowLayout, e *ktory.Editor, tags []ktory.Tag,
 		extraBuf = make([]byte, 0, (len(tags)-len(spec.dims))*8)
 	}
 	for i, tag := range tags {
-		raw := lineSlice(e, tag.Start, tag.End)
+		raw := e.LineSlice(row.lineIndex, tag.Start, tag.End)
 		label := p.shape(raw, font, max(1, room-p.s(14)), ui.Start)
 		w := min(room, label.width+p.s(14))
 		h := max(p.s(20), label.height+p.s(2))

@@ -128,7 +128,7 @@ func TestLiveProjectionRetainsEarlierSnapshots(t *testing.T) {
 		if !reflect.DeepEqual(script, want.Script) || !reflect.DeepEqual(blocks, want.Blocks) {
 			t.Fatal("an edit changed a snapshot taken before the window acquired the projection")
 		}
-		full := NewEditor(e.Text)
+		full := NewEditor(e.SourceText())
 		if !reflect.DeepEqual(e.Script, full.Script) || !reflect.DeepEqual(e.Blocks, full.Blocks) {
 			t.Fatal("the live source ranges differ from a complete parse and projection")
 		}
@@ -286,9 +286,103 @@ func fullSourceEdit(e *Editor, edit sourceEdit) {
 	e.project()
 }
 
+func TestActiveBeatOverlayDefersCopiesAndShifts(t *testing.T) {
+	const source = ": first beat\n: second beat .wait(1)\n: third beat"
+	e := NewEditor(source)
+	e.UseLiveProjection()
+
+	initialTrailingLineStart := e.Script.Lines[1].Start
+	initialTrailingBlockStart := e.Blocks[1].Line.Start
+	initialTrailingCellStart := e.Blocks[1].Fields[1].Start
+	initialRev := e.ProjectionRevision()
+
+	// Consecutive typing in the first beat must stay in the overlay without
+	// copying Editor.Text or shifting trailing line/block offsets.
+	e.Type("A", time.Unix(1, 0))
+	e.Type("B", time.Unix(1, 100*int64(time.Millisecond)))
+	e.Type("文", time.Unix(1, 200*int64(time.Millisecond)))
+
+	if e.overlay == nil {
+		t.Fatal("expected active-beat overlay during consecutive typing")
+	}
+	if e.Text != source {
+		t.Fatalf("Editor.Text was copied prematurely: got %q, want original %q", e.Text, source)
+	}
+	if e.Script.Lines[1].Start != initialTrailingLineStart ||
+		e.Blocks[1].Line.Start != initialTrailingBlockStart ||
+		e.Blocks[1].Fields[1].Start != initialTrailingCellStart {
+		t.Fatal("trailing offsets were shifted before a flush boundary")
+	}
+	wantFull := ": AB文first beat\n: second beat .wait(1)\n: third beat"
+	if e.TextLen() != len(wantFull) {
+		t.Fatalf("TextLen() = %d, want %d", e.TextLen(), len(wantFull))
+	}
+	if !e.TextEquals(wantFull) || e.TextEquals(source) {
+		t.Fatal("TextEquals did not match logical overlaid text")
+	}
+	if e.WordCount() != NewEditor(wantFull).WordCount() {
+		t.Fatalf("WordCount() = %d, want %d", e.WordCount(), NewEditor(wantFull).WordCount())
+	}
+	if e.ProjectionRevision() != initialRev+3 {
+		t.Fatalf("ProjectionRevision() = %d, want %d", e.ProjectionRevision(), initialRev+3)
+	}
+	if e.SingleBlockChangeSince(e.ProjectionRevision()-1) != e.Blocks[0].ID {
+		t.Fatal("SingleBlockChangeSince did not report the active beat")
+	}
+	if body, ok := e.Blocks[0].Cell(BodyField); !ok || body.Text != "AB文first beat" {
+		t.Fatalf("active beat body cell = %+v, ok=%v", body, ok)
+	}
+
+	// Switching from typing to Backspace starts a new undo group (materializing
+	// the typing run for undo), and consecutive Backspaces then stay in the overlay.
+	e.Handle(KeyInput{Key: Backspace, At: time.Unix(1, 300*int64(time.Millisecond))})
+	if e.overlay == nil || e.Text != wantFull {
+		t.Fatalf("first Backspace should materialize previous undo group and open overlay; overlay=%v, text=%q", e.overlay != nil, e.Text)
+	}
+	e.Handle(KeyInput{Key: Backspace, At: time.Unix(1, 400*int64(time.Millisecond))})
+	if e.overlay == nil || e.Text != wantFull {
+		t.Fatal("consecutive Backspace inside active beat prematurely copied Editor.Text")
+	}
+	wantAfterBackspace := ": Afirst beat\n: second beat .wait(1)\n: third beat"
+	if !e.TextEquals(wantAfterBackspace) {
+		t.Fatal("TextEquals did not reflect Backspace in overlay")
+	}
+
+	// Moving cursor to another beat flushes the overlay and shifts trailing offsets once.
+	e.SetCursor(Position{Block: e.Blocks[1].ID, Field: BodyField}, false)
+	if e.overlay != nil {
+		t.Fatal("moving cursor to another beat did not flush overlay")
+	}
+	if e.Text != wantAfterBackspace {
+		t.Fatalf("flushed Editor.Text = %q, want %q", e.Text, wantAfterBackspace)
+	}
+	fresh := NewEditor(wantAfterBackspace)
+	if !reflect.DeepEqual(e.Script, fresh.Script) || !reflect.DeepEqual(e.Blocks, fresh.Blocks) {
+		t.Fatal("flushed Script or Blocks differ from fresh NewEditor parse")
+	}
+
+	// Verify FinishWritingInput also flushes cleanly.
+	e.Type("Z", time.Unix(2, 0))
+	if e.overlay == nil {
+		t.Fatal("expected overlay on second beat")
+	}
+	e.FinishWritingInput()
+	if e.overlay != nil {
+		t.Fatal("FinishWritingInput did not flush overlay")
+	}
+	wantSecond := ": Afirst beat\n: Zsecond beat .wait(1)\n: third beat"
+	if e.Text != wantSecond {
+		t.Fatalf("after FinishWritingInput, Editor.Text = %q, want %q", e.Text, wantSecond)
+	}
+	freshSecond := NewEditor(wantSecond)
+	if !reflect.DeepEqual(e.Script, freshSecond.Script) || !reflect.DeepEqual(e.Blocks, freshSecond.Blocks) {
+		t.Fatal("Script or Blocks after FinishWritingInput differ from fresh NewEditor parse")
+	}
+}
+
 func assertEquivalentManuscript(t *testing.T, edit int, action string, e, full *Editor) {
 	t.Helper()
-	if e.Text != full.Text {
+	if e.SourceText() != full.SourceText() {
 		t.Fatalf("edit %d (%s): source differs", edit, action)
 	}
 	speakers, undeclared := e.ScriptSpeakerManagement()

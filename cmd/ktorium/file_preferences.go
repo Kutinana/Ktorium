@@ -30,7 +30,7 @@ const idleAutoSaveDelay = 2 * time.Second
 
 type idleAutoSave struct {
 	doc      *ktory.Document
-	text     string
+	revision uint64
 	deadline time.Time
 	tried    bool
 }
@@ -53,8 +53,8 @@ func (a *lab) tickAutoSave(c *ui.Context) {
 		return
 	}
 	now := c.Now()
-	if idle.doc != a.doc || idle.text != a.doc.Editor.Text {
-		*idle = idleAutoSave{doc: a.doc, text: a.doc.Editor.Text, deadline: now.Add(idleAutoSaveDelay)}
+	if idle.doc != a.doc || idle.revision != a.doc.Editor.TextRevision() {
+		*idle = idleAutoSave{doc: a.doc, revision: a.doc.Editor.TextRevision(), deadline: now.Add(idleAutoSaveDelay)}
 	}
 	if idle.tried || !a.canAutoSave() {
 		return

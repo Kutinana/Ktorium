@@ -41,7 +41,8 @@ type paperChoice struct {
 }
 
 type paperLayoutKey struct {
-	source                              string
+	editor                              *ktory.Editor
+	textRevision                        uint64
 	project                             *project.Symbols
 	projectRevision                     uint64
 	mode                                ktory.Mode
@@ -90,7 +91,9 @@ type paper struct {
 	flowFeedbackRow                            int
 	flowShakeRow                               *paperRow
 	layoutKey                                  paperLayoutKey
+	layoutPatch                                ktory.TextPatch
 	writingBeat                                ktory.Line
+	writingBeatTail                            string
 	writingLayouts                             map[textSpec]cachedText
 	writingChipLayouts                         map[chipLayoutSpec]cachedChipLayout
 	zoom                                       float32
@@ -246,7 +249,7 @@ func (p *paper) scrollY() float32 {
 
 func (p *paper) makeLayoutKey(e *ktory.Editor, dark bool) paperLayoutKey {
 	from, to := e.TranslationLanguages()
-	key := paperLayoutKey{source: e.Text, project: p.projectSymbols, projectRevision: p.projectRevision, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
+	key := paperLayoutKey{editor: e, textRevision: e.TextRevision(), project: p.projectSymbols, projectRevision: p.projectRevision, mode: e.Mode, block: e.Cursor.Block, count: len(e.Blocks), cell: e.Cursor.Field,
 		typing: e.SpeakerTyping, dark: dark, width: p.width, left: p.left, zoom: p.zoom,
 		from: from, to: to, searchVersion: p.search.version(), errorLine: p.errorLine,
 		locale: currentInterfaceLanguage(), fontPreference: p.settings.PaperFont, lineSpacing: p.settings.LineSpacing, customFont: p.customFont}
@@ -295,7 +298,7 @@ func (p *paper) render(c *ui.Context, width, height float32, e *ktory.Editor, fo
 	zoomChanged := p.ready && key.zoom != p.layoutKey.zoom
 	cursorChanged := e.Cursor != p.lastCursor
 	// A view can give the same beat's caret a different field or offset.
-	editorChanged := key.source != p.layoutKey.source ||
+	editorChanged := key.editor != p.layoutKey.editor || key.textRevision != p.layoutKey.textRevision ||
 		cursorChanged && (!modeChanged || e.Cursor.Block != p.lastCursor.Block)
 	if modeChanged || zoomChanged {
 		p.pointerPlaced = false
@@ -424,9 +427,11 @@ func (p *paper) updateLayout(e *ktory.Editor, key paperLayoutKey) {
 	p.layoutEditor, p.layoutRevision = e, e.ProjectionRevision()
 	p.layoutSelection = e.Anchor != e.Cursor
 	p.writingBeat = ktory.Line{}
+	p.writingBeatTail = ""
 	if (key.mode == ktory.Writing || key.mode == ktory.Performance) && key.cell == ktory.BodyField {
 		if block, ok := e.CursorBlock(); ok && !block.Draft && block.Line.IsBeat() {
 			p.writingBeat = block.Line
+			p.writingBeatTail = e.LineSlice(block.LineIndex, block.Line.BodyEnd, block.Line.End)
 		}
 	}
 }
@@ -462,6 +467,7 @@ func (p *paper) rotateLayoutCache() {
 }
 
 func (p *paper) reconcile(e *ktory.Editor, modeChanged bool) {
+	p.layoutPatch = ktory.TextPatch{Base: e.SourceText()}
 	p.rotateLayoutCache()
 
 	fresh := make(map[int]*paperRow, len(e.Blocks))

@@ -63,10 +63,10 @@ func (p *paper) scriptRow(e *ktory.Editor, block ktory.Block, row paperRowLayout
 	if previous := p.byID[block.ID]; previous != nil && len(previous.texts) == 1 {
 		old := previous.texts[0]
 		if old.script != nil && old.value == run.value && old.font == run.font {
-			if p.layoutKey.mode == ktory.ScriptMode && p.layoutKey.source == e.Text && p.layoutKey.dark == p.palette.dark {
+			if p.layoutKey.mode == ktory.ScriptMode && p.layoutKey.editor == e && p.layoutKey.textRevision == e.TextRevision() && p.layoutKey.dark == p.palette.dark {
 				spans = old.script.spans
 			} else {
-				spans = scriptSpans(e.Text, block.Line, p.palette)
+				spans = scriptSpans(e.SourceText(), block.Line, p.palette)
 			}
 			if (old.room == run.room || old.script.fits(run.room)) && slices.Equal(old.script.spans, spans) {
 				run.shapedText, run.wraps, run.script = old.shapedText, old.wraps, old.script
@@ -75,7 +75,7 @@ func (p *paper) scriptRow(e *ktory.Editor, block ktory.Block, row paperRowLayout
 	}
 	if run.script == nil {
 		if spans == nil {
-			spans = scriptSpans(e.Text, block.Line, p.palette)
+			spans = scriptSpans(e.SourceText(), block.Line, p.palette)
 		}
 		shapeScript(&run, spans)
 	}

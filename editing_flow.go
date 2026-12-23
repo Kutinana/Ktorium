@@ -669,6 +669,9 @@ func (e *Editor) editableText(pos Position, cell Cell) string {
 	if e.isFlowPosition(pos) {
 		return cell.Text
 	}
+	if o := e.overlay; o != nil && o.blockID == pos.Block {
+		return o.raw[cell.Start-o.baseStart : cell.End-o.baseStart]
+	}
 	return e.Text[cell.Start:cell.End]
 }
 

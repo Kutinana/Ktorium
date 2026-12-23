@@ -62,7 +62,7 @@ func (a *lab) stagingSite() (stagingSite, bool) {
 	if !ok || !cell.Editable {
 		return stagingSite{}, false
 	}
-	site.Source = e.Text[b.Line.Start:b.Line.End]
+	site.Source = e.LineSlice(b.LineIndex, b.Line.Start, b.Line.End)
 	site.Content = cell.Start - site.base
 	site.Caret = site.Content + e.Cursor.Offset
 	switch e.Cursor.Field {
@@ -172,7 +172,7 @@ func (a *lab) refreshStaging(at time.Time) {
 		return
 	}
 	e := p.editor
-	p.text = e.Text
+	p.text = e.SourceText()
 	clear(p.rows)
 	p.rows, p.footer, p.pending = p.rows[:0], "", false
 	switch p.Phase {
@@ -394,7 +394,7 @@ func (a *lab) stagingTyped(text string, at time.Time) bool {
 		a.closeStaging(false)
 		return false
 	}
-	before := len(e.Text)
+	before := e.TextLen()
 	if p.Phase == stagingux.ChooseTag {
 		site, ok := a.stagingSite()
 		if !ok || !e.EditStageTag(site.base+site.Caret, site.base+site.Caret, text, site.base+site.Caret+len(text), e.Cursor.Field, at, true) {
@@ -404,7 +404,7 @@ func (a *lab) stagingTyped(text string, at time.Time) bool {
 	} else {
 		e.Type(text, at)
 	}
-	a.stagingCommittedText(text, len(e.Text)-before, at)
+	a.stagingCommittedText(text, e.TextLen()-before, at)
 	return true
 }
 

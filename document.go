@@ -86,7 +86,7 @@ func (d diskVersion) isText() bool {
 }
 
 func (d *Document) Dirty() bool {
-	return d.Missing || d.Editor.Text != d.disk.text || d.Editor.restoreAt > d.savedRestoreSerial
+	return d.Missing || !d.Editor.TextEquals(d.disk.text) || d.Editor.restoreAt > d.savedRestoreSerial
 }
 
 // SavedTextDigest identifies the on-disk revision against which edits were made.
@@ -98,7 +98,7 @@ func (d *Document) SavedTextDigest() [sha256.Size]byte {
 // pending a save, even if those bytes are already in the on-disk version.
 func (d *Document) RestoreSnapshot(snapshot string) bool {
 	e := d.Editor
-	source := e.Text
+	source := e.SourceText()
 	if source == snapshot {
 		return false
 	}

@@ -93,6 +93,7 @@ func (e *Editor) tableItems() []tableItem {
 }
 
 func (e *Editor) ExportTranslationTable() (string, int) {
+	e.materialize()
 	view := e.tableProjection()
 	items := view.tableItems()
 	records := make([][]string, len(items)+1)
@@ -155,6 +156,7 @@ func (e *Editor) ImportTranslationTableFile(path string) (TranslationImportResul
 }
 
 func (e *Editor) ImportTranslationTable(text string) (TranslationImportResult, error) {
+	e.materialize()
 	var result TranslationImportResult
 	records, err := readTranslationCSV(text)
 	if err != nil {

@@ -56,7 +56,7 @@ func place(t *testing.T, a *lab, tt *ui.Tester, line int, field ktory.Field, off
 
 func requireSource(t *testing.T, a *lab, want string) {
 	t.Helper()
-	if got := a.doc.Editor.Text; got != want {
+	if got := a.doc.Editor.SourceText(); got != want {
 		t.Fatalf("source = %q, want %q", got, want)
 	}
 }

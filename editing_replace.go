@@ -13,6 +13,7 @@ type TextRange struct{ Start, End int }
 // In Performance the search field is RawField. In Translation, field 0
 // denotes the original column.
 func (e *Editor) SearchTextRanges(b Block, field Field) (prose, speakers []TextRange) {
+	e.materialize()
 	line := b.Line
 	switch e.Mode {
 	case Writing:

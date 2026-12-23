@@ -27,11 +27,23 @@ const (
 )
 
 // A Draft is the text and disk identity observed on the editor thread.
+// When Patch.HasPatch is true, Text may be empty until materialized during
+// Checkpoint, Finish, or Crash.
 type Draft struct {
 	Path  string            `json:"path,omitempty"`
 	Text  string            `json:"text"`
 	Base  [sha256.Size]byte `json:"base"`
 	Dirty bool              `json:"dirty"`
+	Patch ktory.TextPatch   `json:"-"`
+}
+
+// FullText returns the complete UTF-8 source text of the draft, materializing
+// any active-beat overlay patch on demand.
+func (d Draft) FullText() string {
+	if d.Patch.HasPatch {
+		return d.Patch.Materialize()
+	}
+	return d.Text
 }
 
 // Store owns crash recovery for an editor session. Set Dir before starting it.
@@ -190,7 +202,12 @@ func (r *Store) writeDraft(draft *Draft) error {
 		}
 		r.session, r.unlock = session, unlock
 	}
-	raw, err := json.Marshal(draft)
+	payload := *draft
+	if payload.Patch.HasPatch {
+		payload.Text = payload.Patch.Materialize()
+		payload.Patch = ktory.TextPatch{}
+	}
+	raw, err := json.Marshal(&payload)
 	if err != nil {
 		return err
 	}

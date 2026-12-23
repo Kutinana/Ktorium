@@ -87,7 +87,8 @@ func (s *searchState) update(e *ktory.Editor) {
 	if !s.open {
 		return
 	}
-	key := searchKey{editor: e, text: e.Text, query: s.query, mode: e.Mode}
+	source := e.SourceText()
+	key := searchKey{editor: e, text: source, query: s.query, mode: e.Mode}
 	if e.Mode == ktory.TranslationMode {
 		key.from, key.to = e.TranslationLanguages()
 	}

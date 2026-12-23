@@ -52,7 +52,7 @@ func TestIdleCaretRepaintsWithoutRebuildingTheView(t *testing.T) {
 		t.Fatal("the caret did not change opacity on screen")
 	}
 	tester.Type("文")
-	if builds == settled || a.doc.Editor.Text != ": 文A quiet page" {
+	if builds == settled || a.doc.Editor.SourceText() != ": 文A quiet page" {
 		t.Fatal("typing after idle did not update the manuscript")
 	}
 }

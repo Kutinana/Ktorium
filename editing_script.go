@@ -31,13 +31,22 @@ func (e *Editor) replaceScriptSelection(text string, at time.Time, group bool) {
 }
 
 func (e *Editor) replaceScriptRange(start, end Position, text string, at time.Time, group bool) {
+	if e.overlay != nil && (start.Block != e.overlay.blockID || end.Block != e.overlay.blockID) {
+		e.materialize()
+	}
 	head, first := e.positionCell(start)
 	tail, last := e.positionCell(end)
 	if !first || !last {
 		return
 	}
 	from, to := head.Start+start.Offset, tail.Start+end.Offset
-	if text == e.Text[from:to] {
+	var current string
+	if e.overlay != nil && start.Block == e.overlay.blockID && end.Block == e.overlay.blockID {
+		current = e.beatSlice(e.overlay.lineIndex, from, to)
+	} else {
+		current = e.Text[from:to]
+	}
+	if text == current {
 		e.place(end, false)
 		return
 	}

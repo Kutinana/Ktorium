@@ -79,7 +79,7 @@ func buildStructureGraphForEditor(editor *ktory.Editor) structureGraph {
 // The graph shows the active manuscript. Other manuscripts contribute target
 // cards and locations without contributing their control flow.
 func buildStructureGraphInProject(editor *ktory.Editor, path string, symbols *project.Symbols) structureGraph {
-	source, lines := editor.Text, editor.Script.Lines
+	source, lines := editor.SourceText(), editor.Script.Lines
 	var g structureGraph
 	g.lineNodes = make([]int, len(lines))
 	section := -1

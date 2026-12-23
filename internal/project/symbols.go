@@ -78,7 +78,8 @@ func (f FileSymbols) Equal(other FileSymbols) bool {
 
 // CollectSymbols uses the caller's parsed, possibly unsaved editor text.
 func CollectSymbols(path string, e *ktory.Editor) FileSymbols {
-	return collectSymbols(path, e.Text, e.Script, ktory.ParseSpeakerDeclarations(e.Text, e.Script))
+	text := e.SourceText()
+	return collectSymbols(path, text, e.Script, ktory.ParseSpeakerDeclarations(text, e.Script))
 }
 
 func collectSymbols(path, text string, parsed ktory.Script, speakers []ktory.ScriptSpeaker) FileSymbols {

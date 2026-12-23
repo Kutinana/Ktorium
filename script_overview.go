@@ -26,6 +26,7 @@ type SectionStatistics struct {
 }
 
 func (e *Editor) Statistics() ScriptStatistics {
+	e.materialize()
 	stats := ScriptStatistics{Words: e.WordCount()}
 	sections := make(map[int]int)
 	speakers := make(map[string]int)
@@ -81,6 +82,7 @@ func (e *Editor) Statistics() ScriptStatistics {
 // OriginalStoryLines gives the non-space original story text of each logical
 // beat or option, in source order, using the same content as WordCount.
 func (e *Editor) OriginalStoryLines() []string {
+	e.materialize()
 	var story []string
 	for i, line := range e.Script.Lines {
 		var text strings.Builder
@@ -173,6 +175,7 @@ func lineOwner(block Block) int {
 
 // DialoguePortrait finds the current dialogue and any portrait on its closing line.
 func (e *Editor) DialoguePortrait() (int, Tag, bool) {
+	e.materialize()
 	block, ok := e.CursorBlock()
 	if !ok {
 		return -1, Tag{}, false
@@ -238,6 +241,7 @@ func (e *Editor) SetDialoguePortrait(id string) (int, bool) {
 
 // DialoguePreviewText gives a dialogue's original text without a tag or comment suffix.
 func (e *Editor) DialoguePreviewText(index int) string {
+	e.materialize()
 	line := e.Script.Lines[index]
 	end, fence := scanScriptComment(e.Text, line.BodyStart, line.End, true, 0)
 	if fence == 0 {
@@ -256,6 +260,22 @@ func (e *Editor) DialoguePreviewText(index int) string {
 func beatWordCount(text string, lines []Line, index int) int {
 	count := 0
 	visitBeatText(text, lines, index, func(value string) { count += storyRunes(value) })
+	return count
+}
+
+// beatWordCountRaw computes the word count of a single non-multiline beat from
+// its zero-based raw text and line classification.
+func beatWordCountRaw(raw string, line Line) int {
+	if !strings.Contains(raw[line.BodyStart:line.End], "//") {
+		return storyRunes(raw[line.BodyStart:line.BodyEnd])
+	}
+	end, pending := scanScriptComment(raw, line.BodyStart, line.End, true, 0)
+	if pending == 0 {
+		end, _ = trailingTags(raw, line.BodyStart, end)
+		end = min(end, line.BodyEnd)
+	}
+	count := 0
+	visitTextWithoutFences(raw[line.BodyStart:end], 0, func(value string) { count += storyRunes(value) })
 	return count
 }
 

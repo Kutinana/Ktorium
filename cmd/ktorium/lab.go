@@ -441,12 +441,12 @@ func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32
 	a.paper.settings = a.files.state.Settings
 	target := a.previewTarget()
 	target.follow = a.paper.settings.FollowPreview && a.splitShown && a.preview.active && !a.preview.errorBar.active &&
-		!a.dragging && a.client.marked == nil && a.preview.appliedRequest.Text == a.doc.Editor.Text &&
+		!a.dragging && a.client.marked == nil && a.doc.Editor.TextEquals(a.preview.appliedRequest.Text) &&
 		(!a.preview.waiting || a.paper.previewMarker.followed.Block != 0)
 	a.paper.render(c, width, viewportHeight, a.doc.Editor, a.focus, a.typewriter, active, a.client.preedit(), target)
 	a.paper.revealSearch(c)
 	if a.staging.Phase != stagingux.Closed {
-		if !active || a.staging.editor != a.doc.Editor || a.staging.text != a.doc.Editor.Text {
+		if !active || a.staging.editor != a.doc.Editor || !a.doc.Editor.TextEquals(a.staging.text) {
 			a.closeStaging(false)
 		} else if a.staging.pending && a.client.marked == nil {
 			a.refreshStaging(c.Now())
@@ -484,7 +484,7 @@ func (a *lab) renderManuscript(c *ui.Context, width, viewportHeight, top float32
 
 func (a *lab) renderFirstLineHint(c *ui.Context, surface ui.Element, active bool, pal palette) {
 	e := a.doc.Editor
-	if !active || e.Mode != ktory.Writing || e.Text != "" || e.SpeakerTyping || a.client.marked != nil ||
+	if !active || e.Mode != ktory.Writing || !e.TextEmpty() || e.SpeakerTyping || a.client.marked != nil ||
 		a.search.open || a.menu.open || a.applicationOverlayOpen() {
 		return
 	}

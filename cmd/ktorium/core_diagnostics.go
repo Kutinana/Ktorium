@@ -57,7 +57,7 @@ func (s *coreDiagnosticSession) sync(c *ui.Context, a *lab) {
 		if s.client == nil {
 			s.client = startCoreClient(s.open, c.Services().Invalidate, a.recovery)
 		}
-		s.client.submit(a.withCoreProject(coreRequest{Mode: preview.AnalyzeMode, Text: a.doc.Editor.Text}))
+		s.client.submit(a.withCoreProject(coreRequest{Mode: preview.AnalyzeMode, Text: a.doc.Editor.SourceText()}))
 		s.due = time.Time{}
 	}
 	if s.client != nil {

@@ -51,7 +51,7 @@ func (a *lab) previewTarget() paperPreviewTarget {
 		}
 	}
 	key := previewSourceKey{editor: e, revision: e.ProjectionRevision(), line: line}
-	if p.appliedRequest.Text != e.Text {
+	if !e.TextEquals(p.appliedRequest.Text) {
 		key.line, key.lineID = 0, a.previewSession.lineID
 	}
 	if a.previewSource.key != key {
@@ -161,7 +161,7 @@ func (a *lab) jumpToPreview(now time.Time) {
 
 	e, s := a.doc.Editor, &a.previewSession
 	e.SetCursor(pos, false)
-	if s.client == nil || e.Text != a.preview.appliedRequest.Text {
+	if s.client == nil || !e.TextEquals(a.preview.appliedRequest.Text) {
 		return
 	}
 	s.base, s.anchor = coreRequestAt(e), previewAnchorAt(e)

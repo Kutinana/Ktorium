@@ -23,6 +23,7 @@ func (e *Editor) SetStageBareTags(tags map[string]bool) {
 	if maps.Equal(e.stageBareTags, tags) {
 		return
 	}
+	e.materialize()
 	cursor, hasCursor := e.positionCell(e.Cursor)
 	anchor, hasAnchor := e.positionCell(e.Anchor)
 	rawStart := -1
@@ -58,6 +59,7 @@ func (e *Editor) StartStageTag(at time.Time) bool {
 // EditStageTag applies one source edit confined to the current Performance
 // row. A committed completion is one undo step, including its final caret.
 func (e *Editor) EditStageTag(start, end int, text string, caret int, field Field, at time.Time, typing bool) bool {
+	e.materialize()
 	block, ok := e.CursorBlock()
 	if !ok || e.Mode != Performance || block.Draft || block.Line.Kind == RawContinuation ||
 		start < block.Line.ContentStart || end < start || end > block.Line.End ||
@@ -81,6 +83,7 @@ func (e *Editor) EditStageTag(start, end int, text string, caret int, field Fiel
 
 // StagePortrait returns the portrait effective for expression completion.
 func (e *Editor) StagePortrait(block Block) string {
+	e.materialize()
 	line := block.Line
 	index := block.LineIndex
 	if line.Kind == Attachment && line.Owner >= 0 && e.Script.Lines[line.Owner].IsBeat() {
