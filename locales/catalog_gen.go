@@ -698,6 +698,26 @@ func (msgs Messages) CommandAppCommandPaletteKeywords() string {
 	return Catalog.Format(msgs.locale, "commandAppCommandPaletteKeywords", nil)
 }
 
+// CommandAppDocs says "文档"
+// in the language the app shows.
+func CommandAppDocs() string { return In(i18n.Locale()).CommandAppDocs() }
+
+// CommandAppDocs says "文档"
+// in the language of msgs.
+func (msgs Messages) CommandAppDocs() string {
+	return Catalog.Format(msgs.locale, "commandAppDocs", nil)
+}
+
+// CommandAppDocsKeywords says "文档 帮助 指南 手册 docs documentation guide"
+// in the language the app shows.
+func CommandAppDocsKeywords() string { return In(i18n.Locale()).CommandAppDocsKeywords() }
+
+// CommandAppDocsKeywords says "文档 帮助 指南 手册 docs documentation guide"
+// in the language of msgs.
+func (msgs Messages) CommandAppDocsKeywords() string {
+	return Catalog.Format(msgs.locale, "commandAppDocsKeywords", nil)
+}
+
 // CommandAppMenuDisplay says "打开显示菜单"
 // in the language the app shows.
 func CommandAppMenuDisplay() string { return In(i18n.Locale()).CommandAppMenuDisplay() }
@@ -820,6 +840,26 @@ func (msgs Messages) CommandAppMenuScriptKeywords() string {
 	return Catalog.Format(msgs.locale, "commandAppMenuScriptKeywords", nil)
 }
 
+// CommandAppReportIssue says "反馈问题"
+// in the language the app shows.
+func CommandAppReportIssue() string { return In(i18n.Locale()).CommandAppReportIssue() }
+
+// CommandAppReportIssue says "反馈问题"
+// in the language of msgs.
+func (msgs Messages) CommandAppReportIssue() string {
+	return Catalog.Format(msgs.locale, "commandAppReportIssue", nil)
+}
+
+// CommandAppReportIssueKeywords says "报告问题 反馈 缺陷 bug issue feedback github"
+// in the language the app shows.
+func CommandAppReportIssueKeywords() string { return In(i18n.Locale()).CommandAppReportIssueKeywords() }
+
+// CommandAppReportIssueKeywords says "报告问题 反馈 缺陷 bug issue feedback github"
+// in the language of msgs.
+func (msgs Messages) CommandAppReportIssueKeywords() string {
+	return Catalog.Format(msgs.locale, "commandAppReportIssueKeywords", nil)
+}
+
 // CommandAppSettings says "打开设置"
 // in the language the app shows.
 func CommandAppSettings() string { return In(i18n.Locale()).CommandAppSettings() }
@@ -838,6 +878,28 @@ func CommandAppSettingsKeywords() string { return In(i18n.Locale()).CommandAppSe
 // in the language of msgs.
 func (msgs Messages) CommandAppSettingsKeywords() string {
 	return Catalog.Format(msgs.locale, "commandAppSettingsKeywords", nil)
+}
+
+// CommandAppSyntaxReference says "语法参考"
+// in the language the app shows.
+func CommandAppSyntaxReference() string { return In(i18n.Locale()).CommandAppSyntaxReference() }
+
+// CommandAppSyntaxReference says "语法参考"
+// in the language of msgs.
+func (msgs Messages) CommandAppSyntaxReference() string {
+	return Catalog.Format(msgs.locale, "commandAppSyntaxReference", nil)
+}
+
+// CommandAppSyntaxReferenceKeywords says "语法 参考 手册 ktory syntax reference"
+// in the language the app shows.
+func CommandAppSyntaxReferenceKeywords() string {
+	return In(i18n.Locale()).CommandAppSyntaxReferenceKeywords()
+}
+
+// CommandAppSyntaxReferenceKeywords says "语法 参考 手册 ktory syntax reference"
+// in the language of msgs.
+func (msgs Messages) CommandAppSyntaxReferenceKeywords() string {
+	return Catalog.Format(msgs.locale, "commandAppSyntaxReferenceKeywords", nil)
 }
 
 // CommandEditChoiceLoop says "循环出现"
@@ -4476,6 +4538,16 @@ func (msgs Messages) PreviewErrorCopy() string {
 	return Catalog.Format(msgs.locale, "previewErrorCopy", nil)
 }
 
+// PreviewErrorJump says "跳转"
+// in the language the app shows.
+func PreviewErrorJump() string { return In(i18n.Locale()).PreviewErrorJump() }
+
+// PreviewErrorJump says "跳转"
+// in the language of msgs.
+func (msgs Messages) PreviewErrorJump() string {
+	return Catalog.Format(msgs.locale, "previewErrorJump", nil)
+}
+
 // PreviewErrorLine says "第 {line} 行：{reason}"
 // in the language the app shows.
 func PreviewErrorLine(line string, reason string) string {
@@ -4498,6 +4570,16 @@ func PreviewErrorLineColumn(line string, column string, reason string) string {
 // in the language of msgs.
 func (msgs Messages) PreviewErrorLineColumn(line string, column string, reason string) string {
 	return Catalog.Format(msgs.locale, "previewErrorLineColumn", map[string]any{"line": line, "column": column, "reason": reason})
+}
+
+// PreviewErrorRetry says "重试"
+// in the language the app shows.
+func PreviewErrorRetry() string { return In(i18n.Locale()).PreviewErrorRetry() }
+
+// PreviewErrorRetry says "重试"
+// in the language of msgs.
+func (msgs Messages) PreviewErrorRetry() string {
+	return Catalog.Format(msgs.locale, "previewErrorRetry", nil)
 }
 
 // PreviewFailed says "试读失败"
@@ -6166,6 +6248,68 @@ func SettingsAboutKeywords() string { return In(i18n.Locale()).SettingsAboutKeyw
 // in the language of msgs.
 func (msgs Messages) SettingsAboutKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsAboutKeywords", nil)
+}
+
+// SettingsDocs says "文档"
+// in the language the app shows.
+func SettingsDocs() string { return In(i18n.Locale()).SettingsDocs() }
+
+// SettingsDocs says "文档"
+// in the language of msgs.
+func (msgs Messages) SettingsDocs() string {
+	return Catalog.Format(msgs.locale, "settingsDocs", nil)
+}
+
+// SettingsDocsKeywords says "文档 帮助 指南 手册 docs documentation guide"
+// in the language the app shows.
+func SettingsDocsKeywords() string { return In(i18n.Locale()).SettingsDocsKeywords() }
+
+// SettingsDocsKeywords says "文档 帮助 指南 手册 docs documentation guide"
+// in the language of msgs.
+func (msgs Messages) SettingsDocsKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsDocsKeywords", nil)
+}
+
+// SettingsSyntaxReference says "语法参考"
+// in the language the app shows.
+func SettingsSyntaxReference() string { return In(i18n.Locale()).SettingsSyntaxReference() }
+
+// SettingsSyntaxReference says "语法参考"
+// in the language of msgs.
+func (msgs Messages) SettingsSyntaxReference() string {
+	return Catalog.Format(msgs.locale, "settingsSyntaxReference", nil)
+}
+
+// SettingsSyntaxReferenceKeywords says "语法 参考 手册 ktory syntax reference"
+// in the language the app shows.
+func SettingsSyntaxReferenceKeywords() string {
+	return In(i18n.Locale()).SettingsSyntaxReferenceKeywords()
+}
+
+// SettingsSyntaxReferenceKeywords says "语法 参考 手册 ktory syntax reference"
+// in the language of msgs.
+func (msgs Messages) SettingsSyntaxReferenceKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsSyntaxReferenceKeywords", nil)
+}
+
+// SettingsReportIssue says "反馈问题"
+// in the language the app shows.
+func SettingsReportIssue() string { return In(i18n.Locale()).SettingsReportIssue() }
+
+// SettingsReportIssue says "反馈问题"
+// in the language of msgs.
+func (msgs Messages) SettingsReportIssue() string {
+	return Catalog.Format(msgs.locale, "settingsReportIssue", nil)
+}
+
+// SettingsReportIssueKeywords says "报告问题 反馈 缺陷 bug issue feedback github"
+// in the language the app shows.
+func SettingsReportIssueKeywords() string { return In(i18n.Locale()).SettingsReportIssueKeywords() }
+
+// SettingsReportIssueKeywords says "报告问题 反馈 缺陷 bug issue feedback github"
+// in the language of msgs.
+func (msgs Messages) SettingsReportIssueKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsReportIssueKeywords", nil)
 }
 
 // SettingsAddShortcut says "添加第二个快捷键"

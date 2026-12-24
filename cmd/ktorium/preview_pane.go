@@ -28,6 +28,8 @@ type previewAction struct {
 	automatic                     bool
 	toggleError                   bool
 	copyError                     bool
+	jumpError                     bool
+	retryError                    bool
 }
 
 type previewText struct {
@@ -84,6 +86,7 @@ type previewPane struct {
 	languages                  []string
 	ended, limitHit            bool
 	errorBar                   previewErrorBar
+	canJumpExternal            func(string) bool
 	errorSource                string
 	historyDim                 motion.Spring
 	lastFrame, wheelUntil      time.Time
@@ -550,7 +553,9 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 	}
 	zoom := p.contentZoom()
 	oldColumn, requested := p.columnWidth, p.reflow
-	reflow := p.reflow || width != p.width || height != p.height || p.lastInset != p.titleRightInset
+	canJump := p.errorBar.active && p.errorBar.canJumpIssue(p.canJumpExternal)
+	reflow := p.reflow || width != p.width || height != p.height || p.lastInset != p.titleRightInset ||
+		p.errorBar.active && p.errorBar.canJump != canJump
 	if reflow {
 		p.width, p.height = width, height
 		p.lastInset = p.titleRightInset
@@ -561,7 +566,7 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 		p.left = (width - p.columnWidth) / 2
 		p.layoutToolbar()
 		if p.errorBar.active {
-			p.errorBar.layout(p.left, p.columnWidth)
+			p.errorBar.layout(p.left, p.columnWidth, canJump)
 		}
 		p.reflow = false
 	}
@@ -860,7 +865,14 @@ func (p *previewPane) clickAction(x, y float32) previewAction {
 		if !p.errorBar.active {
 			return previewAction{}
 		}
-		if p.errorBar.expanded && contains(p.errorBar.copyBox, x, y-p.historyBottom) {
+		localY := y - p.historyBottom
+		if p.errorBar.canJump && contains(p.errorBar.jumpBox, x, localY) {
+			return previewAction{jumpError: true}
+		}
+		if contains(p.errorBar.retryBox, x, localY) {
+			return previewAction{retryError: true}
+		}
+		if p.errorBar.expanded && contains(p.errorBar.copyBox, x, localY) {
 			return previewAction{copyError: true}
 		}
 		return previewAction{toggleError: true}

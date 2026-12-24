@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/locale"
 	"ktorium/motion"
 )
 
@@ -718,9 +719,37 @@ func (a *lab) navigationSections() []navigationSection {
 	return outline.sections
 }
 
+const (
+	helpDocsBaseURL = "https://ktory.ink"
+	reportIssueURL  = "https://github.com/Kutinana/Ktorium/issues"
+)
+
+func helpLocalePrefix(language string) string {
+	switch locale.Primary(language) {
+	case "zh":
+		return ""
+	case "ja":
+		return "/ja"
+	default:
+		return "/en"
+	}
+}
+
+func helpDocsURL(language string) string {
+	return helpDocsBaseURL + helpLocalePrefix(language) + "/01-overview/01-introduction/"
+}
+
+func helpSyntaxReferenceURL(language string) string {
+	return helpDocsBaseURL + helpLocalePrefix(language) + "/02-syntax/01-anchor-decorator/"
+}
+
 func (a *lab) helpMenu() []menuItem {
 	return []menuItem{
 		a.menuCommand("app.commandPalette", a.openCommandPalette),
+		{separator: true},
+		a.menuCommand("app.docs", func() { a.ui.OpenURL(helpDocsURL(currentInterfaceLanguage())) }),
+		a.menuCommand("app.syntaxReference", func() { a.ui.OpenURL(helpSyntaxReferenceURL(currentInterfaceLanguage())) }),
+		a.menuCommand("app.reportIssue", func() { a.ui.OpenURL(reportIssueURL) }),
 		{separator: true},
 		a.menuCommand("app.about", func() { a.openSettingsPage("about", "") }),
 	}

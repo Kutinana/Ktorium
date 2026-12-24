@@ -329,16 +329,69 @@ func (a *lab) jumpToProblem(p scriptProblem) {
 		a.revealScriptLine(line)
 		a.markPaperLine(p.lineID)
 	}
-	label := messages().ProblemProgress(strconv.Itoa(max(0, index)+1), strconv.Itoa(len(hits)))
-	actions := []fileNoticeAction{{messages().ProblemNext(), func() { a.cycleProblem(1) }}}
+	var label string
+	var actions []fileNoticeAction
+	if len(hits) > 0 {
+		label = messages().ProblemProgress(strconv.Itoa(max(0, index)+1), strconv.Itoa(len(hits)))
+		actions = []fileNoticeAction{{messages().ProblemNext(), func() { a.cycleProblem(1) }}}
+	}
 	if before != a.viewMode() {
-		label = messages().ProblemSwitched(problemModeName(a.viewMode())) + " · " + label
+		switched := messages().ProblemSwitched(problemModeName(a.viewMode()))
+		if label != "" {
+			label = switched + " · " + label
+		} else {
+			label = switched
+		}
 		actions = append(actions, fileNoticeAction{messages().ProblemSwitchBack(problemModeName(before)), func() {
 			a.setMode(before)
 		}})
 	}
-	a.showFileToastFor(label, actionToastHold)
-	a.files.toast.Actions = actions
+	if label != "" {
+		a.showFileToastFor(label, actionToastHold)
+		a.files.toast.Actions = actions
+	}
+}
+
+func (a *lab) canOpenProjectScript(path string) bool {
+	return path != "" && a.project.workspace != nil && a.project.workspace.Contains(path)
+}
+
+func (a *lab) canJumpDiagnosticLocation(path string, line int) bool {
+	if line <= 0 {
+		return false
+	}
+	if path == "" || sameFilePath(path, a.doc.Path) || path == a.fileName() {
+		return true
+	}
+	return a.canOpenProjectScript(path)
+}
+
+func (a *lab) jumpToLineNumber(line int) {
+	idx := line - 1
+	if idx < 0 || idx >= len(a.doc.Editor.Script.Lines) {
+		return
+	}
+	a.jumpToProblem(scriptProblem{line: idx, lineID: a.doc.Editor.SourceLineID(idx)})
+}
+
+func (a *lab) jumpToDiagnosticLocation(path string, line int) {
+	if line <= 0 {
+		return
+	}
+	if path != "" && !sameFilePath(path, a.doc.Path) && path != a.fileName() {
+		if a.project.workspace == nil {
+			return
+		}
+		script, err := a.project.workspace.Script(path)
+		if err != nil {
+			return
+		}
+		if !sameFilePath(script.Path, a.doc.Path) {
+			a.requestProjectProblem(script.Path, line)
+			return
+		}
+	}
+	a.jumpToLineNumber(line)
 }
 
 func (a *lab) markPaperLine(id int) {
