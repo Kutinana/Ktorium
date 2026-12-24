@@ -1872,6 +1872,26 @@ func (msgs Messages) WebExportFolderUnavailable() string {
 	return Catalog.Format(msgs.locale, "webExportFolderUnavailable", nil)
 }
 
+// WebExportCreateZip says "同时生成可直接上传 itch.io 的 ZIP 压缩包"
+// in the language the app shows.
+func WebExportCreateZip() string { return In(i18n.Locale()).WebExportCreateZip() }
+
+// WebExportCreateZip says "同时生成可直接上传 itch.io 的 ZIP 压缩包"
+// in the language of msgs.
+func (msgs Messages) WebExportCreateZip() string {
+	return Catalog.Format(msgs.locale, "webExportCreateZip", nil)
+}
+
+// WebExportZipPreview says "ZIP 压缩包：{path}"
+// in the language the app shows.
+func WebExportZipPreview(path string) string { return In(i18n.Locale()).WebExportZipPreview(path) }
+
+// WebExportZipPreview says "ZIP 压缩包：{path}"
+// in the language of msgs.
+func (msgs Messages) WebExportZipPreview(path string) string {
+	return Catalog.Format(msgs.locale, "webExportZipPreview", map[string]any{"path": path})
+}
+
 // WebExportLocationHelp says "将在此处新建独立文件夹，包含 index.html…"
 // in the language the app shows.
 func WebExportLocationHelp() string { return In(i18n.Locale()).WebExportLocationHelp() }
@@ -2018,6 +2038,18 @@ func (msgs Messages) WebExportFinishedSummary(name string, files string, size st
 	return Catalog.Format(msgs.locale, "webExportFinishedSummary", map[string]any{"name": name, "files": files, "size": size})
 }
 
+// WebExportFinishedZip says "ZIP 压缩包：{name} · {size}"
+// in the language the app shows.
+func WebExportFinishedZip(name string, size string) string {
+	return In(i18n.Locale()).WebExportFinishedZip(name, size)
+}
+
+// WebExportFinishedZip says "ZIP 压缩包：{name} · {size}"
+// in the language of msgs.
+func (msgs Messages) WebExportFinishedZip(name string, size string) string {
+	return Catalog.Format(msgs.locale, "webExportFinishedZip", map[string]any{"name": name, "size": size})
+}
+
 // WebExportWarningCount says "查看提醒（{count}）"
 // in the language the app shows.
 func WebExportWarningCount(count string) string {
@@ -2080,14 +2112,28 @@ func (msgs Messages) WebExportUsageLocal() string {
 	return Catalog.Format(msgs.locale, "webExportUsageLocal", nil)
 }
 
-// WebExportUsagePublish says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。也可以把其中的文件压成 ZIP…"
+// WebExportUsagePublish says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。发布到 itch.io 时，直接上传 {zip} …"
 // in the language the app shows.
-func WebExportUsagePublish(name string) string { return In(i18n.Locale()).WebExportUsagePublish(name) }
+func WebExportUsagePublish(name string, zip string) string {
+	return In(i18n.Locale()).WebExportUsagePublish(name, zip)
+}
 
-// WebExportUsagePublish says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。也可以把其中的文件压成 ZIP…"
+// WebExportUsagePublish says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。发布到 itch.io 时，直接上传 {zip} …"
 // in the language of msgs.
-func (msgs Messages) WebExportUsagePublish(name string) string {
-	return Catalog.Format(msgs.locale, "webExportUsagePublish", map[string]any{"name": name})
+func (msgs Messages) WebExportUsagePublish(name string, zip string) string {
+	return Catalog.Format(msgs.locale, "webExportUsagePublish", map[string]any{"name": name, "zip": zip})
+}
+
+// WebExportUsagePublishFolder says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。也可以把其中的文件压成 ZIP…"
+// in the language the app shows.
+func WebExportUsagePublishFolder(name string) string {
+	return In(i18n.Locale()).WebExportUsagePublishFolder(name)
+}
+
+// WebExportUsagePublishFolder says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。也可以把其中的文件压成 ZIP…"
+// in the language of msgs.
+func (msgs Messages) WebExportUsagePublishFolder(name string) string {
+	return Catalog.Format(msgs.locale, "webExportUsagePublishFolder", map[string]any{"name": name})
 }
 
 // WebExportIssueCondition says "这个条件依赖外部引擎求值，网页无法运行。请改写条件「{reason}」。"
@@ -2214,6 +2260,16 @@ func WebExportReveal() string { return In(i18n.Locale()).WebExportReveal() }
 // in the language of msgs.
 func (msgs Messages) WebExportReveal() string {
 	return Catalog.Format(msgs.locale, "webExportReveal", nil)
+}
+
+// WebExportRevealZip says "显示 ZIP"
+// in the language the app shows.
+func WebExportRevealZip() string { return In(i18n.Locale()).WebExportRevealZip() }
+
+// WebExportRevealZip says "显示 ZIP"
+// in the language of msgs.
+func (msgs Messages) WebExportRevealZip() string {
+	return Catalog.Format(msgs.locale, "webExportRevealZip", nil)
 }
 
 // WebExportPreview says "在浏览器中试玩"
