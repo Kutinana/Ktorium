@@ -215,3 +215,77 @@ func TestWebExportWizardProjectTitleAndFreshFileCheck(t *testing.T) {
 		t.Fatalf("wrong project preflight: %+v %v %+v title=%q", analysis, d.checkError, d.blockers, d.title)
 	}
 }
+
+func TestWebExportWizardZipToggleAndFinishedOutput(t *testing.T) {
+	a, tt := openTestLab(t, "@defaultLang: en\n: Hello zip.", 1120)
+	t.Cleanup(a.closePreview)
+	t.Cleanup(a.webExport.browser.Close)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+
+	parent := t.TempDir()
+	if err := os.WriteFile(filepath.Join(parent, "script-H5.zip"), []byte("existing zip"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	a.files.location = filepath.Join(t.TempDir(), "state.json")
+	a.files.dialogs = &testFileDialogs{openPath: parent}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("click %q: %v; visible text: %v", label, err, tt.Texts())
+		}
+		tt.Frame()
+	}
+
+	a.exportWeb()
+	d := &a.webExport.dialog
+	tt.Frame()
+	waitForWebExport(t, tt, func() bool { return d.check == nil })
+	if !d.options.CreateZip {
+		t.Fatal("CreateZip should default to true")
+	}
+	click(tr("webExportNext"))
+	click(tr("webExportNext"))
+	waitForWebExport(t, tt, func() bool { return d.step == webOutput })
+	click(tr("webExportChangeFolder"))
+
+	wantZip := filepath.Join(parent, "script-H5-2.zip")
+	if !tt.HasText(speakerMessage("webExportZipPreview", map[string]any{"path": wantZip})) {
+		t.Fatalf("missing sibling zip preview %q in %v", wantZip, tt.Texts())
+	}
+
+	// Toggling ZIP off hides the .zip preview and lets script-H5 folder be used.
+	click(tr("webExportCreateZip"))
+	if d.options.CreateZip {
+		t.Fatal("clicking ZIP checkbox did not disable CreateZip")
+	}
+	if tt.HasText(speakerMessage("webExportZipPreview", map[string]any{"path": wantZip})) ||
+		!tt.HasText(filepath.Join(parent, "script-H5")+string(filepath.Separator)) {
+		t.Fatalf("disabling CreateZip did not update preview: %v", tt.Texts())
+	}
+
+	// Re-enable ZIP and run export.
+	click(tr("webExportCreateZip"))
+	if !d.options.CreateZip {
+		t.Fatal("clicking ZIP checkbox again did not re-enable CreateZip")
+	}
+	click(tr("webExportStart"))
+	waitForWebExport(t, tt, func() bool { return d.step == webFinished })
+	if d.result.ZipPath != wantZip || d.result.ZipBytes <= 0 {
+		t.Fatalf("unexpected zip result: %+v", d.result)
+	}
+	if !tt.HasText(tr("webExportRevealZip")) ||
+		!tt.HasText(speakerMessage("webExportFinishedZip", map[string]any{"name": "script-H5-2.zip", "size": webSize(d.result.ZipBytes)})) ||
+		!tt.HasText(speakerMessage("webExportUsagePublish", map[string]any{"name": "script-H5-2", "zip": "script-H5-2.zip"})) {
+		t.Fatalf("Step 4 missing zip filename, Reveal ZIP button, or publish copy: %v", tt.Texts())
+	}
+
+	// Also verify folder-only Step 4 output when CreateZip is toggled off.
+	click(tr("webExportBack"))
+	click(tr("webExportCreateZip"))
+	click(tr("webExportStart"))
+	waitForWebExport(t, tt, func() bool { return d.step == webFinished })
+	if d.result.ZipPath != "" || tt.HasText(tr("webExportRevealZip")) ||
+		!tt.HasText(speakerMessage("webExportUsagePublishFolder", map[string]any{"name": "script-H5"})) {
+		t.Fatalf("folder-only export showed zip UI or wrong publish copy: result=%+v texts=%v", d.result, tt.Texts())
+	}
+}

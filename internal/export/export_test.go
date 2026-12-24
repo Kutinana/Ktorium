@@ -1,8 +1,11 @@
 package webexport
 
 import (
+	"archive/zip"
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -182,5 +185,143 @@ func TestExportPreflightRejectsCrossFileAndUnknownConditions(t *testing.T) {
 		if reply.Err != nil || reply.Reply.OK || len(reply.Reply.Diagnostics) == 0 || reply.Reply.Diagnostics[0].Line != 1 {
 			t.Fatalf("preflight accepted %q or missed its line: %+v %v", request.Text, reply.Reply, reply.Err)
 		}
+	}
+}
+
+func TestWriteCreateZipPackagesRootEntriesAndAvoidsCollisions(t *testing.T) {
+	root, parent := t.TempDir(), t.TempDir()
+	cover := filepath.Join(root, "cover.png")
+	if err := os.WriteFile(cover, []byte("png cover bytes"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		Title:     "Story",
+		Root:      root,
+		Parent:    parent,
+		Source:    ": Hello from zip.",
+		Cover:     cover,
+		CreateZip: true,
+	}
+
+	result, err := Write(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ZipPath != result.Path+".zip" || result.ZipBytes <= 0 {
+		t.Fatalf("expected sibling zip archive, got %+v", result)
+	}
+	info, err := os.Stat(result.ZipPath)
+	if err != nil || info.Size() != result.ZipBytes {
+		t.Fatalf("zip stat mismatch: info=%v err=%v result=%+v", info, err, result)
+	}
+
+	reader, err := zip.OpenReader(result.ZipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	entries := map[string][]byte{}
+	for _, f := range reader.File {
+		if strings.Contains(f.Name, `\`) || strings.HasPrefix(f.Name, "/") || strings.HasPrefix(f.Name, filepath.Base(result.Path)+"/") {
+			t.Fatalf("unexpected zip entry name %q", f.Name)
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[f.Name] = data
+	}
+	for _, want := range []string{"index.html", "manifest.json", "story/main.ktr", "runtime/player.css", "runtime/ktory_wasm.wasm", "assets/cover.png"} {
+		if _, ok := entries[want]; !ok {
+			t.Fatalf("missing expected root entry %q in zip", want)
+		}
+	}
+	diskIndex, err := os.ReadFile(filepath.Join(result.Path, "index.html"))
+	if err != nil || string(diskIndex) != string(entries["index.html"]) {
+		t.Fatalf("zip index.html did not match disk copy: err=%v", err)
+	}
+
+	// Skipping ZIP creation leaves no .zip file and empty ZipPath/ZipBytes.
+	noZipParent := t.TempDir()
+	noZipOpts := opts
+	noZipOpts.Parent = noZipParent
+	noZipOpts.CreateZip = false
+	noZip, err := Write(t.Context(), noZipOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noZip.ZipPath != "" || noZip.ZipBytes != 0 {
+		t.Fatalf("CreateZip=false still reported zip output: %+v", noZip)
+	}
+	if _, err := os.Stat(noZip.Path + ".zip"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("CreateZip=false created a zip file: %v", err)
+	}
+
+	// Existing sibling .zip prevents overwriting when CreateZip is enabled.
+	collisionParent := t.TempDir()
+	existingZip := filepath.Join(collisionParent, "Story-H5.zip")
+	if err := os.WriteFile(existingZip, []byte("keep me"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if preview, err := Destination(collisionParent, "Story", true); err != nil || filepath.Base(preview) != "Story-H5-2" {
+		t.Fatalf("Destination(..., true) collided with existing zip: %q (%v)", preview, err)
+	}
+	if preview, err := Destination(collisionParent, "Story", false); err != nil || filepath.Base(preview) != "Story-H5" {
+		t.Fatalf("Destination(..., false) skipped available folder: %q (%v)", preview, err)
+	}
+	collisionOpts := opts
+	collisionOpts.Parent = collisionParent
+	collisionResult, err := Write(t.Context(), collisionOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(collisionResult.Path) != "Story-H5-2" || filepath.Base(collisionResult.ZipPath) != "Story-H5-2.zip" {
+		t.Fatalf("Write did not avoid existing zip collision: %+v", collisionResult)
+	}
+	preserved, err := os.ReadFile(existingZip)
+	if err != nil || string(preserved) != "keep me" {
+		t.Fatalf("existing zip was overwritten: %q (%v)", preserved, err)
+	}
+}
+
+func TestWriteCreateZipCleansUpOnCancel(t *testing.T) {
+	parent := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	opts := Options{
+		Title:     "CancelMe",
+		Parent:    parent,
+		Source:    ": Cancel during build.",
+		CreateZip: true,
+		Progress:  func(int, int64) { cancel() },
+	}
+	if _, err := Write(ctx, opts); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	entries, err := os.ReadDir(parent)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("canceled export left partial files: %+v (%v)", entries, err)
+	}
+
+	// Also verify writeZip cancels cleanly when context is already canceled during ZIP phase.
+	dir := filepath.Join(parent, "partial-H5")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html></html>"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	zipFile, err := os.OpenFile(dir+".zip", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canceledCtx, cancelNow := context.WithCancel(t.Context())
+	cancelNow()
+	if _, err := writeZip(canceledCtx, dir, zipFile); !errors.Is(err, context.Canceled) {
+		t.Fatalf("writeZip with canceled context returned %v", err)
 	}
 }

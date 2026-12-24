@@ -100,7 +100,7 @@ func (a *lab) exportWeb() {
 	motion := a.webExport.dialog.motion
 	a.webExport.dialog = webExportDialog{
 		open: true, motion: motion, aspect: a.stageConfig.aspect,
-		options: webexport.Options{Parent: parent, Theme: "cinema-dark"},
+		options: webexport.Options{Parent: parent, Theme: "cinema-dark", CreateZip: true},
 	}
 	a.webExport.dialog.transition.Snap(1)
 	a.checkWebExport()
@@ -385,7 +385,7 @@ func (a *lab) startWebExport() {
 	opts := d.options
 	opts.Title = strings.TrimSpace(d.title)
 	opts.AspectRatio = stageAspects[d.aspect].label
-	if _, err := webexport.Destination(opts.Parent, opts.Title); err != nil {
+	if _, err := webexport.Destination(opts.Parent, opts.Title, opts.CreateZip); err != nil {
 		d.problem = speakerMessage("webExportErrorDetail", map[string]any{"reason": err.Error()})
 		return
 	}
