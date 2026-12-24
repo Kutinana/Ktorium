@@ -698,6 +698,26 @@ func (msgs Messages) CommandAppCommandPaletteKeywords() string {
 	return Catalog.Format(msgs.locale, "commandAppCommandPaletteKeywords", nil)
 }
 
+// CommandAppDocs says "文档"
+// in the language the app shows.
+func CommandAppDocs() string { return In(i18n.Locale()).CommandAppDocs() }
+
+// CommandAppDocs says "文档"
+// in the language of msgs.
+func (msgs Messages) CommandAppDocs() string {
+	return Catalog.Format(msgs.locale, "commandAppDocs", nil)
+}
+
+// CommandAppDocsKeywords says "文档 帮助 指南 手册 docs documentation guide"
+// in the language the app shows.
+func CommandAppDocsKeywords() string { return In(i18n.Locale()).CommandAppDocsKeywords() }
+
+// CommandAppDocsKeywords says "文档 帮助 指南 手册 docs documentation guide"
+// in the language of msgs.
+func (msgs Messages) CommandAppDocsKeywords() string {
+	return Catalog.Format(msgs.locale, "commandAppDocsKeywords", nil)
+}
+
 // CommandAppMenuDisplay says "打开显示菜单"
 // in the language the app shows.
 func CommandAppMenuDisplay() string { return In(i18n.Locale()).CommandAppMenuDisplay() }
@@ -820,6 +840,26 @@ func (msgs Messages) CommandAppMenuScriptKeywords() string {
 	return Catalog.Format(msgs.locale, "commandAppMenuScriptKeywords", nil)
 }
 
+// CommandAppReportIssue says "反馈问题"
+// in the language the app shows.
+func CommandAppReportIssue() string { return In(i18n.Locale()).CommandAppReportIssue() }
+
+// CommandAppReportIssue says "反馈问题"
+// in the language of msgs.
+func (msgs Messages) CommandAppReportIssue() string {
+	return Catalog.Format(msgs.locale, "commandAppReportIssue", nil)
+}
+
+// CommandAppReportIssueKeywords says "报告问题 反馈 缺陷 bug issue feedback github"
+// in the language the app shows.
+func CommandAppReportIssueKeywords() string { return In(i18n.Locale()).CommandAppReportIssueKeywords() }
+
+// CommandAppReportIssueKeywords says "报告问题 反馈 缺陷 bug issue feedback github"
+// in the language of msgs.
+func (msgs Messages) CommandAppReportIssueKeywords() string {
+	return Catalog.Format(msgs.locale, "commandAppReportIssueKeywords", nil)
+}
+
 // CommandAppSettings says "打开设置"
 // in the language the app shows.
 func CommandAppSettings() string { return In(i18n.Locale()).CommandAppSettings() }
@@ -838,6 +878,28 @@ func CommandAppSettingsKeywords() string { return In(i18n.Locale()).CommandAppSe
 // in the language of msgs.
 func (msgs Messages) CommandAppSettingsKeywords() string {
 	return Catalog.Format(msgs.locale, "commandAppSettingsKeywords", nil)
+}
+
+// CommandAppSyntaxReference says "语法参考"
+// in the language the app shows.
+func CommandAppSyntaxReference() string { return In(i18n.Locale()).CommandAppSyntaxReference() }
+
+// CommandAppSyntaxReference says "语法参考"
+// in the language of msgs.
+func (msgs Messages) CommandAppSyntaxReference() string {
+	return Catalog.Format(msgs.locale, "commandAppSyntaxReference", nil)
+}
+
+// CommandAppSyntaxReferenceKeywords says "语法 参考 手册 ktory syntax reference"
+// in the language the app shows.
+func CommandAppSyntaxReferenceKeywords() string {
+	return In(i18n.Locale()).CommandAppSyntaxReferenceKeywords()
+}
+
+// CommandAppSyntaxReferenceKeywords says "语法 参考 手册 ktory syntax reference"
+// in the language of msgs.
+func (msgs Messages) CommandAppSyntaxReferenceKeywords() string {
+	return Catalog.Format(msgs.locale, "commandAppSyntaxReferenceKeywords", nil)
 }
 
 // CommandEditChoiceLoop says "循环出现"
@@ -1810,6 +1872,26 @@ func (msgs Messages) WebExportFolderUnavailable() string {
 	return Catalog.Format(msgs.locale, "webExportFolderUnavailable", nil)
 }
 
+// WebExportCreateZip says "同时生成可直接上传 itch.io 的 ZIP 压缩包"
+// in the language the app shows.
+func WebExportCreateZip() string { return In(i18n.Locale()).WebExportCreateZip() }
+
+// WebExportCreateZip says "同时生成可直接上传 itch.io 的 ZIP 压缩包"
+// in the language of msgs.
+func (msgs Messages) WebExportCreateZip() string {
+	return Catalog.Format(msgs.locale, "webExportCreateZip", nil)
+}
+
+// WebExportZipPreview says "ZIP 压缩包：{path}"
+// in the language the app shows.
+func WebExportZipPreview(path string) string { return In(i18n.Locale()).WebExportZipPreview(path) }
+
+// WebExportZipPreview says "ZIP 压缩包：{path}"
+// in the language of msgs.
+func (msgs Messages) WebExportZipPreview(path string) string {
+	return Catalog.Format(msgs.locale, "webExportZipPreview", map[string]any{"path": path})
+}
+
 // WebExportLocationHelp says "将在此处新建独立文件夹，包含 index.html…"
 // in the language the app shows.
 func WebExportLocationHelp() string { return In(i18n.Locale()).WebExportLocationHelp() }
@@ -1956,6 +2038,18 @@ func (msgs Messages) WebExportFinishedSummary(name string, files string, size st
 	return Catalog.Format(msgs.locale, "webExportFinishedSummary", map[string]any{"name": name, "files": files, "size": size})
 }
 
+// WebExportFinishedZip says "ZIP 压缩包：{name} · {size}"
+// in the language the app shows.
+func WebExportFinishedZip(name string, size string) string {
+	return In(i18n.Locale()).WebExportFinishedZip(name, size)
+}
+
+// WebExportFinishedZip says "ZIP 压缩包：{name} · {size}"
+// in the language of msgs.
+func (msgs Messages) WebExportFinishedZip(name string, size string) string {
+	return Catalog.Format(msgs.locale, "webExportFinishedZip", map[string]any{"name": name, "size": size})
+}
+
 // WebExportWarningCount says "查看提醒（{count}）"
 // in the language the app shows.
 func WebExportWarningCount(count string) string {
@@ -2018,14 +2112,28 @@ func (msgs Messages) WebExportUsageLocal() string {
 	return Catalog.Format(msgs.locale, "webExportUsageLocal", nil)
 }
 
-// WebExportUsagePublish says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。也可以把其中的文件压成 ZIP…"
+// WebExportUsagePublish says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。发布到 itch.io 时，直接上传 {zip} …"
 // in the language the app shows.
-func WebExportUsagePublish(name string) string { return In(i18n.Locale()).WebExportUsagePublish(name) }
+func WebExportUsagePublish(name string, zip string) string {
+	return In(i18n.Locale()).WebExportUsagePublish(name, zip)
+}
 
-// WebExportUsagePublish says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。也可以把其中的文件压成 ZIP…"
+// WebExportUsagePublish says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。发布到 itch.io 时，直接上传 {zip} …"
 // in the language of msgs.
-func (msgs Messages) WebExportUsagePublish(name string) string {
-	return Catalog.Format(msgs.locale, "webExportUsagePublish", map[string]any{"name": name})
+func (msgs Messages) WebExportUsagePublish(name string, zip string) string {
+	return Catalog.Format(msgs.locale, "webExportUsagePublish", map[string]any{"name": name, "zip": zip})
+}
+
+// WebExportUsagePublishFolder says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。也可以把其中的文件压成 ZIP…"
+// in the language the app shows.
+func WebExportUsagePublishFolder(name string) string {
+	return In(i18n.Locale()).WebExportUsagePublishFolder(name)
+}
+
+// WebExportUsagePublishFolder says "发布时可将整个 {name} 文件夹部署到 GitHub Pages 或 Vercel。也可以把其中的文件压成 ZIP…"
+// in the language of msgs.
+func (msgs Messages) WebExportUsagePublishFolder(name string) string {
+	return Catalog.Format(msgs.locale, "webExportUsagePublishFolder", map[string]any{"name": name})
 }
 
 // WebExportIssueCondition says "这个条件依赖外部引擎求值，网页无法运行。请改写条件「{reason}」。"
@@ -2152,6 +2260,16 @@ func WebExportReveal() string { return In(i18n.Locale()).WebExportReveal() }
 // in the language of msgs.
 func (msgs Messages) WebExportReveal() string {
 	return Catalog.Format(msgs.locale, "webExportReveal", nil)
+}
+
+// WebExportRevealZip says "显示 ZIP"
+// in the language the app shows.
+func WebExportRevealZip() string { return In(i18n.Locale()).WebExportRevealZip() }
+
+// WebExportRevealZip says "显示 ZIP"
+// in the language of msgs.
+func (msgs Messages) WebExportRevealZip() string {
+	return Catalog.Format(msgs.locale, "webExportRevealZip", nil)
 }
 
 // WebExportPreview says "在浏览器中试玩"
@@ -4348,6 +4466,124 @@ func (msgs Messages) PreviewClickContinue() string {
 	return Catalog.Format(msgs.locale, "previewClickContinue", nil)
 }
 
+// PreviewConditions says "条件"
+// in the language the app shows.
+func PreviewConditions() string { return In(i18n.Locale()).PreviewConditions() }
+
+// PreviewConditions says "条件"
+// in the language of msgs.
+func (msgs Messages) PreviewConditions() string {
+	return Catalog.Format(msgs.locale, "previewConditions", nil)
+}
+
+// PreviewConditionsCount says "条件 ({count})"
+// in the language the app shows.
+func PreviewConditionsCount(count string) string {
+	return In(i18n.Locale()).PreviewConditionsCount(count)
+}
+
+// PreviewConditionsCount says "条件 ({count})"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsCount(count string) string {
+	return Catalog.Format(msgs.locale, "previewConditionsCount", map[string]any{"count": count})
+}
+
+// PreviewConditionsFalse says "假（默认）"
+// in the language the app shows.
+func PreviewConditionsFalse() string { return In(i18n.Locale()).PreviewConditionsFalse() }
+
+// PreviewConditionsFalse says "假（默认）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsFalse() string {
+	return Catalog.Format(msgs.locale, "previewConditionsFalse", nil)
+}
+
+// PreviewConditionsFalseOverride says "假（覆盖）"
+// in the language the app shows.
+func PreviewConditionsFalseOverride() string {
+	return In(i18n.Locale()).PreviewConditionsFalseOverride()
+}
+
+// PreviewConditionsFalseOverride says "假（覆盖）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsFalseOverride() string {
+	return Catalog.Format(msgs.locale, "previewConditionsFalseOverride", nil)
+}
+
+// PreviewConditionsResetAll says "全部重置"
+// in the language the app shows.
+func PreviewConditionsResetAll() string { return In(i18n.Locale()).PreviewConditionsResetAll() }
+
+// PreviewConditionsResetAll says "全部重置"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsResetAll() string {
+	return Catalog.Format(msgs.locale, "previewConditionsResetAll", nil)
+}
+
+// PreviewConditionsTrue says "真（默认）"
+// in the language the app shows.
+func PreviewConditionsTrue() string { return In(i18n.Locale()).PreviewConditionsTrue() }
+
+// PreviewConditionsTrue says "真（默认）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsTrue() string {
+	return Catalog.Format(msgs.locale, "previewConditionsTrue", nil)
+}
+
+// PreviewConditionsTrueOverride says "真（覆盖）"
+// in the language the app shows.
+func PreviewConditionsTrueOverride() string { return In(i18n.Locale()).PreviewConditionsTrueOverride() }
+
+// PreviewConditionsTrueOverride says "真（覆盖）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsTrueOverride() string {
+	return Catalog.Format(msgs.locale, "previewConditionsTrueOverride", nil)
+}
+
+// PreviewConditionsUnknownFalse says "未知条件：假"
+// in the language the app shows.
+func PreviewConditionsUnknownFalse() string { return In(i18n.Locale()).PreviewConditionsUnknownFalse() }
+
+// PreviewConditionsUnknownFalse says "未知条件：假"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsUnknownFalse() string {
+	return Catalog.Format(msgs.locale, "previewConditionsUnknownFalse", nil)
+}
+
+// PreviewConditionsUnknownFalseButton says "条件（假）"
+// in the language the app shows.
+func PreviewConditionsUnknownFalseButton() string {
+	return In(i18n.Locale()).PreviewConditionsUnknownFalseButton()
+}
+
+// PreviewConditionsUnknownFalseButton says "条件（假）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsUnknownFalseButton() string {
+	return Catalog.Format(msgs.locale, "previewConditionsUnknownFalseButton", nil)
+}
+
+// PreviewConditionsUnknownHeading says "仅用于预览 · 未知条件默认"
+// in the language the app shows.
+func PreviewConditionsUnknownHeading() string {
+	return In(i18n.Locale()).PreviewConditionsUnknownHeading()
+}
+
+// PreviewConditionsUnknownHeading says "仅用于预览 · 未知条件默认"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsUnknownHeading() string {
+	return Catalog.Format(msgs.locale, "previewConditionsUnknownHeading", nil)
+}
+
+// PreviewConditionsUnknownTrue says "未知条件：真（默认）"
+// in the language the app shows.
+func PreviewConditionsUnknownTrue() string { return In(i18n.Locale()).PreviewConditionsUnknownTrue() }
+
+// PreviewConditionsUnknownTrue says "未知条件：真（默认）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsUnknownTrue() string {
+	return Catalog.Format(msgs.locale, "previewConditionsUnknownTrue", nil)
+}
+
 // PreviewContinueHint says "点击或按空格继续"
 // in the language the app shows.
 func PreviewContinueHint() string { return In(i18n.Locale()).PreviewContinueHint() }
@@ -4420,6 +4656,16 @@ func (msgs Messages) PreviewErrorCopy() string {
 	return Catalog.Format(msgs.locale, "previewErrorCopy", nil)
 }
 
+// PreviewErrorJump says "跳转"
+// in the language the app shows.
+func PreviewErrorJump() string { return In(i18n.Locale()).PreviewErrorJump() }
+
+// PreviewErrorJump says "跳转"
+// in the language of msgs.
+func (msgs Messages) PreviewErrorJump() string {
+	return Catalog.Format(msgs.locale, "previewErrorJump", nil)
+}
+
 // PreviewErrorLine says "第 {line} 行：{reason}"
 // in the language the app shows.
 func PreviewErrorLine(line string, reason string) string {
@@ -4442,6 +4688,16 @@ func PreviewErrorLineColumn(line string, column string, reason string) string {
 // in the language of msgs.
 func (msgs Messages) PreviewErrorLineColumn(line string, column string, reason string) string {
 	return Catalog.Format(msgs.locale, "previewErrorLineColumn", map[string]any{"line": line, "column": column, "reason": reason})
+}
+
+// PreviewErrorRetry says "重试"
+// in the language the app shows.
+func PreviewErrorRetry() string { return In(i18n.Locale()).PreviewErrorRetry() }
+
+// PreviewErrorRetry says "重试"
+// in the language of msgs.
+func (msgs Messages) PreviewErrorRetry() string {
+	return Catalog.Format(msgs.locale, "previewErrorRetry", nil)
 }
 
 // PreviewFailed says "试读失败"
@@ -6110,6 +6366,68 @@ func SettingsAboutKeywords() string { return In(i18n.Locale()).SettingsAboutKeyw
 // in the language of msgs.
 func (msgs Messages) SettingsAboutKeywords() string {
 	return Catalog.Format(msgs.locale, "settingsAboutKeywords", nil)
+}
+
+// SettingsDocs says "文档"
+// in the language the app shows.
+func SettingsDocs() string { return In(i18n.Locale()).SettingsDocs() }
+
+// SettingsDocs says "文档"
+// in the language of msgs.
+func (msgs Messages) SettingsDocs() string {
+	return Catalog.Format(msgs.locale, "settingsDocs", nil)
+}
+
+// SettingsDocsKeywords says "文档 帮助 指南 手册 docs documentation guide"
+// in the language the app shows.
+func SettingsDocsKeywords() string { return In(i18n.Locale()).SettingsDocsKeywords() }
+
+// SettingsDocsKeywords says "文档 帮助 指南 手册 docs documentation guide"
+// in the language of msgs.
+func (msgs Messages) SettingsDocsKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsDocsKeywords", nil)
+}
+
+// SettingsSyntaxReference says "语法参考"
+// in the language the app shows.
+func SettingsSyntaxReference() string { return In(i18n.Locale()).SettingsSyntaxReference() }
+
+// SettingsSyntaxReference says "语法参考"
+// in the language of msgs.
+func (msgs Messages) SettingsSyntaxReference() string {
+	return Catalog.Format(msgs.locale, "settingsSyntaxReference", nil)
+}
+
+// SettingsSyntaxReferenceKeywords says "语法 参考 手册 ktory syntax reference"
+// in the language the app shows.
+func SettingsSyntaxReferenceKeywords() string {
+	return In(i18n.Locale()).SettingsSyntaxReferenceKeywords()
+}
+
+// SettingsSyntaxReferenceKeywords says "语法 参考 手册 ktory syntax reference"
+// in the language of msgs.
+func (msgs Messages) SettingsSyntaxReferenceKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsSyntaxReferenceKeywords", nil)
+}
+
+// SettingsReportIssue says "反馈问题"
+// in the language the app shows.
+func SettingsReportIssue() string { return In(i18n.Locale()).SettingsReportIssue() }
+
+// SettingsReportIssue says "反馈问题"
+// in the language of msgs.
+func (msgs Messages) SettingsReportIssue() string {
+	return Catalog.Format(msgs.locale, "settingsReportIssue", nil)
+}
+
+// SettingsReportIssueKeywords says "报告问题 反馈 缺陷 bug issue feedback github"
+// in the language the app shows.
+func SettingsReportIssueKeywords() string { return In(i18n.Locale()).SettingsReportIssueKeywords() }
+
+// SettingsReportIssueKeywords says "报告问题 反馈 缺陷 bug issue feedback github"
+// in the language of msgs.
+func (msgs Messages) SettingsReportIssueKeywords() string {
+	return Catalog.Format(msgs.locale, "settingsReportIssueKeywords", nil)
 }
 
 // SettingsAddShortcut says "添加第二个快捷键"
@@ -8746,6 +9064,26 @@ func (msgs Messages) StageAutoOn() string {
 	return Catalog.Format(msgs.locale, "stageAutoOn", nil)
 }
 
+// StageBacklog says "对话记录"
+// in the language the app shows.
+func StageBacklog() string { return In(i18n.Locale()).StageBacklog() }
+
+// StageBacklog says "对话记录"
+// in the language of msgs.
+func (msgs Messages) StageBacklog() string {
+	return Catalog.Format(msgs.locale, "stageBacklog", nil)
+}
+
+// StageBacklogEmpty says "暂无对话记录"
+// in the language the app shows.
+func StageBacklogEmpty() string { return In(i18n.Locale()).StageBacklogEmpty() }
+
+// StageBacklogEmpty says "暂无对话记录"
+// in the language of msgs.
+func (msgs Messages) StageBacklogEmpty() string {
+	return Catalog.Format(msgs.locale, "stageBacklogEmpty", nil)
+}
+
 // StageDirectionValues says "direction 参数仅支持 down、up、left、right 或 none"
 // in the language the app shows.
 func StageDirectionValues() string { return In(i18n.Locale()).StageDirectionValues() }
@@ -8918,6 +9256,16 @@ func StageSoundOn() string { return In(i18n.Locale()).StageSoundOn() }
 // in the language of msgs.
 func (msgs Messages) StageSoundOn() string {
 	return Catalog.Format(msgs.locale, "stageSoundOn", nil)
+}
+
+// StageStepBack says "回退一步"
+// in the language the app shows.
+func StageStepBack() string { return In(i18n.Locale()).StageStepBack() }
+
+// StageStepBack says "回退一步"
+// in the language of msgs.
+func (msgs Messages) StageStepBack() string {
+	return Catalog.Format(msgs.locale, "stageStepBack", nil)
 }
 
 // StageStrengthRange says "strength 参数需介于 0 到 1 之间"
