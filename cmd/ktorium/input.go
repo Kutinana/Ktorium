@@ -95,6 +95,12 @@ func (a *lab) overlayKey(ev ui.InputEvent) bool {
 		}
 		return true
 	}
+	if a.search.review.open {
+		if ev.Key == ui.KeyEscape && ev.Mods == 0 {
+			a.cancelReplaceReview()
+		}
+		return true
+	}
 	return a.handleApplicationOverlayKey(ev) || a.menuKey(ev)
 }
 

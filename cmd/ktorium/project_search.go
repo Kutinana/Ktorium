@@ -93,10 +93,7 @@ func (ps *projectSearchState) update(p *projectSession, activePath string, edito
 		lines := strings.Split(source, "\n")
 		for i, raw := range lines {
 			lineText := strings.TrimSuffix(raw, "\r")
-			for _, loc := range matcher.FindAllStringIndex(lineText, -1) {
-				if loc[1] <= loc[0] {
-					continue
-				}
+			for _, loc := range findSearchMatches(matcher, lineText, searchOptions{wholeWord: ps.options.wholeWord}) {
 				fileMatches = append(fileMatches, projectSearchMatch{
 					path:     script.Path,
 					relative: script.Relative,

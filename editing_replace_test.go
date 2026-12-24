@@ -60,3 +60,60 @@ func TestSearchTextRangesAndReplaceInScriptMode(t *testing.T) {
 		t.Fatal("ReplaceSearchText recorded more than one undo step")
 	}
 }
+
+func TestClassifySearchRangeInScriptMode(t *testing.T) {
+	const source = "// ash comment\n@speaker ash: zh=Ash\n=== ash ===\nash: Ash walked .bg(ash) // ash\n#choice\n  * [ash option] -> ash\n"
+	e := NewEditor(source)
+	e.SetMode(ScriptMode)
+
+	spanOf := func(blockIdx int, substr string, occurrence int) TextRange {
+		line := e.Blocks[blockIdx].Line
+		lineText := e.Text[line.Start:line.End]
+		offset := 0
+		for i := 0; i <= occurrence; i++ {
+			pos := strings.Index(lineText[offset:], substr)
+			if pos < 0 {
+				t.Fatalf("line %d (%q) missing occurrence %d of %q", blockIdx, lineText, i, substr)
+			}
+			if i == occurrence {
+				start := line.Start + offset + pos
+				return TextRange{Start: start, End: start + len(substr)}
+			}
+			offset += pos + len(substr)
+		}
+		return TextRange{}
+	}
+
+	cases := []struct {
+		name       string
+		blockIdx   int
+		substr     string
+		occurrence int
+		want       SearchRangeKind
+		structural bool
+	}{
+		{"standalone comment", 0, "ash", 0, SearchRangeComment, true},
+		{"speaker directive keyword", 1, "@speaker", 0, SearchRangeSyntax, true},
+		{"speaker declaration id", 1, "ash", 0, SearchRangeSpeaker, false},
+		{"speaker declaration display name", 1, "Ash", 0, SearchRangeSpeaker, false},
+		{"section header", 2, "ash", 0, SearchRangeSyntax, true},
+		{"dialogue speaker prefix", 3, "ash", 0, SearchRangeSpeaker, false},
+		{"dialogue prose", 3, "Ash", 0, SearchRangeProse, false},
+		{"dialogue tag", 3, "ash", 1, SearchRangeTag, true},
+		{"dialogue inline comment", 3, "ash", 2, SearchRangeComment, true},
+		{"choice keyword", 4, "#choice", 0, SearchRangeSyntax, true},
+		{"option prose label", 5, "ash", 0, SearchRangeProse, false},
+		{"option jump target", 5, "ash", 1, SearchRangeSyntax, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			span := spanOf(tc.blockIdx, tc.substr, tc.occurrence)
+			got := e.ClassifySearchRange(e.Blocks[tc.blockIdx], span)
+			if got != tc.want || got.Structural() != tc.structural {
+				t.Fatalf("ClassifySearchRange(%q) = %v (structural=%v), want %v (structural=%v)",
+					tc.name, got, got.Structural(), tc.want, tc.structural)
+			}
+		})
+	}
+}

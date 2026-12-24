@@ -321,7 +321,7 @@ func (a *lab) applicationOverlayOpen() bool {
 
 func (a *lab) applicationShortcut(ev ui.InputEvent) bool {
 	if ev.Kind != ui.InputKeyDown || a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.project.search.marked ||
-		a.overlayComposing() || a.files.confirm != nil || a.files.selecting {
+		a.overlayComposing() || a.files.confirm != nil || a.files.selecting || a.search.review.open {
 		return false
 	}
 	id := a.shortcutForEvent(ev)
@@ -345,7 +345,7 @@ func (a *lab) applicationShortcut(ev ui.InputEvent) bool {
 
 func (a *lab) invokeShortcut(id string, repeat bool) bool {
 	if a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.project.search.marked || a.overlayComposing() ||
-		a.files.confirm != nil || a.files.selecting || a.files.transfer.open {
+		a.files.confirm != nil || a.files.selecting || a.files.transfer.open || a.search.review.open {
 		return false
 	}
 	if a.structure.active && structureReadOnlyShortcut(id) {

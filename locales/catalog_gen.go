@@ -6154,6 +6154,134 @@ func (msgs Messages) SearchReplacement() string {
 	return Catalog.Format(msgs.locale, "searchReplacement", nil)
 }
 
+// SearchReviewApply says "确认全部替换"
+// in the language the app shows.
+func SearchReviewApply() string { return In(i18n.Locale()).SearchReviewApply() }
+
+// SearchReviewApply says "确认全部替换"
+// in the language of msgs.
+func (msgs Messages) SearchReviewApply() string {
+	return Catalog.Format(msgs.locale, "searchReviewApply", nil)
+}
+
+// SearchReviewApplyDelete says "确认全部删除"
+// in the language the app shows.
+func SearchReviewApplyDelete() string { return In(i18n.Locale()).SearchReviewApplyDelete() }
+
+// SearchReviewApplyDelete says "确认全部删除"
+// in the language of msgs.
+func (msgs Messages) SearchReviewApplyDelete() string {
+	return Catalog.Format(msgs.locale, "searchReviewApplyDelete", nil)
+}
+
+// SearchReviewKindComment says "注释"
+// in the language the app shows.
+func SearchReviewKindComment() string { return In(i18n.Locale()).SearchReviewKindComment() }
+
+// SearchReviewKindComment says "注释"
+// in the language of msgs.
+func (msgs Messages) SearchReviewKindComment() string {
+	return Catalog.Format(msgs.locale, "searchReviewKindComment", nil)
+}
+
+// SearchReviewKindProse says "正文"
+// in the language the app shows.
+func SearchReviewKindProse() string { return In(i18n.Locale()).SearchReviewKindProse() }
+
+// SearchReviewKindProse says "正文"
+// in the language of msgs.
+func (msgs Messages) SearchReviewKindProse() string {
+	return Catalog.Format(msgs.locale, "searchReviewKindProse", nil)
+}
+
+// SearchReviewKindSpeaker says "说话人"
+// in the language the app shows.
+func SearchReviewKindSpeaker() string { return In(i18n.Locale()).SearchReviewKindSpeaker() }
+
+// SearchReviewKindSpeaker says "说话人"
+// in the language of msgs.
+func (msgs Messages) SearchReviewKindSpeaker() string {
+	return Catalog.Format(msgs.locale, "searchReviewKindSpeaker", nil)
+}
+
+// SearchReviewKindSyntax says "语法"
+// in the language the app shows.
+func SearchReviewKindSyntax() string { return In(i18n.Locale()).SearchReviewKindSyntax() }
+
+// SearchReviewKindSyntax says "语法"
+// in the language of msgs.
+func (msgs Messages) SearchReviewKindSyntax() string {
+	return Catalog.Format(msgs.locale, "searchReviewKindSyntax", nil)
+}
+
+// SearchReviewKindTag says "标签"
+// in the language the app shows.
+func SearchReviewKindTag() string { return In(i18n.Locale()).SearchReviewKindTag() }
+
+// SearchReviewKindTag says "标签"
+// in the language of msgs.
+func (msgs Messages) SearchReviewKindTag() string {
+	return Catalog.Format(msgs.locale, "searchReviewKindTag", nil)
+}
+
+// SearchReviewSpeakersIncluded says "包含说话人 ID 与显示名（{count, number} 处）"
+// in the language the app shows.
+func SearchReviewSpeakersIncluded(count int) string {
+	return In(i18n.Locale()).SearchReviewSpeakersIncluded(count)
+}
+
+// SearchReviewSpeakersIncluded says "包含说话人 ID 与显示名（{count, number} 处）"
+// in the language of msgs.
+func (msgs Messages) SearchReviewSpeakersIncluded(count int) string {
+	return Catalog.Format(msgs.locale, "searchReviewSpeakersIncluded", map[string]any{"count": count})
+}
+
+// SearchReviewSpeakersSkipped says "说话人名受保护（跳过 {skipped, number} 处）"
+// in the language the app shows.
+func SearchReviewSpeakersSkipped(skipped int) string {
+	return In(i18n.Locale()).SearchReviewSpeakersSkipped(skipped)
+}
+
+// SearchReviewSpeakersSkipped says "说话人名受保护（跳过 {skipped, number} 处）"
+// in the language of msgs.
+func (msgs Messages) SearchReviewSpeakersSkipped(skipped int) string {
+	return Catalog.Format(msgs.locale, "searchReviewSpeakersSkipped", map[string]any{"skipped": skipped})
+}
+
+// SearchReviewStructuralWarning says "注意：有 {count, number} 处结构性修改会影响注释、标签或控制语法。"
+// in the language the app shows.
+func SearchReviewStructuralWarning(count int) string {
+	return In(i18n.Locale()).SearchReviewStructuralWarning(count)
+}
+
+// SearchReviewStructuralWarning says "注意：有 {count, number} 处结构性修改会影响注释、标签或控制语法。"
+// in the language of msgs.
+func (msgs Messages) SearchReviewStructuralWarning(count int) string {
+	return Catalog.Format(msgs.locale, "searchReviewStructuralWarning", map[string]any{"count": count})
+}
+
+// SearchReviewSummary says "将替换 {count, number} 处（共 {lines, number} 行）"
+// in the language the app shows.
+func SearchReviewSummary(count int, lines int) string {
+	return In(i18n.Locale()).SearchReviewSummary(count, lines)
+}
+
+// SearchReviewSummary says "将替换 {count, number} 处（共 {lines, number} 行）"
+// in the language of msgs.
+func (msgs Messages) SearchReviewSummary(count int, lines int) string {
+	return Catalog.Format(msgs.locale, "searchReviewSummary", map[string]any{"count": count, "lines": lines})
+}
+
+// SearchReviewTitle says "确认脚本全部替换"
+// in the language the app shows.
+func SearchReviewTitle() string { return In(i18n.Locale()).SearchReviewTitle() }
+
+// SearchReviewTitle says "确认脚本全部替换"
+// in the language of msgs.
+func (msgs Messages) SearchReviewTitle() string {
+	return Catalog.Format(msgs.locale, "searchReviewTitle", nil)
+}
+
 // SearchSwitchPerformance says "切换至演出视图"
 // in the language the app shows.
 func SearchSwitchPerformance() string { return In(i18n.Locale()).SearchSwitchPerformance() }

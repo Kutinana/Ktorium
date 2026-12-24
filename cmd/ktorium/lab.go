@@ -117,6 +117,7 @@ func (a *lab) title() string {
 
 func (a *lab) setMode(mode ktory.Mode) {
 	a.closeStaging(false)
+	a.search.review.open = false
 	if a.client.marked != nil || mode == a.viewMode() {
 		return
 	}
@@ -235,6 +236,7 @@ func (a *lab) view(c *ui.Context) {
 		a.renderCommandPalette(c, width, height, pal)
 		a.renderFileDropHint(c, width, height, pal, filesOver)
 		a.renderWebExportDialog(c, pal)
+		a.renderReplaceReviewDialog(c, pal)
 		a.renderTransfer(c, pal)
 		a.renderFileConfirmation(c, width, height, pal)
 	})

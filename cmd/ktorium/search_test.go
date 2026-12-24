@@ -213,6 +213,14 @@ func TestReplaceTranslationScopeAndScriptExplanation(t *testing.T) {
 		t.Fatal("Tab did not focus the replacement input in Script mode")
 	}
 	tt.Key(ui.Ctrl|ui.Alt, ui.KeyEnter)
+	tt.Frame()
+	if !a.search.review.open {
+		t.Fatal("Script mode Replace All did not open the review dialog")
+	}
+	requireSource(t, a, "@defaultLang: zh\n: lily\n  @ja: lily\n  @en: rose")
+	if err := tt.Click(messages().SearchReviewApply()); err != nil {
+		t.Fatal(err)
+	}
 	requireSource(t, a, "@defaultLang: zh\n: lily\n  @ja: lily\n  @en: lily")
 	a.command("undo", a.now)
 	requireSource(t, a, "@defaultLang: zh\n: lily\n  @ja: lily\n  @en: rose")
@@ -374,11 +382,29 @@ func TestReplaceSpeakersToggleAndScriptMode(t *testing.T) {
 	tt.Key(0, ui.KeyTab)
 	tt.Type("kai")
 
-	// Speaker toggle defaults to off: Replace All skips @speaker id, value, and dialogue prefix (3 speaker hits) and replaces 2 prose hits.
+	// Speaker toggle defaults to off: Replace All opens review dialog, skipping @speaker id, value, and dialogue prefix (3 speaker hits).
 	if a.search.replaceSpeakers {
 		t.Fatal("speaker replacement should default to off")
 	}
 	tt.Key(ui.Ctrl|ui.Alt, ui.KeyEnter)
+	tt.Frame()
+	if !a.search.review.open || a.search.review.skipped != 3 || len(a.search.review.spans) != 2 {
+		t.Fatalf("unexpected script review state (speakers off): open=%v skipped=%d spans=%d",
+			a.search.review.open, a.search.review.skipped, len(a.search.review.spans))
+	}
+	// Cancel via Escape leaves document unchanged.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.search.review.open || a.doc.Editor.Text != source || a.doc.Editor.CanUndo() {
+		t.Fatalf("cancelling review altered document or left dialog open: open=%v canUndo=%v",
+			a.search.review.open, a.doc.Editor.CanUndo())
+	}
+	// Re-open and confirm Replace All.
+	tt.Key(ui.Ctrl|ui.Alt, ui.KeyEnter)
+	tt.Frame()
+	if err := tt.Click(messages().SearchReviewApply()); err != nil {
+		t.Fatal(err)
+	}
 	requireSource(t, a, "@speaker ash: zh=Ash\nash: kai greeted kai.")
 	if a.files.toast.Text != messages().SearchReplacedSkipped(2, 3) {
 		t.Fatalf("unexpected skipped speaker toast: %q, want %q", a.files.toast.Text, messages().SearchReplacedSkipped(2, 3))
@@ -386,7 +412,7 @@ func TestReplaceSpeakersToggleAndScriptMode(t *testing.T) {
 	a.command("undo", a.now)
 	requireSource(t, a, source)
 
-	// Enable speaker replacement toggle: Replace All updates all 5 occurrences in one Undo step.
+	// Enable speaker replacement toggle: Replace All review includes speakers and applies all 5 occurrences in one Undo step.
 	if err := tt.Click(messages().SearchReplaceSpeakers()); err != nil {
 		t.Fatal(err)
 	}
@@ -394,6 +420,14 @@ func TestReplaceSpeakersToggleAndScriptMode(t *testing.T) {
 		t.Fatal("clicking speaker toggle did not enable replaceSpeakers")
 	}
 	tt.Key(ui.Ctrl|ui.Alt, ui.KeyEnter)
+	tt.Frame()
+	if !a.search.review.open || a.search.review.speakerCount != 3 || len(a.search.review.spans) != 5 {
+		t.Fatalf("unexpected script review state (speakers on): open=%v speakers=%d spans=%d",
+			a.search.review.open, a.search.review.speakerCount, len(a.search.review.spans))
+	}
+	if err := tt.Click(messages().SearchReviewApply()); err != nil {
+		t.Fatal(err)
+	}
 	requireSource(t, a, "@speaker kai: zh=kai\nkai: kai greeted kai.")
 	if a.files.toast.Text != messages().SearchReplaced(5) {
 		t.Fatalf("unexpected replace-all toast with speakers enabled: %q", a.files.toast.Text)
@@ -544,5 +578,186 @@ func TestProjectFindInFilesSearchAndNavigation(t *testing.T) {
 	if !a.search.open || a.search.query != "alpha" || len(a.search.matches) != 1 || !strings.Contains(a.doc.Editor.Text, "Another alpha here") {
 		t.Fatalf("in-file search did not sync after project jump: open=%v query=%q matches=%d",
 			a.search.open, a.search.query, len(a.search.matches))
+	}
+}
+
+func TestMultilingualWholeWordDocumentAndProjectSearch(t *testing.T) {
+	const docSource = ":  Hello  (Hello) Hello, HelloWorld aHello\n" +
+		":  灯塔  「灯塔」 灯塔。 海边的灯塔下 灯塔2\n" +
+		":  こんにちは  「こんにちは」 こんにちは！ こんにちは世界 あこんにちは\n" +
+		":  école  (école) l'école préécole écoles école_2\n"
+
+	// 1. Document search with Whole Word ON vs OFF across multilingual scripts.
+	e := ktory.NewEditor(docSource)
+	cases := []struct {
+		query         string
+		wantWholeWord int
+		wantSubstring int
+	}{
+		{"Hello", 3, 5},
+		{"灯塔", 3, 5},
+		{"こんにちは", 3, 5},
+		{"école", 3, 6},
+	}
+	for _, tc := range cases {
+		s := searchState{open: true, query: tc.query, options: searchOptions{wholeWord: true}}
+		s.update(e)
+		if got := len(s.matches); got != tc.wantWholeWord {
+			t.Fatalf("document Whole Word %q: got %d matches, want %d", tc.query, got, tc.wantWholeWord)
+		}
+		for _, m := range s.matches {
+			if m.span.End-m.span.Start != len(tc.query) {
+				t.Fatalf("document Whole Word %q altered matched span: %q", tc.query, e.Text[m.span.Start:m.span.End])
+			}
+		}
+		// Ordinary substring search remains available for continuous CJK and other text.
+		sSub := searchState{open: true, query: tc.query, options: searchOptions{wholeWord: false}}
+		sSub.update(e)
+		if got := len(sSub.matches); got != tc.wantSubstring {
+			t.Fatalf("document substring %q: got %d matches, want %d", tc.query, got, tc.wantSubstring)
+		}
+	}
+
+	// 2. Regex + Whole Word preserves matched spans and non-ASCII capture groups.
+	const regexSource = ":  灯塔-01  海边灯塔-02  (école-03)  préécole-04\n"
+	aRegex, ttRegex := openTestLab(t, regexSource, 1040)
+	ttRegex.SetPreferences(ui.Preferences{ReduceMotion: true})
+	ttRegex.Key(ui.Ctrl, ui.KeyH)
+	ttRegex.Key(ui.Alt, ui.KeyR)
+	ttRegex.Key(ui.Alt, ui.KeyW)
+	aRegex.search.query = `(灯塔|école)-(\d+)`
+	aRegex.syncSearch()
+	if got := len(aRegex.search.matches); got != 2 {
+		t.Fatalf("regex+wholeWord multilingual matches = %d, want 2", got)
+	}
+	aRegex.search.replacement = `[$2:$1]`
+	ttRegex.Frame()
+	aRegex.replaceSearch(true)
+	requireSource(t, aRegex, ":  [01:灯塔]  海边灯塔-02  ([03:école])  préécole-04\n")
+	aRegex.command("undo", aRegex.now)
+	requireSource(t, aRegex, regexSource)
+
+	// 3. Find in Files: multilingual Whole Word positive/negative cases including an unsaved active document, remaining read-only.
+	a, tt := openTestLab(t, ": standalone", 1200)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+
+	folder := t.TempDir()
+	writeOverviewFile(t, folder, "opening.ktr", ":  Hello  HelloWorld\n:  灯塔  海边灯塔")
+	writeOverviewFile(t, folder, "scenes/chapter.ktr", ":  こんにちは  こんにちは世界\n:  école  écoles  l'école")
+	a.files.dialogs = &testFileDialogs{openPath: folder}
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyO)
+
+	// Add an unsaved edit to the active document with standalone and embedded multilingual words.
+	place(t, a, tt, 1, ktory.BodyField, -1)
+	tt.Type(" 「灯塔」 新灯塔 こんにちは école")
+	if !a.doc.Dirty() {
+		t.Fatal("expected active document to have unsaved edits")
+	}
+	unsavedBefore := a.doc.Editor.Text
+
+	tt.Key(ui.Ctrl|ui.Alt, ui.KeyF)
+	tt.Key(ui.Alt, ui.KeyW) // enable Whole Word in Find in Files
+
+	projectCases := []struct {
+		query     string
+		wholeWord bool
+		wantFiles int
+		wantHits  int
+	}{
+		{"Hello", true, 1, 1},
+		{"灯塔", true, 1, 2},     // opening.ktr: " 灯塔 " and unsaved "「灯塔」" (excludes "海边灯塔" and "新灯塔")
+		{"灯塔", false, 1, 4},    // substring finds all 4 including continuous CJK
+		{"こんにちは", true, 2, 2},  // unsaved opening.ktr + chapter.ktr (excludes "こんにちは世界")
+		{"école", true, 2, 3},  // unsaved opening.ktr + chapter.ktr (" école " and "l'école", excludes "écoles")
+	}
+	for _, tc := range projectCases {
+		a.project.search.query = tc.query
+		a.project.search.options.wholeWord = tc.wholeWord
+		tt.Frame()
+		if a.project.search.fileCount != tc.wantFiles || a.project.search.totalHits != tc.wantHits {
+			t.Fatalf("Find in Files query=%q wholeWord=%v: got %d files / %d hits, want %d / %d",
+				tc.query, tc.wholeWord, a.project.search.fileCount, a.project.search.totalHits, tc.wantFiles, tc.wantHits)
+		}
+	}
+	// Verify project-wide search stayed strictly read-only.
+	if a.doc.Editor.Text != unsavedBefore {
+		t.Fatal("Find in Files modified the active document")
+	}
+}
+
+func TestScriptModeReplaceAllReviewStructuralFlagsCancelRegexAndUndo(t *testing.T) {
+	const source = "// ash-01 comment\n@speaker ash: zh=Ash\n=== ash-02 ===\nash: ash-03 .bg(ash-04) // ash-05\n#choice\n  * [ash-06] -> ash-07\n"
+	a, tt := openTestLab(t, source, 1080)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.setMode(ktory.ScriptMode)
+	tt.Frame()
+
+	tt.Key(ui.Ctrl, ui.KeyH)
+	tt.Key(ui.Alt, ui.KeyR) // regex mode
+	tt.Key(ui.Alt, ui.KeyW) // whole word
+	a.search.query = `(ash)-(\d+)`
+	a.search.replacement = `kai_${2}_$1`
+	a.syncSearch()
+	tt.Frame()
+
+	// Trigger Replace All in ScriptMode -> opens review dialog without modifying text.
+	a.replaceSearch(true)
+	tt.Frame()
+	r := &a.search.review
+	if !r.open {
+		t.Fatal("expected ScriptMode Replace All to open review dialog")
+	}
+	if a.doc.Editor.Text != source || a.doc.Dirty() || a.doc.Editor.CanUndo() {
+		t.Fatal("opening review dialog mutated the document before confirmation")
+	}
+	// 7 matches total: 2 prose (ash-03, ash-06) + 5 structural (comment ash-01, syntax ash-02, tag ash-04, comment ash-05, syntax ash-07).
+	if len(r.spans) != 7 || r.proseCount != 2 || r.structuralCount != 5 {
+		t.Fatalf("review scope = spans:%d prose:%d structural:%d, want 7/2/5", len(r.spans), r.proseCount, r.structuralCount)
+	}
+	if !tt.HasText(messages().SearchReviewTitle()) ||
+		!tt.HasText(messages().SearchReviewStructuralWarning(5)) ||
+		!tt.HasText(messages().SearchReviewKindComment()) ||
+		!tt.HasText(messages().SearchReviewKindTag()) ||
+		!tt.HasText(messages().SearchReviewKindSyntax()) {
+		t.Fatal("review dialog missing title, structural warning, or structural kind badges")
+	}
+	// Verify regex captures are expanded in the preview lines.
+	foundPreview := false
+	for _, line := range r.lines {
+		if line.line == 4 && strings.Contains(line.after, "kai_03_ash") && strings.Contains(line.after, ".bg(kai_04_ash)") && strings.Contains(line.after, "// kai_05_ash") {
+			foundPreview = true
+		}
+	}
+	if !foundPreview {
+		t.Fatalf("review preview did not show expanded regex captures: %+v", r.lines)
+	}
+
+	// Cancel via Cancel button -> no changes made.
+	if err := tt.Click(messages().SettingsCancel()); err != nil {
+		t.Fatal(err)
+	}
+	if r.open || a.doc.Editor.Text != source || a.doc.Dirty() || a.doc.Editor.CanUndo() {
+		t.Fatalf("Cancel button did not cancel cleanly: open=%v dirty=%v canUndo=%v",
+			r.open, a.doc.Dirty(), a.doc.Editor.CanUndo())
+	}
+
+	// Re-open and confirm -> applies all 7 regex-captured replacements in one Undo step, leaving @speaker untouched.
+	a.replaceSearch(true)
+	tt.Frame()
+	if err := tt.Click(messages().SearchReviewApply()); err != nil {
+		t.Fatal(err)
+	}
+	want := "// kai_01_ash comment\n@speaker ash: zh=Ash\n=== kai_02_ash ===\nash: kai_03_ash .bg(kai_04_ash) // kai_05_ash\n#choice\n  * [kai_06_ash] -> kai_07_ash\n"
+	requireSource(t, a, want)
+	if r.open {
+		t.Fatal("review dialog stayed open after applying")
+	}
+
+	// One-step Undo restores the entire document.
+	a.command("undo", a.now)
+	requireSource(t, a, source)
+	if a.doc.Editor.CanUndo() {
+		t.Fatal("confirmed ScriptMode Replace All created more than one undo step")
 	}
 }

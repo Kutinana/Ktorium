@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
@@ -27,20 +29,58 @@ func compileSearchPattern(query string, opts searchOptions) (*regexp.Regexp, err
 	if !opts.regex {
 		pattern = regexp.QuoteMeta(pattern)
 	}
-	if opts.wholeWord {
-		pattern = `\b(?:` + pattern + `)\b`
-	}
 	if !opts.caseSensitive {
 		pattern = `(?i)` + pattern
 	}
 	return regexp.Compile(pattern)
 }
 
-func findSearchMatches(matcher *regexp.Regexp, text string, capture bool) [][]int {
-	if !capture {
-		return matcher.FindAllStringIndex(text, -1)
+func isSearchWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) || r == '_'
+}
+
+func isWholeWordMatch(text string, start, end int) bool {
+	if start < 0 || end <= start || end > len(text) {
+		return false
 	}
-	return matcher.FindAllStringSubmatchIndex(text, -1)
+	first, _ := utf8.DecodeRuneInString(text[start:end])
+	if isSearchWordRune(first) && start > 0 {
+		prev, _ := utf8.DecodeLastRuneInString(text[:start])
+		if isSearchWordRune(prev) {
+			return false
+		}
+	}
+	last, _ := utf8.DecodeLastRuneInString(text[start:end])
+	if isSearchWordRune(last) && end < len(text) {
+		next, _ := utf8.DecodeRuneInString(text[end:])
+		if isSearchWordRune(next) {
+			return false
+		}
+	}
+	return true
+}
+
+func findSearchMatches(matcher *regexp.Regexp, text string, opts searchOptions) [][]int {
+	var raw [][]int
+	if opts.regex {
+		raw = matcher.FindAllStringSubmatchIndex(text, -1)
+	} else {
+		raw = matcher.FindAllStringIndex(text, -1)
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+	out := raw[:0]
+	for _, loc := range raw {
+		if len(loc) < 2 || loc[1] <= loc[0] {
+			continue
+		}
+		if opts.wholeWord && !isWholeWordMatch(text, loc[0], loc[1]) {
+			continue
+		}
+		out = append(out, loc)
+	}
+	return out
 }
 
 func relativeSubmatch(index []int) []int {
@@ -59,13 +99,8 @@ func relativeSubmatch(index []int) []int {
 	return rel
 }
 
-func matchesNonEmpty(matcher *regexp.Regexp, text string) bool {
-	for _, loc := range matcher.FindAllStringIndex(text, -1) {
-		if loc[1] > loc[0] {
-			return true
-		}
-	}
-	return false
+func matchesNonEmpty(matcher *regexp.Regexp, text string, opts searchOptions) bool {
+	return len(findSearchMatches(matcher, text, searchOptions{wholeWord: opts.wholeWord})) > 0
 }
 
 type searchMatch struct {
@@ -104,6 +139,7 @@ type searchState struct {
 	replaceable, replaceableOriginal, replaceableSpeakers                     bool
 	lines                                                                     map[int]ktory.Block
 	current, revision                                                         int
+	review                                                                    replaceReviewState
 }
 
 func (s *searchState) updateStructure(e *ktory.Editor, graph structureGraph, source string) {
@@ -135,12 +171,12 @@ func (s *searchState) updateStructure(e *ktory.Editor, graph structureGraph, sou
 		if node.Missing {
 			continue
 		}
-		found := matchesNonEmpty(matcher, structureNodeTitle(node))
+		found := matchesNonEmpty(matcher, structureNodeTitle(node), s.options)
 		for _, option := range node.Options {
 			if found {
 				break
 			}
-			found = matchesNonEmpty(matcher, option.Text)
+			found = matchesNonEmpty(matcher, option.Text, s.options)
 		}
 		if found {
 			s.matches = append(s.matches, searchMatch{node: index})
@@ -202,10 +238,7 @@ func (s *searchState) update(e *ktory.Editor) {
 			line := block.Line
 			value := e.Text[line.Start:line.End]
 			prose, speakers := e.SearchTextRanges(block, ktory.RawField)
-			for _, index := range findSearchMatches(matcher, value, key.options.regex) {
-				if index[1] <= index[0] {
-					continue
-				}
+			for _, index := range findSearchMatches(matcher, value, key.options) {
 				pos := sourceSearchPosition(block, line.Start+index[0])
 				hit := searchMatch{position: pos, field: pos.Field, start: index[0], end: index[1], source: true}
 				if key.options.regex {
@@ -293,10 +326,7 @@ func (s *searchState) addDisplayMatches(e *ktory.Editor, matcher *regexp.Regexp,
 		sourceField = 0
 	}
 	prose, speakers := e.SearchTextRanges(block, sourceField)
-	for _, index := range findSearchMatches(matcher, value, s.key.options.regex) {
-		if index[1] <= index[0] {
-			continue
-		}
+	for _, index := range findSearchMatches(matcher, value, s.key.options) {
 		pos := ktory.Position{Block: block.ID, Field: field}
 		if field == originalField {
 			pos.Field = ktory.StopField
@@ -455,6 +485,7 @@ func (a *lab) closeSearch() {
 	}
 	a.search.open, a.search.focus, a.search.reveal, a.search.marked = false, false, false, false
 	a.search.replaceFocus, a.search.replaceMarked = false, false
+	a.search.review.open = false
 	if a.search.key.mode == ktory.Performance {
 		a.search.revision++
 	}
@@ -462,7 +493,7 @@ func (a *lab) closeSearch() {
 }
 
 func (a *lab) handleSearchToggleKey(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputKeyDown || ev.Mods != ui.Alt || !a.search.open || a.client.marked != nil || a.search.marked || a.search.replaceMarked {
+	if ev.Kind != ui.InputKeyDown || ev.Mods != ui.Alt || !a.search.open || a.search.review.open || a.client.marked != nil || a.search.marked || a.search.replaceMarked {
 		return false
 	}
 	switch ev.Key {
@@ -486,6 +517,10 @@ func (a *lab) searchKey(ev ui.InputEvent) bool {
 	}
 	if ev.Kind != ui.InputKeyDown || ev.Mods != 0 || ev.Key != ui.KeyEscape || !a.search.open || a.client.marked != nil {
 		return false
+	}
+	if a.search.review.open {
+		a.cancelReplaceReview()
+		return true
 	}
 	a.closeSearch()
 	return true
@@ -549,6 +584,10 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 						s.replaceInput.Focus()
 						return true
 					case key.Key == ui.KeyEscape && key.Mods == 0:
+						if s.review.open {
+							a.cancelReplaceReview()
+							return true
+						}
 						s.query = key.Text()
 						a.closeSearch()
 						return true
