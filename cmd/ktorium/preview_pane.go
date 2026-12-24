@@ -127,6 +127,12 @@ func (p *previewPane) follow(request coreRequest) {
 		p.manual = false
 		p.wheel.Reset()
 		p.edge.Snap(0)
+		if request.ExtraSteps == 0 && (before.ExtraSteps > 0 || len(before.ChoicePath) > 0) {
+			p.pending = nil
+			if p.stage != nil {
+				p.stage.choice = nil
+			}
+		}
 	}
 	p.reflow = p.reflow || section != previewSection(request.EntryBlock) ||
 		!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale)

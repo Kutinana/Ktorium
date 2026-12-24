@@ -642,6 +642,9 @@ func (s *stageView) layoutBacklog(p *previewPane) {
 	if b.reply == p.lastReply && b.current == p.current && b.width == w && b.height == h && b.scale == s.scale && b.language == lang {
 		return
 	}
+	if b.reply != p.lastReply {
+		s.backlogScrollToBottom = true
+	}
 	panelW := s.pixel(max(1, min(w-24, w*.78)))
 	panelH := s.pixel(max(1, min(h-24, h*.82)))
 	panel := ui.Rect{X: s.pixel((w - panelW) / 2), Y: s.pixel((h - panelH) / 2), W: panelW, H: panelH}

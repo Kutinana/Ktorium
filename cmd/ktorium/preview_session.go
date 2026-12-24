@@ -126,7 +126,7 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 			s.rememberTarget(e)
 		}
 		s.replay = nil
-		s.choicePath, s.extraSteps, s.stepWasChoice = nil, 0, nil
+		s.clearStepHistory()
 		if stage := a.preview.stage; stage != nil {
 			stage.closeBacklog()
 		}
@@ -221,7 +221,8 @@ func (a *lab) restartPreview(now time.Time) {
 		}
 	}
 	s.replay = &req
-	s.choicePath, s.extraSteps, s.stepWasChoice, s.lineID = nil, 0, nil, 0
+	s.clearStepHistory()
+	s.lineID = 0
 	s.recalculate = false
 	if s.client != nil {
 		s.client.resetDocument()
@@ -251,9 +252,42 @@ func (a *lab) freezePreviewAtCursor(now time.Time) {
 	}
 	s := &a.previewSession
 	if s.replay != nil || s.extraSteps != 0 || len(s.choicePath) != 0 || len(s.stepWasChoice) != 0 {
-		s.replay, s.choicePath, s.extraSteps, s.stepWasChoice = nil, nil, 0, nil
+		s.replay = nil
+		s.clearStepHistory()
 		s.recalculate = true
 	}
+}
+
+func (s *previewSession) clearStepHistory() {
+	s.choicePath, s.extraSteps, s.stepWasChoice = nil, 0, nil
+}
+
+// restartPreviewFromAnchor clears stepped-forward replay history and restarts
+// preview playback from the current anchor (used when branch conditions change
+// or reset).
+func (a *lab) restartPreviewFromAnchor(now time.Time) {
+	s := &a.previewSession
+	if !s.observed {
+		return
+	}
+	s.clearStepHistory()
+	a.previewAutoPlay = false
+	a.setPreviewActive(false, now)
+	a.preview.pending = nil
+	a.preview.clearStageTransitions()
+	if stage := a.preview.stage; stage != nil {
+		stage.audio.stopSpeech()
+		stage.finishEffects()
+		stage.baseline = stageBaseline{}
+		stage.stopTyping()
+		stage.choice = nil
+		stage.optionItem = nil
+		stage.options = nil
+		stage.optionsFade.Snap(0)
+		stage.optionsOffset.Snap(0)
+		stage.closeBacklog()
+	}
+	a.submitPreview()
 }
 
 func samePreviewTarget(a, b coreRequest) bool {
@@ -360,6 +394,23 @@ func (a *lab) submitPreview() {
 	req.SecondaryLocale = nil
 	if s.secondaryLocale != "" {
 		req.SecondaryLocale = new(s.secondaryLocale)
+	}
+	if s.extraSteps == 0 {
+		s.choicePath, s.stepWasChoice = nil, nil
+		if a.preview.request.ExtraSteps > 0 || len(a.preview.request.ChoicePath) > 0 {
+			a.preview.pending = nil
+			if stage := a.preview.stage; stage != nil {
+				stage.choice = nil
+				stage.optionItem = nil
+				stage.options = nil
+				stage.backlog = stageBacklog{}
+				if stage.backlogOpen {
+					stage.backlogScrollToBottom = true
+				}
+			}
+		}
+	} else if len(s.stepWasChoice) > s.extraSteps {
+		s.stepWasChoice = s.stepWasChoice[:s.extraSteps]
 	}
 	req.ExtraSteps = s.extraSteps
 	if len(s.choicePath) != 0 {
@@ -499,8 +550,9 @@ func (a *lab) resetPreview() {
 	s.observed, s.editing, s.recalculate = false, false, false
 	s.requestEditor, s.currentRequest = nil, coreRequest{}
 	s.base, s.replay, s.anchor, s.due = coreRequest{}, nil, previewAnchor{}, time.Time{}
-	s.lineID, s.targetLineID, s.extraSteps = 0, 0, 0
-	s.targetChoiceIDs, s.choicePath, s.stepWasChoice = nil, nil, nil
+	s.lineID, s.targetLineID = 0, 0
+	s.targetChoiceIDs = nil
+	s.clearStepHistory()
 	a.preview = previewPane{}
 }
 

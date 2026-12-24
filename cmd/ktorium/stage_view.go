@@ -233,6 +233,7 @@ func (s *stageView) openBacklog() {
 }
 
 func (s *stageView) closeBacklog() {
+	s.backlog = stageBacklog{}
 	if !s.backlogOpen {
 		return
 	}
