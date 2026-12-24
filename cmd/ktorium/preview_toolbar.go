@@ -87,6 +87,9 @@ func (p *previewPane) conditionsButtonLabel() string {
 	if count := len(p.activeVariables()); count > 0 {
 		return messages().PreviewConditionsCount(strconv.Itoa(count))
 	}
+	if p.activeUnknownFalse() {
+		return messages().PreviewConditionsUnknownFalseButton()
+	}
 	return messages().PreviewConditions()
 }
 
@@ -555,9 +558,17 @@ func (a *lab) previewConditionsMenuItems(refresh func()) []menuItem {
 		items = append(items, menuItem{separator: true})
 		for _, name := range names {
 			value := p.conditionValue(name)
-			detail := messages().PreviewConditionsFalse()
-			if value {
+			_, overridden := overrides[name]
+			var detail string
+			switch {
+			case overridden && value:
+				detail = messages().PreviewConditionsTrueOverride()
+			case overridden:
+				detail = messages().PreviewConditionsFalseOverride()
+			case value:
 				detail = messages().PreviewConditionsTrue()
+			default:
+				detail = messages().PreviewConditionsFalse()
 			}
 			items = append(items, menuItem{
 				label:    name,

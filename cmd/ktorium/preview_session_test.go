@@ -402,9 +402,10 @@ func TestPreviewConditionsPopoverBranchesAndReset(t *testing.T) {
 				t.Fatalf("conditions menu did not open: open=%t id=%q", m.open, m.id)
 			}
 			// Entries: heading, Unknown: True, Unknown: False, sep, flag_a, flag_b, sep, Reset all
-			if len(m.entries) != 8 || !m.entries[1].checked || m.entries[2].checked ||
-				m.entries[4].label != "flag_a" || !m.entries[4].checked ||
-				m.entries[5].label != "flag_b" || !m.entries[5].checked ||
+			if len(m.entries) != 8 || m.entries[0].label != messages().PreviewConditionsUnknownHeading() ||
+				!m.entries[1].checked || m.entries[2].checked ||
+				m.entries[4].label != "flag_a" || !m.entries[4].checked || m.entries[4].detail != messages().PreviewConditionsTrue() ||
+				m.entries[5].label != "flag_b" || !m.entries[5].checked || m.entries[5].detail != messages().PreviewConditionsTrue() ||
 				!m.entries[7].disabled {
 				t.Fatalf("unexpected initial conditions menu entries = %+v", m.entries)
 			}
@@ -412,8 +413,10 @@ func TestPreviewConditionsPopoverBranchesAndReset(t *testing.T) {
 			// Toggle flag_a -> false (popover stays open), then toggle flag_b -> false -> true.
 			m.invoke(4) // flag_a = false
 			syncReply()
-			if !m.open || m.entries[4].checked || a.preview.conditionsButtonLabel() != messages().PreviewConditionsCount("1") {
-				t.Fatalf("toggling flag_a failed: open=%t checked=%t label=%q", m.open, m.entries[4].checked, a.preview.conditionsButtonLabel())
+			if !m.open || m.entries[4].checked || m.entries[4].detail != messages().PreviewConditionsFalseOverride() ||
+				a.preview.conditionsButtonLabel() != messages().PreviewConditionsCount("1") {
+				t.Fatalf("toggling flag_a failed: open=%t checked=%t detail=%q label=%q",
+					m.open, m.entries[4].checked, m.entries[4].detail, a.preview.conditionsButtonLabel())
 			}
 			if firstLineText() != "Branch B" {
 				t.Fatalf("flag_a=false branch = %q, want Branch B", firstLineText())
@@ -422,7 +425,8 @@ func TestPreviewConditionsPopoverBranchesAndReset(t *testing.T) {
 			// Switch Unknown default to False with flag_a=false; unset flag_b becomes false -> #else.
 			m.invoke(2) // Unknown: False
 			syncReply()
-			if !m.entries[2].checked || m.entries[1].checked || m.entries[5].checked {
+			if !m.entries[2].checked || m.entries[1].checked || m.entries[5].checked ||
+				m.entries[5].detail != messages().PreviewConditionsFalse() {
 				t.Fatalf("switching unknown default to False did not update menu: %+v", m.entries)
 			}
 			if firstLineText() != "Branch Else" {
@@ -432,8 +436,10 @@ func TestPreviewConditionsPopoverBranchesAndReset(t *testing.T) {
 			// Toggle flag_b -> true while unknown=false -> #elif branch.
 			m.invoke(5) // flag_b = true
 			syncReply()
-			if !m.entries[5].checked || a.preview.conditionsButtonLabel() != messages().PreviewConditionsCount("2") {
-				t.Fatalf("toggling flag_b=true failed: checked=%t label=%q", m.entries[5].checked, a.preview.conditionsButtonLabel())
+			if !m.entries[5].checked || m.entries[5].detail != messages().PreviewConditionsTrueOverride() ||
+				a.preview.conditionsButtonLabel() != messages().PreviewConditionsCount("2") {
+				t.Fatalf("toggling flag_b=true failed: checked=%t detail=%q label=%q",
+					m.entries[5].checked, m.entries[5].detail, a.preview.conditionsButtonLabel())
 			}
 			if firstLineText() != "Branch B" {
 				t.Fatalf("flag_a=false, flag_b=true branch = %q, want Branch B", firstLineText())
@@ -464,6 +470,176 @@ func TestPreviewConditionsPopoverBranchesAndReset(t *testing.T) {
 			}
 			if firstLineText() != "Branch A" {
 				t.Fatalf("branch after reset = %q, want Branch A", firstLineText())
+			}
+			if a.doc.Editor.SourceText() != source {
+				t.Fatalf("condition controls modified script source: %q", a.doc.Editor.SourceText())
+			}
+		})
+	}
+}
+
+func TestPreviewConditionsSwitchInvalidatesContinuation(t *testing.T) {
+	source := strings.Join([]string{
+		": Opening",
+		"#if flag",
+		"  #choice",
+		"    * [A]",
+		"      : Route A",
+		"    * [B]",
+		"      : Route B",
+		"#else",
+		"  : Other 1",
+		"  : Other 2",
+		"  : Other 3",
+		"#endif",
+	}, "\n")
+	for _, mode := range []string{"text", "stage"} {
+		t.Run(mode, func(t *testing.T) {
+			a, tt := openTestLab(t, source, 1200)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			realClient := realCoreClient(t)
+			a.previewSession = previewSession{started: true, client: realClient}
+			a.setStageMode(mode == "stage")
+			t.Cleanup(a.closeStage)
+			syncReply := func() {
+				t.Helper()
+				deadline := time.Now().Add(5 * time.Second)
+				for time.Now().Before(deadline) {
+					tt.Frame()
+					if !a.preview.waiting && a.preview.lastReply != nil && sameCoreRequest(a.preview.appliedRequest, a.preview.request) {
+						return
+					}
+					time.Sleep(time.Millisecond)
+				}
+				t.Fatalf("timed out waiting for preview reply: waiting=%t applied=%+v want=%+v",
+					a.preview.waiting, a.preview.appliedRequest, a.preview.request)
+			}
+			currentLineText := func() string {
+				if mode == "stage" {
+					if a.preview.stage == nil || a.preview.stage.line == nil {
+						return ""
+					}
+					return a.preview.stage.line.Text
+				}
+				if a.preview.current < 0 || a.preview.current >= len(a.preview.rows) {
+					return ""
+				}
+				return a.preview.rows[a.preview.current].item.Text
+			}
+
+			// Start at "Opening".
+			syncReply()
+			if got := currentLineText(); got != "Opening" {
+				t.Fatalf("initial line = %q, want Opening", got)
+			}
+
+			// Under true flag (default), advance to choice and pick A.
+			a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+			syncReply()
+			if a.preview.pending == nil || len(a.preview.pending.item.Options) != 2 {
+				t.Fatalf("expected pending choice [A, B], got %+v", a.preview.pending)
+			}
+			optA := a.preview.pending.item.Options[0].LineNumber
+			a.applyPreviewAction(previewAction{choiceLine: optA}, tt.Now())
+			syncReply()
+			if got := currentLineText(); got != "Route A" {
+				t.Fatalf("choice A line = %q, want Route A", got)
+			}
+			if a.previewSession.extraSteps != 2 || len(a.previewSession.choicePath) != 1 {
+				t.Fatalf("expected continuation state before toggle: extraSteps=%d choicePath=%v",
+					a.previewSession.extraSteps, a.previewSession.choicePath)
+			}
+
+			// Turn flag off: must invalidate continuation and replay from "Opening".
+			a.applyPreviewAction(previewAction{toggleCondition: "flag"}, tt.Now())
+			syncReply()
+			if a.previewSession.extraSteps != 0 || len(a.previewSession.choicePath) != 0 || a.previewSession.replay != nil {
+				t.Fatalf("toggleCondition did not invalidate continuation: extraSteps=%d choicePath=%v replay=%v",
+					a.previewSession.extraSteps, a.previewSession.choicePath, a.previewSession.replay)
+			}
+			if got := currentLineText(); got != "Opening" {
+				t.Fatalf("line after turning flag off = %q, want Opening", got)
+			}
+			if a.preview.pending != nil {
+				t.Fatalf("stale pending choice remained after turning flag off: %+v", a.preview.pending)
+			}
+
+			// First reachable line of the false branch must be "Other 1", not "Other 2".
+			a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+			syncReply()
+			if got := currentLineText(); got != "Other 1" {
+				t.Fatalf("first reachable line of false branch = %q, want Other 1", got)
+			}
+			a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+			syncReply()
+			if got := currentLineText(); got != "Other 2" {
+				t.Fatalf("second line of false branch = %q, want Other 2", got)
+			}
+
+			// Switch flag back on: must invalidate continuation and replay from "Opening", then pick B.
+			a.applyPreviewAction(previewAction{toggleCondition: "flag"}, tt.Now())
+			syncReply()
+			if a.previewSession.extraSteps != 0 || len(a.previewSession.choicePath) != 0 {
+				t.Fatalf("switching flag back on did not invalidate continuation: extraSteps=%d choicePath=%v",
+					a.previewSession.extraSteps, a.previewSession.choicePath)
+			}
+			if got := currentLineText(); got != "Opening" {
+				t.Fatalf("line after switching flag back on = %q, want Opening", got)
+			}
+			a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+			syncReply()
+			if a.preview.pending == nil || len(a.preview.pending.item.Options) != 2 {
+				t.Fatalf("expected pending choice [A, B] after switching back, got %+v", a.preview.pending)
+			}
+			optB := a.preview.pending.item.Options[1].LineNumber
+			a.applyPreviewAction(previewAction{choiceLine: optB}, tt.Now())
+			syncReply()
+			if got := currentLineText(); got != "Route B" {
+				t.Fatalf("choice B line = %q, want Route B", got)
+			}
+			for _, item := range a.preview.lastReply.Items {
+				if item.Text == "Route A" || strings.HasPrefix(item.Text, "Other ") {
+					t.Fatalf("stale route item leaked into current reply: %+v", a.preview.lastReply.Items)
+				}
+			}
+
+			// Changing unknown default to False also invalidates continuation and replay state.
+			a.restartPreview(tt.Now())
+			syncReply()
+			a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+			syncReply()
+			a.applyPreviewAction(previewAction{setUnknownDefault: true, unknownDefault: false}, tt.Now())
+			syncReply()
+			if a.previewSession.extraSteps != 0 || len(a.previewSession.choicePath) != 0 || a.previewSession.replay != nil {
+				t.Fatalf("setUnknownDefault did not invalidate continuation: extraSteps=%d choicePath=%v replay=%v",
+					a.previewSession.extraSteps, a.previewSession.choicePath, a.previewSession.replay)
+			}
+			if got := a.preview.conditionsButtonLabel(); got != messages().PreviewConditionsUnknownFalseButton() {
+				t.Fatalf("button label under Unknown: False = %q, want %q", got, messages().PreviewConditionsUnknownFalseButton())
+			}
+			if got := currentLineText(); got != "Opening" {
+				t.Fatalf("line after Unknown: False = %q, want Opening", got)
+			}
+			a.applyPreviewAction(previewAction{advance: true}, tt.Now())
+			syncReply()
+			if got := currentLineText(); got != "Other 1" {
+				t.Fatalf("first line after Unknown: False = %q, want Other 1", got)
+			}
+
+			// Reset restores default (Unknown: True), invalidates continuation, and never edits the script.
+			a.applyPreviewAction(previewAction{resetConditions: true}, tt.Now())
+			syncReply()
+			if a.previewSession.extraSteps != 0 || len(a.previewSession.choicePath) != 0 || a.previewSession.replay != nil ||
+				len(a.previewSession.conditionOverrides) != 0 || a.previewSession.unknownFalse {
+				t.Fatalf("resetConditions left stale state: extraSteps=%d choicePath=%v replay=%v overrides=%v unknownFalse=%t",
+					a.previewSession.extraSteps, a.previewSession.choicePath, a.previewSession.replay,
+					a.previewSession.conditionOverrides, a.previewSession.unknownFalse)
+			}
+			if got := currentLineText(); got != "Opening" {
+				t.Fatalf("line after reset = %q, want Opening", got)
+			}
+			if a.doc.Editor.SourceText() != source {
+				t.Fatalf("script source was modified: %q", a.doc.Editor.SourceText())
 			}
 		})
 	}

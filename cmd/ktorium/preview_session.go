@@ -383,6 +383,27 @@ func (a *lab) submitPreview() {
 	s.editing = false
 }
 
+func (a *lab) resetPreviewContinuation(now time.Time) {
+	a.setPreviewActive(false, now)
+	s := &a.previewSession
+	s.replay = nil
+	s.choicePath, s.extraSteps = nil, 0
+	s.lineID = 0
+	if stage := a.preview.stage; stage != nil {
+		stage.audio.stopSpeech()
+	}
+	if e := a.doc.Editor; e != nil {
+		block, _ := e.CursorBlock()
+		if s.translating && block.Kind == ktory.SpeakerDeclaration {
+			s.base = s.targetAtSpeaker(e)
+		} else {
+			s.base = s.requestAt(e)
+			s.anchor = previewAnchorAt(e)
+			s.rememberTarget(e)
+		}
+	}
+}
+
 func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	if a.handleStageControl(action.stageControl) {
 		return
@@ -405,14 +426,24 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 		}
 		return
 	case action.toggleCondition != "":
-		current := !s.unknownFalse
+		defaultValue := !s.unknownFalse
+		current := defaultValue
 		if value, ok := s.conditionOverrides[action.toggleCondition]; ok {
 			current = value
 		}
-		if s.conditionOverrides == nil {
-			s.conditionOverrides = make(map[string]bool)
+		next := !current
+		if next == defaultValue {
+			delete(s.conditionOverrides, action.toggleCondition)
+			if len(s.conditionOverrides) == 0 {
+				s.conditionOverrides = nil
+			}
+		} else {
+			if s.conditionOverrides == nil {
+				s.conditionOverrides = make(map[string]bool)
+			}
+			s.conditionOverrides[action.toggleCondition] = next
 		}
-		s.conditionOverrides[action.toggleCondition] = !current
+		a.resetPreviewContinuation(now)
 		a.submitPreview()
 		return
 	case action.setUnknownDefault:
@@ -421,6 +452,7 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 			return
 		}
 		s.unknownFalse = wantFalse
+		a.resetPreviewContinuation(now)
 		a.submitPreview()
 		return
 	case action.resetConditions:
@@ -429,6 +461,7 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 		}
 		s.conditionOverrides = nil
 		s.unknownFalse = false
+		a.resetPreviewContinuation(now)
 		a.submitPreview()
 		return
 	case action.locale != "" || action.followScript:
