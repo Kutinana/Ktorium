@@ -46,7 +46,7 @@ func TestWorkspaceDividersDragAndPersistProjectWidth(t *testing.T) {
 	if err != nil || state.ProjectWidth != projectFilesWidth+80 {
 		t.Fatalf("persisted project width = %g, err = %v", state.ProjectWidth, err)
 	}
-	doc, session, err := startupWorkspace("", state, "")
+	doc, session, err := startupWorkspace("", state)
 	if err != nil || session.workspace == nil {
 		t.Fatalf("could not restore project: %v", err)
 	}

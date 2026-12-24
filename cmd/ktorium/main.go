@@ -71,7 +71,8 @@ func main() {
 	mygo.App.OnReady(func() {
 		defer recovery.recoverPanic("application startup")
 		locales.SetSystemLanguageSource(mygo.App.PreferredLanguages)
-		doc, workspace, openError := startupWorkspace(requested, state, defaultScriptPath())
+		offerNewProject := shouldOfferNewProjectOnStartup(requested, pending, state, options.snapshot)
+		doc, workspace, openError := startupWorkspace(requested, state)
 		editor = newLab(doc)
 		editor.files.openQueue = pending
 		editor.project = workspace
@@ -80,7 +81,7 @@ func main() {
 		recovery.watch(doc)
 		editor.applyFileState(state, location, options.theme)
 		editor.refreshLanguage()
-		editor.promptRecovery()
+		editor.finishStartup(offerNewProject)
 		mygo.Theme.SetSource(editor.appearance)
 		windowStateKey := ""
 		if location != "" {
@@ -193,39 +194,18 @@ func parseLaunchOptions(args []string) (launchOptions, error) {
 	return options, nil
 }
 
-func startupDocument(requested, recent, sample string) (*ktory.Document, error) {
-	var explicitError error
+func startupDocument(requested, recent string) (*ktory.Document, error) {
 	if requested != "" {
 		if doc, err := ktory.OpenDocument(requested); err == nil {
 			return doc, nil
 		} else {
-			explicitError = err
+			return ktory.NewDocument(), err
 		}
-	} else if recent != "" {
+	}
+	if recent != "" {
 		if doc, err := ktory.OpenDocument(recent); err == nil {
 			return doc, nil
 		}
 	}
-	if sample != "" {
-		if doc, err := ktory.OpenDocument(sample); err == nil {
-			return doc, explicitError
-		} else if explicitError == nil {
-			explicitError = err
-		}
-	}
-	return ktory.NewDocument(), explicitError
-}
-
-func defaultScriptPath() string {
-	path := filepath.Join("samples", "lab.ktr")
-	if _, err := os.Stat(path); err == nil {
-		return path
-	}
-	if exe, err := os.Executable(); err == nil {
-		besideDist := filepath.Join(filepath.Dir(exe), "..", path)
-		if _, err := os.Stat(besideDist); err == nil {
-			return besideDist
-		}
-	}
-	return ""
+	return ktory.NewDocument(), nil
 }

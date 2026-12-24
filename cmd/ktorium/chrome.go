@@ -544,6 +544,7 @@ func (a *lab) fileMenu() []menuItem {
 func (a *lab) fileMenuItems(includeUnavailable bool) []menuItem {
 	items := []menuItem{
 		a.menuCommand("file.new", a.requestNew),
+		a.menuCommand("file.newProject", a.requestNewProject),
 		a.menuCommand("file.open", a.requestOpen),
 		a.menuCommand("file.openProject", a.requestOpenProject),
 		a.menuCommand("file.save", a.saveFile),

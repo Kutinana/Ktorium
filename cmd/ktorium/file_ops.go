@@ -23,6 +23,7 @@ type scriptBackupError struct{ error }
 
 type fileController struct {
 	transfer          transferDialog
+	newProject        newProjectDialog
 	openQueue         []string
 	state             fileState
 	location          string
@@ -156,6 +157,10 @@ func (a *lab) requestFileDrop(paths []string) {
 }
 
 func (a *lab) requestFileClose() bool {
+	if a.files.newProject.open {
+		a.dismissNewProject()
+		return false
+	}
 	if a.files.transfer.open {
 		a.dismissTransfer()
 		return false
@@ -545,7 +550,7 @@ func (a *lab) pickPaths(options mygo.OpenDialogOptions, fileName string, done fu
 }
 
 func (a *lab) checkExternalFile() {
-	if a.doc.Path == "" || a.files.selecting || a.files.transfer.open {
+	if a.doc.Path == "" || a.files.selecting || a.files.transfer.open || a.files.newProject.open {
 		return
 	}
 	defer func() { a.recovery.capture(a.doc) }()
