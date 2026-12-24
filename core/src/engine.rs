@@ -28,6 +28,7 @@ pub(crate) struct CachedScript {
     index: ScriptIndex,
     line_count: usize,
     project: ProjectContext,
+    variables_dirty: bool,
 }
 
 impl CachedScript {
@@ -44,10 +45,22 @@ impl CachedScript {
             index,
             line_count,
             project,
+            variables_dirty: false,
         })
     }
 
     pub(crate) fn run(&mut self, request: &PreviewRequest) -> PreviewResult {
+        if self.variables_dirty {
+            let mut sequencer = Sequencer::new(self.sequencer.script().clone());
+            sequencer.max_instruction_budget_per_advance = STEP_LIMIT;
+            sequencer.max_instruction_budget_per_batch = STEP_LIMIT;
+            self.sequencer = sequencer;
+            self.variables_dirty = false;
+        }
+        configure_sequencer(&mut self.sequencer, request);
+        if !request.variables.is_empty() {
+            self.variables_dirty = true;
+        }
         run_prepared(
             &mut self.sequencer,
             &self.index,
@@ -71,6 +84,16 @@ fn run_preview(request: &PreviewRequest) -> Result<PreviewResult, PreviewError> 
     run_script(request, file)
 }
 
+fn configure_sequencer(sequencer: &mut Sequencer, request: &PreviewRequest) {
+    sequencer.condition_mode = match request.unknown_condition_mode {
+        Some(false) => UnknownConditionMode::TreatUnknownAsFalse,
+        Some(true) | None => UnknownConditionMode::TreatUnknownAsTrue,
+    };
+    for (name, &value) in &request.variables {
+        let _ = sequencer.set_variable(name, value);
+    }
+}
+
 pub(crate) fn run_script(
     request: &PreviewRequest,
     file: Script,
@@ -78,9 +101,9 @@ pub(crate) fn run_script(
     let index = ScriptIndex::new(&file);
     let line_count = request.text.split('\n').count();
     let mut sequencer = Sequencer::new(file);
-    sequencer.condition_mode = UnknownConditionMode::TreatUnknownAsTrue;
     sequencer.max_instruction_budget_per_advance = STEP_LIMIT;
     sequencer.max_instruction_budget_per_batch = STEP_LIMIT;
+    configure_sequencer(&mut sequencer, request);
     run_prepared(
         &mut sequencer,
         &index,
@@ -180,6 +203,7 @@ struct ScriptIndex {
     control_stops: HashMap<i32, i32>,
     languages: Vec<String>,
     has_unlabeled_text: bool,
+    conditions: Vec<String>,
 }
 
 struct TrackDeclaration {
@@ -236,6 +260,11 @@ impl ScriptIndex {
                 index.languages.push(locale.into());
             }
         }
+        index.conditions.sort_by(|a, b| {
+            a.to_ascii_lowercase()
+                .cmp(&b.to_ascii_lowercase())
+                .then_with(|| a.cmp(b))
+        });
         index
     }
 
@@ -337,6 +366,12 @@ impl ScriptIndex {
                 }
                 StepKind::Conditional { branches } => {
                     for branch in branches {
+                        if let Some(expr) = branch.expression.as_deref()
+                            && let Some(name) = extract_condition_name(expr)
+                            && !self.conditions.iter().any(|known| eq_ci(known, &name))
+                        {
+                            self.conditions.push(name);
+                        }
                         self.lines_by_block
                             .entry(block)
                             .or_default()
@@ -429,6 +464,18 @@ impl ScriptIndex {
             }
         }
     }
+}
+
+fn extract_condition_name(expression: &str) -> Option<String> {
+    let mut expr = expression.trim();
+    while expr.get(..4).is_some_and(|prefix| eq_ci(prefix, "not ")) {
+        expr = expr[4..].trim();
+    }
+    if expr.is_empty() || eq_ci(expr, "true") || eq_ci(expr, "false") || expr == "1" || expr == "0"
+    {
+        return None;
+    }
+    Some(expr.to_owned())
 }
 
 fn track_declaration(tag: &Tag) -> Option<TrackDeclaration> {
@@ -681,6 +728,7 @@ impl<'a> Execution<'a> {
                 step_limit_hit: self.limit_hit,
                 languages: self.index.languages.clone(),
                 has_unlabeled_text: self.index.has_unlabeled_text,
+                conditions: self.index.conditions.clone(),
                 locale,
                 secondary_locale,
                 error: None,

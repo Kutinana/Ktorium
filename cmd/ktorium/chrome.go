@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/locale"
 	"ktorium/motion"
 )
 
@@ -34,7 +35,7 @@ const (
 const chromeMenuCount = chromeHelp + 1
 
 const (
-	helpIcon = autoPlayIcon + 1 + iota
+	helpIcon = backlogIcon + 1 + iota
 	settingsIcon
 	displayIcon
 	previewJumpIcon
@@ -405,6 +406,20 @@ func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
 	case pauseIcon:
 		line(5, 2, 5, 14)
 		line(11, 2, 11, 14)
+	case stepBackIcon:
+		var path ui.Path
+		path.MoveTo(x+6, y+3).LineTo(x+2, y+7).LineTo(x+6, y+11)
+		p.StrokePath(&path, 1.5, ink)
+		path = ui.Path{}
+		path.MoveTo(x+2.5, y+7).LineTo(x+10, y+7).QuadTo(x+14, y+7, x+14, y+10.5).QuadTo(x+14, y+14, x+10, y+14).LineTo(x+5, y+14)
+		p.StrokePath(&path, 1.5, ink)
+	case backlogIcon:
+		p.Fill(ui.Rect{X: x + 1.5, Y: y + 2.5, W: 2.2, H: 2.2}, ink, 1.1)
+		line(6, 3.6, 14.5, 3.6)
+		p.Fill(ui.Rect{X: x + 1.5, Y: y + 7, W: 2.2, H: 2.2}, ink, 1.1)
+		line(6, 8.1, 14.5, 8.1)
+		p.Fill(ui.Rect{X: x + 1.5, Y: y + 11.5, W: 2.2, H: 2.2}, ink, 1.1)
+		line(6, 12.6, 12, 12.6)
 	case previewJumpIcon:
 		p.Stroke(ui.Rect{X: x + 2.5, Y: y + 2.5, W: 11, H: 11}, ink, 5.5, 1.5)
 		p.Fill(ui.Rect{X: x + 6, Y: y + 6, W: 4, H: 4}, ink, 2)
@@ -723,9 +738,37 @@ func (a *lab) navigationSections() []navigationSection {
 	return outline.sections
 }
 
+const (
+	helpDocsBaseURL = "https://ktory.ink"
+	reportIssueURL  = "https://github.com/Kutinana/Ktorium/issues"
+)
+
+func helpLocalePrefix(language string) string {
+	switch locale.Primary(language) {
+	case "zh":
+		return ""
+	case "ja":
+		return "/ja"
+	default:
+		return "/en"
+	}
+}
+
+func helpDocsURL(language string) string {
+	return helpDocsBaseURL + helpLocalePrefix(language) + "/01-overview/01-introduction/"
+}
+
+func helpSyntaxReferenceURL(language string) string {
+	return helpDocsBaseURL + helpLocalePrefix(language) + "/02-syntax/01-anchor-decorator/"
+}
+
 func (a *lab) helpMenu() []menuItem {
 	return []menuItem{
 		a.menuCommand("app.commandPalette", a.openCommandPalette),
+		{separator: true},
+		a.menuCommand("app.docs", func() { a.ui.OpenURL(helpDocsURL(currentInterfaceLanguage())) }),
+		a.menuCommand("app.syntaxReference", func() { a.ui.OpenURL(helpSyntaxReferenceURL(currentInterfaceLanguage())) }),
+		a.menuCommand("app.reportIssue", func() { a.ui.OpenURL(reportIssueURL) }),
 		{separator: true},
 		a.menuCommand("app.about", func() { a.openSettingsPage("about", "") }),
 	}

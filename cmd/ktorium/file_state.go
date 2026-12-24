@@ -91,10 +91,29 @@ func loadFileState(location string) (fileState, error) {
 }
 
 func sameFilePath(a, b string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(a, b)
+	if a == "" || b == "" {
+		return a == b
 	}
-	return a == b
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		if strings.EqualFold(a, b) {
+			return true
+		}
+	} else if a == b {
+		return true
+	}
+	if !filepath.IsAbs(a) || !filepath.IsAbs(b) {
+		return false
+	}
+	infoA, errA := os.Stat(a)
+	if errA != nil {
+		return false
+	}
+	infoB, errB := os.Stat(b)
+	if errB != nil {
+		return false
+	}
+	return os.SameFile(infoA, infoB)
 }
 
 func (s *fileState) recentLine(path string) int {

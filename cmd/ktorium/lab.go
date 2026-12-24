@@ -280,6 +280,7 @@ func (a *lab) renderDocumentWorkspace(c *ui.Context, width, height float32, pal 
 		a.preview.splitResizing = a.splitResizing()
 		a.preview.onTitleDoubleClick = a.toggleWindowMaximize
 		a.preview.selectMode = a.setStageMode
+		a.preview.canJumpExternal = a.canOpenProjectScript
 		a.preview.render(c, surface, paneWidth, height, a.splitShown)
 	}
 }

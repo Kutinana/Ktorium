@@ -148,6 +148,16 @@ func (a *lab) requestProjectFile(path string) {
 }
 
 func (a *lab) requestProjectLocation(path string, line int) {
+	a.openProjectLocation(path, line, nil)
+}
+
+func (a *lab) requestProjectProblem(path string, line int) {
+	a.openProjectLocation(path, line, func() {
+		a.jumpToLineNumber(line)
+	})
+}
+
+func (a *lab) openProjectLocation(path string, line int, after func()) {
 	workspace := a.project.workspace
 	if workspace == nil {
 		return
@@ -185,6 +195,9 @@ func (a *lab) requestProjectLocation(path string, line int) {
 			a.closeSettingsPage()
 		}
 		a.replaceDocument(doc, line, true)
+		if after != nil {
+			after()
+		}
 	})
 }
 

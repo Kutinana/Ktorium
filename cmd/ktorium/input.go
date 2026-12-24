@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/go-text/typesetting/segmenter"
 	ktory "ktorium"
+	"ktorium/internal/preview"
 	"ktorium/internal/stagingux"
 )
 
@@ -101,7 +102,15 @@ func (a *lab) overlayKey(ev ui.InputEvent) bool {
 		}
 		return true
 	}
-	return a.handleApplicationOverlayKey(ev) || a.menuKey(ev)
+	if a.handleApplicationOverlayKey(ev) || a.menuKey(ev) {
+		return true
+	}
+	if ev.Key == ui.KeyEscape && ev.Mods == 0 && a.preview.stage != nil && a.preview.stage.backlogOpen {
+		a.preview.stage.closeBacklog()
+		a.ui.Invalidate()
+		return true
+	}
+	return false
 }
 
 func (a *lab) previewInput(ev ui.InputEvent) bool {
@@ -119,9 +128,22 @@ func (a *lab) previewInput(ev ui.InputEvent) bool {
 		return true
 	}
 	action, handled := a.preview.input(ev)
-	if action.copyError {
+	switch {
+	case action.copyError:
 		a.ui.WriteClipboard(a.preview.errorBar.fullMessage())
-	} else if action != (previewAction{}) {
+	case action.jumpError:
+		issue := a.preview.errorBar.issue
+		path := ""
+		if issue.Code == preview.ExternalSection {
+			path = issue.Params.Path
+		}
+		a.jumpToDiagnosticLocation(path, issue.Line)
+	case action.retryError:
+		if a.previewSession.client != nil {
+			a.previewSession.client.resetDocument()
+		}
+		a.submitPreview()
+	case action != (previewAction{}):
 		a.applyPreviewAction(action, ev.Time)
 	}
 	return handled

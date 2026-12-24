@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"slices"
 	"time"
 
@@ -33,6 +34,8 @@ type previewSession struct {
 	currentRequest  coreRequest
 
 	locale, secondaryLocale  string
+	conditionOverrides       map[string]bool
+	unknownFalse             bool
 	workspace                *project.Workspace
 	savedLocales             [2]string
 	translationPair          [2]string
@@ -41,6 +44,7 @@ type previewSession struct {
 	targetLineID             int
 	targetChoiceIDs          []int
 	extraSteps               int
+	stepWasChoice            []bool
 	timingReply              *coreReply
 	holdSince                time.Time
 }
@@ -125,7 +129,10 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 			s.rememberTarget(e)
 		}
 		s.replay = nil
-		s.choicePath, s.extraSteps = nil, 0
+		s.clearStepHistory()
+		if stage := a.preview.stage; stage != nil {
+			stage.closeBacklog()
+		}
 		switch {
 		case !s.observed || moved:
 			s.due = c.Now()
@@ -191,6 +198,9 @@ func (a *lab) setPreviewActive(active bool, now time.Time) {
 }
 
 func (a *lab) playPreviewBeat(now time.Time) {
+	if s := a.preview.stage; s != nil {
+		s.closeBacklog()
+	}
 	if !a.preview.active {
 		a.setPreviewActive(true, now)
 		a.preview.playBackground = true
@@ -214,7 +224,8 @@ func (a *lab) restartPreview(now time.Time) {
 		}
 	}
 	s.replay = &req
-	s.choicePath, s.extraSteps, s.lineID = nil, 0, 0
+	s.clearStepHistory()
+	s.lineID = 0
 	s.recalculate = false
 	if s.client != nil {
 		s.client.resetDocument()
@@ -239,11 +250,47 @@ func (a *lab) restartPreview(now time.Time) {
 
 func (a *lab) freezePreviewAtCursor(now time.Time) {
 	a.setPreviewActive(false, now)
+	if stage := a.preview.stage; stage != nil {
+		stage.closeBacklog()
+	}
 	s := &a.previewSession
-	if s.replay != nil || s.extraSteps != 0 || len(s.choicePath) != 0 {
-		s.replay, s.choicePath, s.extraSteps = nil, nil, 0
+	if s.replay != nil || s.extraSteps != 0 || len(s.choicePath) != 0 || len(s.stepWasChoice) != 0 {
+		s.replay = nil
+		s.clearStepHistory()
 		s.recalculate = true
 	}
+}
+
+func (s *previewSession) clearStepHistory() {
+	s.choicePath, s.extraSteps, s.stepWasChoice = nil, 0, nil
+}
+
+// restartPreviewFromAnchor clears stepped-forward replay history and restarts
+// preview playback from the current anchor (used when branch conditions change
+// or reset).
+func (a *lab) restartPreviewFromAnchor(now time.Time) {
+	s := &a.previewSession
+	if !s.observed {
+		return
+	}
+	s.clearStepHistory()
+	a.previewAutoPlay = false
+	a.setPreviewActive(false, now)
+	a.preview.pending = nil
+	a.preview.clearStageTransitions()
+	if stage := a.preview.stage; stage != nil {
+		stage.audio.stopSpeech()
+		stage.finishEffects()
+		stage.baseline = stageBaseline{}
+		stage.stopTyping()
+		stage.choice = nil
+		stage.optionItem = nil
+		stage.options = nil
+		stage.optionsFade.Snap(0)
+		stage.optionsOffset.Snap(0)
+		stage.closeBacklog()
+	}
+	a.submitPreview()
 }
 
 func samePreviewTarget(a, b coreRequest) bool {
@@ -269,7 +316,7 @@ func (a *lab) togglePreviewAutoPlay(now time.Time) {
 func (a *lab) tickPreviewTiming(c *ui.Context) {
 	p, s := &a.preview, &a.previewSession
 	r := p.lastReply
-	if !a.splitShown || !p.active || !p.canAdvance() || r == nil || r.Timing == nil || s.client == nil {
+	if !a.splitShown || !p.active || p.stage != nil && p.stage.backlogOpen || !p.canAdvance() || r == nil || r.Timing == nil || s.client == nil {
 		s.resetTiming()
 		return
 	}
@@ -351,7 +398,34 @@ func (a *lab) submitPreview() {
 	if s.secondaryLocale != "" {
 		req.SecondaryLocale = new(s.secondaryLocale)
 	}
+	if s.extraSteps == 0 {
+		s.choicePath, s.stepWasChoice = nil, nil
+		if a.preview.request.ExtraSteps > 0 || len(a.preview.request.ChoicePath) > 0 {
+			a.preview.pending = nil
+			if stage := a.preview.stage; stage != nil {
+				stage.choice = nil
+				stage.optionItem = nil
+				stage.options = nil
+				stage.backlog = stageBacklog{}
+				if stage.backlogOpen {
+					stage.backlogScrollToBottom = true
+				}
+			}
+		}
+	} else if len(s.stepWasChoice) > s.extraSteps {
+		s.stepWasChoice = s.stepWasChoice[:s.extraSteps]
+	}
 	req.ExtraSteps = s.extraSteps
+	if len(s.conditionOverrides) > 0 {
+		req.Variables = maps.Clone(s.conditionOverrides)
+	} else {
+		req.Variables = nil
+	}
+	if s.unknownFalse {
+		req.UnknownConditionMode = new(false)
+	} else {
+		req.UnknownConditionMode = nil
+	}
 	if len(s.choicePath) != 0 {
 		req.ChoicePath = append(slices.Clone(req.ChoicePath), s.choicePath...)
 	}
@@ -370,6 +444,27 @@ func (a *lab) submitPreview() {
 	s.editing = false
 }
 
+func (a *lab) resetPreviewContinuation(now time.Time) {
+	a.setPreviewActive(false, now)
+	s := &a.previewSession
+	s.replay = nil
+	s.choicePath, s.extraSteps = nil, 0
+	s.lineID = 0
+	if stage := a.preview.stage; stage != nil {
+		stage.audio.stopSpeech()
+	}
+	if e := a.doc.Editor; e != nil {
+		block, _ := e.CursorBlock()
+		if s.translating && block.Kind == ktory.SpeakerDeclaration {
+			s.base = s.targetAtSpeaker(e)
+		} else {
+			s.base = s.requestAt(e)
+			s.anchor = previewAnchorAt(e)
+			s.rememberTarget(e)
+		}
+	}
+}
+
 func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	if a.handleStageControl(action.stageControl) {
 		return
@@ -385,7 +480,50 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 	}
 	switch {
 	case action.menu != noPreviewMenu:
-		a.previewLocaleMenu(action.menu)
+		if action.menu == previewConditionsMenu {
+			a.previewConditionsMenu()
+		} else {
+			a.previewLocaleMenu(action.menu)
+		}
+		return
+	case action.toggleCondition != "":
+		defaultValue := !s.unknownFalse
+		current := defaultValue
+		if value, ok := s.conditionOverrides[action.toggleCondition]; ok {
+			current = value
+		}
+		next := !current
+		if next == defaultValue {
+			delete(s.conditionOverrides, action.toggleCondition)
+			if len(s.conditionOverrides) == 0 {
+				s.conditionOverrides = nil
+			}
+		} else {
+			if s.conditionOverrides == nil {
+				s.conditionOverrides = make(map[string]bool)
+			}
+			s.conditionOverrides[action.toggleCondition] = next
+		}
+		a.resetPreviewContinuation(now)
+		a.submitPreview()
+		return
+	case action.setUnknownDefault:
+		wantFalse := !action.unknownDefault
+		if s.unknownFalse == wantFalse {
+			return
+		}
+		s.unknownFalse = wantFalse
+		a.resetPreviewContinuation(now)
+		a.submitPreview()
+		return
+	case action.resetConditions:
+		if len(s.conditionOverrides) == 0 && !s.unknownFalse {
+			return
+		}
+		s.conditionOverrides = nil
+		s.unknownFalse = false
+		a.resetPreviewContinuation(now)
+		a.submitPreview()
 		return
 	case action.locale != "" || action.followScript:
 		if locale.Equal(action.locale, s.locale) {
@@ -409,12 +547,32 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 			return
 		}
 		s.choicePath = append(s.choicePath, action.choiceLine)
+		s.stepWasChoice = append(s.stepWasChoice, true)
 		s.extraSteps++
 	case action.advance:
 		if s.client == nil {
 			return
 		}
+		s.stepWasChoice = append(s.stepWasChoice, false)
 		s.extraSteps++
+	case action.stepBack:
+		if s.client == nil || s.extraSteps == 0 {
+			return
+		}
+		s.extraSteps--
+		wasChoice := false
+		if n := len(s.stepWasChoice); n > 0 {
+			wasChoice = s.stepWasChoice[n-1]
+			s.stepWasChoice = s.stepWasChoice[:n-1]
+		}
+		if wasChoice && len(s.choicePath) > 0 {
+			s.choicePath = s.choicePath[:len(s.choicePath)-1]
+		}
+		a.previewAutoPlay = false
+		a.setPreviewActive(false, now)
+		if stage := a.preview.stage; stage != nil {
+			stage.closeBacklog()
+		}
 	default:
 		return
 	}
@@ -464,13 +622,16 @@ func (a *lab) resetPreview() {
 		s.locale, s.secondaryLocale = "", ""
 		s.savedLocales, s.translationPair = [2]string{}, [2]string{}
 		s.translating = false
+		s.conditionOverrides = nil
+		s.unknownFalse = false
 	}
 	s.resetTiming()
 	s.observed, s.editing, s.recalculate = false, false, false
 	s.requestEditor, s.currentRequest = nil, coreRequest{}
 	s.base, s.replay, s.anchor, s.due = coreRequest{}, nil, previewAnchor{}, time.Time{}
-	s.lineID, s.targetLineID, s.extraSteps = 0, 0, 0
-	s.targetChoiceIDs, s.choicePath = nil, nil
+	s.lineID, s.targetLineID = 0, 0
+	s.targetChoiceIDs = nil
+	s.clearStepHistory()
 	a.preview = previewPane{}
 }
 
