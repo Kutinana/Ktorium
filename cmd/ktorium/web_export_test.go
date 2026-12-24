@@ -272,46 +272,127 @@ func TestWebExportDiagnosticRowsJumpAndGuardUnsavedEdits(t *testing.T) {
 		t.Fatalf("warning jump moved cursor to line %d (ok=%v), want 1", block.LineIndex, ok)
 	}
 
-	// Cross-file diagnostic guards unsaved edits before switching files.
+	// Cross-file diagnostic guards unsaved edits before switching files across
+	// raw, canonical/long (EvalSymlinks), and symlinked directory path forms.
 	root := filepath.Dir(a.doc.Path)
 	other := filepath.Join(root, "other.ktr")
 	if err := os.WriteFile(other, []byte(": Other one\n: Other two\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	a.requestProjectPath(root)
-	tt.Frame()
-	// Mark current document dirty.
-	tt.Type(" edited")
-	if !a.doc.Dirty() {
-		t.Fatal("expected current document to be dirty")
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
 	}
-	a.exportWeb()
-	waitForWebExport(t, tt, func() bool { return d.check == nil })
-	crossFile := coreError{Line: 2, Code: preview.RuntimeError, Message: "Other file issue"}
-	crossFile.Params.Path = "other.ktr"
-	d.blockers = []coreError{crossFile}
-	tt.Frame()
-	crossLabel := diagnosticLocation("other.ktr", d.scriptName, 2) + " Other file issue"
-	if err := tt.Click(crossLabel); err != nil {
-		t.Fatalf("click cross-file blocker %q: %v", crossLabel, err)
+	resolvedOther := filepath.Join(resolvedRoot, "other.ktr")
+	type pathForm struct {
+		name string
+		dir  string
 	}
-	tt.Frame()
-	if d.open {
-		t.Fatal("clicking cross-file blocker did not dismiss the Web Export dialog")
+	forms := []pathForm{{name: "raw", dir: root}}
+	if resolvedRoot != root {
+		forms = append(forms, pathForm{name: "resolved", dir: resolvedRoot})
 	}
-	if a.files.confirm == nil {
-		t.Fatal("switching away from unsaved edits did not open confirmation dialog")
+	otherPaths := []string{other, resolvedOther}
+	aliasParent := t.TempDir()
+	aliasDir := filepath.Join(aliasParent, "project-link")
+	if err := os.Symlink(root, aliasDir); err == nil {
+		forms = append(forms, pathForm{name: "symlink", dir: aliasDir})
+		otherPaths = append(otherPaths, filepath.Join(aliasDir, "other.ktr"))
 	}
-	if sameFilePath(a.doc.Path, other) {
-		t.Fatal("switched files before unsaved-edit confirmation")
+
+	for _, form := range forms {
+		t.Run(form.name, func(t *testing.T) {
+			doc, err := ktory.OpenDocument(filepath.Join(form.dir, "script.ktr"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lab := newLab(doc)
+			lab.previewSession = previewSession{started: true}
+			t.Cleanup(lab.closePreview)
+			tester := ui.NewTesterWith(lab.view, 1120, 640, ui.TesterOptions{Now: time.Unix(1, 0)})
+			tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+
+			lab.requestProjectPath(form.dir)
+			tester.Frame()
+			tester.Type(" edited")
+			if !lab.doc.Dirty() {
+				t.Fatal("expected current document to be dirty")
+			}
+
+			lab.exportWeb()
+			dialog := &lab.webExport.dialog
+			waitForWebExport(t, tester, func() bool { return dialog.check == nil })
+			crossFile := coreError{Line: 2, Code: preview.RuntimeError, Message: "Other file issue"}
+			crossFile.Params.Path = "other.ktr"
+			dialog.blockers = []coreError{crossFile}
+			tester.Frame()
+			crossLabel := diagnosticLocation("other.ktr", dialog.scriptName, 2) + " Other file issue"
+			if err := tester.Click(crossLabel); err != nil {
+				t.Fatalf("click cross-file blocker %q: %v", crossLabel, err)
+			}
+			tester.Frame()
+			if dialog.open {
+				t.Fatal("clicking cross-file blocker did not dismiss the Web Export dialog")
+			}
+			if lab.files.confirm == nil {
+				t.Fatal("switching away from unsaved edits did not open confirmation dialog")
+			}
+			for _, candidate := range otherPaths {
+				if sameFilePath(lab.doc.Path, candidate) {
+					t.Fatalf("switched files before unsaved-edit confirmation: doc=%q matched %q", lab.doc.Path, candidate)
+				}
+			}
+			lab.answerFileConfirmation(fileDiscard)
+			tester.Frame()
+			for _, candidate := range otherPaths {
+				if !sameFilePath(lab.doc.Path, candidate) {
+					t.Fatalf("discarding edits did not open target file: got %q, want same file as %q", lab.doc.Path, candidate)
+				}
+			}
+			if block, ok := lab.doc.Editor.CursorBlock(); !ok || block.LineIndex != 1 {
+				t.Fatalf("cross-file jump moved cursor to line %d (ok=%v), want 1", block.LineIndex, ok)
+			}
+		})
 	}
-	a.answerFileConfirmation(fileDiscard)
-	tt.Frame()
-	if !sameFilePath(a.doc.Path, other) {
-		t.Fatalf("discarding edits did not open target file: got %q, want %q", a.doc.Path, other)
+}
+
+func TestSameFilePathFileIdentity(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.ktr")
+	b := filepath.Join(dir, "b.ktr")
+	if err := os.WriteFile(a, []byte(": A\n"), 0644); err != nil {
+		t.Fatal(err)
 	}
-	if block, ok := a.doc.Editor.CursorBlock(); !ok || block.LineIndex != 1 {
-		t.Fatalf("cross-file jump moved cursor to line %d (ok=%v), want 1", block.LineIndex, ok)
+	if err := os.WriteFile(b, []byte(": B\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if !sameFilePath("", "") || sameFilePath(a, "") || sameFilePath("", a) {
+		t.Fatal("empty path comparison failed")
+	}
+	if !sameFilePath(a, filepath.Join(dir, ".", "a.ktr")) {
+		t.Fatal("cleaned equivalent path should match")
+	}
+	if sameFilePath(a, b) {
+		t.Fatal("distinct existing files should not match")
+	}
+	if sameFilePath(a, filepath.Join(dir, "missing.ktr")) {
+		t.Fatal("existing and missing files should not match")
+	}
+	if !sameFilePath("sub/a.ktr", "sub/./a.ktr") || sameFilePath("sub/a.ktr", "sub/b.ktr") {
+		t.Fatal("relative path comparison failed")
+	}
+	if resolved, err := filepath.EvalSymlinks(a); err == nil && !sameFilePath(a, resolved) {
+		t.Fatalf("raw path %q and resolved path %q should identify the same file", a, resolved)
+	}
+	aliasDir := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(dir, aliasDir); err == nil {
+		aliasA := filepath.Join(aliasDir, "a.ktr")
+		if !sameFilePath(a, aliasA) {
+			t.Fatalf("original %q and symlinked %q should identify the same file", a, aliasA)
+		}
+		if sameFilePath(b, aliasA) {
+			t.Fatalf("distinct file %q should not match symlinked %q", b, aliasA)
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/locales"
 	"ktorium/motion"
 )
 
@@ -279,67 +280,96 @@ func TestRemovedShortcutLeavesFocusAndHelpMenu(t *testing.T) {
 }
 
 func TestHelpLinksF1AndAboutPageOpenURLs(t *testing.T) {
-	a, tt := openTestLab(t, ": text", 1000)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	previousChoice := locales.InterfaceChoice()
+	t.Cleanup(func() { locales.SetInterfaceChoice(previousChoice) })
 
-	// F1 is inactive during IME composition or modal file confirmation.
-	a.client.marked = &markedText{}
-	tt.Key(0, ui.KeyF1)
-	if len(tt.OpenedURLs()) != 0 {
-		t.Fatalf("F1 opened URL during IME composition: %v", tt.OpenedURLs())
-	}
-	a.client.marked = nil
-	a.files.confirm = &fileConfirmation{}
-	tt.Frame()
-	tt.Key(0, ui.KeyF1)
-	if len(tt.OpenedURLs()) != 0 {
-		t.Fatalf("F1 opened URL during modal confirmation: %v", tt.OpenedURLs())
-	}
-	a.files.confirm = nil
-	tt.Frame()
-
-	// F1 opens Documentation when idle.
-	tt.Key(0, ui.KeyF1)
-	if got := tt.OpenedURLs(); !slices.Equal(got, []string{docsURL}) {
-		t.Fatalf("F1 opened URLs = %v, want [%s]", got, docsURL)
-	}
-
-	// Help menu items open Documentation, Syntax Reference, and Report Issue.
-	for _, item := range []struct {
-		label, url string
+	for _, tc := range []struct {
+		language   string
+		wantDocs   string
+		wantSyntax string
 	}{
-		{tr("commandAppDocs"), docsURL},
-		{tr("commandAppSyntaxReference"), syntaxReferenceURL},
-		{tr("commandAppReportIssue"), reportIssueURL},
+		{"zh-Hans", "https://ktory.ink/01-overview/01-introduction/", "https://ktory.ink/02-syntax/01-anchor-decorator/"},
+		{"zh-Hant", "https://ktory.ink/01-overview/01-introduction/", "https://ktory.ink/02-syntax/01-anchor-decorator/"},
+		{"en", "https://ktory.ink/en/01-overview/01-introduction/", "https://ktory.ink/en/02-syntax/01-anchor-decorator/"},
+		{"ja", "https://ktory.ink/ja/01-overview/01-introduction/", "https://ktory.ink/ja/02-syntax/01-anchor-decorator/"},
+		{"fr", "https://ktory.ink/en/01-overview/01-introduction/", "https://ktory.ink/en/02-syntax/01-anchor-decorator/"},
+		{"", "https://ktory.ink/en/01-overview/01-introduction/", "https://ktory.ink/en/02-syntax/01-anchor-decorator/"},
 	} {
-		help := settingsButtonBounds(t, tt, tr("chromeHelp"))
-		tt.ClickAt(help.X+help.W/2, help.Y+help.H/2)
-		if !a.menu.open || a.menu.chrome != chromeHelp {
-			t.Fatalf("help menu did not open for %q", item.label)
+		if got := helpDocsURL(tc.language); got != tc.wantDocs {
+			t.Fatalf("helpDocsURL(%q) = %q, want %q", tc.language, got, tc.wantDocs)
 		}
-		if err := tt.Click(item.label); err != nil {
-			t.Fatalf("click help item %q: %v", item.label, err)
+		if got := helpSyntaxReferenceURL(tc.language); got != tc.wantSyntax {
+			t.Fatalf("helpSyntaxReferenceURL(%q) = %q, want %q", tc.language, got, tc.wantSyntax)
 		}
-		tt.Frame()
 	}
 
-	// About page buttons open the same project URLs.
-	a.openSettingsPage("about", "")
-	tt.Frame()
-	for _, label := range []string{messages().SettingsDocs(), messages().SettingsSyntaxReference(), messages().SettingsReportIssue()} {
-		if err := tt.Click(label); err != nil {
-			t.Fatalf("click About button %q: %v", label, err)
-		}
-		tt.Frame()
-	}
+	for _, language := range []string{"zh-Hans", "en", "ja"} {
+		t.Run(language, func(t *testing.T) {
+			locales.SetInterfaceChoice(language)
+			a, tt := openTestLab(t, ": text", 1000)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 
-	wantURLs := []string{
-		docsURL,
-		docsURL, syntaxReferenceURL, reportIssueURL,
-		docsURL, syntaxReferenceURL, reportIssueURL,
-	}
-	if got := tt.OpenedURLs(); !slices.Equal(got, wantURLs) {
-		t.Fatalf("opened URLs = %v, want %v", got, wantURLs)
+			wantDocs := helpDocsURL(language)
+			wantSyntax := helpSyntaxReferenceURL(language)
+
+			// F1 is inactive during IME composition or modal file confirmation.
+			a.client.marked = &markedText{}
+			tt.Key(0, ui.KeyF1)
+			if len(tt.OpenedURLs()) != 0 {
+				t.Fatalf("F1 opened URL during IME composition: %v", tt.OpenedURLs())
+			}
+			a.client.marked = nil
+			a.files.confirm = &fileConfirmation{}
+			tt.Frame()
+			tt.Key(0, ui.KeyF1)
+			if len(tt.OpenedURLs()) != 0 {
+				t.Fatalf("F1 opened URL during modal confirmation: %v", tt.OpenedURLs())
+			}
+			a.files.confirm = nil
+			tt.Frame()
+
+			// F1 opens localized Documentation when idle.
+			tt.Key(0, ui.KeyF1)
+			if got := tt.OpenedURLs(); !slices.Equal(got, []string{wantDocs}) {
+				t.Fatalf("F1 opened URLs = %v, want [%s]", got, wantDocs)
+			}
+
+			// Help menu items open Documentation, Syntax Reference, and Report Issue.
+			for _, label := range []string{
+				tr("commandAppDocs"),
+				tr("commandAppSyntaxReference"),
+				tr("commandAppReportIssue"),
+			} {
+				help := settingsButtonBounds(t, tt, tr("chromeHelp"))
+				tt.ClickAt(help.X+help.W/2, help.Y+help.H/2)
+				if !a.menu.open || a.menu.chrome != chromeHelp {
+					t.Fatalf("help menu did not open for %q", label)
+				}
+				if err := tt.Click(label); err != nil {
+					t.Fatalf("click help item %q: %v", label, err)
+				}
+				tt.Frame()
+			}
+
+			// About page buttons open the same localized project URLs.
+			a.openSettingsPage("about", "")
+			tt.Frame()
+			for _, label := range []string{messages().SettingsDocs(), messages().SettingsSyntaxReference(), messages().SettingsReportIssue()} {
+				if err := tt.Click(label); err != nil {
+					t.Fatalf("click About button %q: %v", label, err)
+				}
+				tt.Frame()
+			}
+
+			wantURLs := []string{
+				wantDocs,
+				wantDocs, wantSyntax, reportIssueURL,
+				wantDocs, wantSyntax, reportIssueURL,
+			}
+			if got := tt.OpenedURLs(); !slices.Equal(got, wantURLs) {
+				t.Fatalf("opened URLs = %v, want %v", got, wantURLs)
+			}
+		})
 	}
 }
 
