@@ -13,9 +13,10 @@ import (
 func TestScaffoldBlankProject(t *testing.T) {
 	parent := t.TempDir()
 	res, err := Scaffold(t.Context(), ScaffoldOptions{
-		ParentDir: parent,
-		Name:      "my-story",
-		Template:  TemplateBlank,
+		ParentDir:      parent,
+		Name:           "my-story",
+		Template:       TemplateBlank,
+		SourceLanguage: "zh-Hans",
 	})
 	if err != nil {
 		t.Fatalf("Scaffold blank failed: %v", err)
@@ -32,17 +33,35 @@ func TestScaffoldBlankProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("entry script missing: %v", err)
 	}
-	if !strings.Contains(string(data), "my-story") {
+	if string(data) != "@defaultLang: zh-Hans\n\n" {
 		t.Fatalf("unexpected blank script content: %q", string(data))
+	}
+
+	// Empty SourceLanguage creates an empty starter script without hardcoded prose.
+	resEmpty, err := Scaffold(t.Context(), ScaffoldOptions{
+		ParentDir: parent,
+		Name:      "empty-lang",
+		Template:  TemplateBlank,
+	})
+	if err != nil {
+		t.Fatalf("Scaffold blank without language failed: %v", err)
+	}
+	emptyData, err := os.ReadFile(resEmpty.EntryScript)
+	if err != nil {
+		t.Fatalf("entry script missing: %v", err)
+	}
+	if len(emptyData) != 0 {
+		t.Fatalf("expected empty starter script, got %q", string(emptyData))
 	}
 }
 
-func TestScaffoldVisualNovelStarter(t *testing.T) {
+func TestScaffoldVisualNovelStarterNonEnglish(t *testing.T) {
 	parent := t.TempDir()
 	res, err := Scaffold(t.Context(), ScaffoldOptions{
-		ParentDir: parent,
-		Name:      "Starlight",
-		Template:  TemplateVisualNovel,
+		ParentDir:      parent,
+		Name:           "星明かり",
+		Template:       TemplateVisualNovel,
+		SourceLanguage: "ja",
 	})
 	if err != nil {
 		t.Fatalf("Scaffold visual novel failed: %v", err)
@@ -53,89 +72,26 @@ func TestScaffoldVisualNovelStarter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("_project.ktr missing: %v", err)
 	}
-	if !strings.Contains(string(headerData), "@entry: Starlight.ktr") || !strings.Contains(string(headerData), "@defaultLang:") {
-		t.Fatalf("unexpected _project.ktr content: %q", string(headerData))
+	wantHeader := "@entry: 星明かり.ktr\n@title: ja=\"星明かり\"\n@defaultLang: ja\n"
+	if string(headerData) != wantHeader {
+		t.Fatalf("_project.ktr = %q, want %q", string(headerData), wantHeader)
 	}
+	if strings.Contains(string(headerData), "en=") || strings.Contains(string(headerData), "Narrator") {
+		t.Fatalf("_project.ktr leaked hardcoded English: %q", string(headerData))
+	}
+
 	entryData, err := os.ReadFile(res.EntryScript)
 	if err != nil {
 		t.Fatalf("entry script missing: %v", err)
 	}
-	if filepath.Base(res.EntryScript) != "Starlight.ktr" || len(entryData) == 0 {
-		t.Fatalf("unexpected entry script: %q (%d bytes)", res.EntryScript, len(entryData))
+	if filepath.Base(res.EntryScript) != "星明かり.ktr" || len(entryData) != 0 {
+		t.Fatalf("expected empty starter prose in %q, got %q", res.EntryScript, string(entryData))
 	}
 	for _, dir := range []string{"backgrounds", "portraits", "audio"} {
 		info, err := os.Stat(filepath.Join(root, dir))
 		if err != nil || !info.IsDir() {
 			t.Fatalf("expected asset directory %q: info=%v err=%v", dir, info, err)
 		}
-	}
-}
-
-func TestScaffoldCopyBundledSampleFileAndDirectory(t *testing.T) {
-	// Single-file sample
-	srcDir := t.TempDir()
-	singleSample := writeFile(t, srcDir, "lab.ktr")
-	if err := os.WriteFile(singleSample, []byte(": hello lab\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	parent := t.TempDir()
-	res, err := Scaffold(t.Context(), ScaffoldOptions{
-		ParentDir:  parent,
-		Name:       "LabCopy",
-		Template:   TemplateSample,
-		SamplePath: singleSample,
-	})
-	if err != nil {
-		t.Fatalf("Scaffold single sample failed: %v", err)
-	}
-	if filepath.Base(res.EntryScript) != "lab.ktr" {
-		t.Fatalf("single sample entry = %q, want lab.ktr", res.EntryScript)
-	}
-	copied, err := os.ReadFile(res.EntryScript)
-	if err != nil || string(copied) != ": hello lab\n" {
-		t.Fatalf("single sample content = %q, err=%v", string(copied), err)
-	}
-
-	// Multi-file directory sample
-	multiDir := filepath.Join(srcDir, "phosphorescence")
-	if err := os.MkdirAll(filepath.Join(multiDir, "backgrounds"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(multiDir, "phosphorescence.ktr"), []byte(": sea\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(multiDir, "backgrounds", "cliff.png"), []byte("pngdata"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(multiDir, ".hidden"), []byte("skip"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	res2, err := Scaffold(t.Context(), ScaffoldOptions{
-		ParentDir:  parent,
-		Name:       "PhosCopy",
-		Template:   TemplateSample,
-		SamplePath: multiDir,
-	})
-	if err != nil {
-		t.Fatalf("Scaffold directory sample failed: %v", err)
-	}
-	if filepath.Base(res2.EntryScript) != "phosphorescence.ktr" {
-		t.Fatalf("directory sample entry = %q, want phosphorescence.ktr", res2.EntryScript)
-	}
-	if data, err := os.ReadFile(filepath.Join(res2.Workspace.Root(), "backgrounds", "cliff.png")); err != nil || string(data) != "pngdata" {
-		t.Fatalf("copied asset mismatch: %q, err=%v", string(data), err)
-	}
-	if _, err := os.Stat(filepath.Join(res2.Workspace.Root(), ".hidden")); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("hidden file should not be copied: %v", err)
-	}
-	// Modifying the copy must not modify the original sample.
-	if err := os.WriteFile(res2.EntryScript, []byte(": modified\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	orig, err := os.ReadFile(filepath.Join(multiDir, "phosphorescence.ktr"))
-	if err != nil || string(orig) != ": sea\n" {
-		t.Fatalf("original sample was modified: %q, err=%v", string(orig), err)
 	}
 }
 
@@ -148,13 +104,19 @@ func TestScaffoldValidationAndNoOverwrite(t *testing.T) {
 			t.Errorf("name %q: err = %v, want fs.ErrInvalid", name, err)
 		}
 	}
+	// Invalid source languages
+	for _, lang := range []string{"off", "bad lang", "123", "a", "zh--Hans"} {
+		if _, err := Scaffold(t.Context(), ScaffoldOptions{ParentDir: parent, Name: "valid", Template: TemplateVisualNovel, SourceLanguage: lang}); !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("source language %q: err = %v, want fs.ErrInvalid", lang, err)
+		}
+	}
 	// Empty parent
 	if _, err := Scaffold(t.Context(), ScaffoldOptions{ParentDir: "", Name: "valid", Template: TemplateBlank}); !errors.Is(err, fs.ErrInvalid) {
 		t.Errorf("empty parent: err = %v, want fs.ErrInvalid", err)
 	}
-	// Missing sample
-	if _, err := Scaffold(t.Context(), ScaffoldOptions{ParentDir: parent, Name: "valid", Template: TemplateSample, SamplePath: filepath.Join(parent, "missing.ktr")}); err == nil {
-		t.Error("expected error for missing sample")
+	// Unknown template
+	if _, err := Scaffold(t.Context(), ScaffoldOptions{ParentDir: parent, Name: "valid", Template: TemplateKind("sample")}); !errors.Is(err, fs.ErrInvalid) {
+		t.Errorf("unknown template: err = %v, want fs.ErrInvalid", err)
 	}
 	if _, err := os.Stat(filepath.Join(parent, "valid")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("failed validation created target dir: %v", err)
@@ -169,7 +131,7 @@ func TestScaffoldValidationAndNoOverwrite(t *testing.T) {
 	if err := os.WriteFile(sentinel, []byte("keep"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Scaffold(t.Context(), ScaffoldOptions{ParentDir: parent, Name: "existing", Template: TemplateVisualNovel}); !errors.Is(err, fs.ErrExist) {
+	if _, err := Scaffold(t.Context(), ScaffoldOptions{ParentDir: parent, Name: "existing", Template: TemplateVisualNovel, SourceLanguage: "ja"}); !errors.Is(err, fs.ErrExist) {
 		t.Fatalf("existing dir: err = %v, want fs.ErrExist", err)
 	}
 	if data, err := os.ReadFile(sentinel); err != nil || string(data) != "keep" {
@@ -190,25 +152,16 @@ func TestScaffoldRollbackOnFailure(t *testing.T) {
 		t.Fatalf("canceled left directory behind: %v", err)
 	}
 
-	// Mid-way failure: sample directory containing a file with a Windows-reserved name
-	// so copy fails after creating earlier files/dirs, triggering rollback.
-	badSample := filepath.Join(t.TempDir(), "bad")
-	if err := os.MkdirAll(filepath.Join(badSample, "sub"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(badSample, "a.ktr"), []byte(": ok\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(badSample, "sub", "CON.txt"), []byte("bad"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	// Mid-way failure: asset directory collides with the already-written entry script,
+	// failing after _project.ktr, rollback-test.ktr, and backgrounds/ were created.
 	if _, err := Scaffold(t.Context(), ScaffoldOptions{
-		ParentDir:  parent,
-		Name:       "rollback-test",
-		Template:   TemplateSample,
-		SamplePath: badSample,
-	}); err == nil {
-		t.Fatal("expected failure on reserved filename in sample")
+		ParentDir:      parent,
+		Name:           "rollback-test",
+		Template:       TemplateVisualNovel,
+		SourceLanguage: "ja",
+		AssetDirs:      []string{"backgrounds", "rollback-test.ktr"},
+	}); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("expected fs.ErrExist on mid-way collision, got %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(parent, "rollback-test")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("mid-way failure left partial project behind: %v", err)

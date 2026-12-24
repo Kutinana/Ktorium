@@ -81,10 +81,7 @@ func main() {
 		recovery.watch(doc)
 		editor.applyFileState(state, location, options.theme)
 		editor.refreshLanguage()
-		editor.promptRecovery()
-		if offerNewProject && editor.files.confirm == nil {
-			editor.openNewProjectWizard()
-		}
+		editor.finishStartup(offerNewProject)
 		mygo.Theme.SetSource(editor.appearance)
 		windowStateKey := ""
 		if location != "" {

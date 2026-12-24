@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"ktorium/internal/locale"
 )
 
 // TemplateKind selects the initial structure created by Scaffold.
@@ -16,7 +18,6 @@ type TemplateKind string
 const (
 	TemplateBlank       TemplateKind = "blank"
 	TemplateVisualNovel TemplateKind = "visual_novel"
-	TemplateSample      TemplateKind = "sample"
 )
 
 // DefaultVisualNovelAssetDirs matches the default stage asset folders in Ktorium.
@@ -24,11 +25,11 @@ var DefaultVisualNovelAssetDirs = []string{"backgrounds", "portraits", "audio"}
 
 // ScaffoldOptions configures a new project directory created by Scaffold.
 type ScaffoldOptions struct {
-	ParentDir  string
-	Name       string
-	Template   TemplateKind
-	SamplePath string
-	AssetDirs  []string
+	ParentDir      string
+	Name           string
+	Template       TemplateKind
+	SourceLanguage string
+	AssetDirs      []string
 }
 
 // ScaffoldResult describes the newly created project workspace and its entry script.
@@ -56,11 +57,18 @@ func Scaffold(ctx context.Context, opts ScaffoldOptions) (result ScaffoldResult,
 		return ScaffoldResult{}, &fs.PathError{Op: "scaffold", Path: parent, Err: fs.ErrInvalid}
 	}
 
-	var sampleInfo fs.FileInfo
+	sourceLang := locale.Normalize(strings.TrimSpace(opts.SourceLanguage))
+	if sourceLang != "" && !validSourceLanguage(sourceLang) {
+		return ScaffoldResult{}, fs.ErrInvalid
+	}
+
 	var assetDirs []string
 	switch opts.Template {
 	case TemplateBlank:
 	case TemplateVisualNovel:
+		if sourceLang == "" {
+			sourceLang = "en"
+		}
 		assetDirs = opts.AssetDirs
 		if len(assetDirs) == 0 {
 			assetDirs = DefaultVisualNovelAssetDirs
@@ -69,17 +77,6 @@ func Scaffold(ctx context.Context, opts ScaffoldOptions) (result ScaffoldResult,
 			if !validRelativePath(dir) {
 				return ScaffoldResult{}, &fs.PathError{Op: "scaffold", Path: dir, Err: fs.ErrInvalid}
 			}
-		}
-	case TemplateSample:
-		if strings.TrimSpace(opts.SamplePath) == "" {
-			return ScaffoldResult{}, fs.ErrInvalid
-		}
-		sampleInfo, err = os.Lstat(opts.SamplePath)
-		if err != nil {
-			return ScaffoldResult{}, err
-		}
-		if !sampleInfo.IsDir() && (!sampleInfo.Mode().IsRegular() || !isScript(opts.SamplePath)) {
-			return ScaffoldResult{}, &fs.PathError{Op: "scaffold", Path: opts.SamplePath, Err: fs.ErrInvalid}
 		}
 	default:
 		return ScaffoldResult{}, fs.ErrInvalid
@@ -117,22 +114,22 @@ func Scaffold(ctx context.Context, opts ScaffoldOptions) (result ScaffoldResult,
 		}
 	}()
 
-	var entryRel string
+	entryRel := opts.Name + ".ktr"
 	switch opts.Template {
 	case TemplateBlank:
-		entryRel = opts.Name + ".ktr"
-		content := fmt.Sprintf("// title: %s\n\n: \n", opts.Name)
+		content := ""
+		if sourceLang != "" {
+			content = fmt.Sprintf("@defaultLang: %s\n\n", sourceLang)
+		}
 		if err = batch.write(ctx, entryRel, strings.NewReader(content)); err != nil {
 			return ScaffoldResult{}, err
 		}
 	case TemplateVisualNovel:
-		entryRel = opts.Name + ".ktr"
-		header := fmt.Sprintf("@entry: %s\n@title: en=%q\n@defaultLang: en\n@speaker narrator: en=\"Narrator\"\n", entryRel, opts.Name)
+		header := fmt.Sprintf("@entry: %s\n@title: %s=%q\n@defaultLang: %s\n", entryRel, sourceLang, opts.Name, sourceLang)
 		if err = batch.write(ctx, "_project.ktr", strings.NewReader(header)); err != nil {
 			return ScaffoldResult{}, err
 		}
-		script := fmt.Sprintf("=== Opening ===\n\n: The curtain rises on %s.\n", opts.Name)
-		if err = batch.write(ctx, entryRel, strings.NewReader(script)); err != nil {
+		if err = batch.write(ctx, entryRel, strings.NewReader("")); err != nil {
 			return ScaffoldResult{}, err
 		}
 		for _, dir := range assetDirs {
@@ -143,38 +140,39 @@ func Scaffold(ctx context.Context, opts ScaffoldOptions) (result ScaffoldResult,
 				return ScaffoldResult{}, err
 			}
 		}
-	case TemplateSample:
-		entryRel, err = copySampleIntoBatch(ctx, &batch, opts.SamplePath, sampleInfo)
-		if err != nil {
-			return ScaffoldResult{}, err
-		}
 	}
 
 	if err = ctx.Err(); err != nil {
 		return ScaffoldResult{}, err
 	}
 
-	entryPath := ""
-	if entryRel != "" {
-		entryPath = filepath.Join(workspace.Root(), filepath.FromSlash(entryRel))
-	} else {
-		scripts, listErr := workspace.Scripts()
-		if listErr != nil {
-			err = listErr
-			return ScaffoldResult{}, err
-		}
-		for _, s := range scripts {
-			if s.Relative != "_project.ktr" {
-				entryPath = s.Path
-				break
-			}
-		}
-		if entryPath == "" && len(scripts) > 0 {
-			entryPath = scripts[0].Path
+	entryPath := filepath.Join(workspace.Root(), filepath.FromSlash(entryRel))
+	return ScaffoldResult{Workspace: workspace, EntryScript: entryPath}, nil
+}
+
+func validSourceLanguage(tag string) bool {
+	if strings.EqualFold(tag, "off") {
+		return false
+	}
+	primary, rest, more := strings.Cut(tag, "-")
+	if strings.ContainsFunc(primary, func(r rune) bool { return !asciiLetter(r) }) ||
+		(len(primary) < 2 || len(primary) > 8) && !(strings.EqualFold(primary, "x") && more) {
+		return false
+	}
+	for more {
+		var part string
+		part, rest, more = strings.Cut(rest, "-")
+		if len(part) == 0 || len(part) > 8 || strings.ContainsFunc(part, func(r rune) bool {
+			return !asciiLetter(r) && (r < '0' || r > '9')
+		}) {
+			return false
 		}
 	}
+	return true
+}
 
-	return ScaffoldResult{Workspace: workspace, EntryScript: entryPath}, nil
+func asciiLetter(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
 }
 
 func validRelativePath(rel string) bool {
@@ -220,68 +218,4 @@ func (b *importBatch) mkdir(name string) error {
 		}
 	}
 	return nil
-}
-
-func copySampleIntoBatch(ctx context.Context, batch *importBatch, samplePath string, info fs.FileInfo) (string, error) {
-	if !info.IsDir() {
-		name := filepath.Base(samplePath)
-		if !ValidName(name) {
-			return "", &fs.PathError{Op: "scaffold", Path: samplePath, Err: fs.ErrInvalid}
-		}
-		if err := batch.copy(ctx, Copy{Source: samplePath, Destination: name}); err != nil {
-			return "", err
-		}
-		return name, nil
-	}
-
-	preferred := filepath.Base(samplePath) + ".ktr"
-	var entryRel string
-	err := filepath.WalkDir(samplePath, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if path == samplePath {
-			return nil
-		}
-		name := d.Name()
-		if strings.HasPrefix(name, ".") {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(samplePath, path)
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return batch.mkdir(rel)
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		if err := batch.copy(ctx, Copy{Source: path, Destination: rel}); err != nil {
-			return err
-		}
-		slash := filepath.ToSlash(rel)
-		if slash == preferred {
-			entryRel = slash
-		} else if entryRel == "" && isScript(slash) && slash != "_project.ktr" {
-			entryRel = slash
-		}
-		return nil
-	})
-	if err != nil {
-		return "", err
-	}
-	return entryRel, nil
 }

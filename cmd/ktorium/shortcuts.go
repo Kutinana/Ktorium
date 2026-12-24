@@ -345,7 +345,14 @@ func (a *lab) applicationShortcut(ev ui.InputEvent) bool {
 
 func (a *lab) invokeShortcut(id string, repeat bool) bool {
 	if a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.overlayComposing() ||
-		a.files.confirm != nil || a.files.selecting || a.files.transfer.open || a.files.newProject.open {
+		a.files.confirm != nil || a.files.selecting || a.files.transfer.open {
+		return false
+	}
+	if a.files.newProject.open {
+		if a.files.newProject.mode == wizardModeStart && a.files.newProject.pending == nil && id == "file.new" {
+			a.startUntitledScript()
+			return true
+		}
 		return false
 	}
 	if a.structure.active && structureReadOnlyShortcut(id) {

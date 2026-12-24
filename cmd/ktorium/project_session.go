@@ -61,6 +61,13 @@ func shouldOfferNewProjectOnStartup(requested string, pending []string, state fi
 		state.Settings.Startup != "blank"
 }
 
+func (a *lab) finishStartup(offerFirstRun bool) {
+	a.promptRecovery()
+	if offerFirstRun && a.files.confirm == nil {
+		a.openFirstRunWizard()
+	}
+}
+
 func startupWorkspace(requested string, state fileState, sample string) (*ktory.Document, projectSession, error) {
 	folder := ""
 	switch {
