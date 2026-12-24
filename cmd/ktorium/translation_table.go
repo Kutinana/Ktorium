@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -227,11 +228,18 @@ func (a *lab) importTranslationTable() {
 			a.showFileToast(openErrorMessage(err))
 		case result.Skipped > 0:
 			a.showFileToastFor(result.Message(), 6*time.Second)
-			a.openTranslationImportReport(result)
+			a.openTranslationImportReport(result, nil)
 		default:
 			a.showFileToast(result.Message())
 		}
 	})
+}
+
+func (a *lab) projectCSVSaveFunc() func(path, text string) error {
+	if a.files.saveProjectCSVFile != nil {
+		return a.files.saveProjectCSVFile
+	}
+	return ktory.WriteTextFile
 }
 
 func (a *lab) importProjectTranslationTable(text string) {
@@ -246,7 +254,7 @@ func (a *lab) importProjectTranslationTable(text string) {
 	a.doc.Editor.FinishWritingInput()
 	activePath, activeText := a.doc.Path, a.doc.Editor.Text
 	a.files.transfer = transferDialog{}
-	a.runTransfer("translationCSVProjectImporting", func(ctx context.Context) func() {
+	a.runTransfer("translationCSVProjectPreparing", func(ctx context.Context) func() {
 		activeRelative := ""
 		if activePath != "" {
 			if script, err := workspace.Script(activePath); err == nil {
@@ -254,9 +262,17 @@ func (a *lab) importProjectTranslationTable(text string) {
 			}
 		}
 		projectLang := projectDefaultLanguage(workspace, activePath, activeText)
-		var applyActive func(*ktory.Editor) (ktory.TranslationImportResult, bool)
-		result, err := ktory.ImportProjectTranslationTable(text, ktory.ProjectTranslationImportOptions{
+		var activeEditor *ktory.Editor
+		if activeRelative != "" {
+			activeEditor = ktory.NewEditor(activeText)
+			if activeRelative != "_project.ktr" && projectLang != "" {
+				activeEditor.SetProjectDefaults(projectLang, nil)
+			}
+		}
+		plan, err := ktory.PrepareProjectTranslationImport(text, ktory.ProjectTranslationImportOptions{
 			ActiveRelative: activeRelative,
+			ActiveEditor:   activeEditor,
+			CheckCancel:    ctx.Err,
 			Resolve: func(rel string) (string, string, error) {
 				return validateProjectCSVScript(workspace, rel)
 			},
@@ -272,15 +288,6 @@ func (a *lab) importProjectTranslationTable(text string) {
 					doc.Editor.SetProjectDefaults(projectLang, nil)
 				}
 				return doc.Editor, nil
-			},
-			Save: func(scriptPath, updatedText string) error {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				return ktory.WriteTextFile(scriptPath, updatedText)
-			},
-			DeferActive: func(apply func(*ktory.Editor) (ktory.TranslationImportResult, bool)) {
-				applyActive = apply
 			},
 		})
 		return func() {
@@ -299,18 +306,138 @@ func (a *lab) importProjectTranslationTable(text string) {
 				a.showFileToast(openErrorMessage(err))
 				return
 			}
-			if applyActive != nil && a.project.workspace == workspace && sameFilePath(a.doc.Path, activePath) {
-				activeRes, changed := applyActive(a.doc.Editor)
-				if changed {
-					activeRes.FilesUpdated = 1
+			if a.project.workspace != workspace {
+				return
+			}
+			a.openTranslationImportPreview(workspace, plan)
+		}
+	})
+}
+
+func (a *lab) confirmProjectTranslationImport() {
+	preview := a.files.translationPreview
+	if !preview.open {
+		return
+	}
+	a.files.translationPreview.open = false
+	workspace := preview.workspace
+	if workspace == nil || a.project.workspace != workspace || len(preview.plan.Files) == 0 {
+		a.ui.Invalidate()
+		return
+	}
+	a.doc.Editor.FinishWritingInput()
+	// Recheck active editor before starting any disk writes.
+	for _, file := range preview.plan.Files {
+		if file.Active {
+			if !sameFilePath(a.doc.Path, file.Path) || a.doc.Editor.Text != file.OriginalText {
+				res := ktory.TranslationImportResult{
+					Project:         true,
+					Skipped:         preview.plan.Result.Skipped,
+					OriginalChanged: preview.plan.Result.OriginalChanged,
+					Missing:         preview.plan.Result.Missing,
+					Multiline:       preview.plan.Result.Multiline,
+					Invalid:         preview.plan.Result.Invalid,
+					Skips:           slices.Clone(preview.plan.Result.Skips),
+					Error:           messages().TranslationCSVSourceChanged(file.Relative),
 				}
-				result.Merge(activeRes)
-				ktory.SortTranslationSkips(result.Skips)
+				a.openTranslationImportReport(res, nil)
+				return
+			}
+			break
+		}
+	}
+
+	saveFn := a.projectCSVSaveFunc()
+	plan := preview.plan
+	a.files.transfer = transferDialog{}
+	a.runTransfer("translationCSVProjectImporting", func(ctx context.Context) func() {
+		var activePlan ktory.ProjectTranslationFilePlan
+		var applyActive func(*ktory.Editor) (ktory.TranslationImportResult, bool)
+		result, written, err := ktory.ApplyProjectTranslationImport(plan, ktory.ProjectTranslationApplyOptions{
+			CheckCancel: ctx.Err,
+			Read:        ktory.ReadTranslationTableFile,
+			Save:        saveFn,
+			Restore:     saveFn,
+			DeferActive: func(ap ktory.ProjectTranslationFilePlan, apply func(*ktory.Editor) (ktory.TranslationImportResult, bool)) {
+				activePlan = ap
+				applyActive = apply
+			},
+		})
+		return func() {
+			a.files.transfer.open = false
+			var backups []ktory.ProjectTranslationFilePlan
+			if err == nil && !result.Canceled {
+				if applyActive != nil {
+					if a.project.workspace == workspace && sameFilePath(a.doc.Path, activePlan.Path) && a.doc.Editor.Text == activePlan.OriginalText {
+						activeRes, changed := applyActive(a.doc.Editor)
+						if changed {
+							result.Changed += activeRes.Changed
+							result.Added += activeRes.Added
+							result.ChangedFiles = append(result.ChangedFiles, activePlan.Relative)
+							result.Changes = append(result.Changes, activeRes.Changes...)
+							result.FilesUpdated = len(result.ChangedFiles)
+						}
+					} else {
+						// Active document changed while disk writes were running; roll back disk writes.
+						restored, unrecovered := ktory.RollbackProjectTranslationFiles(written, saveFn)
+						result.Changed = 0
+						result.Added = 0
+						result.Changes = nil
+						result.ChangedFiles = nil
+						result.RestoredFiles = restored
+						result.RecoveryNeeded = unrecovered
+						for _, issue := range unrecovered {
+							result.ChangedFiles = append(result.ChangedFiles, issue.File)
+						}
+						result.FilesUpdated = len(result.ChangedFiles)
+						result.Error = messages().TranslationCSVSourceChanged(activePlan.Relative)
+						written = nil
+					}
+				}
+				backups = written
 			}
 			if a.project.workspace == workspace {
 				a.refreshProjectFiles(false)
 			}
-			a.openTranslationImportReport(result)
+			a.openTranslationImportReport(result, backups)
 		}
 	})
+}
+
+func (a *lab) rollbackProjectTranslationImport() {
+	d := &a.files.translationReport
+	if !d.open || len(d.backups) == 0 {
+		return
+	}
+	saveFn := a.projectCSVSaveFunc()
+	restored, unrecovered := ktory.RollbackProjectTranslationFiles(d.backups, saveFn)
+	restoredSet := make(map[string]bool, len(restored))
+	for _, rel := range restored {
+		restoredSet[rel] = true
+	}
+	var remainingChanged []string
+	for _, rel := range d.result.ChangedFiles {
+		if !restoredSet[rel] {
+			remainingChanged = append(remainingChanged, rel)
+		}
+	}
+	var remainingBackups []ktory.ProjectTranslationFilePlan
+	for _, b := range d.backups {
+		if !restoredSet[b.Relative] {
+			remainingBackups = append(remainingBackups, b)
+		}
+	}
+	d.result.ChangedFiles = remainingChanged
+	d.result.FilesUpdated = len(remainingChanged)
+	d.result.RestoredFiles = append(d.result.RestoredFiles, restored...)
+	d.result.RecoveryNeeded = append(d.result.RecoveryNeeded, unrecovered...)
+	d.backups = remainingBackups
+	d.rows = buildTranslationReportRows(d.result)
+	if a.project.workspace != nil {
+		a.refreshProjectFiles(false)
+	}
+	if len(unrecovered) == 0 {
+		a.showFileToast(tr("translationCSVReportRolledBack"))
+	}
+	a.ui.Invalidate()
 }

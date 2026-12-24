@@ -1,6 +1,7 @@
 package ktory
 
 import (
+	"context"
 	"encoding/csv"
 	"errors"
 	"os"
@@ -479,5 +480,338 @@ func TestProjectTranslationTableExportAndImport(t *testing.T) {
 	}
 	if !strings.Contains(saved["/proj/chapters/b.ktr"], "@ja: さようなら") {
 		t.Fatalf("non-active script not saved:\n%v", saved)
+	}
+}
+
+func TestProjectTranslationImportRollbackOnSecondFileFailure(t *testing.T) {
+	origA := "@defaultLang: zh\n: 主角台词\n"
+	origB := "@defaultLang: zh\n: 第一文件\n"
+	origC := "@defaultLang: zh\n: 第二文件\n"
+
+	csvText := "file,id,zh,en\n" +
+		"a.ktr,root/1,主角台词,Hero line\n" +
+		"b.ktr,root/1,第一文件,First file\n" +
+		"c.ktr,root/1,第二文件,Second file\n" +
+		"missing.ktr,root/1,缺失,Missing\n"
+
+	t.Run("RestoresFirstFileWhenSecondSaveFails", func(t *testing.T) {
+		active := NewEditor(origA)
+		disk := map[string]string{
+			"/proj/b.ktr": origB,
+			"/proj/c.ktr": origC,
+		}
+		injected := errors.New("disk full on second file")
+		saveCalls := 0
+		result, err := ImportProjectTranslationTable(csvText, ProjectTranslationImportOptions{
+			ActiveRelative: "a.ktr",
+			ActiveEditor:   active,
+			Resolve: func(rel string) (string, string, error) {
+				switch rel {
+				case "a.ktr", "b.ktr", "c.ktr":
+					return "/proj/" + rel, rel, nil
+				default:
+					return "", "", os.ErrNotExist
+				}
+			},
+			Load: func(path, rel string) (*Editor, error) {
+				text, ok := disk[path]
+				if !ok {
+					return nil, os.ErrNotExist
+				}
+				return NewEditor(text), nil
+			},
+			Read: func(path string) (string, error) {
+				text, ok := disk[path]
+				if !ok {
+					return "", os.ErrNotExist
+				}
+				return text, nil
+			},
+			Save: func(path, text string) error {
+				saveCalls++
+				if path == "/proj/c.ktr" {
+					return injected
+				}
+				disk[path] = text
+				return nil
+			},
+		})
+		if !errors.Is(err, injected) {
+			t.Fatalf("err = %v, want %v", err, injected)
+		}
+		if saveCalls != 3 { // write b, fail c, restore b
+			t.Fatalf("saveCalls = %d, want 3 (write b, fail c, restore b)", saveCalls)
+		}
+		if disk["/proj/b.ktr"] != origB {
+			t.Fatalf("first file was not rolled back:\ngot:\n%s\nwant:\n%s", disk["/proj/b.ktr"], origB)
+		}
+		if disk["/proj/c.ktr"] != origC {
+			t.Fatalf("second file was modified:\n%s", disk["/proj/c.ktr"])
+		}
+		if active.Text != origA || active.CanUndo() {
+			t.Fatalf("active editor was modified on failed import:\n%s", active.Text)
+		}
+		if !slices.Equal(result.RestoredFiles, []string{"b.ktr"}) || len(result.ChangedFiles) != 0 ||
+			len(result.RecoveryNeeded) != 0 || result.FilesUpdated != 0 || result.Error == "" || len(result.Skips) != 1 {
+			t.Fatalf("unexpected rollback result: %+v", result)
+		}
+		report := result.FormatReport()
+		if !strings.Contains(report, "b.ktr") || !strings.Contains(report, "c.ktr") || !strings.Contains(report, "missing.ktr") {
+			t.Fatalf("report missing failure/restored/skip details:\n%s", report)
+		}
+	})
+
+	t.Run("ReportsRecoveryNeededWhenRollbackFails", func(t *testing.T) {
+		active := NewEditor(origA)
+		disk := map[string]string{
+			"/proj/b.ktr": origB,
+			"/proj/c.ktr": origC,
+		}
+		saveErr := errors.New("write c failed")
+		restoreErr := errors.New("restore b failed")
+		result, err := ImportProjectTranslationTable(csvText, ProjectTranslationImportOptions{
+			ActiveRelative: "a.ktr",
+			ActiveEditor:   active,
+			Resolve: func(rel string) (string, string, error) {
+				switch rel {
+				case "a.ktr", "b.ktr", "c.ktr":
+					return "/proj/" + rel, rel, nil
+				default:
+					return "", "", os.ErrNotExist
+				}
+			},
+			Load: func(path, rel string) (*Editor, error) {
+				return NewEditor(disk[path]), nil
+			},
+			Read: func(path string) (string, error) {
+				return disk[path], nil
+			},
+			Save: func(path, text string) error {
+				if path == "/proj/c.ktr" {
+					return saveErr
+				}
+				disk[path] = text
+				return nil
+			},
+			Restore: func(path, text string) error {
+				return restoreErr
+			},
+		})
+		if !errors.Is(err, saveErr) {
+			t.Fatalf("err = %v, want %v", err, saveErr)
+		}
+		if len(result.RestoredFiles) != 0 || !slices.Equal(result.ChangedFiles, []string{"b.ktr"}) ||
+			len(result.RecoveryNeeded) != 1 || result.RecoveryNeeded[0].File != "b.ktr" ||
+			!strings.Contains(result.RecoveryNeeded[0].Reason, restoreErr.Error()) {
+			t.Fatalf("unexpected recovery-needed result: %+v", result)
+		}
+	})
+}
+
+func TestProjectTranslationImportCancellationBeforeAndDuringWrites(t *testing.T) {
+	origA := "@defaultLang: zh\n: 活动\n"
+	origB := "@defaultLang: zh\n: 第一\n"
+	origC := "@defaultLang: zh\n: 第二\n"
+	csvText := "file,id,zh,en\n" +
+		"a.ktr,root/1,活动,Active\n" +
+		"b.ktr,root/1,第一,One\n" +
+		"c.ktr,root/1,第二,Two\n" +
+		"missing.ktr,root/1,缺,Missing\n"
+
+	prepare := func(t *testing.T, active *Editor, disk map[string]string) ProjectTranslationImportPlan {
+		t.Helper()
+		plan, err := PrepareProjectTranslationImport(csvText, ProjectTranslationImportOptions{
+			ActiveRelative: "a.ktr",
+			ActiveEditor:   active,
+			Resolve: func(rel string) (string, string, error) {
+				switch rel {
+				case "a.ktr", "b.ktr", "c.ktr":
+					return "/proj/" + rel, rel, nil
+				default:
+					return "", "", os.ErrNotExist
+				}
+			},
+			Load: func(path, rel string) (*Editor, error) {
+				return NewEditor(disk[path]), nil
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.Files) != 3 || len(plan.Result.Changes) != 3 || len(plan.Result.Skips) != 1 {
+			t.Fatalf("unexpected plan: files=%d changes=%d skips=%d", len(plan.Files), len(plan.Result.Changes), len(plan.Result.Skips))
+		}
+		// Prepare must never mutate active editor or disk.
+		if active.Text != origA || disk["/proj/b.ktr"] != origB || disk["/proj/c.ktr"] != origC {
+			t.Fatal("prepare modified active editor or disk")
+		}
+		return plan
+	}
+
+	t.Run("BeforeWrites", func(t *testing.T) {
+		active := NewEditor(origA)
+		disk := map[string]string{"/proj/b.ktr": origB, "/proj/c.ktr": origC}
+		plan := prepare(t, active, disk)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		saves := 0
+		res, written, err := ApplyProjectTranslationImport(plan, ProjectTranslationApplyOptions{
+			CheckCancel:  ctx.Err,
+			ActiveEditor: active,
+			Read:         func(path string) (string, error) { return disk[path], nil },
+			Save: func(path, text string) error {
+				saves++
+				disk[path] = text
+				return nil
+			},
+		})
+		if !errors.Is(err, context.Canceled) || !res.Canceled || saves != 0 || len(written) != 0 ||
+			len(res.ChangedFiles) != 0 || len(res.RestoredFiles) != 0 || len(res.Skips) != 1 {
+			t.Fatalf("cancel before writes = %+v, saves=%d, err=%v", res, saves, err)
+		}
+		if active.Text != origA || disk["/proj/b.ktr"] != origB || disk["/proj/c.ktr"] != origC {
+			t.Fatal("cancel before writes modified editor or disk")
+		}
+	})
+
+	t.Run("DuringWrites", func(t *testing.T) {
+		active := NewEditor(origA)
+		disk := map[string]string{"/proj/b.ktr": origB, "/proj/c.ktr": origC}
+		plan := prepare(t, active, disk)
+		ctx, cancel := context.WithCancel(context.Background())
+		res, written, err := ApplyProjectTranslationImport(plan, ProjectTranslationApplyOptions{
+			CheckCancel:  ctx.Err,
+			ActiveEditor: active,
+			Read:         func(path string) (string, error) { return disk[path], nil },
+			Save: func(path, text string) error {
+				disk[path] = text
+				if path == "/proj/b.ktr" {
+					// Cancel immediately after first file is written.
+					cancel()
+				}
+				return nil
+			},
+			Restore: func(path, text string) error {
+				disk[path] = text
+				return nil
+			},
+		})
+		if !errors.Is(err, context.Canceled) || !res.Canceled || len(written) != 0 ||
+			!slices.Equal(res.RestoredFiles, []string{"b.ktr"}) || len(res.ChangedFiles) != 0 || len(res.Skips) != 1 {
+			t.Fatalf("cancel during writes = %+v, err=%v", res, err)
+		}
+		if active.Text != origA || disk["/proj/b.ktr"] != origB || disk["/proj/c.ktr"] != origC {
+			t.Fatalf("cancel during writes did not restore original contents: a=%q b=%q c=%q", active.Text, disk["/proj/b.ktr"], disk["/proj/c.ktr"])
+		}
+	})
+}
+
+func TestProjectTranslationImportDetectsChangedSourceAfterPreview(t *testing.T) {
+	origA := "@defaultLang: zh\n: 活动\n"
+	origB := "@defaultLang: zh\n: 第一\n"
+	origC := "@defaultLang: zh\n: 第二\n"
+	csvText := "file,id,zh,en\n" +
+		"a.ktr,root/1,活动,Active\n" +
+		"b.ktr,root/1,第一,One\n" +
+		"c.ktr,root/1,第二,Two\n"
+
+	active := NewEditor(origA)
+	disk := map[string]string{"/proj/b.ktr": origB, "/proj/c.ktr": origC}
+	plan, err := PrepareProjectTranslationImport(csvText, ProjectTranslationImportOptions{
+		ActiveRelative: "a.ktr",
+		ActiveEditor:   active,
+		Resolve: func(rel string) (string, string, error) {
+			return "/proj/" + rel, rel, nil
+		},
+		Load: func(path, rel string) (*Editor, error) {
+			return NewEditor(disk[path]), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate an external edit to c.ktr after preview.
+	editedC := "@defaultLang: zh\n: 第二（已被修改）\n"
+	disk["/proj/c.ktr"] = editedC
+	saves := 0
+	res, _, err := ApplyProjectTranslationImport(plan, ProjectTranslationApplyOptions{
+		ActiveEditor: active,
+		Read:         func(path string) (string, error) { return disk[path], nil },
+		Save: func(path, text string) error {
+			saves++
+			disk[path] = text
+			return nil
+		},
+	})
+	if !errors.Is(err, ErrTranslationSourceChanged) || saves != 0 || !strings.Contains(res.Error, "c.ktr") {
+		t.Fatalf("changed disk source = %+v, saves=%d, err=%v", res, saves, err)
+	}
+	if disk["/proj/b.ktr"] != origB || disk["/proj/c.ktr"] != editedC || active.Text != origA {
+		t.Fatal("changed source check did not leave files untouched")
+	}
+
+	// Restore c.ktr and instead edit the active editor after preview.
+	disk["/proj/c.ktr"] = origC
+	active.setText("@defaultLang: zh\n: 活动（已编辑）\n")
+	res, _, err = ApplyProjectTranslationImport(plan, ProjectTranslationApplyOptions{
+		ActiveEditor: active,
+		Read:         func(path string) (string, error) { return disk[path], nil },
+		Save: func(path, text string) error {
+			saves++
+			disk[path] = text
+			return nil
+		},
+	})
+	if !errors.Is(err, ErrTranslationSourceChanged) || saves != 0 || !strings.Contains(res.Error, "a.ktr") {
+		t.Fatalf("changed active source = %+v, saves=%d, err=%v", res, saves, err)
+	}
+	if disk["/proj/b.ktr"] != origB || disk["/proj/c.ktr"] != origC {
+		t.Fatal("changed active source wrote disk files")
+	}
+}
+
+func TestProjectTranslationImportDirtyActiveDocumentAndBackupRollback(t *testing.T) {
+	dirtyA := "@defaultLang: zh\n: 未保存修改\n"
+	origB := "@defaultLang: zh\n: 磁盘剧本\n"
+	csvText := "file,id,zh,en\n" +
+		"a.ktr,root/1,未保存修改,Unsaved edit\n" +
+		"b.ktr,root/1,磁盘剧本,Disk script\n"
+
+	active := NewEditor(dirtyA)
+	disk := map[string]string{"/proj/b.ktr": origB}
+	plan, err := PrepareProjectTranslationImport(csvText, ProjectTranslationImportOptions{
+		ActiveRelative: "a.ktr",
+		ActiveEditor:   active,
+		Resolve:        func(rel string) (string, string, error) { return "/proj/" + rel, rel, nil },
+		Load:           func(path, rel string) (*Editor, error) { return NewEditor(disk[path]), nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, written, err := ApplyProjectTranslationImport(plan, ProjectTranslationApplyOptions{
+		ActiveEditor: active,
+		Read:         func(path string) (string, error) { return disk[path], nil },
+		Save:         func(path, text string) error { disk[path] = text; return nil },
+	})
+	if err != nil || res.FilesUpdated != 2 || len(written) != 1 || written[0].Relative != "b.ktr" {
+		t.Fatalf("apply = %+v, written=%d, err=%v", res, len(written), err)
+	}
+	if !strings.Contains(active.Text, "未保存修改") || !strings.Contains(active.Text, "@en: Unsaved edit") {
+		t.Fatalf("dirty active text not preserved with translation:\n%s", active.Text)
+	}
+	if !active.Undo() || active.Text != dirtyA {
+		t.Fatalf("single undo did not restore dirty active text:\n%s", active.Text)
+	}
+	if !strings.Contains(disk["/proj/b.ktr"], "@en: Disk script") {
+		t.Fatalf("disk script not updated:\n%s", disk["/proj/b.ktr"])
+	}
+	restored, unrecovered := RollbackProjectTranslationFiles(written, func(path, text string) error {
+		disk[path] = text
+		return nil
+	})
+	if !slices.Equal(restored, []string{"b.ktr"}) || len(unrecovered) != 0 || disk["/proj/b.ktr"] != origB {
+		t.Fatalf("backup rollback failed: restored=%v unrecovered=%v disk=%q", restored, unrecovered, disk["/proj/b.ktr"])
 	}
 }

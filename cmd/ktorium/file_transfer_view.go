@@ -26,7 +26,7 @@ func (a *lab) renderTransfer(c *ui.Context, pal palette) {
 		title = tr("commandFileExportZip")
 	case d.status == "translationCSVProjectExporting":
 		title = tr("commandFileExportProjectTranslations")
-	case d.status == "translationCSVProjectImporting":
+	case d.status == "translationCSVProjectPreparing", d.status == "translationCSVProjectImporting":
 		title = tr("commandFileImportTranslations")
 	}
 	style := scriptDialogStyle{pad: 22, gap: 15, maxHeight: height - 36, dismiss: a.dismissTransfer}

@@ -9982,6 +9982,28 @@ func (msgs Messages) TranslationCSVHeaderMissing() string {
 	return Catalog.Format(msgs.locale, "translationCSVHeaderMissing", nil)
 }
 
+// TranslationCSVImportCanceled says "已取消工程译文表导入"
+// in the language the app shows.
+func TranslationCSVImportCanceled() string { return In(i18n.Locale()).TranslationCSVImportCanceled() }
+
+// TranslationCSVImportCanceled says "已取消工程译文表导入"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVImportCanceled() string {
+	return Catalog.Format(msgs.locale, "translationCSVImportCanceled", nil)
+}
+
+// TranslationCSVImportFailed says "工程译文表导入失败：{reason}"
+// in the language the app shows.
+func TranslationCSVImportFailed(reason string) string {
+	return In(i18n.Locale()).TranslationCSVImportFailed(reason)
+}
+
+// TranslationCSVImportFailed says "工程译文表导入失败：{reason}"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVImportFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "translationCSVImportFailed", map[string]any{"reason": reason})
+}
+
 // TranslationCSVImported says "已导入：更新 {changed} 处，新增 {added} 处"
 // in the language the app shows.
 func TranslationCSVImported(changed string, added string) string {
@@ -10074,6 +10096,106 @@ func (msgs Messages) TranslationCSVOriginalChanged() string {
 	return Catalog.Format(msgs.locale, "translationCSVOriginalChanged", nil)
 }
 
+// TranslationCSVPreviewActive says "当前编辑器（未直接覆盖磁盘）"
+// in the language the app shows.
+func TranslationCSVPreviewActive() string { return In(i18n.Locale()).TranslationCSVPreviewActive() }
+
+// TranslationCSVPreviewActive says "当前编辑器（未直接覆盖磁盘）"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVPreviewActive() string {
+	return Catalog.Format(msgs.locale, "translationCSVPreviewActive", nil)
+}
+
+// TranslationCSVPreviewChanges says "拟应用变更（{count, number}）"
+// in the language the app shows.
+func TranslationCSVPreviewChanges(count int) string {
+	return In(i18n.Locale()).TranslationCSVPreviewChanges(count)
+}
+
+// TranslationCSVPreviewChanges says "拟应用变更（{count, number}）"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVPreviewChanges(count int) string {
+	return Catalog.Format(msgs.locale, "translationCSVPreviewChanges", map[string]any{"count": count})
+}
+
+// TranslationCSVPreviewConfirm says "确认导入"
+// in the language the app shows.
+func TranslationCSVPreviewConfirm() string { return In(i18n.Locale()).TranslationCSVPreviewConfirm() }
+
+// TranslationCSVPreviewConfirm says "确认导入"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVPreviewConfirm() string {
+	return Catalog.Format(msgs.locale, "translationCSVPreviewConfirm", nil)
+}
+
+// TranslationCSVPreviewEmpty says "没有需要应用的译文变更。"
+// in the language the app shows.
+func TranslationCSVPreviewEmpty() string { return In(i18n.Locale()).TranslationCSVPreviewEmpty() }
+
+// TranslationCSVPreviewEmpty says "没有需要应用的译文变更。"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVPreviewEmpty() string {
+	return Catalog.Format(msgs.locale, "translationCSVPreviewEmpty", nil)
+}
+
+// TranslationCSVPreviewFileCounts says "更新 {changed, number} · 新增 {added, number}"
+// in the language the app shows.
+func TranslationCSVPreviewFileCounts(changed int, added int) string {
+	return In(i18n.Locale()).TranslationCSVPreviewFileCounts(changed, added)
+}
+
+// TranslationCSVPreviewFileCounts says "更新 {changed, number} · 新增 {added, number}"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVPreviewFileCounts(changed int, added int) string {
+	return Catalog.Format(msgs.locale, "translationCSVPreviewFileCounts", map[string]any{"changed": changed, "added": added})
+}
+
+// TranslationCSVPreviewFiles says "受影响剧本（{count, number}）"
+// in the language the app shows.
+func TranslationCSVPreviewFiles(count int) string {
+	return In(i18n.Locale()).TranslationCSVPreviewFiles(count)
+}
+
+// TranslationCSVPreviewFiles says "受影响剧本（{count, number}）"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVPreviewFiles(count int) string {
+	return Catalog.Format(msgs.locale, "translationCSVPreviewFiles", map[string]any{"count": count})
+}
+
+// TranslationCSVPreviewSkips says "将跳过的行（{count, number}）"
+// in the language the app shows.
+func TranslationCSVPreviewSkips(count int) string {
+	return In(i18n.Locale()).TranslationCSVPreviewSkips(count)
+}
+
+// TranslationCSVPreviewSkips says "将跳过的行（{count, number}）"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVPreviewSkips(count int) string {
+	return Catalog.Format(msgs.locale, "translationCSVPreviewSkips", map[string]any{"count": count})
+}
+
+// TranslationCSVPreviewSummary says "将更新 {files, number} 个剧本：更新 {changed, number} 处，新增 {added, number} 处，跳过 {skipped, nu…"
+// in the language the app shows.
+func TranslationCSVPreviewSummary(files int, changed int, added int, skipped int) string {
+	return In(i18n.Locale()).TranslationCSVPreviewSummary(files, changed, added, skipped)
+}
+
+// TranslationCSVPreviewSummary says "将更新 {files, number} 个剧本：更新 {changed, number} 处，新增 {added, number} 处，跳过 {skipped, nu…"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVPreviewSummary(files int, changed int, added int, skipped int) string {
+	return Catalog.Format(msgs.locale, "translationCSVPreviewSummary", map[string]any{"files": files, "changed": changed, "added": added, "skipped": skipped})
+}
+
+// TranslationCSVPreviewTitle says "确认工程译文表导入"
+// in the language the app shows.
+func TranslationCSVPreviewTitle() string { return In(i18n.Locale()).TranslationCSVPreviewTitle() }
+
+// TranslationCSVPreviewTitle says "确认工程译文表导入"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVPreviewTitle() string {
+	return Catalog.Format(msgs.locale, "translationCSVPreviewTitle", nil)
+}
+
 // TranslationCSVProjectExported says "已导出工程译文表：共 {files, number} 个剧本，{rows, number} 行"
 // in the language the app shows.
 func TranslationCSVProjectExported(files int, rows int) string {
@@ -10110,6 +10232,18 @@ func (msgs Messages) TranslationCSVProjectImporting() string {
 	return Catalog.Format(msgs.locale, "translationCSVProjectImporting", nil)
 }
 
+// TranslationCSVProjectPreparing says "正在检查工程译文表变更…"
+// in the language the app shows.
+func TranslationCSVProjectPreparing() string {
+	return In(i18n.Locale()).TranslationCSVProjectPreparing()
+}
+
+// TranslationCSVProjectPreparing says "正在检查工程译文表变更…"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVProjectPreparing() string {
+	return Catalog.Format(msgs.locale, "translationCSVProjectPreparing", nil)
+}
+
 // TranslationCSVReasonSeparator says "，"
 // in the language the app shows.
 func TranslationCSVReasonSeparator() string { return In(i18n.Locale()).TranslationCSVReasonSeparator() }
@@ -10118,6 +10252,18 @@ func TranslationCSVReasonSeparator() string { return In(i18n.Locale()).Translati
 // in the language of msgs.
 func (msgs Messages) TranslationCSVReasonSeparator() string {
 	return Catalog.Format(msgs.locale, "translationCSVReasonSeparator", nil)
+}
+
+// TranslationCSVReportChangedFiles says "已变更文件（{count, number}）"
+// in the language the app shows.
+func TranslationCSVReportChangedFiles(count int) string {
+	return In(i18n.Locale()).TranslationCSVReportChangedFiles(count)
+}
+
+// TranslationCSVReportChangedFiles says "已变更文件（{count, number}）"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReportChangedFiles(count int) string {
+	return Catalog.Format(msgs.locale, "translationCSVReportChangedFiles", map[string]any{"count": count})
 }
 
 // TranslationCSVReportCopy says "复制报告"
@@ -10150,6 +10296,52 @@ func TranslationCSVReportNoSkips() string { return In(i18n.Locale()).Translation
 // in the language of msgs.
 func (msgs Messages) TranslationCSVReportNoSkips() string {
 	return Catalog.Format(msgs.locale, "translationCSVReportNoSkips", nil)
+}
+
+// TranslationCSVReportRecoveryNeeded says "仍需恢复（{count, number}）"
+// in the language the app shows.
+func TranslationCSVReportRecoveryNeeded(count int) string {
+	return In(i18n.Locale()).TranslationCSVReportRecoveryNeeded(count)
+}
+
+// TranslationCSVReportRecoveryNeeded says "仍需恢复（{count, number}）"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReportRecoveryNeeded(count int) string {
+	return Catalog.Format(msgs.locale, "translationCSVReportRecoveryNeeded", map[string]any{"count": count})
+}
+
+// TranslationCSVReportRestoredFiles says "已恢复原状（{count, number}）"
+// in the language the app shows.
+func TranslationCSVReportRestoredFiles(count int) string {
+	return In(i18n.Locale()).TranslationCSVReportRestoredFiles(count)
+}
+
+// TranslationCSVReportRestoredFiles says "已恢复原状（{count, number}）"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReportRestoredFiles(count int) string {
+	return Catalog.Format(msgs.locale, "translationCSVReportRestoredFiles", map[string]any{"count": count})
+}
+
+// TranslationCSVReportRollback says "回滚磁盘写入"
+// in the language the app shows.
+func TranslationCSVReportRollback() string { return In(i18n.Locale()).TranslationCSVReportRollback() }
+
+// TranslationCSVReportRollback says "回滚磁盘写入"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReportRollback() string {
+	return Catalog.Format(msgs.locale, "translationCSVReportRollback", nil)
+}
+
+// TranslationCSVReportRolledBack says "已回滚本次写入磁盘的剧本文件"
+// in the language the app shows.
+func TranslationCSVReportRolledBack() string {
+	return In(i18n.Locale()).TranslationCSVReportRolledBack()
+}
+
+// TranslationCSVReportRolledBack says "已回滚本次写入磁盘的剧本文件"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReportRolledBack() string {
+	return Catalog.Format(msgs.locale, "translationCSVReportRolledBack", nil)
 }
 
 // TranslationCSVReportRow says "第 {row, number} 行"
@@ -10194,6 +10386,18 @@ func TranslationCSVSkipped(message string, count int, reasons string) string {
 // in the language of msgs.
 func (msgs Messages) TranslationCSVSkipped(message string, count int, reasons string) string {
 	return Catalog.Format(msgs.locale, "translationCSVSkipped", map[string]any{"message": message, "count": count, "reasons": reasons})
+}
+
+// TranslationCSVSourceChanged says "预览后文件内容已发生变化：{file}"
+// in the language the app shows.
+func TranslationCSVSourceChanged(file string) string {
+	return In(i18n.Locale()).TranslationCSVSourceChanged(file)
+}
+
+// TranslationCSVSourceChanged says "预览后文件内容已发生变化：{file}"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVSourceChanged(file string) string {
+	return Catalog.Format(msgs.locale, "translationCSVSourceChanged", map[string]any{"file": file})
 }
 
 // TranslationCSVUnbalancedFence says "多行分隔符未闭合"

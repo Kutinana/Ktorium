@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/csv"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -383,6 +384,26 @@ func TestProjectTranslationTableExportImportAndReportModal(t *testing.T) {
 	a.importTranslationTable()
 	waitTransfer(t, a, tt)
 
+	// Preview modal must open first, leaving active editor and disk untouched until confirmed.
+	if !a.files.translationPreview.open {
+		t.Fatal("project CSV import did not open preview confirmation modal before writing")
+	}
+	if a.doc.Editor.Text != beforeImportText {
+		t.Fatal("active editor changed before preview confirmation")
+	}
+	act2BeforeConfirm, err := os.ReadFile(act2Path)
+	if err != nil || strings.Contains(string(act2BeforeConfirm), "@en: Harbor") {
+		t.Fatalf("non-active script changed on disk before preview confirmation: %q, %v", act2BeforeConfirm, err)
+	}
+	tt.Frame()
+	if !tt.HasText(tr("translationCSVPreviewTitle")) || !tt.HasText(tr("translationCSVPreviewConfirm")) {
+		t.Fatalf("preview modal missing expected title/confirm controls: %v", tt.Texts())
+	}
+
+	// Confirm import and wait for background writes.
+	a.confirmProjectTranslationImport()
+	waitTransfer(t, a, tt)
+
 	// Active editor must be updated in memory with undo intact (not overwritten on disk).
 	if !strings.Contains(a.doc.Editor.Text, "@en: '''\n  First line\n  Second line\n  '''") {
 		t.Fatalf("active editor did not receive balanced multiline translation:\n%s", a.doc.Editor.Text)
@@ -447,5 +468,311 @@ func TestProjectTranslationTableExportImportAndReportModal(t *testing.T) {
 	}
 	if !sameFilePath(a.doc.Path, resolvedAct2Path) {
 		t.Fatalf("clicking skipped row opened %q, want %q", a.doc.Path, resolvedAct2Path)
+	}
+}
+
+func TestProjectTranslationImportFailureOnSecondFileRollsBackAndReports(t *testing.T) {
+	dir := t.TempDir()
+	writeOverviewFile(t, dir, "_project.ktr", "@defaultLang: zh\n")
+	act1Orig := ": 活动剧本\n"
+	act2Orig := ": 第一剧本\n"
+	act3Orig := ": 第二剧本\n"
+	act1Path := writeOverviewFile(t, dir, "act1.ktr", act1Orig)
+	act2Path := writeOverviewFile(t, dir, "act2.ktr", act2Orig)
+	act3Path := writeOverviewFile(t, dir, "act3.ktr", act3Orig)
+
+	a, tt := openTestLab(t, ": placeholder", 1080)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(dir)
+	a.requestProjectFile(act1Path)
+	tt.Frame()
+
+	csvPath := filepath.Join(t.TempDir(), "batch.csv")
+	writeTestScript(t, csvPath, "file,id,zh,en\n"+
+		"act2.ktr,root/1,第一剧本,First script\n"+
+		"act3.ktr,root/1,第二剧本,Second script\n"+
+		"act1.ktr,root/1,活动剧本,Active script\n"+
+		"missing.ktr,root/1,不存在,Missing\n")
+
+	resolvedAct3, err := filepath.EvalSymlinks(act3Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	injected := errors.New("simulated write failure on act3")
+	a.files.saveProjectCSVFile = func(path, text string) error {
+		if sameFilePath(path, resolvedAct3) {
+			return injected
+		}
+		return ktory.WriteTextFile(path, text)
+	}
+
+	a.files.dialogs = &testFileDialogs{openPath: csvPath}
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	if !a.files.translationPreview.open {
+		t.Fatal("expected preview modal to open")
+	}
+
+	a.confirmProjectTranslationImport()
+	waitTransfer(t, a, tt)
+
+	// act2.ktr must be rolled back to exact original contents; act3 and act1 must be untouched.
+	gotAct2, err := os.ReadFile(act2Path)
+	if err != nil || string(gotAct2) != act2Orig {
+		t.Fatalf("act2.ktr was not rolled back to original contents: got %q, want %q, err=%v", gotAct2, act2Orig, err)
+	}
+	gotAct3, err := os.ReadFile(act3Path)
+	if err != nil || string(gotAct3) != act3Orig {
+		t.Fatalf("act3.ktr changed despite failure: %q, err=%v", gotAct3, err)
+	}
+	if a.doc.Editor.Text != act1Orig || a.doc.Dirty() {
+		t.Fatalf("active editor changed despite failure: %q", a.doc.Editor.Text)
+	}
+
+	// Report modal must remain open even on failure and report restored files + skipped rows.
+	if !a.files.translationReport.open {
+		t.Fatal("report modal did not open after second-file save failure")
+	}
+	res := a.files.translationReport.result
+	if res.Error == "" || !slices.Equal(res.RestoredFiles, []string{"act2.ktr"}) ||
+		len(res.ChangedFiles) != 0 || len(res.RecoveryNeeded) != 0 || len(res.Skips) != 1 {
+		t.Fatalf("unexpected failure report result: %+v", res)
+	}
+	tt.Frame()
+	if !tt.HasText(tr("translationCSVReportTitle")) || !tt.HasText(tr("translationCSVReportCopy")) {
+		t.Fatalf("failure report modal missing title/copy controls: %v", tt.Texts())
+	}
+}
+
+func TestProjectTranslationImportCancelBeforeAndDuringWrites(t *testing.T) {
+	dir := t.TempDir()
+	writeOverviewFile(t, dir, "_project.ktr", "@defaultLang: zh\n")
+	act1Orig := ": 活动\n"
+	act2Orig := ": 剧本二\n"
+	act3Orig := ": 剧本三\n"
+	act1Path := writeOverviewFile(t, dir, "act1.ktr", act1Orig)
+	act2Path := writeOverviewFile(t, dir, "act2.ktr", act2Orig)
+	act3Path := writeOverviewFile(t, dir, "act3.ktr", act3Orig)
+
+	a, tt := openTestLab(t, ": placeholder", 1080)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(dir)
+	a.requestProjectFile(act1Path)
+	tt.Frame()
+
+	csvPath := filepath.Join(t.TempDir(), "cancel.csv")
+	writeTestScript(t, csvPath, "file,id,zh,en\n"+
+		"act2.ktr,root/1,剧本二,Script two\n"+
+		"act3.ktr,root/1,剧本三,Script three\n"+
+		"act1.ktr,root/1,活动,Active\n"+
+		"missing.ktr,root/1,缺,Missing\n")
+	a.files.dialogs = &testFileDialogs{openPath: csvPath}
+
+	// 1. Cancel before writes (at preview confirmation).
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	if !a.files.translationPreview.open {
+		t.Fatal("expected preview modal to open")
+	}
+	a.dismissTranslationImportPreview()
+	tt.Frame()
+	if a.files.translationPreview.open {
+		t.Fatal("preview modal did not close on cancel")
+	}
+	if b, _ := os.ReadFile(act2Path); string(b) != act2Orig {
+		t.Fatalf("act2 changed after preview cancel: %q", b)
+	}
+	if b, _ := os.ReadFile(act3Path); string(b) != act3Orig {
+		t.Fatalf("act3 changed after preview cancel: %q", b)
+	}
+	if a.doc.Editor.Text != act1Orig || a.doc.Dirty() {
+		t.Fatalf("active editor changed after preview cancel: %q", a.doc.Editor.Text)
+	}
+
+	// 2. Cancel during writes (after act2 is written, before act3).
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	if !a.files.translationPreview.open {
+		t.Fatal("expected preview modal to re-open")
+	}
+	resolvedAct2, err := filepath.EvalSymlinks(act2Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstWritten := make(chan struct{})
+	release := make(chan struct{})
+	firstSave := true
+	a.files.saveProjectCSVFile = func(path, text string) error {
+		err := ktory.WriteTextFile(path, text)
+		if err == nil && firstSave && sameFilePath(path, resolvedAct2) {
+			firstSave = false
+			close(firstWritten)
+			<-release
+		}
+		return err
+	}
+
+	a.confirmProjectTranslationImport()
+	<-firstWritten
+	a.dismissTransfer() // cancels transfer context while worker is paused
+	close(release)
+	waitTransfer(t, a, tt)
+
+	if b, _ := os.ReadFile(act2Path); string(b) != act2Orig {
+		t.Fatalf("act2 was not restored after cancel during writes: got %q, want %q", b, act2Orig)
+	}
+	if b, _ := os.ReadFile(act3Path); string(b) != act3Orig {
+		t.Fatalf("act3 was modified despite cancel: %q", b)
+	}
+	if a.doc.Editor.Text != act1Orig || a.doc.Dirty() {
+		t.Fatalf("active editor changed despite cancel: %q", a.doc.Editor.Text)
+	}
+	if !a.files.translationReport.open {
+		t.Fatal("report modal did not open after cancel during writes")
+	}
+	res := a.files.translationReport.result
+	if !res.Canceled || !slices.Equal(res.RestoredFiles, []string{"act2.ktr"}) ||
+		len(res.ChangedFiles) != 0 || len(res.Skips) != 1 {
+		t.Fatalf("unexpected cancel report result: %+v", res)
+	}
+}
+
+func TestProjectTranslationImportChangedSourceAfterPreview(t *testing.T) {
+	dir := t.TempDir()
+	writeOverviewFile(t, dir, "_project.ktr", "@defaultLang: zh\n")
+	act1Orig := ": 活动\n"
+	act2Orig := ": 剧本二\n"
+	act3Orig := ": 剧本三\n"
+	act1Path := writeOverviewFile(t, dir, "act1.ktr", act1Orig)
+	act2Path := writeOverviewFile(t, dir, "act2.ktr", act2Orig)
+	act3Path := writeOverviewFile(t, dir, "act3.ktr", act3Orig)
+
+	a, tt := openTestLab(t, ": placeholder", 1080)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(dir)
+	a.requestProjectFile(act1Path)
+	tt.Frame()
+
+	csvPath := filepath.Join(t.TempDir(), "stale.csv")
+	writeTestScript(t, csvPath, "file,id,zh,en\n"+
+		"act2.ktr,root/1,剧本二,Script two\n"+
+		"act3.ktr,root/1,剧本三,Script three\n"+
+		"act1.ktr,root/1,活动,Active\n")
+	a.files.dialogs = &testFileDialogs{openPath: csvPath}
+
+	// Case 1: disk file modified after preview.
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	editedAct3 := ": 剧本三（外部已修改）\n"
+	writeTestScript(t, act3Path, editedAct3)
+
+	a.confirmProjectTranslationImport()
+	waitTransfer(t, a, tt)
+
+	if b, _ := os.ReadFile(act2Path); string(b) != act2Orig {
+		t.Fatalf("act2 was overwritten despite stale act3: %q", b)
+	}
+	if b, _ := os.ReadFile(act3Path); string(b) != editedAct3 {
+		t.Fatalf("act3 external edit was overwritten: %q", b)
+	}
+	if a.doc.Editor.Text != act1Orig {
+		t.Fatalf("active editor changed despite stale disk file: %q", a.doc.Editor.Text)
+	}
+	if !a.files.translationReport.open || !strings.Contains(a.files.translationReport.result.Error, "act3.ktr") {
+		t.Fatalf("expected report with stale act3 error, got open=%v res=%+v", a.files.translationReport.open, a.files.translationReport.result)
+	}
+	a.dismissTranslationImportReport()
+	tt.Frame()
+
+	// Case 2: active editor modified after preview.
+	writeTestScript(t, act3Path, act3Orig)
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	editedAct1 := ": 活动（预览后编辑）\n"
+	a.doc.RestoreSnapshot(editedAct1)
+
+	a.confirmProjectTranslationImport()
+	tt.Frame()
+	if b, _ := os.ReadFile(act2Path); string(b) != act2Orig {
+		t.Fatalf("act2 was overwritten despite edited active doc: %q", b)
+	}
+	if a.doc.Editor.Text != editedAct1 {
+		t.Fatalf("active editor edit was overwritten: %q", a.doc.Editor.Text)
+	}
+	if !a.files.translationReport.open || !strings.Contains(a.files.translationReport.result.Error, "act1.ktr") {
+		t.Fatalf("expected report with stale active doc error, got open=%v res=%+v", a.files.translationReport.open, a.files.translationReport.result)
+	}
+}
+
+func TestProjectTranslationImportDirtyActiveDocumentAndBackupRollback(t *testing.T) {
+	dir := t.TempDir()
+	writeOverviewFile(t, dir, "_project.ktr", "@defaultLang: zh\n")
+	act1Saved := ": 原始台词\n"
+	act2Orig := ": 支线台词\n"
+	act1Path := writeOverviewFile(t, dir, "act1.ktr", act1Saved)
+	act2Path := writeOverviewFile(t, dir, "act2.ktr", act2Orig)
+
+	a, tt := openTestLab(t, ": placeholder", 1080)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(dir)
+	a.requestProjectFile(act1Path)
+	tt.Frame()
+
+	// Leave active document dirty with unsaved edits.
+	dirtyAct1 := ": 未保存台词\n"
+	a.doc.RestoreSnapshot(dirtyAct1)
+	if !a.doc.Dirty() {
+		t.Fatal("expected active document to be dirty before import")
+	}
+
+	csvPath := filepath.Join(t.TempDir(), "dirty.csv")
+	writeTestScript(t, csvPath, "file,id,zh,en\n"+
+		"act1.ktr,root/1,未保存台词,Unsaved line\n"+
+		"act2.ktr,root/1,支线台词,Side line\n")
+	a.files.dialogs = &testFileDialogs{openPath: csvPath}
+
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	if !a.files.translationPreview.open {
+		t.Fatal("expected preview modal to open for dirty active document import")
+	}
+	a.confirmProjectTranslationImport()
+	waitTransfer(t, a, tt)
+
+	// Active editor must preserve unsaved text, add translation, stay dirty, and keep disk file untouched.
+	if !strings.Contains(a.doc.Editor.Text, "未保存台词") || !strings.Contains(a.doc.Editor.Text, "@en: Unsaved line") || !a.doc.Dirty() {
+		t.Fatalf("dirty active editor not properly updated: dirty=%v text=%q", a.doc.Dirty(), a.doc.Editor.Text)
+	}
+	if diskAct1, _ := os.ReadFile(act1Path); string(diskAct1) != act1Saved {
+		t.Fatalf("active script on disk was overwritten: %q", diskAct1)
+	}
+	// Single-step undo must restore the exact dirty unsaved text.
+	if !a.doc.Editor.Undo() || a.doc.Editor.Text != dirtyAct1 || !a.doc.Dirty() {
+		t.Fatalf("single undo did not restore dirty active text: dirty=%v text=%q", a.doc.Dirty(), a.doc.Editor.Text)
+	}
+
+	// Non-active disk file must be updated and restorable from the report modal backup.
+	if diskAct2, _ := os.ReadFile(act2Path); !strings.Contains(string(diskAct2), "@en: Side line") {
+		t.Fatalf("act2.ktr was not updated on disk: %q", diskAct2)
+	}
+	if !a.files.translationReport.open || len(a.files.translationReport.backups) != 1 {
+		t.Fatalf("report modal missing restorable disk backup: open=%v backups=%d", a.files.translationReport.open, len(a.files.translationReport.backups))
+	}
+	tt.Frame()
+	if !tt.HasText(tr("translationCSVReportRollback")) {
+		t.Fatalf("report modal missing rollback button: %v", tt.Texts())
+	}
+
+	a.rollbackProjectTranslationImport()
+	tt.Frame()
+	if diskAct2, _ := os.ReadFile(act2Path); string(diskAct2) != act2Orig {
+		t.Fatalf("post-import backup rollback did not restore act2.ktr: got %q, want %q", diskAct2, act2Orig)
+	}
+	if !slices.Equal(a.files.translationReport.result.RestoredFiles, []string{"act2.ktr"}) {
+		t.Fatalf("report did not record restored file after rollback: %+v", a.files.translationReport.result)
 	}
 }

@@ -22,9 +22,11 @@ type fileDialogs interface {
 type scriptBackupError struct{ error }
 
 type fileController struct {
-	transfer          transferDialog
-	translationReport translationImportReportDialog
-	openQueue         []string
+	transfer           transferDialog
+	translationPreview translationImportPreviewDialog
+	translationReport  translationImportReportDialog
+	saveProjectCSVFile func(path, text string) error
+	openQueue          []string
 	state             fileState
 	location          string
 	dialogs           fileDialogs

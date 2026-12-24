@@ -2,7 +2,9 @@ package ktory
 
 import (
 	"cmp"
+	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"slices"
@@ -16,8 +18,9 @@ import (
 )
 
 var (
-	ErrTranslationTableHeader    = errors.New(locales.TranslationCSVHeaderMissing())
+	ErrTranslationTableHeader   = errors.New(locales.TranslationCSVHeaderMissing())
 	ErrTranslationTableWorkspace = errors.New(locales.TranslationCSVNeedsProject())
+	ErrTranslationSourceChanged = errors.New("script changed since preview")
 )
 
 // TranslationSkip records a single skipped CSV row or cell during import.
@@ -29,30 +32,60 @@ type TranslationSkip struct {
 	Reason string
 }
 
+// TranslationChange records a single proposed or applied translation edit.
+type TranslationChange struct {
+	File   string
+	CSVRow int
+	ID     string
+	Locale string
+	Before string
+	After  string
+	Added  bool
+}
+
+// TranslationRecoveryIssue records a file that could not be restored automatically.
+type TranslationRecoveryIssue struct {
+	File   string
+	Reason string
+}
+
 type TranslationImportResult struct {
 	Changed, Added, Skipped                      int
 	OriginalChanged, Missing, Multiline, Invalid int
 	FilesUpdated                                 int
 	Project                                      bool
+	Canceled                                     bool
+	Error                                        string
+	ChangedFiles                                 []string
+	RestoredFiles                                []string
+	RecoveryNeeded                               []TranslationRecoveryIssue
+	Changes                                      []TranslationChange
 	Skips                                        []TranslationSkip
 }
 
 func (r TranslationImportResult) Message() string {
-	message := locales.Interface().TranslationCSVUnchanged()
+	msgs := locales.Interface()
+	if r.Canceled {
+		return msgs.TranslationCSVImportCanceled()
+	}
+	if r.Error != "" {
+		return msgs.TranslationCSVImportFailed(r.Error)
+	}
+	message := msgs.TranslationCSVUnchanged()
 	if r.Changed+r.Added > 0 {
-		message = locales.Interface().TranslationCSVImported(strconv.Itoa(r.Changed), strconv.Itoa(r.Added))
+		message = msgs.TranslationCSVImported(strconv.Itoa(r.Changed), strconv.Itoa(r.Added))
 	}
 	if r.Skipped > 0 {
 		var reasons []string
 		for _, reason := range []struct {
 			label string
 			count int
-		}{{locales.Interface().TranslationCSVOriginalChanged(), r.OriginalChanged}, {locales.Interface().TranslationCSVLocationMissing(), r.Missing}, {locales.Interface().TranslationCSVMultiline(), r.Multiline}, {locales.Interface().TranslationCSVInvalidRow(), r.Invalid}} {
+		}{{msgs.TranslationCSVOriginalChanged(), r.OriginalChanged}, {msgs.TranslationCSVLocationMissing(), r.Missing}, {msgs.TranslationCSVMultiline(), r.Multiline}, {msgs.TranslationCSVInvalidRow(), r.Invalid}} {
 			if reason.count > 0 {
-				reasons = append(reasons, locales.Interface().TranslationCSVSkipReason(reason.label, strconv.Itoa(reason.count)))
+				reasons = append(reasons, msgs.TranslationCSVSkipReason(reason.label, strconv.Itoa(reason.count)))
 			}
 		}
-		message = locales.Interface().TranslationCSVSkipped(message, r.Skipped, strings.Join(reasons, locales.Interface().TranslationCSVReasonSeparator()))
+		message = msgs.TranslationCSVSkipped(message, r.Skipped, strings.Join(reasons, msgs.TranslationCSVReasonSeparator()))
 	}
 	return message
 }
@@ -62,9 +95,37 @@ func (r TranslationImportResult) FormatReport() string {
 	msgs := locales.Interface()
 	var out strings.Builder
 	out.WriteString(r.Message())
-	if r.Project && r.FilesUpdated > 0 {
+	if r.Project && r.FilesUpdated > 0 && !r.Canceled && r.Error == "" {
 		out.WriteByte('\n')
 		out.WriteString(msgs.TranslationCSVReportFilesUpdated(r.FilesUpdated))
+	}
+	if len(r.ChangedFiles) > 0 {
+		out.WriteString("\n\n")
+		out.WriteString(msgs.TranslationCSVReportChangedFiles(len(r.ChangedFiles)))
+		for _, file := range r.ChangedFiles {
+			out.WriteString("\n- ")
+			out.WriteString(file)
+		}
+	}
+	if len(r.RestoredFiles) > 0 {
+		out.WriteString("\n\n")
+		out.WriteString(msgs.TranslationCSVReportRestoredFiles(len(r.RestoredFiles)))
+		for _, file := range r.RestoredFiles {
+			out.WriteString("\n- ")
+			out.WriteString(file)
+		}
+	}
+	if len(r.RecoveryNeeded) > 0 {
+		out.WriteString("\n\n")
+		out.WriteString(msgs.TranslationCSVReportRecoveryNeeded(len(r.RecoveryNeeded)))
+		for _, issue := range r.RecoveryNeeded {
+			out.WriteString("\n- ")
+			out.WriteString(issue.File)
+			if issue.Reason != "" {
+				out.WriteString(": ")
+				out.WriteString(issue.Reason)
+			}
+		}
 	}
 	if len(r.Skips) > 0 {
 		out.WriteByte('\n')
@@ -103,6 +164,10 @@ func (r *TranslationImportResult) Merge(other TranslationImportResult) {
 	r.Multiline += other.Multiline
 	r.Invalid += other.Invalid
 	r.FilesUpdated += other.FilesUpdated
+	r.ChangedFiles = append(r.ChangedFiles, other.ChangedFiles...)
+	r.RestoredFiles = append(r.RestoredFiles, other.RestoredFiles...)
+	r.RecoveryNeeded = append(r.RecoveryNeeded, other.RecoveryNeeded...)
+	r.Changes = append(r.Changes, other.Changes...)
 	r.Skips = append(r.Skips, other.Skips...)
 }
 
@@ -371,16 +436,51 @@ func tableCell(row []string, index int) string {
 	return row[index]
 }
 
+// ProjectTranslationFilePlan holds the prepared changes and baseline snapshot
+// for a single script in a project CSV import.
+type ProjectTranslationFilePlan struct {
+	Path         string
+	Relative     string
+	Active       bool
+	OriginalText string
+	UpdatedText  string
+	Changed      int
+	Added        int
+	Changes      []TranslationChange
+	header       parsedTableHeader
+	records      []tableCSVRow
+}
+
+// ProjectTranslationImportPlan holds a validated, dry-run project CSV import
+// plan computed before any editor or disk writes occur.
+type ProjectTranslationImportPlan struct {
+	Files  []ProjectTranslationFilePlan
+	Result TranslationImportResult
+}
+
 // ProjectTranslationImportOptions configures project-wide CSV import.
 type ProjectTranslationImportOptions struct {
 	ActiveRelative string
 	ActiveEditor   *Editor
+	CheckCancel    func() error
 	Resolve        func(rel string) (path, canonicalRel string, err error)
 	Load           func(path, canonicalRel string) (*Editor, error)
+	Read           func(path string) (string, error)
 	Save           func(path, text string) error
+	Restore        func(path, text string) error
 	// DeferActive, if non-nil, receives a closure that applies the active
 	// script's rows to an *Editor on the caller's thread (e.g. the UI thread).
 	DeferActive func(apply func(*Editor) (TranslationImportResult, bool))
+}
+
+// ProjectTranslationApplyOptions configures applying a prepared project import plan.
+type ProjectTranslationApplyOptions struct {
+	CheckCancel  func() error
+	Read         func(path string) (string, error)
+	Save         func(path, text string) error
+	Restore      func(path, text string) error
+	ActiveEditor *Editor
+	DeferActive  func(plan ProjectTranslationFilePlan, apply func(*Editor) (TranslationImportResult, bool))
 }
 
 func (e *Editor) ImportTranslationTableFile(path string) (TranslationImportResult, error) {
@@ -395,9 +495,296 @@ func (e *Editor) ImportTranslationTable(text string) (TranslationImportResult, e
 	return ImportProjectTranslationTable(text, ProjectTranslationImportOptions{ActiveEditor: e})
 }
 
+// PrepareProjectTranslationImport validates and prepares a project-wide CSV
+// import without modifying the active editor or writing any files to disk.
+func PrepareProjectTranslationImport(text string, opts ProjectTranslationImportOptions) (ProjectTranslationImportPlan, error) {
+	var plan ProjectTranslationImportPlan
+	plan.Result.Project = true
+	records, err := readTranslationCSV(text)
+	if err != nil {
+		return plan, err
+	}
+	if len(records) == 0 {
+		return plan, ErrTranslationTableHeader
+	}
+	headerRow := records[0]
+	fileColumn := slices.Index(headerRow, "file")
+	if fileColumn < 0 {
+		return plan, ErrTranslationTableHeader
+	}
+	if opts.Resolve == nil {
+		return plan, ErrTranslationTableWorkspace
+	}
+	// Validate header structure before resolving files.
+	if _, err := parseTableHeader(headerRow, nil); err != nil {
+		return plan, err
+	}
+	idColumn := slices.Index(headerRow, "id")
+
+	type scriptGroup struct {
+		path, relative string
+		records        []tableCSVRow
+	}
+	var order []string
+	groups := make(map[string]*scriptGroup)
+	msgs := locales.Interface()
+
+	for i, cells := range records[1:] {
+		if opts.CheckCancel != nil {
+			if err := opts.CheckCancel(); err != nil {
+				return plan, err
+			}
+		}
+		csvRow := i + 2
+		fileCell := strings.TrimSpace(tableCell(cells, fileColumn))
+		path, canonicalRel, err := opts.Resolve(fileCell)
+		if err != nil {
+			reason := msgs.TranslationCSVInvalidFile()
+			if errors.Is(err, fs.ErrNotExist) {
+				reason = msgs.TranslationCSVFileMissing()
+			}
+			plan.Result.Missing++
+			plan.Result.Skipped++
+			plan.Result.Skips = append(plan.Result.Skips, TranslationSkip{
+				File:   fileCell,
+				CSVRow: csvRow,
+				ID:     tableCell(cells, idColumn),
+				Reason: reason,
+			})
+			continue
+		}
+		group, ok := groups[canonicalRel]
+		if !ok {
+			group = &scriptGroup{path: path, relative: canonicalRel}
+			groups[canonicalRel] = group
+			order = append(order, canonicalRel)
+		}
+		group.records = append(group.records, tableCSVRow{csvRow: csvRow, cells: cells})
+	}
+
+	for _, rel := range order {
+		if opts.CheckCancel != nil {
+			if err := opts.CheckCancel(); err != nil {
+				return plan, err
+			}
+		}
+		group := groups[rel]
+		isActive := opts.ActiveRelative != "" && rel == opts.ActiveRelative
+		var editor *Editor
+		if isActive {
+			if opts.ActiveEditor == nil {
+				continue
+			}
+			editor = opts.ActiveEditor
+		} else {
+			if opts.Load == nil {
+				continue
+			}
+			var err error
+			editor, err = opts.Load(group.path, group.relative)
+			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					return plan, err
+				}
+				reason := msgs.TranslationCSVFileMissing()
+				for _, rec := range group.records {
+					plan.Result.Missing++
+					plan.Result.Skipped++
+					plan.Result.Skips = append(plan.Result.Skips, TranslationSkip{
+						File:   group.relative,
+						CSVRow: rec.csvRow,
+						ID:     tableCell(rec.cells, idColumn),
+						Reason: reason,
+					})
+				}
+				continue
+			}
+		}
+		header, err := parseTableHeader(headerRow, editor.Script.Languages)
+		if err != nil {
+			return plan, err
+		}
+		origText := editor.Text
+		res, updatedText, changed := editor.previewTableRecords(group.relative, header, group.records)
+		if changed {
+			plan.Files = append(plan.Files, ProjectTranslationFilePlan{
+				Path:         group.path,
+				Relative:     group.relative,
+				Active:       isActive,
+				OriginalText: origText,
+				UpdatedText:  updatedText,
+				Changed:      res.Changed,
+				Added:        res.Added,
+				Changes:      slices.Clone(res.Changes),
+				header:       header,
+				records:      group.records,
+			})
+			res.FilesUpdated = 1
+		}
+		plan.Result.Merge(res)
+	}
+
+	SortTranslationSkips(plan.Result.Skips)
+	sortTranslationChanges(plan.Result.Changes)
+	return plan, nil
+}
+
+// RollbackProjectTranslationFiles restores written disk files in reverse order
+// to their OriginalText snapshots, reporting restored files and any files that
+// failed to restore and still need recovery.
+func RollbackProjectTranslationFiles(written []ProjectTranslationFilePlan, restore func(path, text string) error) (restored []string, unrecovered []TranslationRecoveryIssue) {
+	if restore == nil {
+		for i := len(written) - 1; i >= 0; i-- {
+			unrecovered = append(unrecovered, TranslationRecoveryIssue{
+				File:   written[i].Relative,
+				Reason: "no restore handler configured",
+			})
+		}
+		return restored, unrecovered
+	}
+	for i := len(written) - 1; i >= 0; i-- {
+		file := written[i]
+		if err := restore(file.Path, file.OriginalText); err != nil {
+			unrecovered = append(unrecovered, TranslationRecoveryIssue{
+				File:   file.Relative,
+				Reason: err.Error(),
+			})
+			continue
+		}
+		restored = append(restored, file.Relative)
+	}
+	return restored, unrecovered
+}
+
+// ApplyProjectTranslationImport rechecks planned files against their preview
+// baselines, writes non-active scripts with automatic batch rollback on error
+// or cancellation, and returns the detailed result along with written backups.
+func ApplyProjectTranslationImport(plan ProjectTranslationImportPlan, opts ProjectTranslationApplyOptions) (TranslationImportResult, []ProjectTranslationFilePlan, error) {
+	result := TranslationImportResult{
+		Project:         true,
+		Skipped:         plan.Result.Skipped,
+		OriginalChanged: plan.Result.OriginalChanged,
+		Missing:         plan.Result.Missing,
+		Multiline:       plan.Result.Multiline,
+		Invalid:         plan.Result.Invalid,
+		Skips:           slices.Clone(plan.Result.Skips),
+	}
+	restoreFn := opts.Restore
+	if restoreFn == nil {
+		restoreFn = opts.Save
+	}
+	msgs := locales.Interface()
+
+	if opts.CheckCancel != nil {
+		if err := opts.CheckCancel(); err != nil {
+			result.Canceled = true
+			return result, nil, err
+		}
+	}
+
+	// Pre-write verification: abort before touching disk if any source changed since preview.
+	for _, file := range plan.Files {
+		if file.Active {
+			if opts.DeferActive == nil && opts.ActiveEditor != nil && opts.ActiveEditor.Text != file.OriginalText {
+				result.Error = msgs.TranslationCSVSourceChanged(file.Relative)
+				return result, nil, fmt.Errorf("%w: %s", ErrTranslationSourceChanged, file.Relative)
+			}
+			continue
+		}
+		if opts.Read != nil {
+			current, err := opts.Read(file.Path)
+			if err != nil || current != file.OriginalText {
+				result.Error = msgs.TranslationCSVSourceChanged(file.Relative)
+				return result, nil, fmt.Errorf("%w: %s", ErrTranslationSourceChanged, file.Relative)
+			}
+		}
+	}
+
+	var written []ProjectTranslationFilePlan
+	var activePlan *ProjectTranslationFilePlan
+
+	rollback := func() {
+		result.Changed = 0
+		result.Added = 0
+		result.Changes = nil
+		result.ChangedFiles = nil
+		restored, unrecovered := RollbackProjectTranslationFiles(written, restoreFn)
+		result.RestoredFiles = restored
+		result.RecoveryNeeded = unrecovered
+		for _, issue := range unrecovered {
+			result.ChangedFiles = append(result.ChangedFiles, issue.File)
+		}
+		result.FilesUpdated = len(result.ChangedFiles)
+	}
+
+	for i := range plan.Files {
+		file := plan.Files[i]
+		if file.Active {
+			activePlan = &plan.Files[i]
+			continue
+		}
+		if opts.CheckCancel != nil {
+			if err := opts.CheckCancel(); err != nil {
+				result.Canceled = true
+				rollback()
+				return result, nil, err
+			}
+		}
+		if opts.Read != nil {
+			current, err := opts.Read(file.Path)
+			if err != nil || current != file.OriginalText {
+				result.Error = msgs.TranslationCSVSourceChanged(file.Relative)
+				rollback()
+				return result, nil, fmt.Errorf("%w: %s", ErrTranslationSourceChanged, file.Relative)
+			}
+		}
+		if opts.Save != nil {
+			if err := opts.Save(file.Path, file.UpdatedText); err != nil {
+				result.Error = fmt.Sprintf("%s: %v", file.Relative, err)
+				rollback()
+				return result, nil, err
+			}
+			written = append(written, file)
+			result.Changed += file.Changed
+			result.Added += file.Added
+			result.ChangedFiles = append(result.ChangedFiles, file.Relative)
+			result.Changes = append(result.Changes, file.Changes...)
+		}
+	}
+
+	if activePlan != nil {
+		ap := *activePlan
+		applyActive := func(editor *Editor) (TranslationImportResult, bool) {
+			return editor.importTableRecords(ap.Relative, ap.header, ap.records)
+		}
+		if opts.DeferActive != nil {
+			opts.DeferActive(ap, applyActive)
+		} else if opts.ActiveEditor != nil {
+			if opts.ActiveEditor.Text != ap.OriginalText {
+				result.Error = msgs.TranslationCSVSourceChanged(ap.Relative)
+				rollback()
+				return result, nil, fmt.Errorf("%w: %s", ErrTranslationSourceChanged, ap.Relative)
+			}
+			res, changed := applyActive(opts.ActiveEditor)
+			if changed {
+				result.Changed += res.Changed
+				result.Added += res.Added
+				result.ChangedFiles = append(result.ChangedFiles, ap.Relative)
+				result.Changes = append(result.Changes, res.Changes...)
+			}
+		}
+	}
+
+	result.FilesUpdated = len(result.ChangedFiles)
+	SortTranslationSkips(result.Skips)
+	sortTranslationChanges(result.Changes)
+	return result, written, nil
+}
+
 // ImportProjectTranslationTable inspects the CSV header for a file column.
-// When absent, rows are applied to opts.ActiveEditor; when present, each row's
-// file path is validated through opts.Resolve and applied to its target script.
+// When absent, rows are applied to opts.ActiveEditor; when present, the import
+// is prepared and validated before writing any files, and rolled back on error
+// or cancellation.
 func ImportProjectTranslationTable(text string, opts ProjectTranslationImportOptions) (TranslationImportResult, error) {
 	var result TranslationImportResult
 	records, err := readTranslationCSV(text)
@@ -428,108 +815,24 @@ func ImportProjectTranslationTable(text string, opts ProjectTranslationImportOpt
 		return res, nil
 	}
 
-	result.Project = true
-	if opts.Resolve == nil {
-		return result, ErrTranslationTableWorkspace
+	plan, err := PrepareProjectTranslationImport(text, opts)
+	if err != nil {
+		return plan.Result, err
 	}
-	// Validate header structure before resolving files.
-	if _, err := parseTableHeader(headerRow, nil); err != nil {
-		return result, err
+	applyOpts := ProjectTranslationApplyOptions{
+		CheckCancel:  opts.CheckCancel,
+		Read:         opts.Read,
+		Save:         opts.Save,
+		Restore:      opts.Restore,
+		ActiveEditor: opts.ActiveEditor,
 	}
-	idColumn := slices.Index(headerRow, "id")
-
-	type scriptGroup struct {
-		path, relative string
-		records        []tableCSVRow
+	if opts.DeferActive != nil {
+		applyOpts.DeferActive = func(_ ProjectTranslationFilePlan, apply func(*Editor) (TranslationImportResult, bool)) {
+			opts.DeferActive(apply)
+		}
 	}
-	var order []string
-	groups := make(map[string]*scriptGroup)
-	msgs := locales.Interface()
-
-	for i, cells := range records[1:] {
-		csvRow := i + 2
-		fileCell := strings.TrimSpace(tableCell(cells, fileColumn))
-		path, canonicalRel, err := opts.Resolve(fileCell)
-		if err != nil {
-			reason := msgs.TranslationCSVInvalidFile()
-			if errors.Is(err, fs.ErrNotExist) {
-				reason = msgs.TranslationCSVFileMissing()
-			}
-			result.Missing++
-			result.Skipped++
-			result.Skips = append(result.Skips, TranslationSkip{
-				File:   fileCell,
-				CSVRow: csvRow,
-				ID:     tableCell(cells, idColumn),
-				Reason: reason,
-			})
-			continue
-		}
-		group, ok := groups[canonicalRel]
-		if !ok {
-			group = &scriptGroup{path: path, relative: canonicalRel}
-			groups[canonicalRel] = group
-			order = append(order, canonicalRel)
-		}
-		group.records = append(group.records, tableCSVRow{csvRow: csvRow, cells: cells})
-	}
-
-	for _, rel := range order {
-		group := groups[rel]
-		if opts.ActiveRelative != "" && rel == opts.ActiveRelative {
-			groupRecords := group.records
-			applyActive := func(editor *Editor) (TranslationImportResult, bool) {
-				header, err := parseTableHeader(headerRow, editor.Script.Languages)
-				if err != nil {
-					return TranslationImportResult{}, false
-				}
-				return editor.importTableRecords(rel, header, groupRecords)
-			}
-			if opts.DeferActive != nil {
-				opts.DeferActive(applyActive)
-			} else if opts.ActiveEditor != nil {
-				res, changed := applyActive(opts.ActiveEditor)
-				if changed {
-					res.FilesUpdated = 1
-				}
-				result.Merge(res)
-			}
-			continue
-		}
-		if opts.Load == nil {
-			continue
-		}
-		editor, err := opts.Load(group.path, group.relative)
-		if err != nil {
-			reason := msgs.TranslationCSVFileMissing()
-			for _, rec := range group.records {
-				result.Missing++
-				result.Skipped++
-				result.Skips = append(result.Skips, TranslationSkip{
-					File:   group.relative,
-					CSVRow: rec.csvRow,
-					ID:     tableCell(rec.cells, idColumn),
-					Reason: reason,
-				})
-			}
-			continue
-		}
-		header, err := parseTableHeader(headerRow, editor.Script.Languages)
-		if err != nil {
-			return result, err
-		}
-		res, changed := editor.importTableRecords(group.relative, header, group.records)
-		if changed && opts.Save != nil {
-			if err := opts.Save(group.path, editor.Text); err != nil {
-				return result, err
-			}
-			res.FilesUpdated = 1
-		}
-		result.Merge(res)
-	}
-
-	SortTranslationSkips(result.Skips)
-	return result, nil
+	res, _, err := ApplyProjectTranslationImport(plan, applyOpts)
+	return res, err
 }
 
 // SortTranslationSkips orders skip diagnostics by CSV row number.
@@ -539,7 +842,27 @@ func SortTranslationSkips(skips []TranslationSkip) {
 	})
 }
 
+func sortTranslationChanges(changes []TranslationChange) {
+	slices.SortStableFunc(changes, func(a, b TranslationChange) int {
+		return cmp.Compare(a.CSVRow, b.CSVRow)
+	})
+}
+
+func (e *Editor) previewTableRecords(fileRel string, header parsedTableHeader, records []tableCSVRow) (TranslationImportResult, string, bool) {
+	result, view := e.projectTableRecords(fileRel, header, records)
+	return result, view.Text, view.Text != e.Text
+}
+
 func (e *Editor) importTableRecords(fileRel string, header parsedTableHeader, records []tableCSVRow) (TranslationImportResult, bool) {
+	result, view := e.projectTableRecords(fileRel, header, records)
+	if view.Text != e.Text {
+		e.commitSourceProjection(view, false)
+		return result, true
+	}
+	return result, false
+}
+
+func (e *Editor) projectTableRecords(fileRel string, header parsedTableHeader, records []tableCSVRow) (TranslationImportResult, *Editor) {
 	e.materialize()
 	var result TranslationImportResult
 	view := e.tableProjection()
@@ -609,11 +932,8 @@ func (e *Editor) importTableRecords(fileRel string, header parsedTableHeader, re
 	}
 	view.applyTranslationTable(fileRel, header.columns, rows, &result)
 	SortTranslationSkips(result.Skips)
-	if view.Text != e.Text {
-		e.commitSourceProjection(view, false)
-		return result, true
-	}
-	return result, false
+	sortTranslationChanges(result.Changes)
+	return result, view
 }
 
 func normalizeLineEndings(s string) string {
@@ -698,9 +1018,10 @@ func (e *Editor) applyTranslationTable(fileRel string, columns []tableColumn, ro
 				continue
 			}
 			slot := e.translationSlots[block.ID]
+			before := ""
 			if slot.target != nil {
-				existing := e.localizedText(slot.target)
-				if existing == raw || existing == value || fenced && normalizeLineEndings(existing) == normalizeLineEndings(value) {
+				before = e.localizedText(slot.target)
+				if before == raw || before == value || fenced && normalizeLineEndings(before) == normalizeLineEndings(value) {
 					continue
 				}
 			}
@@ -755,11 +1076,21 @@ func (e *Editor) applyTranslationTable(fileRel string, columns []tableColumn, ro
 				})
 				continue
 			}
-			if slot.target == nil || slot.target.start == slot.target.end {
+			added := slot.target == nil || slot.target.start == slot.target.end
+			if added {
 				result.Added++
 			} else {
 				result.Changed++
 			}
+			result.Changes = append(result.Changes, TranslationChange{
+				File:   fileRel,
+				CSVRow: row.csvRow,
+				ID:     row.item.id,
+				Locale: column.locale,
+				Before: before,
+				After:  value,
+				Added:  added,
+			})
 			edits = append(edits, change...)
 			updated[block.ID] = true
 		}
