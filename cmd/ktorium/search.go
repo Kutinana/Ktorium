@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
@@ -12,6 +14,94 @@ import (
 )
 
 const searchHeight float32 = 34
+
+type searchOptions struct {
+	caseSensitive bool
+	wholeWord     bool
+	regex         bool
+}
+
+func compileSearchPattern(query string, opts searchOptions) (*regexp.Regexp, error) {
+	if query == "" {
+		return nil, nil
+	}
+	pattern := query
+	if !opts.regex {
+		pattern = regexp.QuoteMeta(pattern)
+	}
+	if !opts.caseSensitive {
+		pattern = `(?i)` + pattern
+	}
+	return regexp.Compile(pattern)
+}
+
+func isSearchWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) || r == '_'
+}
+
+func isWholeWordMatch(text string, start, end int) bool {
+	if start < 0 || end <= start || end > len(text) {
+		return false
+	}
+	first, _ := utf8.DecodeRuneInString(text[start:end])
+	if isSearchWordRune(first) && start > 0 {
+		prev, _ := utf8.DecodeLastRuneInString(text[:start])
+		if isSearchWordRune(prev) {
+			return false
+		}
+	}
+	last, _ := utf8.DecodeLastRuneInString(text[start:end])
+	if isSearchWordRune(last) && end < len(text) {
+		next, _ := utf8.DecodeRuneInString(text[end:])
+		if isSearchWordRune(next) {
+			return false
+		}
+	}
+	return true
+}
+
+func findSearchMatches(matcher *regexp.Regexp, text string, opts searchOptions) [][]int {
+	var raw [][]int
+	if opts.regex {
+		raw = matcher.FindAllStringSubmatchIndex(text, -1)
+	} else {
+		raw = matcher.FindAllStringIndex(text, -1)
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+	out := raw[:0]
+	for _, loc := range raw {
+		if len(loc) < 2 || loc[1] <= loc[0] {
+			continue
+		}
+		if opts.wholeWord && !isWholeWordMatch(text, loc[0], loc[1]) {
+			continue
+		}
+		out = append(out, loc)
+	}
+	return out
+}
+
+func relativeSubmatch(index []int) []int {
+	if len(index) < 2 {
+		return nil
+	}
+	origin := index[0]
+	rel := make([]int, len(index))
+	for i, pos := range index {
+		if pos >= 0 {
+			rel[i] = pos - origin
+		} else {
+			rel[i] = -1
+		}
+	}
+	return rel
+}
+
+func matchesNonEmpty(matcher *regexp.Regexp, text string, opts searchOptions) bool {
+	return len(findSearchMatches(matcher, text, searchOptions{wholeWord: opts.wholeWord})) > 0
+}
 
 type searchMatch struct {
 	position   ktory.Position
@@ -21,36 +111,42 @@ type searchMatch struct {
 	source     bool
 	span       ktory.TextRange
 	speaker    bool
+	submatch   []int
 }
 
 type searchKey struct {
 	editor        *ktory.Editor
 	text, query   string
+	options       searchOptions
 	from, to      string
 	mode          ktory.Mode
 	typingSpeaker int
 }
 
 type searchState struct {
-	open, focus, reveal, marked                               bool
-	query                                                     string
-	input                                                     ui.Handle
-	appearance, expansion, replaceHeight                      motion.Spring
-	replaceOpen, replaceFocus, replaceMarked, replaceOriginal bool
-	replacement                                               string
-	replaceInput                                              ui.Handle
-	key                                                       searchKey
-	matches                                                   []searchMatch
-	replaceable, replaceableOriginal                          bool
-	lines                                                     map[int]ktory.Block
-	current, revision                                         int
+	open, focus, reveal, marked                                               bool
+	query                                                                     string
+	options                                                                   searchOptions
+	matcher                                                                   *regexp.Regexp
+	patternErr                                                                error
+	input                                                                     ui.Handle
+	appearance, expansion, replaceHeight                                      motion.Spring
+	replaceOpen, replaceFocus, replaceMarked, replaceOriginal, replaceSpeakers bool
+	replacement                                                               string
+	replaceInput                                                              ui.Handle
+	key                                                                       searchKey
+	matches                                                                   []searchMatch
+	replaceable, replaceableOriginal, replaceableSpeakers                     bool
+	lines                                                                     map[int]ktory.Block
+	current, revision                                                         int
+	review                                                                    replaceReviewState
 }
 
 func (s *searchState) updateStructure(e *ktory.Editor, graph structureGraph, source string) {
 	if !s.open {
 		return
 	}
-	key := searchKey{editor: e, text: source, query: s.query, mode: structureMode}
+	key := searchKey{editor: e, text: source, query: s.query, options: s.options, mode: structureMode}
 	if key == s.key {
 		return
 	}
@@ -59,22 +155,28 @@ func (s *searchState) updateStructure(e *ktory.Editor, graph structureGraph, sou
 	}
 	s.key, s.current, s.reveal = key, 0, false
 	s.matches = s.matches[:0]
-	s.replaceable, s.replaceableOriginal = false, false
+	s.replaceable, s.replaceableOriginal, s.replaceableSpeakers = false, false, false
+	s.matcher, s.patternErr = nil, nil
 	clear(s.lines)
-	query := strings.ToLower(s.query)
-	if query == "" {
+	if s.query == "" {
 		return
 	}
+	matcher, err := compileSearchPattern(s.query, s.options)
+	if err != nil {
+		s.patternErr = err
+		return
+	}
+	s.matcher = matcher
 	for index, node := range graph.Nodes {
 		if node.Missing {
 			continue
 		}
-		found := strings.Contains(strings.ToLower(structureNodeTitle(node)), query)
+		found := matchesNonEmpty(matcher, structureNodeTitle(node), s.options)
 		for _, option := range node.Options {
 			if found {
 				break
 			}
-			found = strings.Contains(strings.ToLower(option.Text), query)
+			found = matchesNonEmpty(matcher, option.Text, s.options)
 		}
 		if found {
 			s.matches = append(s.matches, searchMatch{node: index})
@@ -88,7 +190,7 @@ func (s *searchState) update(e *ktory.Editor) {
 		return
 	}
 	source := e.SourceText()
-	key := searchKey{editor: e, text: source, query: s.query, mode: e.Mode}
+	key := searchKey{editor: e, text: source, query: s.query, options: s.options, mode: e.Mode}
 	if e.Mode == ktory.TranslationMode {
 		key.from, key.to = e.TranslationLanguages()
 	}
@@ -99,21 +201,24 @@ func (s *searchState) update(e *ktory.Editor) {
 		return
 	}
 	old, hadMatch := s.match()
-	keep := hadMatch && s.key.query == key.query && s.key.mode == key.mode && s.key.editor == key.editor
+	keep := hadMatch && s.key.query == key.query && s.key.options == key.options && s.key.mode == key.mode && s.key.editor == key.editor
 	if s.key.mode == ktory.Performance || key.mode == ktory.Performance {
 		s.revision++
 	}
 	s.key, s.current = key, 0
 	s.matches = s.matches[:0]
-	s.replaceable, s.replaceableOriginal = false, false
+	s.replaceable, s.replaceableOriginal, s.replaceableSpeakers = false, false, false
+	s.matcher, s.patternErr = nil, nil
 	clear(s.lines)
 	if key.query == "" {
 		return
 	}
-	matcher, err := regexp.Compile("(?i)" + regexp.QuoteMeta(key.query))
+	matcher, err := compileSearchPattern(key.query, key.options)
 	if err != nil {
+		s.patternErr = err
 		return
 	}
+	s.matcher = matcher
 	if s.lines == nil {
 		s.lines = make(map[int]ktory.Block)
 	}
@@ -133,10 +238,13 @@ func (s *searchState) update(e *ktory.Editor) {
 			line := block.Line
 			value := e.Text[line.Start:line.End]
 			prose, speakers := e.SearchTextRanges(block, ktory.RawField)
-			for _, index := range matcher.FindAllStringIndex(value, -1) {
+			for _, index := range findSearchMatches(matcher, value, key.options) {
 				pos := sourceSearchPosition(block, line.Start+index[0])
 				hit := searchMatch{position: pos, field: pos.Field, start: index[0], end: index[1], source: true}
-				hit.assignRange(line.Start, prose, speakers)
+				if key.options.regex {
+					hit.submatch = relativeSubmatch(index)
+				}
+				hit.assignRange(line.Start, prose, speakers, e.Mode == ktory.ScriptMode)
 				s.matches = append(s.matches, hit)
 			}
 			if len(s.matches) > start {
@@ -178,6 +286,8 @@ func (s *searchState) update(e *ktory.Editor) {
 		}
 		if key.mode == ktory.TranslationMode && hit.field == originalField {
 			s.replaceableOriginal = true
+		} else if hit.speaker {
+			s.replaceableSpeakers = true
 		} else {
 			s.replaceable = true
 		}
@@ -216,7 +326,7 @@ func (s *searchState) addDisplayMatches(e *ktory.Editor, matcher *regexp.Regexp,
 		sourceField = 0
 	}
 	prose, speakers := e.SearchTextRanges(block, sourceField)
-	for _, index := range matcher.FindAllStringIndex(value, -1) {
+	for _, index := range findSearchMatches(matcher, value, s.key.options) {
 		pos := ktory.Position{Block: block.ID, Field: field}
 		if field == originalField {
 			pos.Field = ktory.StopField
@@ -229,14 +339,22 @@ func (s *searchState) addDisplayMatches(e *ktory.Editor, matcher *regexp.Regexp,
 		}
 		hit := searchMatch{position: pos, field: field, start: index[0], end: index[1],
 			speaker: field == ktory.SpeakerField || block.Kind == ktory.SpeakerDeclaration}
+		if s.key.options.regex {
+			hit.submatch = relativeSubmatch(index)
+		}
 		if len(prose) > 0 {
-			hit.assignRange(prose[0].Start, prose, speakers)
+			hit.assignRange(prose[0].Start, prose, speakers, false)
+		} else if len(speakers) > 0 {
+			raw := e.Text[speakers[0].Start:speakers[0].End]
+			if len(raw) == len(value) && strings.EqualFold(raw, value) {
+				hit.assignRange(speakers[0].Start, prose, speakers, false)
+			}
 		}
 		s.matches = append(s.matches, hit)
 	}
 }
 
-func (m *searchMatch) assignRange(base int, prose, speakers []ktory.TextRange) {
+func (m *searchMatch) assignRange(base int, prose, speakers []ktory.TextRange, scriptMode bool) {
 	start, end := base+m.start, base+m.end
 	for _, span := range prose {
 		if span.Start <= start && end <= span.End {
@@ -246,8 +364,18 @@ func (m *searchMatch) assignRange(base int, prose, speakers []ktory.TextRange) {
 	}
 	for _, span := range speakers {
 		if span.Start <= start && end <= span.End {
+			m.span = ktory.TextRange{Start: start, End: end}
 			m.speaker = true
 			return
+		}
+	}
+	if scriptMode && end > start {
+		for _, span := range speakers {
+			if start < span.End && end > span.Start {
+				m.span = ktory.TextRange{Start: start, End: end}
+				m.speaker = true
+				return
+			}
 		}
 	}
 }
@@ -326,7 +454,7 @@ func (a *lab) openSearch() {
 	}
 	e.FinishWritingInput()
 	if !a.search.open {
-		a.search.replaceOpen, a.search.replaceOriginal = false, false
+		a.search.replaceOpen, a.search.replaceOriginal, a.search.replaceSpeakers = false, false, false
 		a.search.reveal = len(a.search.matches) > 0
 		if a.search.key.mode == ktory.Performance {
 			a.search.revision++
@@ -357,18 +485,52 @@ func (a *lab) closeSearch() {
 	}
 	a.search.open, a.search.focus, a.search.reveal, a.search.marked = false, false, false, false
 	a.search.replaceFocus, a.search.replaceMarked = false, false
+	a.search.review.open = false
 	if a.search.key.mode == ktory.Performance {
 		a.search.revision++
 	}
 	a.paperRef.Focus()
 }
 
+func (a *lab) handleSearchToggleKey(ev ui.InputEvent) bool {
+	if ev.Kind != ui.InputKeyDown || ev.Mods != ui.Alt || !a.search.open || a.search.review.open || a.client.marked != nil || a.search.marked || a.search.replaceMarked {
+		return false
+	}
+	switch ev.Key {
+	case ui.KeyC:
+		a.search.options.caseSensitive = !a.search.options.caseSensitive
+	case ui.KeyW:
+		a.search.options.wholeWord = !a.search.options.wholeWord
+	case ui.KeyR:
+		a.search.options.regex = !a.search.options.regex
+	default:
+		return false
+	}
+	a.syncSearch()
+	a.ui.Invalidate()
+	return true
+}
+
 func (a *lab) searchKey(ev ui.InputEvent) bool {
+	if a.handleSearchToggleKey(ev) {
+		return true
+	}
 	if ev.Kind != ui.InputKeyDown || ev.Mods != 0 || ev.Key != ui.KeyEscape || !a.search.open || a.client.marked != nil {
 		return false
 	}
+	if a.search.review.open {
+		a.cancelReplaceReview()
+		return true
+	}
 	a.closeSearch()
 	return true
+}
+
+func (a *lab) searchBarShortcut(ev ui.InputEvent) bool {
+	if a.handleSearchToggleKey(ev) {
+		return true
+	}
+	return a.searchApplicationShortcut(ev)
 }
 
 func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
@@ -381,7 +543,7 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 	if pal.dark {
 		errorColor = ui.Hex("#E07A6B")
 	}
-	barWidth := min(float32(420), max(0, width-32))
+	barWidth := min(float32(480), max(0, width-32))
 	ui.Column(c).Key("search-bar").Absolute().Top(8).Left((width-barWidth)/2).
 		Size(barWidth, searchHeight+float32(s.replaceHeight.Value)).Clip().
 		Radius(12).Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).
@@ -403,7 +565,7 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 			}
 			input := ui.TextInputBase(c, &s.query).Label(messages().CommandEditFind()).Placeholder(messages().CommandEditFind()).PlaceholderColor(pal.speaker).
 				FontSize(13).TextColor(pal.text).Height(28).Grow(1).MinWidth(0).PaddingX(4).FocusRing(false).Bind(&s.input).
-				HandleInput(a.searchApplicationShortcut).
+				HandleInput(a.searchBarShortcut).
 				ObserveInput(func(ev ui.InputEvent) {
 					switch ev.Kind {
 					case ui.InputCompose:
@@ -417,11 +579,15 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 						return false
 					}
 					switch {
-					case key.Key == ui.KeyTab && (key.Mods == 0 || key.Mods == ui.Shift) && s.replaceOpen && a.doc.Editor.Mode != ktory.ScriptMode:
+					case key.Key == ui.KeyTab && (key.Mods == 0 || key.Mods == ui.Shift) && s.replaceOpen:
 						s.query = key.Text()
 						s.replaceInput.Focus()
 						return true
 					case key.Key == ui.KeyEscape && key.Mods == 0:
+						if s.review.open {
+							a.cancelReplaceReview()
+							return true
+						}
 						s.query = key.Text()
 						a.closeSearch()
 						return true
@@ -444,7 +610,21 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 				s.input.SelectAll(c)
 				s.focus = false
 			}
-			if len(s.matches) > 0 {
+			searchOptionToggle(c, "Aa", messages().SearchCaseSensitive(), "Alt+C", pal, s.options.caseSensitive, func() {
+				s.options.caseSensitive = !s.options.caseSensitive
+				a.syncSearch()
+			})
+			searchOptionToggle(c, "W", messages().SearchWholeWord(), "Alt+W", pal, s.options.wholeWord, func() {
+				s.options.wholeWord = !s.options.wholeWord
+				a.syncSearch()
+			})
+			searchOptionToggle(c, ".*", messages().SearchRegex(), "Alt+R", pal, s.options.regex, func() {
+				s.options.regex = !s.options.regex
+				a.syncSearch()
+			})
+			if s.patternErr != nil {
+				ui.Text(c, messages().SearchInvalidRegex()).FontSize(12).TextColor(errorColor).Shrink(0).Tooltip(s.patternErr.Error())
+			} else if len(s.matches) > 0 {
 				ui.Text(c, fmt.Sprintf("%d / %d", s.current+1, len(s.matches))).FontSize(13).TextColor(pal.speaker).Shrink(0)
 			} else if s.query != "" {
 				ui.Text(c, messages().SearchNoResults()).FontSize(13).TextColor(errorColor).Shrink(0)
@@ -460,6 +640,20 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 			}
 		}
 	})
+}
+
+func searchOptionToggle(c *ui.Context, text, label, shortcut string, pal palette, active bool, action func()) {
+	button := ui.ButtonBase(c).Label(label).Tooltip(label+" · "+shortcut).Role(ui.RoleCheckBox).Checked(active).
+		Size(24, 24).Shrink(0).Radius(6).KeepFocus().
+		Row().AlignItems(ui.Center).Justify(ui.Center)
+	color := pal.speaker
+	if active {
+		button.Background(pal.text)
+		color = pal.paper
+	} else if button.Hovered() {
+		button.Background(pal.text.Alpha(.08))
+	}
+	button.Children(func() { ui.Text(c, text).FontSize(11).FontWeight(600).TextColor(color).SingleLine() }).OnClick(action)
 }
 
 func searchButton(c *ui.Context, text, label, shortcut string, pal palette, disabled bool, action func()) {

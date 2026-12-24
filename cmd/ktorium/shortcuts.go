@@ -320,8 +320,8 @@ func (a *lab) applicationOverlayOpen() bool {
 }
 
 func (a *lab) applicationShortcut(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputKeyDown || a.client.marked != nil || a.search.marked || a.search.replaceMarked ||
-		a.overlayComposing() || a.files.confirm != nil || a.files.selecting {
+	if ev.Kind != ui.InputKeyDown || a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.project.search.marked ||
+		a.overlayComposing() || a.files.confirm != nil || a.files.selecting || a.search.review.open {
 		return false
 	}
 	id := a.shortcutForEvent(ev)
@@ -344,8 +344,8 @@ func (a *lab) applicationShortcut(ev ui.InputEvent) bool {
 }
 
 func (a *lab) invokeShortcut(id string, repeat bool) bool {
-	if a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.overlayComposing() ||
-		a.files.confirm != nil || a.files.selecting || a.files.transfer.open {
+	if a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.project.search.marked || a.overlayComposing() ||
+		a.files.confirm != nil || a.files.selecting || a.files.transfer.open || a.search.review.open {
 		return false
 	}
 	if a.structure.active && structureReadOnlyShortcut(id) {
@@ -428,7 +428,7 @@ func (a *lab) invokeShortcut(id string, repeat bool) bool {
 }
 
 func structureReadOnlyShortcut(id string) bool {
-	return id != "edit.find" && strings.HasPrefix(id, "edit.")
+	return id != "edit.find" && id != "edit.findInFiles" && strings.HasPrefix(id, "edit.")
 }
 
 // Let a search text field process its normal text editing gestures. New

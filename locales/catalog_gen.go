@@ -1016,6 +1016,28 @@ func (msgs Messages) CommandEditFind() string {
 	return Catalog.Format(msgs.locale, "commandEditFind", nil)
 }
 
+// CommandEditFindInFiles says "在项目中查找"
+// in the language the app shows.
+func CommandEditFindInFiles() string { return In(i18n.Locale()).CommandEditFindInFiles() }
+
+// CommandEditFindInFiles says "在项目中查找"
+// in the language of msgs.
+func (msgs Messages) CommandEditFindInFiles() string {
+	return Catalog.Format(msgs.locale, "commandEditFindInFiles", nil)
+}
+
+// CommandEditFindInFilesKeywords says "项目 搜索 查找 文件 跨文件"
+// in the language the app shows.
+func CommandEditFindInFilesKeywords() string {
+	return In(i18n.Locale()).CommandEditFindInFilesKeywords()
+}
+
+// CommandEditFindInFilesKeywords says "项目 搜索 查找 文件 跨文件"
+// in the language of msgs.
+func (msgs Messages) CommandEditFindInFilesKeywords() string {
+	return Catalog.Format(msgs.locale, "commandEditFindInFilesKeywords", nil)
+}
+
 // CommandEditFindKeywords says "搜索 检索 查词"
 // in the language the app shows.
 func CommandEditFindKeywords() string { return In(i18n.Locale()).CommandEditFindKeywords() }
@@ -6196,6 +6218,16 @@ func (msgs Messages) SearchOriginalOnly() string {
 	return Catalog.Format(msgs.locale, "searchOriginalOnly", nil)
 }
 
+// SearchCaseSensitive says "区分大小写"
+// in the language the app shows.
+func SearchCaseSensitive() string { return In(i18n.Locale()).SearchCaseSensitive() }
+
+// SearchCaseSensitive says "区分大小写"
+// in the language of msgs.
+func (msgs Messages) SearchCaseSensitive() string {
+	return Catalog.Format(msgs.locale, "searchCaseSensitive", nil)
+}
+
 // SearchClose says "关闭查找"
 // in the language the app shows.
 func SearchClose() string { return In(i18n.Locale()).SearchClose() }
@@ -6236,6 +6268,16 @@ func (msgs Messages) SearchExpandReplace() string {
 	return Catalog.Format(msgs.locale, "searchExpandReplace", nil)
 }
 
+// SearchInvalidRegex says "正则表达式无效"
+// in the language the app shows.
+func SearchInvalidRegex() string { return In(i18n.Locale()).SearchInvalidRegex() }
+
+// SearchInvalidRegex says "正则表达式无效"
+// in the language of msgs.
+func (msgs Messages) SearchInvalidRegex() string {
+	return Catalog.Format(msgs.locale, "searchInvalidRegex", nil)
+}
+
 // SearchNext says "下一个"
 // in the language the app shows.
 func SearchNext() string { return In(i18n.Locale()).SearchNext() }
@@ -6266,6 +6308,16 @@ func (msgs Messages) SearchPrevious() string {
 	return Catalog.Format(msgs.locale, "searchPrevious", nil)
 }
 
+// SearchRegex says "使用正则表达式"
+// in the language the app shows.
+func SearchRegex() string { return In(i18n.Locale()).SearchRegex() }
+
+// SearchRegex says "使用正则表达式"
+// in the language of msgs.
+func (msgs Messages) SearchRegex() string {
+	return Catalog.Format(msgs.locale, "searchRegex", nil)
+}
+
 // SearchReplaceAll says "全部替换"
 // in the language the app shows.
 func SearchReplaceAll() string { return In(i18n.Locale()).SearchReplaceAll() }
@@ -6294,6 +6346,26 @@ func SearchReplaceScript() string { return In(i18n.Locale()).SearchReplaceScript
 // in the language of msgs.
 func (msgs Messages) SearchReplaceScript() string {
 	return Catalog.Format(msgs.locale, "searchReplaceScript", nil)
+}
+
+// SearchReplaceSpeakers says "含说话人"
+// in the language the app shows.
+func SearchReplaceSpeakers() string { return In(i18n.Locale()).SearchReplaceSpeakers() }
+
+// SearchReplaceSpeakers says "含说话人"
+// in the language of msgs.
+func (msgs Messages) SearchReplaceSpeakers() string {
+	return Catalog.Format(msgs.locale, "searchReplaceSpeakers", nil)
+}
+
+// SearchReplaceSpeakersTooltip says "允许替换说话人名"
+// in the language the app shows.
+func SearchReplaceSpeakersTooltip() string { return In(i18n.Locale()).SearchReplaceSpeakersTooltip() }
+
+// SearchReplaceSpeakersTooltip says "允许替换说话人名"
+// in the language of msgs.
+func (msgs Messages) SearchReplaceSpeakersTooltip() string {
+	return Catalog.Format(msgs.locale, "searchReplaceSpeakersTooltip", nil)
 }
 
 // SearchReplaceTranslation says "仅替换译文"
@@ -6338,6 +6410,134 @@ func (msgs Messages) SearchReplacement() string {
 	return Catalog.Format(msgs.locale, "searchReplacement", nil)
 }
 
+// SearchReviewApply says "确认全部替换"
+// in the language the app shows.
+func SearchReviewApply() string { return In(i18n.Locale()).SearchReviewApply() }
+
+// SearchReviewApply says "确认全部替换"
+// in the language of msgs.
+func (msgs Messages) SearchReviewApply() string {
+	return Catalog.Format(msgs.locale, "searchReviewApply", nil)
+}
+
+// SearchReviewApplyDelete says "确认全部删除"
+// in the language the app shows.
+func SearchReviewApplyDelete() string { return In(i18n.Locale()).SearchReviewApplyDelete() }
+
+// SearchReviewApplyDelete says "确认全部删除"
+// in the language of msgs.
+func (msgs Messages) SearchReviewApplyDelete() string {
+	return Catalog.Format(msgs.locale, "searchReviewApplyDelete", nil)
+}
+
+// SearchReviewKindComment says "注释"
+// in the language the app shows.
+func SearchReviewKindComment() string { return In(i18n.Locale()).SearchReviewKindComment() }
+
+// SearchReviewKindComment says "注释"
+// in the language of msgs.
+func (msgs Messages) SearchReviewKindComment() string {
+	return Catalog.Format(msgs.locale, "searchReviewKindComment", nil)
+}
+
+// SearchReviewKindProse says "正文"
+// in the language the app shows.
+func SearchReviewKindProse() string { return In(i18n.Locale()).SearchReviewKindProse() }
+
+// SearchReviewKindProse says "正文"
+// in the language of msgs.
+func (msgs Messages) SearchReviewKindProse() string {
+	return Catalog.Format(msgs.locale, "searchReviewKindProse", nil)
+}
+
+// SearchReviewKindSpeaker says "说话人"
+// in the language the app shows.
+func SearchReviewKindSpeaker() string { return In(i18n.Locale()).SearchReviewKindSpeaker() }
+
+// SearchReviewKindSpeaker says "说话人"
+// in the language of msgs.
+func (msgs Messages) SearchReviewKindSpeaker() string {
+	return Catalog.Format(msgs.locale, "searchReviewKindSpeaker", nil)
+}
+
+// SearchReviewKindSyntax says "语法"
+// in the language the app shows.
+func SearchReviewKindSyntax() string { return In(i18n.Locale()).SearchReviewKindSyntax() }
+
+// SearchReviewKindSyntax says "语法"
+// in the language of msgs.
+func (msgs Messages) SearchReviewKindSyntax() string {
+	return Catalog.Format(msgs.locale, "searchReviewKindSyntax", nil)
+}
+
+// SearchReviewKindTag says "标签"
+// in the language the app shows.
+func SearchReviewKindTag() string { return In(i18n.Locale()).SearchReviewKindTag() }
+
+// SearchReviewKindTag says "标签"
+// in the language of msgs.
+func (msgs Messages) SearchReviewKindTag() string {
+	return Catalog.Format(msgs.locale, "searchReviewKindTag", nil)
+}
+
+// SearchReviewSpeakersIncluded says "包含说话人 ID 与显示名（{count, number} 处）"
+// in the language the app shows.
+func SearchReviewSpeakersIncluded(count int) string {
+	return In(i18n.Locale()).SearchReviewSpeakersIncluded(count)
+}
+
+// SearchReviewSpeakersIncluded says "包含说话人 ID 与显示名（{count, number} 处）"
+// in the language of msgs.
+func (msgs Messages) SearchReviewSpeakersIncluded(count int) string {
+	return Catalog.Format(msgs.locale, "searchReviewSpeakersIncluded", map[string]any{"count": count})
+}
+
+// SearchReviewSpeakersSkipped says "说话人名受保护（跳过 {skipped, number} 处）"
+// in the language the app shows.
+func SearchReviewSpeakersSkipped(skipped int) string {
+	return In(i18n.Locale()).SearchReviewSpeakersSkipped(skipped)
+}
+
+// SearchReviewSpeakersSkipped says "说话人名受保护（跳过 {skipped, number} 处）"
+// in the language of msgs.
+func (msgs Messages) SearchReviewSpeakersSkipped(skipped int) string {
+	return Catalog.Format(msgs.locale, "searchReviewSpeakersSkipped", map[string]any{"skipped": skipped})
+}
+
+// SearchReviewStructuralWarning says "注意：有 {count, number} 处结构性修改会影响注释、标签或控制语法。"
+// in the language the app shows.
+func SearchReviewStructuralWarning(count int) string {
+	return In(i18n.Locale()).SearchReviewStructuralWarning(count)
+}
+
+// SearchReviewStructuralWarning says "注意：有 {count, number} 处结构性修改会影响注释、标签或控制语法。"
+// in the language of msgs.
+func (msgs Messages) SearchReviewStructuralWarning(count int) string {
+	return Catalog.Format(msgs.locale, "searchReviewStructuralWarning", map[string]any{"count": count})
+}
+
+// SearchReviewSummary says "将替换 {count, number} 处（共 {lines, number} 行）"
+// in the language the app shows.
+func SearchReviewSummary(count int, lines int) string {
+	return In(i18n.Locale()).SearchReviewSummary(count, lines)
+}
+
+// SearchReviewSummary says "将替换 {count, number} 处（共 {lines, number} 行）"
+// in the language of msgs.
+func (msgs Messages) SearchReviewSummary(count int, lines int) string {
+	return Catalog.Format(msgs.locale, "searchReviewSummary", map[string]any{"count": count, "lines": lines})
+}
+
+// SearchReviewTitle says "确认脚本全部替换"
+// in the language the app shows.
+func SearchReviewTitle() string { return In(i18n.Locale()).SearchReviewTitle() }
+
+// SearchReviewTitle says "确认脚本全部替换"
+// in the language of msgs.
+func (msgs Messages) SearchReviewTitle() string {
+	return Catalog.Format(msgs.locale, "searchReviewTitle", nil)
+}
+
 // SearchSwitchPerformance says "切换至演出视图"
 // in the language the app shows.
 func SearchSwitchPerformance() string { return In(i18n.Locale()).SearchSwitchPerformance() }
@@ -6346,6 +6546,58 @@ func SearchSwitchPerformance() string { return In(i18n.Locale()).SearchSwitchPer
 // in the language of msgs.
 func (msgs Messages) SearchSwitchPerformance() string {
 	return Catalog.Format(msgs.locale, "searchSwitchPerformance", nil)
+}
+
+// SearchWholeWord says "全词匹配"
+// in the language the app shows.
+func SearchWholeWord() string { return In(i18n.Locale()).SearchWholeWord() }
+
+// SearchWholeWord says "全词匹配"
+// in the language of msgs.
+func (msgs Messages) SearchWholeWord() string {
+	return Catalog.Format(msgs.locale, "searchWholeWord", nil)
+}
+
+// ProjectBackToFiles says "返回文件列表"
+// in the language the app shows.
+func ProjectBackToFiles() string { return In(i18n.Locale()).ProjectBackToFiles() }
+
+// ProjectBackToFiles says "返回文件列表"
+// in the language of msgs.
+func (msgs Messages) ProjectBackToFiles() string {
+	return Catalog.Format(msgs.locale, "projectBackToFiles", nil)
+}
+
+// ProjectSearchEmpty says "输入关键词以搜索所有 .ktr 脚本"
+// in the language the app shows.
+func ProjectSearchEmpty() string { return In(i18n.Locale()).ProjectSearchEmpty() }
+
+// ProjectSearchEmpty says "输入关键词以搜索所有 .ktr 脚本"
+// in the language of msgs.
+func (msgs Messages) ProjectSearchEmpty() string {
+	return Catalog.Format(msgs.locale, "projectSearchEmpty", nil)
+}
+
+// ProjectSearchPlaceholder says "在项目脚本中查找…"
+// in the language the app shows.
+func ProjectSearchPlaceholder() string { return In(i18n.Locale()).ProjectSearchPlaceholder() }
+
+// ProjectSearchPlaceholder says "在项目脚本中查找…"
+// in the language of msgs.
+func (msgs Messages) ProjectSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "projectSearchPlaceholder", nil)
+}
+
+// ProjectSearchSummary says "{files, number} 个文件 · {matches, number} 处匹配"
+// in the language the app shows.
+func ProjectSearchSummary(files int, matches int) string {
+	return In(i18n.Locale()).ProjectSearchSummary(files, matches)
+}
+
+// ProjectSearchSummary says "{files, number} 个文件 · {matches, number} 处匹配"
+// in the language of msgs.
+func (msgs Messages) ProjectSearchSummary(files int, matches int) string {
+	return Catalog.Format(msgs.locale, "projectSearchSummary", map[string]any{"files": files, "matches": matches})
 }
 
 // SettingsAbout says "关于"

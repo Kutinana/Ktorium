@@ -611,11 +611,16 @@ func (a *lab) editMenu(includeUnavailable bool) []menuItem {
 		edit("edit.selectAll", "selectAll", false),
 		{separator: true},
 		a.menuCommand("edit.find", a.openSearch),
+		func() menuItem {
+			item := a.menuCommand("edit.findInFiles", a.openProjectSearch)
+			item.disabled = a.project.workspace == nil
+			return item
+		}(),
 		a.menuCommand("edit.replace", a.openReplace),
 	}
 	if a.structure.active {
 		for i := range items {
-			if !items[i].separator && items[i].id != "edit.find" {
+			if !items[i].separator && items[i].id != "edit.find" && items[i].id != "edit.findInFiles" {
 				items[i].disabled = true
 			}
 		}

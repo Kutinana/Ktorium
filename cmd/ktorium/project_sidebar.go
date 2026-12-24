@@ -44,7 +44,11 @@ func (a *lab) renderProjectSidebar(c *ui.Context, width, height float32, pal pal
 		ui.Box(c).Absolute().Left(chromeWorkspaceInset).Size(visible, height).Clip().
 			IgnoreInput(ignoreInput).AccessHidden(ignoreInput).Children(func() {
 			ui.Box(c).Absolute().Top(0).Right(0).Size(panelWidth, height).Children(func() {
-				a.renderProjectFiles(c, p, panelWidth, height, pal)
+				if p.searchOpen {
+					a.renderProjectSearch(c, p, panelWidth, height, pal)
+				} else {
+					a.renderProjectFiles(c, p, panelWidth, height, pal)
+				}
 			})
 		})
 	})
@@ -115,6 +119,7 @@ func (a *lab) renderProjectFiles(c *ui.Context, p *projectSession, width, height
 		ui.Row(c).Height(36).Padding(0, 8).Gap(4).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, filepath.Base(p.workspace.Root())).FontSize(13).FontWeight(600).TextColor(pal.text).
 				Grow(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(p.workspace.Root())
+			a.renderProjectSearchToggle(c, p, pal)
 			a.renderProjectRefresh(c, p, pal)
 		})
 		ui.Box(c).Height(1).FillWidth().Background(pal.text.Alpha(.09))

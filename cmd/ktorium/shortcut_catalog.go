@@ -39,6 +39,7 @@ var shortcutCommands = []shortcutCommand{
 	{"edit.paste", "commandEditPaste", "chromeEdit", "paste clipboard", []shortcutChord{{ui.Ctrl, ui.KeyV}}},
 	{"edit.selectAll", "commandEditSelectAll", "chromeEdit", "select all", []shortcutChord{{ui.Ctrl, ui.KeyA}}},
 	{"edit.find", "commandEditFind", "chromeEdit", "find search", []shortcutChord{{ui.Ctrl, ui.KeyF}}},
+	{"edit.findInFiles", "commandEditFindInFiles", "chromeEdit", "find in files project search workspace", []shortcutChord{{ui.Ctrl | ui.Alt, ui.KeyF}}},
 	{"edit.replace", "commandEditReplace", "chromeEdit", "replace search", []shortcutChord{{ui.Ctrl, ui.KeyH}}},
 	{"edit.choiceLoop", "commandEditChoiceLoop", "chromeEdit", "choice option loop", []shortcutChord{{ui.Ctrl | ui.Shift, ui.KeyL}}},
 	{"edit.repeatOption", "commandEditRepeatOption", "chromeEdit", "repeat choice option", []shortcutChord{{ui.Ctrl | ui.Shift, ui.KeyR}}},
