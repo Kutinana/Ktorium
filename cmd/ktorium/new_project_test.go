@@ -34,10 +34,10 @@ func TestFirstRunWizardWithoutSamplesDirectory(t *testing.T) {
 	locales.SetInterfaceChoice("en")
 
 	fresh := defaultFileState()
-	// First launch with no samples directory (sample == "") returns a clean untitled doc and no workspace.
-	doc, workspace, err := startupWorkspace("", fresh, "")
+	// First launch with no saved history returns a clean untitled doc and no workspace.
+	doc, workspace, err := startupWorkspace("", fresh)
 	if err != nil {
-		t.Fatalf("startupWorkspace without samples failed: %v", err)
+		t.Fatalf("startupWorkspace failed: %v", err)
 	}
 	if doc == nil || doc.Path != "" || doc.Editor.SourceText() != "" || workspace.workspace != nil {
 		t.Fatalf("unexpected first-launch workspace: path=%q text=%q workspace=%v", doc.Path, doc.Editor.SourceText(), workspace.workspace)
@@ -103,6 +103,80 @@ func TestFirstRunWizardWithoutSamplesDirectory(t *testing.T) {
 	tt.Frame()
 	if a.files.newProject.open || a.doc.Path != "" || a.project.workspace != nil {
 		t.Fatalf("Ctrl+N from first-run wizard failed: open=%v path=%q workspace=%v", a.files.newProject.open, a.doc.Path, a.project.workspace)
+	}
+}
+
+func TestFirstRunWizardIgnoresSampleOnDisk(t *testing.T) {
+	prevLang := locales.InterfaceChoice()
+	t.Cleanup(func() { locales.SetInterfaceChoice(prevLang) })
+	locales.SetInterfaceChoice("en")
+
+	// Place samples/lab.ktr in the working directory to verify fresh launch never loads it implicitly.
+	workDir := t.TempDir()
+	sampleDir := filepath.Join(workDir, "samples")
+	if err := os.MkdirAll(sampleDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	samplePath := filepath.Join(sampleDir, "lab.ktr")
+	const sampleContent = ": sample lighthouse script\n"
+	if err := os.WriteFile(samplePath, []byte(sampleContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(workDir)
+
+	fresh := defaultFileState()
+	offerFirstRun := shouldOfferNewProjectOnStartup("", nil, fresh, false)
+	if !offerFirstRun {
+		t.Fatal("fresh launch with sample on disk should still offer first-run wizard")
+	}
+	doc, workspace, err := startupWorkspace("", fresh)
+	if err != nil {
+		t.Fatalf("startupWorkspace with sample on disk failed: %v", err)
+	}
+	if doc == nil || doc.Path != "" || doc.Editor.SourceText() != "" || workspace.workspace != nil {
+		t.Fatalf("fresh launch loaded sample instead of clean untitled document: path=%q text=%q workspace=%v", doc.Path, doc.Editor.SourceText(), workspace.workspace)
+	}
+
+	sandboxDir := t.TempDir()
+	a := newLab(doc)
+	a.previewSession = previewSession{started: true}
+	t.Cleanup(a.closePreview)
+	a.files.location = filepath.Join(sandboxDir, "state.json")
+
+	tt := ui.NewTesterWith(a.view, 1120, 680, ui.TesterOptions{Now: time.Unix(1, 0)})
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+
+	a.finishStartup(offerFirstRun)
+	tt.Frame()
+
+	if !a.files.newProject.open || a.files.newProject.mode != wizardModeStart {
+		t.Fatalf("expected first-run wizard in start mode: open=%v mode=%v", a.files.newProject.open, a.files.newProject.mode)
+	}
+	if a.doc.Path != "" || a.doc.Editor.SourceText() != "" {
+		t.Fatalf("document behind wizard is not blank: path=%q text=%q", a.doc.Path, a.doc.Editor.SourceText())
+	}
+
+	// Dismissing the wizard leaves a blank untitled document and creates no files.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.files.newProject.open {
+		t.Fatal("Escape did not dismiss first-run wizard")
+	}
+	if a.doc.Path != "" || a.doc.Editor.SourceText() != "" || a.doc.Dirty() || a.project.workspace != nil {
+		t.Fatalf("dismissing wizard did not leave a clean blank document: path=%q text=%q dirty=%v workspace=%v",
+			a.doc.Path, a.doc.Editor.SourceText(), a.doc.Dirty(), a.project.workspace)
+	}
+	if entries, err := os.ReadDir(sandboxDir); err != nil || len(entries) != 0 {
+		t.Fatalf("dismissing wizard created files in state dir: %+v (err=%v)", entries, err)
+	}
+	if entries, err := os.ReadDir(workDir); err != nil || len(entries) != 1 || entries[0].Name() != "samples" {
+		t.Fatalf("dismissing wizard created unexpected entries in work dir: %+v (err=%v)", entries, err)
+	}
+	if entries, err := os.ReadDir(sampleDir); err != nil || len(entries) != 1 || entries[0].Name() != "lab.ktr" {
+		t.Fatalf("dismissing wizard modified samples dir: %+v (err=%v)", entries, err)
+	}
+	if got, err := os.ReadFile(samplePath); err != nil || string(got) != sampleContent {
+		t.Fatalf("sample on disk was modified: %q (err=%v)", string(got), err)
 	}
 }
 
@@ -197,7 +271,7 @@ func TestFirstRunWizardSessionRecoveryAndExplicitStartupPaths(t *testing.T) {
 	if shouldOfferNewProjectOnStartup(explicitFile, nil, fresh, false) {
 		t.Fatal("explicit file path should not offer first-run wizard")
 	}
-	doc, ws, err := startupWorkspace(explicitFile, fresh, "")
+	doc, ws, err := startupWorkspace(explicitFile, fresh)
 	if err != nil || !sameFilePath(doc.Path, explicitFile) || ws.workspace != nil {
 		t.Fatalf("explicit file startup failed: path=%q ws=%v err=%v", doc.Path, ws.workspace, err)
 	}
@@ -205,7 +279,7 @@ func TestFirstRunWizardSessionRecoveryAndExplicitStartupPaths(t *testing.T) {
 	if shouldOfferNewProjectOnStartup(explicitDir, nil, fresh, false) {
 		t.Fatal("explicit folder path should not offer first-run wizard")
 	}
-	doc2, ws2, err := startupWorkspace(explicitDir, fresh, "")
+	doc2, ws2, err := startupWorkspace(explicitDir, fresh)
 	if err != nil || ws2.workspace == nil || !sameFilePath(doc2.Path, explicitFile) {
 		t.Fatalf("explicit folder startup failed: path=%q ws=%v err=%v", doc2.Path, ws2.workspace, err)
 	}

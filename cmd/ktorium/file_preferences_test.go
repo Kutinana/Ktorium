@@ -25,7 +25,7 @@ func TestStartupBlankStillPrefersRequestedScript(t *testing.T) {
 	state := defaultFileState()
 	state.LastPath = path
 	state.Settings.Startup = "blank"
-	doc, err := startupDocumentWithSettings("", state, path)
+	doc, err := startupDocumentWithSettings("", state)
 	if err != nil || doc.Path != "" || doc.Editor.Text != "" {
 		t.Fatalf("blank startup = %q, %q, %v", doc.Path, doc.Editor.Text, err)
 	}
@@ -35,12 +35,12 @@ func TestStartupBlankStillPrefersRequestedScript(t *testing.T) {
 		if err != nil {
 			t.Fatalf("launch argument %q: %v", arg, err)
 		}
-		doc, err = startupDocumentWithSettings(options.path, state, "")
-		if err != nil || doc.Path != path || doc.Editor.Text != ": previous" {
+		doc, err = startupDocumentWithSettings(options.path, state)
+		if err != nil || !sameFilePath(doc.Path, path) || doc.Editor.Text != ": previous" {
 			t.Fatalf("explicit startup with %q = %q, %q, %v", arg, doc.Path, doc.Editor.Text, err)
 		}
 	}
-	doc, err = startupDocumentWithSettings(filepath.Join(dir, "missing.ktr"), state, path)
+	doc, err = startupDocumentWithSettings(filepath.Join(dir, "missing.ktr"), state)
 	if !errors.Is(err, os.ErrNotExist) || doc.Path != "" {
 		t.Fatalf("failed explicit startup = %q, %v", doc.Path, err)
 	}

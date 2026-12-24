@@ -353,27 +353,33 @@ func TestStateRoundTripRestoresSettingsAndTransientTheme(t *testing.T) {
 	}
 }
 
-func TestStartupSelectsRequestedRecentOrSample(t *testing.T) {
+func TestStartupSelectsRequestedRecentOrUntitled(t *testing.T) {
 	dir := t.TempDir()
 	explicit := filepath.Join(dir, "explicit.ktr")
 	recent := filepath.Join(dir, "recent.ktr")
-	sample := filepath.Join(dir, "sample.ktr")
 	missing := filepath.Join(dir, "missing.ktr")
 	writeTestScript(t, explicit, ": 显式")
 	writeTestScript(t, recent, ": 最近")
-	writeTestScript(t, sample, ": 样例")
 	for _, row := range []struct {
 		path, recent, want string
 		wantError          error
-	}{{explicit, recent, explicit, nil}, {"", recent, recent, nil}, {"", missing, sample, nil},
-		{missing, recent, sample, os.ErrNotExist}} {
-		doc, err := startupDocument(row.path, row.recent, sample)
-		if !errors.Is(err, row.wantError) || doc.Path != row.want {
+	}{
+		{explicit, recent, explicit, nil},
+		{"", recent, recent, nil},
+		{"", missing, "", nil},
+		{"", "", "", nil},
+		{missing, recent, "", os.ErrNotExist},
+	} {
+		doc, err := startupDocument(row.path, row.recent)
+		if !errors.Is(err, row.wantError) || !sameFilePath(doc.Path, row.want) {
 			t.Fatalf("opened %q, error %v, want %q, %v", doc.Path, err, row.want, row.wantError)
 		}
+		if row.want == "" && doc.Editor.SourceText() != "" {
+			t.Fatalf("untitled startup loaded unexpected text %q", doc.Editor.SourceText())
+		}
 	}
-	options, err := parseLaunchOptions([]string{"--theme=dark", "--snapshot", sample})
-	if err != nil || options.path != sample || options.theme != mygo.ThemeDark || !options.snapshot {
+	options, err := parseLaunchOptions([]string{"--theme=dark", "--snapshot", explicit})
+	if err != nil || options.path != explicit || options.theme != mygo.ThemeDark || !options.snapshot {
 		t.Fatalf("launch flags = %+v, error %v", options, err)
 	}
 }

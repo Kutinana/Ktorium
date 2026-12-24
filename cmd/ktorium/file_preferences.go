@@ -12,9 +12,9 @@ import (
 	"ktorium/internal/history"
 )
 
-func startupDocumentWithSettings(requested string, state fileState, sample string) (*ktory.Document, error) {
+func startupDocumentWithSettings(requested string, state fileState) (*ktory.Document, error) {
 	if state.Settings.Startup != "blank" {
-		return startupDocument(requested, state.LastPath, sample)
+		return startupDocument(requested, state.LastPath)
 	}
 	if requested == "" {
 		return ktory.NewDocument(), nil

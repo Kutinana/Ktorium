@@ -68,7 +68,7 @@ func (a *lab) finishStartup(offerFirstRun bool) {
 	}
 }
 
-func startupWorkspace(requested string, state fileState, sample string) (*ktory.Document, projectSession, error) {
+func startupWorkspace(requested string, state fileState) (*ktory.Document, projectSession, error) {
 	folder := ""
 	switch {
 	case requested != "" && isProjectFolder(requested):
@@ -84,10 +84,10 @@ func startupWorkspace(requested string, state fileState, sample string) (*ktory.
 		if requested != "" {
 			return ktory.NewDocument(), projectSession{}, err
 		}
-		doc, _ = startupDocumentWithSettings("", state, sample)
+		doc, _ = startupDocumentWithSettings("", state)
 		return doc, projectSession{}, err
 	}
-	doc, err := startupDocumentWithSettings(requested, state, sample)
+	doc, err := startupDocumentWithSettings(requested, state)
 	return doc, projectSession{}, err
 }
 
