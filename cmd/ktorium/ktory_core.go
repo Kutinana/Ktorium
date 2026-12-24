@@ -97,6 +97,7 @@ type (
 
 func sameCoreRequest(a, b coreRequest) bool { return preview.SameRequest(a, b) }
 func sameOptionalString(a, b *string) bool  { return preview.SameOptionalString(a, b) }
+func sameOptionalBool(a, b *bool) bool      { return preview.SameOptionalBool(a, b) }
 func sameCoreItem(a, b coreItem) bool       { return preview.SameItem(a, b) }
 
 func coreRequestAt(editor *ktory.Editor) coreRequest { return preview.RequestAt(editor) }

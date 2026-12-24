@@ -4466,6 +4466,124 @@ func (msgs Messages) PreviewClickContinue() string {
 	return Catalog.Format(msgs.locale, "previewClickContinue", nil)
 }
 
+// PreviewConditions says "条件"
+// in the language the app shows.
+func PreviewConditions() string { return In(i18n.Locale()).PreviewConditions() }
+
+// PreviewConditions says "条件"
+// in the language of msgs.
+func (msgs Messages) PreviewConditions() string {
+	return Catalog.Format(msgs.locale, "previewConditions", nil)
+}
+
+// PreviewConditionsCount says "条件 ({count})"
+// in the language the app shows.
+func PreviewConditionsCount(count string) string {
+	return In(i18n.Locale()).PreviewConditionsCount(count)
+}
+
+// PreviewConditionsCount says "条件 ({count})"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsCount(count string) string {
+	return Catalog.Format(msgs.locale, "previewConditionsCount", map[string]any{"count": count})
+}
+
+// PreviewConditionsFalse says "假（默认）"
+// in the language the app shows.
+func PreviewConditionsFalse() string { return In(i18n.Locale()).PreviewConditionsFalse() }
+
+// PreviewConditionsFalse says "假（默认）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsFalse() string {
+	return Catalog.Format(msgs.locale, "previewConditionsFalse", nil)
+}
+
+// PreviewConditionsFalseOverride says "假（覆盖）"
+// in the language the app shows.
+func PreviewConditionsFalseOverride() string {
+	return In(i18n.Locale()).PreviewConditionsFalseOverride()
+}
+
+// PreviewConditionsFalseOverride says "假（覆盖）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsFalseOverride() string {
+	return Catalog.Format(msgs.locale, "previewConditionsFalseOverride", nil)
+}
+
+// PreviewConditionsResetAll says "全部重置"
+// in the language the app shows.
+func PreviewConditionsResetAll() string { return In(i18n.Locale()).PreviewConditionsResetAll() }
+
+// PreviewConditionsResetAll says "全部重置"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsResetAll() string {
+	return Catalog.Format(msgs.locale, "previewConditionsResetAll", nil)
+}
+
+// PreviewConditionsTrue says "真（默认）"
+// in the language the app shows.
+func PreviewConditionsTrue() string { return In(i18n.Locale()).PreviewConditionsTrue() }
+
+// PreviewConditionsTrue says "真（默认）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsTrue() string {
+	return Catalog.Format(msgs.locale, "previewConditionsTrue", nil)
+}
+
+// PreviewConditionsTrueOverride says "真（覆盖）"
+// in the language the app shows.
+func PreviewConditionsTrueOverride() string { return In(i18n.Locale()).PreviewConditionsTrueOverride() }
+
+// PreviewConditionsTrueOverride says "真（覆盖）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsTrueOverride() string {
+	return Catalog.Format(msgs.locale, "previewConditionsTrueOverride", nil)
+}
+
+// PreviewConditionsUnknownFalse says "未知条件：假"
+// in the language the app shows.
+func PreviewConditionsUnknownFalse() string { return In(i18n.Locale()).PreviewConditionsUnknownFalse() }
+
+// PreviewConditionsUnknownFalse says "未知条件：假"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsUnknownFalse() string {
+	return Catalog.Format(msgs.locale, "previewConditionsUnknownFalse", nil)
+}
+
+// PreviewConditionsUnknownFalseButton says "条件（假）"
+// in the language the app shows.
+func PreviewConditionsUnknownFalseButton() string {
+	return In(i18n.Locale()).PreviewConditionsUnknownFalseButton()
+}
+
+// PreviewConditionsUnknownFalseButton says "条件（假）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsUnknownFalseButton() string {
+	return Catalog.Format(msgs.locale, "previewConditionsUnknownFalseButton", nil)
+}
+
+// PreviewConditionsUnknownHeading says "仅用于预览 · 未知条件默认"
+// in the language the app shows.
+func PreviewConditionsUnknownHeading() string {
+	return In(i18n.Locale()).PreviewConditionsUnknownHeading()
+}
+
+// PreviewConditionsUnknownHeading says "仅用于预览 · 未知条件默认"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsUnknownHeading() string {
+	return Catalog.Format(msgs.locale, "previewConditionsUnknownHeading", nil)
+}
+
+// PreviewConditionsUnknownTrue says "未知条件：真（默认）"
+// in the language the app shows.
+func PreviewConditionsUnknownTrue() string { return In(i18n.Locale()).PreviewConditionsUnknownTrue() }
+
+// PreviewConditionsUnknownTrue says "未知条件：真（默认）"
+// in the language of msgs.
+func (msgs Messages) PreviewConditionsUnknownTrue() string {
+	return Catalog.Format(msgs.locale, "previewConditionsUnknownTrue", nil)
+}
+
 // PreviewContinueHint says "点击或按空格继续"
 // in the language the app shows.
 func PreviewContinueHint() string { return In(i18n.Locale()).PreviewContinueHint() }
