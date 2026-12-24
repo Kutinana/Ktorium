@@ -302,6 +302,15 @@ func buildTranslationReportRows(result ktory.TranslationImportResult) []translat
 	return rows
 }
 
+func (d *translationImportReportDialog) hasBackup(relative string) bool {
+	for _, b := range d.backups {
+		if b.Relative == relative {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *lab) renderTranslationImportReport(c *ui.Context, pal palette) {
 	d := &a.files.translationReport
 	if !d.open && d.motion.fade.Value == 0 {
@@ -350,7 +359,11 @@ func (a *lab) renderTranslationImportReport(c *ui.Context, pal palette) {
 				d.copiedUntil = c.Now().Add(previewCopiedFor)
 			})
 			if len(d.backups) > 0 {
-				barButton(c, tr("translationCSVReportRollback"), pal, false, a.rollbackProjectTranslationImport)
+				rollbackLabel := tr("translationCSVReportRollback")
+				if len(d.result.RecoveryNeeded) > 0 {
+					rollbackLabel = tr("translationCSVReportRetryRollback")
+				}
+				barButton(c, rollbackLabel, pal, false, a.rollbackProjectTranslationImport)
 			}
 			ui.Box(c).Grow(1)
 			barButton(c, tr("webExportDone"), pal, true, a.dismissTranslationImportReport)
@@ -376,6 +389,40 @@ func (a *lab) renderTranslationReportRow(c *ui.Context, pal palette, width, heig
 	detailColor := pal.speaker
 	if row.kind == reportRowSkip || row.kind == reportRowRecovery {
 		detailColor = errorInk(pal.dark)
+	}
+
+	if row.kind == reportRowRecovery && a.files.translationReport.hasBackup(row.file) {
+		textWidth := max(float32(120), width-176)
+		renderRecoveryText := func() {
+			ui.Text(c, row.headline).FontSize(12.5).TextColor(pal.text).SingleLine().TruncateMiddle().Width(textWidth)
+			if row.detail != "" {
+				ui.Text(c, row.detail).FontSize(12).TextColor(detailColor).SingleLine().TruncateMiddle().Width(textWidth)
+			}
+		}
+		ui.Row(c).Key(index).Size(width, height).AlignItems(ui.Center).Gap(8).Children(func() {
+			if targetPath != "" {
+				label := row.headline
+				if row.detail != "" {
+					label += " — " + row.detail
+				}
+				button := ui.ButtonBase(c).Label(label).
+					Grow(1).Height(height).PaddingX(10).Radius(7).Column().Justify(ui.Center).Gap(2).
+					OnClick(func() {
+						a.dismissTranslationImportReport()
+						a.requestProjectFile(targetPath)
+					})
+				if button.Hovered() {
+					button.Background(pal.text.Alpha(.08))
+				}
+				button.Children(renderRecoveryText)
+			} else {
+				ui.Column(c).Grow(1).Height(height).PaddingX(10).Justify(ui.Center).Gap(2).Children(renderRecoveryText)
+			}
+			barButton(c, tr("translationCSVReportExportOriginal"), pal, false, func() {
+				a.exportProjectTranslationBackup(row.file)
+			})
+		})
+		return
 	}
 
 	renderBody := func() {

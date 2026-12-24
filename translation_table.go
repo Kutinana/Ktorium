@@ -45,8 +45,9 @@ type TranslationChange struct {
 
 // TranslationRecoveryIssue records a file that could not be restored automatically.
 type TranslationRecoveryIssue struct {
-	File   string
-	Reason string
+	File     string
+	Reason   string
+	Conflict bool
 }
 
 type TranslationImportResult struct {
@@ -630,30 +631,57 @@ func PrepareProjectTranslationImport(text string, opts ProjectTranslationImportO
 }
 
 // RollbackProjectTranslationFiles restores written disk files in reverse order
-// to their OriginalText snapshots, reporting restored files and any files that
-// failed to restore and still need recovery.
-func RollbackProjectTranslationFiles(written []ProjectTranslationFilePlan, restore func(path, text string) error) (restored []string, unrecovered []TranslationRecoveryIssue) {
+// to their OriginalText snapshots, verifying via read (when provided) that each
+// file still contains the UpdatedText written by this import before overwriting.
+// It returns restored relative paths, unrecovered/conflicted issues, and the
+// unresolved snapshots still available for recovery or export.
+func RollbackProjectTranslationFiles(written []ProjectTranslationFilePlan, read func(path string) (string, error), restore func(path, text string) error) (restored []string, unrecovered []TranslationRecoveryIssue, remaining []ProjectTranslationFilePlan) {
+	msgs := locales.Interface()
 	if restore == nil {
 		for i := len(written) - 1; i >= 0; i-- {
 			unrecovered = append(unrecovered, TranslationRecoveryIssue{
 				File:   written[i].Relative,
 				Reason: "no restore handler configured",
 			})
+			remaining = append(remaining, written[i])
 		}
-		return restored, unrecovered
+		slices.Reverse(remaining)
+		return restored, unrecovered, remaining
 	}
 	for i := len(written) - 1; i >= 0; i-- {
 		file := written[i]
+		if read != nil {
+			current, err := read(file.Path)
+			if err != nil {
+				unrecovered = append(unrecovered, TranslationRecoveryIssue{
+					File:   file.Relative,
+					Reason: err.Error(),
+				})
+				remaining = append(remaining, file)
+				continue
+			}
+			if current != file.UpdatedText {
+				unrecovered = append(unrecovered, TranslationRecoveryIssue{
+					File:     file.Relative,
+					Reason:   msgs.TranslationCSVRollbackChanged(),
+					Conflict: true,
+				})
+				remaining = append(remaining, file)
+				continue
+			}
+		}
 		if err := restore(file.Path, file.OriginalText); err != nil {
 			unrecovered = append(unrecovered, TranslationRecoveryIssue{
 				File:   file.Relative,
 				Reason: err.Error(),
 			})
+			remaining = append(remaining, file)
 			continue
 		}
 		restored = append(restored, file.Relative)
 	}
-	return restored, unrecovered
+	slices.Reverse(remaining)
+	return restored, unrecovered, remaining
 }
 
 // ApplyProjectTranslationImport rechecks planned files against their preview
@@ -703,18 +731,19 @@ func ApplyProjectTranslationImport(plan ProjectTranslationImportPlan, opts Proje
 	var written []ProjectTranslationFilePlan
 	var activePlan *ProjectTranslationFilePlan
 
-	rollback := func() {
+	rollback := func() []ProjectTranslationFilePlan {
 		result.Changed = 0
 		result.Added = 0
 		result.Changes = nil
 		result.ChangedFiles = nil
-		restored, unrecovered := RollbackProjectTranslationFiles(written, restoreFn)
+		restored, unrecovered, remaining := RollbackProjectTranslationFiles(written, opts.Read, restoreFn)
 		result.RestoredFiles = restored
 		result.RecoveryNeeded = unrecovered
 		for _, issue := range unrecovered {
 			result.ChangedFiles = append(result.ChangedFiles, issue.File)
 		}
 		result.FilesUpdated = len(result.ChangedFiles)
+		return remaining
 	}
 
 	for i := range plan.Files {
@@ -726,29 +755,44 @@ func ApplyProjectTranslationImport(plan ProjectTranslationImportPlan, opts Proje
 		if opts.CheckCancel != nil {
 			if err := opts.CheckCancel(); err != nil {
 				result.Canceled = true
-				rollback()
-				return result, nil, err
+				remaining := rollback()
+				return result, remaining, err
 			}
 		}
 		if opts.Read != nil {
 			current, err := opts.Read(file.Path)
 			if err != nil || current != file.OriginalText {
 				result.Error = msgs.TranslationCSVSourceChanged(file.Relative)
-				rollback()
-				return result, nil, fmt.Errorf("%w: %s", ErrTranslationSourceChanged, file.Relative)
+				remaining := rollback()
+				return result, remaining, fmt.Errorf("%w: %s", ErrTranslationSourceChanged, file.Relative)
 			}
 		}
 		if opts.Save != nil {
 			if err := opts.Save(file.Path, file.UpdatedText); err != nil {
 				result.Error = fmt.Sprintf("%s: %v", file.Relative, err)
-				rollback()
-				return result, nil, err
+				remaining := rollback()
+				return result, remaining, err
 			}
 			written = append(written, file)
 			result.Changed += file.Changed
 			result.Added += file.Added
 			result.ChangedFiles = append(result.ChangedFiles, file.Relative)
 			result.Changes = append(result.Changes, file.Changes...)
+			if opts.CheckCancel != nil {
+				if err := opts.CheckCancel(); err != nil {
+					result.Canceled = true
+					remaining := rollback()
+					return result, remaining, err
+				}
+			}
+		}
+	}
+
+	if opts.CheckCancel != nil {
+		if err := opts.CheckCancel(); err != nil {
+			result.Canceled = true
+			remaining := rollback()
+			return result, remaining, err
 		}
 	}
 
@@ -762,8 +806,8 @@ func ApplyProjectTranslationImport(plan ProjectTranslationImportPlan, opts Proje
 		} else if opts.ActiveEditor != nil {
 			if opts.ActiveEditor.Text != ap.OriginalText {
 				result.Error = msgs.TranslationCSVSourceChanged(ap.Relative)
-				rollback()
-				return result, nil, fmt.Errorf("%w: %s", ErrTranslationSourceChanged, ap.Relative)
+				remaining := rollback()
+				return result, remaining, fmt.Errorf("%w: %s", ErrTranslationSourceChanged, ap.Relative)
 			}
 			res, changed := applyActive(opts.ActiveEditor)
 			if changed {

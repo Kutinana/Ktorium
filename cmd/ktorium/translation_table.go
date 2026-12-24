@@ -364,10 +364,25 @@ func (a *lab) confirmProjectTranslationImport() {
 			},
 		})
 		return func() {
+			canceled := a.files.transfer.canceled
 			a.files.transfer.open = false
-			var backups []ktory.ProjectTranslationFilePlan
+			backups := written
 			if err == nil && !result.Canceled {
-				if applyActive != nil {
+				if canceled {
+					restored, unrecovered, remaining := ktory.RollbackProjectTranslationFiles(written, ktory.ReadTranslationTableFile, saveFn)
+					result.Canceled = true
+					result.Changed = 0
+					result.Added = 0
+					result.Changes = nil
+					result.ChangedFiles = nil
+					result.RestoredFiles = restored
+					result.RecoveryNeeded = unrecovered
+					for _, issue := range unrecovered {
+						result.ChangedFiles = append(result.ChangedFiles, issue.File)
+					}
+					result.FilesUpdated = len(result.ChangedFiles)
+					backups = remaining
+				} else if applyActive != nil {
 					if a.project.workspace == workspace && sameFilePath(a.doc.Path, activePlan.Path) && a.doc.Editor.Text == activePlan.OriginalText {
 						activeRes, changed := applyActive(a.doc.Editor)
 						if changed {
@@ -379,7 +394,7 @@ func (a *lab) confirmProjectTranslationImport() {
 						}
 					} else {
 						// Active document changed while disk writes were running; roll back disk writes.
-						restored, unrecovered := ktory.RollbackProjectTranslationFiles(written, saveFn)
+						restored, unrecovered, remaining := ktory.RollbackProjectTranslationFiles(written, ktory.ReadTranslationTableFile, saveFn)
 						result.Changed = 0
 						result.Added = 0
 						result.Changes = nil
@@ -391,10 +406,9 @@ func (a *lab) confirmProjectTranslationImport() {
 						}
 						result.FilesUpdated = len(result.ChangedFiles)
 						result.Error = messages().TranslationCSVSourceChanged(activePlan.Relative)
-						written = nil
+						backups = remaining
 					}
 				}
-				backups = written
 			}
 			if a.project.workspace == workspace {
 				a.refreshProjectFiles(false)
@@ -410,10 +424,14 @@ func (a *lab) rollbackProjectTranslationImport() {
 		return
 	}
 	saveFn := a.projectCSVSaveFunc()
-	restored, unrecovered := ktory.RollbackProjectTranslationFiles(d.backups, saveFn)
+	restored, unrecovered, remaining := ktory.RollbackProjectTranslationFiles(d.backups, ktory.ReadTranslationTableFile, saveFn)
 	restoredSet := make(map[string]bool, len(restored))
 	for _, rel := range restored {
 		restoredSet[rel] = true
+	}
+	unrecoveredSet := make(map[string]bool, len(unrecovered))
+	for _, issue := range unrecovered {
+		unrecoveredSet[issue.File] = true
 	}
 	var remainingChanged []string
 	for _, rel := range d.result.ChangedFiles {
@@ -421,23 +439,74 @@ func (a *lab) rollbackProjectTranslationImport() {
 			remainingChanged = append(remainingChanged, rel)
 		}
 	}
-	var remainingBackups []ktory.ProjectTranslationFilePlan
-	for _, b := range d.backups {
-		if !restoredSet[b.Relative] {
-			remainingBackups = append(remainingBackups, b)
+	var remainingRecovery []ktory.TranslationRecoveryIssue
+	for _, issue := range d.result.RecoveryNeeded {
+		if !restoredSet[issue.File] && !unrecoveredSet[issue.File] {
+			remainingRecovery = append(remainingRecovery, issue)
+		}
+	}
+	remainingRecovery = append(remainingRecovery, unrecovered...)
+	for _, rel := range restored {
+		if !slices.Contains(d.result.RestoredFiles, rel) {
+			d.result.RestoredFiles = append(d.result.RestoredFiles, rel)
 		}
 	}
 	d.result.ChangedFiles = remainingChanged
 	d.result.FilesUpdated = len(remainingChanged)
-	d.result.RestoredFiles = append(d.result.RestoredFiles, restored...)
-	d.result.RecoveryNeeded = append(d.result.RecoveryNeeded, unrecovered...)
-	d.backups = remainingBackups
+	d.result.RecoveryNeeded = remainingRecovery
+	d.backups = remaining
 	d.rows = buildTranslationReportRows(d.result)
 	if a.project.workspace != nil {
 		a.refreshProjectFiles(false)
 	}
-	if len(unrecovered) == 0 {
+	if len(unrecovered) == 0 && len(restored) > 0 {
 		a.showFileToast(tr("translationCSVReportRolledBack"))
 	}
 	a.ui.Invalidate()
+}
+
+func (a *lab) exportProjectTranslationBackup(relative string) {
+	d := &a.files.translationReport
+	if !d.open || len(d.backups) == 0 || a.files.selecting || a.files.confirm != nil {
+		return
+	}
+	var backup ktory.ProjectTranslationFilePlan
+	found := false
+	for _, candidate := range d.backups {
+		if relative == "" || candidate.Relative == relative {
+			backup = candidate
+			found = true
+			break
+		}
+	}
+	if !found {
+		return
+	}
+	base := filepath.Base(backup.Relative)
+	if strings.EqualFold(filepath.Ext(base), ".ktr") {
+		base = base[:len(base)-len(".ktr")]
+	}
+	suggested := base + ".original.ktr"
+	filters := []mygo.FileFilter{{Name: messages().FileScriptFilter(), Extensions: []string{"ktr"}}}
+	a.pickFile(tr("translationCSVReportExportOriginalTitle"), suggested, filters, func(path string, err error) {
+		if err != nil {
+			a.showFileToast(openErrorMessage(err))
+			return
+		}
+		if path == "" {
+			return
+		}
+		if filepath.Ext(path) == "" {
+			path += ".ktr"
+		}
+		if sameFilePath(path, backup.Path) {
+			a.showFileToast(tr("translationCSVReportExportSeparateFile"))
+			return
+		}
+		if err := ktory.WriteTextFile(path, backup.OriginalText); err != nil {
+			a.showFileToast(openErrorMessage(err))
+			return
+		}
+		a.showFileToast(messages().TranslationCSVReportExportedOriginal(filepath.Base(path)))
+	})
 }

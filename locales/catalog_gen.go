@@ -10276,6 +10276,54 @@ func (msgs Messages) TranslationCSVReportCopy() string {
 	return Catalog.Format(msgs.locale, "translationCSVReportCopy", nil)
 }
 
+// TranslationCSVReportExportOriginal says "导出原稿…"
+// in the language the app shows.
+func TranslationCSVReportExportOriginal() string {
+	return In(i18n.Locale()).TranslationCSVReportExportOriginal()
+}
+
+// TranslationCSVReportExportOriginal says "导出原稿…"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReportExportOriginal() string {
+	return Catalog.Format(msgs.locale, "translationCSVReportExportOriginal", nil)
+}
+
+// TranslationCSVReportExportOriginalTitle says "导出导入前原稿快照"
+// in the language the app shows.
+func TranslationCSVReportExportOriginalTitle() string {
+	return In(i18n.Locale()).TranslationCSVReportExportOriginalTitle()
+}
+
+// TranslationCSVReportExportOriginalTitle says "导出导入前原稿快照"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReportExportOriginalTitle() string {
+	return Catalog.Format(msgs.locale, "translationCSVReportExportOriginalTitle", nil)
+}
+
+// TranslationCSVReportExportSeparateFile says "请选择其他保存路径，避免覆盖当前剧本文件。"
+// in the language the app shows.
+func TranslationCSVReportExportSeparateFile() string {
+	return In(i18n.Locale()).TranslationCSVReportExportSeparateFile()
+}
+
+// TranslationCSVReportExportSeparateFile says "请选择其他保存路径，避免覆盖当前剧本文件。"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReportExportSeparateFile() string {
+	return Catalog.Format(msgs.locale, "translationCSVReportExportSeparateFile", nil)
+}
+
+// TranslationCSVReportExportedOriginal says "已导出原稿快照：{file}"
+// in the language the app shows.
+func TranslationCSVReportExportedOriginal(file string) string {
+	return In(i18n.Locale()).TranslationCSVReportExportedOriginal(file)
+}
+
+// TranslationCSVReportExportedOriginal says "已导出原稿快照：{file}"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReportExportedOriginal(file string) string {
+	return Catalog.Format(msgs.locale, "translationCSVReportExportedOriginal", map[string]any{"file": file})
+}
+
 // TranslationCSVReportFilesUpdated says "已更新 {count, number} 个剧本文件"
 // in the language the app shows.
 func TranslationCSVReportFilesUpdated(count int) string {
@@ -10322,6 +10370,18 @@ func (msgs Messages) TranslationCSVReportRestoredFiles(count int) string {
 	return Catalog.Format(msgs.locale, "translationCSVReportRestoredFiles", map[string]any{"count": count})
 }
 
+// TranslationCSVReportRetryRollback says "重试恢复"
+// in the language the app shows.
+func TranslationCSVReportRetryRollback() string {
+	return In(i18n.Locale()).TranslationCSVReportRetryRollback()
+}
+
+// TranslationCSVReportRetryRollback says "重试恢复"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReportRetryRollback() string {
+	return Catalog.Format(msgs.locale, "translationCSVReportRetryRollback", nil)
+}
+
 // TranslationCSVReportRollback says "回滚磁盘写入"
 // in the language the app shows.
 func TranslationCSVReportRollback() string { return In(i18n.Locale()).TranslationCSVReportRollback() }
@@ -10362,6 +10422,16 @@ func TranslationCSVReportTitle() string { return In(i18n.Locale()).TranslationCS
 // in the language of msgs.
 func (msgs Messages) TranslationCSVReportTitle() string {
 	return Catalog.Format(msgs.locale, "translationCSVReportTitle", nil)
+}
+
+// TranslationCSVRollbackChanged says "导入后文件已被修改，已保留较新的编辑。"
+// in the language the app shows.
+func TranslationCSVRollbackChanged() string { return In(i18n.Locale()).TranslationCSVRollbackChanged() }
+
+// TranslationCSVRollbackChanged says "导入后文件已被修改，已保留较新的编辑。"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVRollbackChanged() string {
+	return Catalog.Format(msgs.locale, "translationCSVRollbackChanged", nil)
 }
 
 // TranslationCSVSkipReason says "{name} {count}"

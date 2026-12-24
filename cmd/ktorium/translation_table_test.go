@@ -776,3 +776,278 @@ func TestProjectTranslationImportDirtyActiveDocumentAndBackupRollback(t *testing
 		t.Fatalf("report did not record restored file after rollback: %+v", a.files.translationReport.result)
 	}
 }
+
+func TestProjectTranslationRollbackProtectsExternalEditsAfterImport(t *testing.T) {
+	dir := t.TempDir()
+	writeOverviewFile(t, dir, "_project.ktr", "@defaultLang: zh\n")
+	act1Orig := ": 活动台词\n"
+	act2Orig := ": 支线台词\n"
+	act1Path := writeOverviewFile(t, dir, "act1.ktr", act1Orig)
+	act2Path := writeOverviewFile(t, dir, "act2.ktr", act2Orig)
+
+	a, tt := openTestLab(t, ": placeholder", 1080)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(dir)
+	a.requestProjectFile(act1Path)
+	tt.Frame()
+
+	csvPath := filepath.Join(t.TempDir(), "post_edit.csv")
+	writeTestScript(t, csvPath, "file,id,zh,en\n"+
+		"act1.ktr,root/1,活动台词,Active line\n"+
+		"act2.ktr,root/1,支线台词,Side line\n")
+	dialogs := &testFileDialogs{openPath: csvPath}
+	a.files.dialogs = dialogs
+
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	a.confirmProjectTranslationImport()
+	waitTransfer(t, a, tt)
+
+	if b, _ := os.ReadFile(act2Path); !strings.Contains(string(b), "@en: Side line") {
+		t.Fatalf("act2.ktr was not updated by import: %q", b)
+	}
+
+	// Simulate an external editor modifying act2.ktr after import.
+	newerAct2 := ": 支线台词（外部编辑器修改）\n@en: Side line\n"
+	writeTestScript(t, act2Path, newerAct2)
+
+	// Clicking Roll Back must preserve the newer edits, flag a conflict, and keep the original snapshot.
+	a.rollbackProjectTranslationImport()
+	tt.Frame()
+
+	if b, _ := os.ReadFile(act2Path); string(b) != newerAct2 {
+		t.Fatalf("rollback overwrote newer external edits in act2.ktr: got %q, want %q", b, newerAct2)
+	}
+	res := a.files.translationReport.result
+	if len(res.RestoredFiles) != 0 || len(res.RecoveryNeeded) != 1 || res.RecoveryNeeded[0].File != "act2.ktr" || !res.RecoveryNeeded[0].Conflict {
+		t.Fatalf("expected conflict warning for act2.ktr, got %+v", res)
+	}
+	if len(a.files.translationReport.backups) != 1 || a.files.translationReport.backups[0].OriginalText != act2Orig {
+		t.Fatalf("expected original snapshot retained for recovery, got %+v", a.files.translationReport.backups)
+	}
+	if !tt.HasText(tr("translationCSVReportRetryRollback")) || !tt.HasText(tr("translationCSVReportExportOriginal")) {
+		t.Fatalf("report modal missing retry/export recovery controls: %v", tt.Texts())
+	}
+
+	// Exporting to the live script path must be rejected so newer edits stay protected.
+	dialogs.savePath = act2Path
+	a.exportProjectTranslationBackup("act2.ktr")
+	if b, _ := os.ReadFile(act2Path); string(b) != newerAct2 {
+		t.Fatalf("exporting backup to live path overwrote newer edits: %q", b)
+	}
+
+	// Exporting to a separate file writes the exact original text while keeping newer edits and recovery warning intact.
+	exportPath := filepath.Join(t.TempDir(), "act2.original.ktr")
+	dialogs.savePath = exportPath
+	a.exportProjectTranslationBackup("act2.ktr")
+	if b, err := os.ReadFile(exportPath); err != nil || string(b) != act2Orig {
+		t.Fatalf("exported original snapshot mismatch: got %q, want %q, err=%v", b, act2Orig, err)
+	}
+	if b, _ := os.ReadFile(act2Path); string(b) != newerAct2 {
+		t.Fatalf("live act2.ktr changed during backup export: %q", b)
+	}
+	if len(a.files.translationReport.result.RecoveryNeeded) != 1 {
+		t.Fatalf("recovery warning should remain until actual recovery succeeds: %+v", a.files.translationReport.result.RecoveryNeeded)
+	}
+}
+
+func TestProjectTranslationImportCancelDuringFinalDiskSave(t *testing.T) {
+	dir := t.TempDir()
+	writeOverviewFile(t, dir, "_project.ktr", "@defaultLang: zh\n")
+	act1Saved := ": 原始台词\n"
+	act2Orig := ": 剧本二\n"
+	act3Orig := ": 剧本三\n"
+	act1Path := writeOverviewFile(t, dir, "act1.ktr", act1Saved)
+	act2Path := writeOverviewFile(t, dir, "act2.ktr", act2Orig)
+	act3Path := writeOverviewFile(t, dir, "act3.ktr", act3Orig)
+
+	a, tt := openTestLab(t, ": placeholder", 1080)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(dir)
+	a.requestProjectFile(act1Path)
+	tt.Frame()
+
+	// Make two edits in the active editor so it is dirty and has non-trivial undo history.
+	dirtyStep1 := ": 未保存第一步\n"
+	dirtyStep2 := ": 未保存第二步\n"
+	a.doc.RestoreSnapshot(dirtyStep1)
+	a.doc.RestoreSnapshot(dirtyStep2)
+	if !a.doc.Dirty() || a.doc.Editor.Text != dirtyStep2 {
+		t.Fatalf("failed to prepare dirty active editor: dirty=%v text=%q", a.doc.Dirty(), a.doc.Editor.Text)
+	}
+
+	csvPath := filepath.Join(t.TempDir(), "cancel_final.csv")
+	writeTestScript(t, csvPath, "file,id,zh,en\n"+
+		"act2.ktr,root/1,剧本二,Script two\n"+
+		"act3.ktr,root/1,剧本三,Script three\n"+
+		"act1.ktr,root/1,未保存第二步,Unsaved step two\n")
+	a.files.dialogs = &testFileDialogs{openPath: csvPath}
+
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	if !a.files.translationPreview.open {
+		t.Fatal("expected preview modal to open")
+	}
+
+	resolvedAct3, err := filepath.EvalSymlinks(act3Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finalSavePaused := make(chan struct{})
+	releaseFinalSave := make(chan struct{})
+	pausedOnce := false
+	a.files.saveProjectCSVFile = func(path, text string) error {
+		err := ktory.WriteTextFile(path, text)
+		if err == nil && !pausedOnce && sameFilePath(path, resolvedAct3) {
+			pausedOnce = true
+			close(finalSavePaused)
+			<-releaseFinalSave
+		}
+		return err
+	}
+
+	a.confirmProjectTranslationImport()
+	<-finalSavePaused
+	// Cancel from the UI while the final non-active save is paused before returning.
+	a.dismissTransfer()
+	close(releaseFinalSave)
+	waitTransfer(t, a, tt)
+
+	// Both non-active disk files must be rolled back to exact original contents.
+	if b, _ := os.ReadFile(act2Path); string(b) != act2Orig {
+		t.Fatalf("act2.ktr was not rolled back after cancel during final save: got %q, want %q", b, act2Orig)
+	}
+	if b, _ := os.ReadFile(act3Path); string(b) != act3Orig {
+		t.Fatalf("act3.ktr was not rolled back after cancel during final save: got %q, want %q", b, act3Orig)
+	}
+	// Active dirty editor and its undo history must be preserved untouched.
+	if a.doc.Editor.Text != dirtyStep2 || !a.doc.Dirty() {
+		t.Fatalf("active dirty editor was modified despite cancel: dirty=%v text=%q", a.doc.Dirty(), a.doc.Editor.Text)
+	}
+	if !a.doc.Editor.Undo() || a.doc.Editor.Text != dirtyStep1 {
+		t.Fatalf("active editor undo history was corrupted: text=%q", a.doc.Editor.Text)
+	}
+	// Report modal must accurately reflect cancellation and full rollback.
+	if !a.files.translationReport.open {
+		t.Fatal("report modal did not open after cancel during final save")
+	}
+	res := a.files.translationReport.result
+	if !res.Canceled || !slices.Equal(res.RestoredFiles, []string{"act3.ktr", "act2.ktr"}) ||
+		len(res.ChangedFiles) != 0 || len(res.RecoveryNeeded) != 0 || res.FilesUpdated != 0 {
+		t.Fatalf("unexpected cancellation report result: %+v", res)
+	}
+}
+
+func TestProjectTranslationImportRecoveryFailureRetainsBackupRetryAndExport(t *testing.T) {
+	dir := t.TempDir()
+	writeOverviewFile(t, dir, "_project.ktr", "@defaultLang: zh\n")
+	act1Orig := ": 活动\n"
+	act2Orig := ": 剧本二\n"
+	act3Orig := ": 剧本三\n"
+	act1Path := writeOverviewFile(t, dir, "act1.ktr", act1Orig)
+	act2Path := writeOverviewFile(t, dir, "act2.ktr", act2Orig)
+	act3Path := writeOverviewFile(t, dir, "act3.ktr", act3Orig)
+
+	a, tt := openTestLab(t, ": placeholder", 1080)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(dir)
+	a.requestProjectFile(act1Path)
+	tt.Frame()
+
+	csvPath := filepath.Join(t.TempDir(), "recovery_fail.csv")
+	writeTestScript(t, csvPath, "file,id,zh,en\n"+
+		"act2.ktr,root/1,剧本二,Script two\n"+
+		"act3.ktr,root/1,剧本三,Script three\n"+
+		"act1.ktr,root/1,活动,Active\n")
+
+	resolvedAct2, err := filepath.EvalSymlinks(act2Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolvedAct3, err := filepath.EvalSymlinks(act3Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	failRestore := true
+	act2Writes := 0
+	a.files.saveProjectCSVFile = func(path, text string) error {
+		if sameFilePath(path, resolvedAct3) {
+			return errors.New("simulated second save failure")
+		}
+		if sameFilePath(path, resolvedAct2) {
+			act2Writes++
+			if act2Writes >= 2 && failRestore {
+				return errors.New("simulated restore failure on act2")
+			}
+		}
+		return ktory.WriteTextFile(path, text)
+	}
+
+	dialogs := &testFileDialogs{openPath: csvPath}
+	a.files.dialogs = dialogs
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	a.confirmProjectTranslationImport()
+	waitTransfer(t, a, tt)
+
+	// Report must list act2.ktr as needing recovery AND retain its usable backup snapshot.
+	if !a.files.translationReport.open {
+		t.Fatal("report modal did not open on recovery failure")
+	}
+	res := a.files.translationReport.result
+	if res.Error == "" || len(res.RecoveryNeeded) != 1 || res.RecoveryNeeded[0].File != "act2.ktr" {
+		t.Fatalf("expected act2.ktr needing recovery, got %+v", res)
+	}
+	if len(a.files.translationReport.backups) != 1 || a.files.translationReport.backups[0].Relative != "act2.ktr" || a.files.translationReport.backups[0].OriginalText != act2Orig {
+		t.Fatalf("report missing usable backup snapshot after recovery failure: %+v", a.files.translationReport.backups)
+	}
+	if b, _ := os.ReadFile(act2Path); !strings.Contains(string(b), "@en: Script two") {
+		t.Fatalf("expected act2.ktr to still have imported text before retry, got %q", b)
+	}
+	if b, _ := os.ReadFile(act3Path); string(b) != act3Orig {
+		t.Fatalf("act3.ktr should be untouched: %q", b)
+	}
+	if a.doc.Editor.Text != act1Orig || a.doc.Dirty() {
+		t.Fatalf("active editor should be untouched: %q", a.doc.Editor.Text)
+	}
+
+	// Verify recovery controls render in the report modal.
+	tt.Frame()
+	if !tt.HasText(tr("translationCSVReportRetryRollback")) || !tt.HasText(tr("translationCSVReportExportOriginal")) {
+		t.Fatalf("report modal missing retry/export recovery controls: %v", tt.Texts())
+	}
+
+	// Export original text to a separate file; recovery warning must stay until actual recovery succeeds.
+	exportPath := filepath.Join(t.TempDir(), "act2.backup.ktr")
+	dialogs.savePath = exportPath
+	a.exportProjectTranslationBackup("act2.ktr")
+	if b, err := os.ReadFile(exportPath); err != nil || string(b) != act2Orig {
+		t.Fatalf("exported original snapshot mismatch: got %q, want %q, err=%v", b, act2Orig, err)
+	}
+	if len(a.files.translationReport.result.RecoveryNeeded) != 1 {
+		t.Fatalf("recovery warning cleared prematurely by export: %+v", a.files.translationReport.result.RecoveryNeeded)
+	}
+
+	// Retry while restore still fails: warning must remain (not duplicated) and backup must remain.
+	a.rollbackProjectTranslationImport()
+	tt.Frame()
+	if len(a.files.translationReport.result.RecoveryNeeded) != 1 || len(a.files.translationReport.backups) != 1 {
+		t.Fatalf("failed retry should keep single warning and backup: recovery=%+v backups=%d", a.files.translationReport.result.RecoveryNeeded, len(a.files.translationReport.backups))
+	}
+
+	// Allow restore to succeed and retry recovery: file restored, warning cleared, backup consumed.
+	failRestore = false
+	a.rollbackProjectTranslationImport()
+	tt.Frame()
+	if b, _ := os.ReadFile(act2Path); string(b) != act2Orig {
+		t.Fatalf("act2.ktr was not restored on retry: got %q, want %q", b, act2Orig)
+	}
+	res = a.files.translationReport.result
+	if len(res.RecoveryNeeded) != 0 || len(res.ChangedFiles) != 0 || !slices.Equal(res.RestoredFiles, []string{"act2.ktr"}) || len(a.files.translationReport.backups) != 0 {
+		t.Fatalf("expected recovery warning cleared and file restored after retry: res=%+v backups=%d", res, len(a.files.translationReport.backups))
+	}
+}
