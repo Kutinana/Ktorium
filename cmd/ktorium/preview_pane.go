@@ -29,7 +29,7 @@ type previewAction struct {
 	resetConditions               bool
 	menu                          previewMenu
 	choiceLine                    int
-	advance, activate             bool
+	advance, stepBack, activate   bool
 	automatic                     bool
 	toggleError                   bool
 	copyError                     bool
@@ -139,6 +139,12 @@ func (p *previewPane) follow(request coreRequest) {
 		p.manual = false
 		p.wheel.Reset()
 		p.edge.Snap(0)
+		if request.ExtraSteps == 0 && (before.ExtraSteps > 0 || len(before.ChoicePath) > 0) {
+			p.pending = nil
+			if p.stage != nil {
+				p.stage.choice = nil
+			}
+		}
 	}
 	p.reflow = p.reflow || section != previewSection(request.EntryBlock) ||
 		!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale) ||
@@ -973,12 +979,17 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 		if ev.Mods != 0 {
 			break
 		}
+		if p.stage != nil && p.stage.backlogOpen {
+			return previewAction{}, true
+		}
 		switch {
 		case ev.Key == ui.KeySpace || ev.Key == ui.KeyEnter:
 			if p.stage != nil && p.stage.typing {
 				return previewAction{stageControl: "reveal"}, true
 			}
 			return previewAction{advance: p.canAdvance(), activate: !p.active}, true
+		case ev.Key == ui.KeyBackspace || ev.Key == ui.KeyLeft:
+			return previewAction{stepBack: true}, true
 		case ev.Key >= ui.Key1 && ev.Key <= ui.Key9:
 			index := int(ev.Key - ui.Key1)
 			if p.pending != nil && !p.waiting && !p.errorBar.active && index < len(p.pending.item.Options) {
