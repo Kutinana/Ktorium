@@ -166,10 +166,75 @@ func (e *Editor) replaceTranslations(start, end Position, insert string, key Key
 	return true
 }
 
+func validFencedTranslation(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	normalized := strings.ReplaceAll(strings.ReplaceAll(trimmed, "\r\n", "\n"), "\r", "\n")
+	lines := strings.Split(normalized, "\n")
+	fence, found := 0, false
+	fenceBeforeLast := 0
+	for i, line := range lines {
+		if i == len(lines)-1 {
+			fenceBeforeLast = fence
+		}
+		nextFence, lineFound := rawFence(line, fence)
+		found = found || lineFound
+		if i < len(lines)-1 && nextFence == 0 {
+			return "", false
+		}
+		fence = nextFence
+	}
+	if !found || fence != 0 {
+		return "", false
+	}
+	lastLine := lines[len(lines)-1]
+	commentEnd, pending := scanScriptComment(lastLine, 0, len(lastLine), true, fenceBeforeLast)
+	if pending != 0 || commentEnd < len(lastLine) {
+		return "", false
+	}
+	if after := trailingTextAfterFence(lastLine, fenceBeforeLast); after != "" {
+		if _, tags := trailingTags(" "+after, 0, 1+len(after)); len(tags) > 0 {
+			return "", false
+		}
+	}
+	return normalized, true
+}
+
+func trailingTextAfterFence(line string, open int) string {
+	closeEnd := 0
+	for i := 0; i < len(line); {
+		if open == 0 && line[i] == '\\' && i+1 < len(line) {
+			i += 2
+			continue
+		}
+		if line[i] != '\'' {
+			i++
+			continue
+		}
+		end := singleQuoteRunEnd(line, i, len(line))
+		width := end - i
+		if open != 0 && width == open {
+			open = 0
+			closeEnd = end
+		} else if open == 0 && width >= 3 {
+			open = width
+		}
+		i = end
+	}
+	return strings.TrimSpace(line[closeEnd:])
+}
+
 func (e *Editor) editTranslation(block Block, slot translationSlot, value, to string) ([]sourceEdit, bool) {
+	return e.editTranslationValue(block, slot, value, to, false)
+}
+
+func (e *Editor) editTranslationValue(block Block, slot translationSlot, value, to string, allowFenced bool) ([]sourceEdit, bool) {
 	line := block.Line
+	_, fenced := rawFence(value, 0)
 	if block.Kind == SpeakerDeclaration {
-		if scriptSyntaxEnd(value, 0, len(value)) < len(value) {
+		if fenced || scriptSyntaxEnd(value, 0, len(value)) < len(value) {
 			return nil, false
 		}
 		if part := slot.placeholder; part != nil && value != "" {
@@ -193,10 +258,21 @@ func (e *Editor) editTranslation(block Block, slot translationSlot, value, to st
 			at := trimSpaceEnd(e.Text, line.ContentStart, scriptSyntaxEnd(e.Text, line.ContentStart, line.End))
 			return []sourceEdit{{start: at, end: at, text: " | " + to + "=" + value}}, false
 		}
-	} else if _, found := rawFence(value, 0); found {
-		// A raw fence can consume source lines outside the translated field.
-		// Raw spans are entered and edited only in the performance view.
-		return nil, false
+	} else if fenced {
+		if !allowFenced || block.Kind == Option {
+			// A raw fence can consume source lines outside the translated field.
+			// Interactive editing rejects fences; CSV import allows balanced fences on beats.
+			return nil, false
+		}
+		normalized, ok := validFencedTranslation(value)
+		if !ok {
+			return nil, false
+		}
+		eolLine := slot.insertAfter
+		if slot.target != nil {
+			eolLine = slot.target.line
+		}
+		value = strings.ReplaceAll(normalized, "\n", e.eol(eolLine))
 	}
 	if span := slot.target; span != nil {
 		if block.Kind == Option && span.option != nil && span.line == block.LineIndex && strings.Contains(value, "]") {
@@ -209,19 +285,29 @@ func (e *Editor) editTranslation(block Block, slot translationSlot, value, to st
 			remove, _ := e.removeTranslation(block, slot)
 			return []sourceEdit{e.insertTranslationLine(slot.insertAfter, slot.indent+localizedOptionText(to, value)), remove}, false
 		}
+		targetMultiline := e.lastRawLine(span.line) > span.line
 		// Inherited same-line decorators belong to the beat. Changing text
 		// cannot add a decorator or consume an existing one.
 		if line := e.Script.Lines[span.line]; line.Kind == Translation {
-			probe := e.Text[line.ContentStart:span.start] + value + e.Text[span.end:line.End]
-			classified := classifyLine(probe, 0, len(probe), len(probe))
-			if len(classified.Tags) != len(line.Tags) {
-				return nil, false
-			}
-			if len(line.Tags) > 0 && probe[classified.Tags[0].Start:] != e.Text[line.Tags[0].Start:line.End] {
-				return nil, false
+			if !fenced && !targetMultiline {
+				probe := e.Text[line.ContentStart:span.start] + value + e.Text[span.end:line.End]
+				classified := classifyLine(probe, 0, len(probe), len(probe))
+				if len(classified.Tags) != len(line.Tags) {
+					return nil, false
+				}
+				if len(line.Tags) > 0 && probe[classified.Tags[0].Start:] != e.Text[line.Tags[0].Start:line.End] {
+					return nil, false
+				}
+			} else if !fenced {
+				if scriptSyntaxEnd(value, 0, len(value)) < len(value) {
+					return nil, false
+				}
+				if _, tags := trailingTags(" "+value, 0, 1+len(value)); len(tags) > 0 {
+					return nil, false
+				}
 			}
 		}
-		start, end := span.start, span.end
+		start, end := e.localizedRange(span)
 		if span.option != nil {
 			start, end = span.option.start, span.option.end
 		}
@@ -231,11 +317,13 @@ func (e *Editor) editTranslation(block Block, slot translationSlot, value, to st
 		return nil, false
 	}
 	if block.Kind != Option {
-		if scriptSyntaxEnd(value, 0, len(value)) < len(value) {
-			return nil, false
-		}
-		if _, tags := trailingTags(" "+value, 0, 1+len(value)); len(tags) > 0 {
-			return nil, false
+		if !fenced {
+			if scriptSyntaxEnd(value, 0, len(value)) < len(value) {
+				return nil, false
+			}
+			if _, tags := trailingTags(" "+value, 0, 1+len(value)); len(tags) > 0 {
+				return nil, false
+			}
 		}
 		return []sourceEdit{e.insertTranslationLine(slot.insertAfter, slot.indent+"@"+to+": "+value)}, false
 	}

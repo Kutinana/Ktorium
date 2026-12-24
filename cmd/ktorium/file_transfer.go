@@ -24,6 +24,7 @@ type importRow struct {
 
 type transferDialog struct {
 	open                     bool
+	canceled                 bool
 	motion                   overlayMotion
 	status, problem, preedit string
 	pending                  <-chan func()
@@ -40,7 +41,7 @@ type transferDialog struct {
 }
 
 func (a *lab) transferBlocked() bool {
-	return a.files.selecting || a.files.confirm != nil || a.files.transfer.open || a.webExport.dialog.open
+	return a.files.selecting || a.files.confirm != nil || a.files.transfer.open || a.files.translationPreview.open || a.files.translationReport.open || a.webExport.dialog.open
 }
 
 // Only immutable selections cross the worker boundary. The returned
@@ -49,7 +50,7 @@ func (a *lab) runTransfer(status string, work func(context.Context) func()) {
 	d := &a.files.transfer
 	ctx, cancel := context.WithCancel(context.Background())
 	ready := make(chan func(), 1)
-	d.open, d.pending, d.cancel, d.status, d.problem = true, ready, cancel, status, ""
+	d.open, d.canceled, d.pending, d.cancel, d.status, d.problem = true, false, ready, cancel, status, ""
 	invalidate := a.ui.Invalidate
 	go func() {
 		defer a.recovery.recoverPanic("project files")
@@ -84,6 +85,7 @@ func (a *lab) dismissTransfer() {
 	}
 	if d.pending != nil {
 		if d.cancel != nil {
+			d.canceled = true
 			d.cancel()
 			d.cancel = nil
 			d.status = "webExportCancelling"
