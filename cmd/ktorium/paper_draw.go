@@ -496,6 +496,7 @@ func (a *lab) drawManuscriptOverlay(out *ui.Painter, viewport ui.Rect) {
 				W: 2, H: float32(p.caretH.Value)}
 			out.Fill(box, p.palette.text.Alpha(p.caretAlpha), 0)
 		}
+		a.search.drawBottomFade(out, viewport, p.palette.paper, p.scrollY())
 		p.drawPairHints(out, viewport, coord)
 		p.drawBlockDeletion(out, viewport, coord, true)
 		p.drawPopup(out, viewport)

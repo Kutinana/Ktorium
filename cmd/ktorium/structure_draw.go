@@ -52,6 +52,8 @@ func (a *lab) renderStructureView(c *ui.Context, width, height float32, pal pale
 		}
 		surface.Draw(func(out *ui.Painter, frame ui.Rect) {
 			s.drawConnections(out, frame, pal)
+		}).DrawOver(func(out *ui.Painter, frame ui.Rect) {
+			a.search.drawBottomFade(out, frame, pal.paper, frame.H)
 		}).Children(func() {
 			for i, node := range s.graph.Nodes {
 				if box := s.card(i); structureVisible(box, s.size) {

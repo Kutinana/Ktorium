@@ -13,7 +13,12 @@ import (
 	"ktorium/motion"
 )
 
-const searchHeight float32 = 34
+const (
+	searchHeight     float32 = 34
+	searchPadding    float32 = 8
+	searchBarSpace           = searchHeight + 2*searchPadding
+	searchFadeHeight float32 = 24
+)
 
 type searchOptions struct {
 	caseSensitive bool
@@ -423,7 +428,7 @@ func (s *searchState) rawPerformance(id int) bool {
 func (s *searchState) height(c *ui.Context, dt time.Duration, reduced bool) float32 {
 	target, period := 0., motion.Control
 	if s.open {
-		target, period = float64(searchHeight+8), motion.Layout
+		target, period = float64(searchBarSpace), motion.Layout
 	}
 	extra := 0.
 	if s.open && s.replaceOpen {
@@ -440,6 +445,17 @@ func (s *searchState) height(c *ui.Context, dt time.Duration, reduced bool) floa
 		c.AnimationFrame()
 	}
 	return float32(s.expansion.Value + s.replaceHeight.Value)
+}
+
+// Fade the clipped content into the paper, leaving the first line clear at
+// the top of the document. Popups and other controls are painted afterwards.
+func (s *searchState) drawBottomFade(out *ui.Painter, viewport ui.Rect, paper ui.Color, available float32) {
+	alpha := float32(s.appearance.Value)
+	viewport.H = min(searchFadeHeight, available, viewport.H/4)
+	if alpha <= 0 || viewport.H <= 0 || viewport.W <= 0 {
+		return
+	}
+	out.FillGradient(viewport, ui.LinearGradient{Angle: 180, From: paper.Alpha(alpha), To: paper.Alpha(0)}, 0)
 }
 
 func (a *lab) openSearch() {
@@ -544,10 +560,10 @@ func (a *lab) searchBar(c *ui.Context, width float32, pal palette) {
 		errorColor = ui.Hex("#E07A6B")
 	}
 	barWidth := min(float32(480), max(0, width-32))
-	ui.Column(c).Key("search-bar").Absolute().Top(8).Left((width-barWidth)/2).
+	ui.Column(c).Key("search-bar").Absolute().Top(searchPadding).Left((width-barWidth)/2).
 		Size(barWidth, searchHeight+float32(s.replaceHeight.Value)).Clip().
 		Radius(12).Background(popupFill(pal)).Border(1, pal.text.Alpha(.10)).
-		Opacity(alpha).Translate(0, -4*(1-float32(s.expansion.Value)/(searchHeight+8))).Disabled(!s.open).Children(func() {
+		Opacity(alpha).Translate(0, -4*(1-float32(s.expansion.Value)/searchBarSpace)).Disabled(!s.open).Children(func() {
 		ui.Row(c).Width(barWidth).Height(searchHeight).Shrink(0).PaddingX(8).AlignItems(ui.Center).Gap(3).Children(func() {
 			direction := ui.KeyRight
 			if s.replaceOpen {

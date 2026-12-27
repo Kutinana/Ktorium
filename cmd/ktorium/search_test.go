@@ -86,6 +86,43 @@ func TestSearchKeysCycleAndRestoreManuscriptFocus(t *testing.T) {
 	requireSource(t, a, source)
 }
 
+func TestSearchBottomPaddingAndFade(t *testing.T) {
+	a, tt := openTestLab(t, ": one\n: two", 1040)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	top := a.paper.viewportTop
+	tt.Key(ui.Ctrl, ui.KeyF)
+	if a.paper.viewportTop-top != searchHeight+2*searchPadding {
+		t.Fatal("find bar should have equal padding above and below")
+	}
+	tt.Key(ui.Ctrl, ui.KeyH)
+	if a.paper.viewportTop-top != searchHeight+2*searchPadding+35 {
+		t.Fatal("expanding replace lost the bottom padding")
+	}
+
+	// Use a solid background to measure the fade independently of font metrics.
+	available := searchFadeHeight
+	strip := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Fill().Background(ui.Hex("#000000")).DrawOver(func(out *ui.Painter, box ui.Rect) {
+			a.search.drawBottomFade(out, box, ui.Hex("#FFFFFF"), available)
+		})
+	}, 16, 120)
+	img := strip.Image()
+	start, mid, end := img.RGBAAt(8, 0).R, img.RGBAAt(8, 12).R, img.RGBAAt(8, 24).R
+	if start < 235 || mid <= end || mid >= start || end != 0 {
+		t.Fatalf("expected paper to fade into the content, got %d, %d, %d", start, mid, end)
+	}
+	available = 0
+	strip.Frame()
+	if strip.Image().RGBAAt(8, 0).R != 0 {
+		t.Fatal("the fade obscured the first line of the document")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.paper.viewportTop != top {
+		t.Fatal("closing search left padding above the manuscript")
+	}
+}
+
 func TestSearchUpdatesWhileEditingManuscript(t *testing.T) {
 	a, tt := openTestLab(t, ": rose", 1040)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -96,7 +133,7 @@ func TestSearchUpdatesWhileEditingManuscript(t *testing.T) {
 	if !ok {
 		t.Fatal("cannot find manuscript while search is open")
 	}
-	tt.ClickAt(caret.X-1, toolbarHeight+searchHeight+8+caret.Y+caret.H/2)
+	tt.ClickAt(caret.X-1, a.paper.viewportTop+caret.Y+caret.H/2)
 	if !a.search.open || !tt.Focused("剧本") {
 		t.Fatal("clicking manuscript did not leave the search bar open and focus manuscript")
 	}

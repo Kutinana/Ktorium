@@ -441,10 +441,14 @@ const revealMargin = 8
 func (p *paper) slideTo(geom ui.Rect, lineMid float32, center bool) {
 	height := p.viewportHeight
 	target := p.viewport.Value
+	topMargin := float64(revealMargin)
+	if p.search != nil && p.search.open {
+		topMargin += float64(min(searchFadeHeight, height/4))
+	}
 	if center {
 		target = float64(lineMid - height/2)
-	} else if y := float64(geom.Y); y < target+revealMargin {
-		target = y - revealMargin
+	} else if y := float64(geom.Y); y < target+topMargin {
+		target = y - topMargin
 	} else if y := float64(geom.Y + geom.H); y > target+float64(height)-revealMargin {
 		target = y - float64(height) + revealMargin
 	}
