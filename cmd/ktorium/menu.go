@@ -48,7 +48,7 @@ func (i menuItem) available() bool {
 }
 
 type popupMenu struct {
-	open, settings, pinned             bool
+	open, settings, dialog, pinned     bool
 	chrome                             int
 	id                                 string
 	anchor, fileAnchor                 ui.Rect
@@ -128,6 +128,41 @@ func (a *lab) pendingOption() bool {
 	return block.Draft && block.Kind == ktory.Option
 }
 
+func dropdownButton(c *ui.Context, pal palette, key, label string, width float32) ui.Element {
+	button := ui.ButtonBase(c).Key(key).Label(label).Width(width).Height(28).PaddingX(12).Radius(8).
+		Border(1, pal.text.Alpha(.15)).Row().AlignItems(ui.Center).Gap(8)
+	if button.Hovered() {
+		button.Background(pal.text.Alpha(.08))
+	}
+	settingDropdownChevron(button, pal.speaker)
+	return button.Children(func() {
+		ui.Text(c, label).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
+	})
+}
+
+// Modal dropdowns share the settings menu's animation and keyboard handling,
+// while retaining the dialog's focus and dismissing the menu first on Escape.
+func (a *lab) dialogDropdown(c *ui.Context, pal palette, key, label string, width float32, disabled bool, options func() []menuItem) ui.Element {
+	button := dropdownButton(c, pal, key, label, width).Role(ui.RolePopUpButton).HasPopup(ui.PopupMenu).
+		Shrink(0).Disabled(disabled)
+	if button.Clicked() || button.Shortcut(0, ui.KeyDown) || button.Shortcut(0, ui.KeyUp) {
+		a.openDropdown(key, button.Bounds(), options())
+		if a.menu.open && a.menu.id == key {
+			a.menu.dialog = true
+			a.menu.selected = slices.IndexFunc(a.menu.entries, func(item menuItem) bool {
+				return item.checked && item.available()
+			})
+			a.menu.revealSelection = a.menu.selected >= 0
+		}
+	}
+	open := a.menu.open && a.menu.id == key
+	if open {
+		a.menu.anchor = button.Bounds()
+		button.Background(pal.text.Alpha(.08))
+	}
+	return button.Expanded(open)
+}
+
 func (a *lab) openDropdown(id string, anchor ui.Rect, entries []menuItem) {
 	if a.client.marked != nil || a.search.marked || a.files.confirm != nil || anchor.W <= 0 || anchor.H <= 0 {
 		return
@@ -177,7 +212,7 @@ func (m *popupMenu) start(chrome int, id string, anchor ui.Rect, entries []menuI
 	}
 	m.open, m.pinned, m.chrome, m.id, m.anchor, m.entries = true, true, chrome, id, anchor, entries
 	m.selected, m.hovered, m.revealSelection = -1, -1, false
-	m.settings = false
+	m.settings, m.dialog = false, false
 	m.glow.Snap(0)
 	m.viewport.Snap(0)
 	m.wheel.Reset()
@@ -265,6 +300,13 @@ func (a *lab) menuKey(ev ui.InputEvent) bool {
 	switch ev.Key {
 	case ui.KeyEscape:
 		m.open = false
+	case ui.KeyHome, ui.KeyEnd:
+		m.selected, m.hovered = -1, -1
+		if ev.Key == ui.KeyHome {
+			m.selectRelative(1)
+		} else {
+			m.selectRelative(-1)
+		}
 	case ui.KeyUp:
 		m.selectRelative(-1)
 	case ui.KeyDown:
@@ -321,7 +363,7 @@ func (m *popupMenu) place(c *ui.Context, width, height float32) {
 	maxHeight := max(0, height-2*menuMargin)
 	w, h := min(wantedWidth, limit), min(top+2*menuPadding, maxHeight)
 	x, y := m.anchor.X, m.anchor.Y+m.anchor.H+6
-	if m.settings && y+h > height-menuMargin {
+	if (m.settings || m.dialog) && y+h > height-menuMargin {
 		above := m.anchor.Y - 6 - menuMargin
 		below := height - menuMargin - y
 		if above > 0 {
@@ -331,7 +373,7 @@ func (m *popupMenu) place(c *ui.Context, width, height float32) {
 			h = max(0, min(h, below))
 		}
 	}
-	if m.id == "preview-secondary" || m.id == "preview-conditions" {
+	if m.dialog || m.id == "preview-secondary" || m.id == "preview-conditions" {
 		x = m.anchor.X + m.anchor.W - w
 	}
 	if m.chrome >= 0 {
@@ -572,6 +614,9 @@ func (a *lab) menuPanel(c *ui.Context, m *popupMenu, key string, pal palette, dt
 		Translate(x, y).Opacity(max(.001, float32(m.fade.Value))).Background(popupFill(pal)).Radius(11).
 		Border(1, pal.text.Alpha(.10)).Shadow(0, 2, 10, 0, ui.Hex("#000000").Alpha(.14))
 	if m.open {
+		if m.dialog {
+			panel.Modal()
+		}
 		panel.Role(ui.RoleMenu).Focusable().AutoFocus().FocusRing(false).KeepFocus().HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputScroll {
 				return m.inputScroll(ev)

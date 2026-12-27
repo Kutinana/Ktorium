@@ -466,6 +466,37 @@ func TestTransferSinglePreviewAndScriptID(t *testing.T) {
 	}
 }
 
+func TestTransferCategoryMenus(t *testing.T) {
+	a, tt := openTestLab(t, ": Script", 880)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	dir := t.TempDir()
+	for _, path := range []string{"backgrounds/day.png", "backgrounds/night.png", "backgrounds/snow.png"} {
+		writeOverviewFile(t, dir, path, "thumbnail unavailable")
+	}
+	a.requestFileDrop([]string{dir})
+	waitTransfer(t, a, tt)
+	d := &a.files.transfer
+	if len(d.rows) != 3 {
+		t.Fatal("missing import rows", d.problem)
+	}
+	defer a.dismissTransfer()
+	d.rows[1].included = false
+	tt.Frame()
+	clickOverview(t, tt, tr("importAllImages"))
+	clickOverview(t, tt, assetKindLabel("cg"))
+	if d.rows[0].Kind != "cg" || d.rows[1].Kind != "background" || d.rows[2].Kind != "cg" {
+		t.Fatal("batch menu must change only selected rows")
+	}
+	clickOverview(t, tt, assetKindLabel("cg"))
+	tt.Key(0, ui.KeyHome)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	if !d.open || a.menu.open || d.rows[0].Kind != "portrait" || d.rows[2].Kind != "cg" {
+		t.Fatalf("row menu changed the wrong selection: %s, %s", d.rows[0].Kind, d.rows[2].Kind)
+	}
+}
+
 func TestTransferLargeBatchAndAudioPreview(t *testing.T) {
 	a, tt := openTestLab(t, ": Script", 760)
 	t.Cleanup(a.closePreview)

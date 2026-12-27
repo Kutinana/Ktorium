@@ -46,7 +46,7 @@ func (a *lab) renderTransfer(c *ui.Context, pal palette) {
 			if len(d.rows) == 1 {
 				a.renderSingleImport(c, pal, width, &d.rows[0])
 			} else {
-				d.renderBatch(c, pal, width, selected)
+				a.renderBatch(c, pal, width, selected)
 				a.renderImportList(c, pal, width, height)
 			}
 			if a.project.workspace == nil {
@@ -145,9 +145,11 @@ func (a *lab) renderImportList(c *ui.Context, pal palette, width, height float32
 			a.importPreview(c, pal, row, 106, 70)
 			ui.Column(c).Width(132).Gap(5).Children(func() {
 				ui.Text(c, tr("importKind")).FontSize(12).TextColor(pal.speaker).Height(20)
-				if d.categoryPicker(c, pal, &row.Kind, stage.AssetKinds(row.Path), assetKindLabel(row.Kind), !row.included) {
-					row.copiedUntil = time.Time{}
-				}
+				a.dialogDropdown(c, pal, "import-kind-"+strconv.Itoa(i), assetKindLabel(row.Kind), 132, !row.included, func() []menuItem {
+					return d.categoryOptions(row.Path, row.Kind, func(kind string) {
+						row.Kind, row.copiedUntil = kind, time.Time{}
+					})
+				})
 			})
 			ui.Column(c).Width(width - 310).Gap(5).Children(func() { d.idEditor(c, pal, row, width-310, 32) })
 		})
@@ -223,7 +225,8 @@ func (a *lab) renderImportTarget(c *ui.Context, pal palette, width float32) {
 	})
 }
 
-func (d *transferDialog) renderBatch(c *ui.Context, pal palette, width float32, selected int) {
+func (a *lab) renderBatch(c *ui.Context, pal palette, width float32, selected int) {
+	d := &a.files.transfer
 	ui.Row(c).Width(width).Height(30).Gap(8).AlignItems(ui.Center).Children(func() {
 		all := selected == len(d.rows)
 		if ui.Checkbox(c, &all, tr("importSelectAll")).Changed() {
@@ -239,51 +242,27 @@ func (d *transferDialog) renderBatch(c *ui.Context, pal palette, width float32, 
 			if index < 0 {
 				continue
 			}
-			c.Key(group.kind)
-			var choice string
-			d.categoryPicker(c, pal, &choice, stage.AssetKinds(d.rows[index].Path), tr(group.label), selected == 0)
-			if choice != "" {
-				for i := range d.rows {
-					row := &d.rows[i]
-					if row.included && row.audio == audio {
-						row.Kind = choice
-						row.copiedUntil = time.Time{}
+			a.dialogDropdown(c, pal, group.label, tr(group.label), 132, selected == 0, func() []menuItem {
+				return d.categoryOptions(d.rows[index].Path, "", func(kind string) {
+					for i := range d.rows {
+						row := &d.rows[i]
+						if row.included && row.audio == audio {
+							row.Kind, row.copiedUntil = kind, time.Time{}
+						}
 					}
-				}
-			}
+				})
+			})
 		}
 	})
 }
 
-func (d *transferDialog) categoryPicker(c *ui.Context, pal palette, value *string, kinds []string, label string, disabled bool) bool {
-	picker := ui.SelectBase(c, value)
-	button := picker.Trigger.Label(label).Size(132, 28).PaddingX(10).Radius(7).Row().AlignItems(ui.Center).
-		Border(1, pal.text.Alpha(.17)).Disabled(disabled)
-	if button.Hovered() || picker.Open() {
-		button.Background(pal.text.Alpha(.07))
+func (d *transferDialog) categoryOptions(path, current string, choose func(string)) []menuItem {
+	var items []menuItem
+	for _, kind := range stage.AssetKinds(path) {
+		items = append(items, menuItem{label: assetKindLabel(kind), checked: kind == current, radio: current != "", action: func() {
+			choose(kind)
+			d.clearProblem()
+		}})
 	}
-	settingDropdownChevron(button, pal.speaker)
-	button.Children(func() { ui.Text(c, label).TextColor(pal.text).FontSize(12).SingleLine() })
-	picker.Popup(func(panel ui.Element) {
-		panel.Padding(5).Width(165).Background(popupFill(pal)).Border(1, pal.text.Alpha(.12)).Radius(9).
-			Shadow(0, 3, 14, 0, ui.Hex("#000000").Alpha(.17))
-		for _, kind := range kinds {
-			name := assetKindLabel(kind)
-			item := picker.Item(kind).Label(name).Height(30).PaddingX(9).Row().AlignItems(ui.Center).Radius(5)
-			if item.Highlighted() {
-				item.Background(pal.text.Alpha(.10))
-			}
-			item.Children(func() {
-				ui.Text(c, name).FontSize(13).TextColor(pal.text).Grow(1)
-				if kind == *value {
-					ui.Text(c, "✓").FontSize(12).TextColor(pal.speaker)
-				}
-			})
-		}
-	})
-	if button.Changed() {
-		d.clearProblem()
-		return true
-	}
-	return false
+	return items
 }

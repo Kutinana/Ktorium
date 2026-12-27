@@ -102,18 +102,6 @@ func (a *lab) speakerAvatar(c *ui.Context, pal palette, name, portrait string, s
 	}
 }
 
-func speakerDropdown(c *ui.Context, pal palette, key, label string, width float32) ui.Element {
-	button := ui.ButtonBase(c).Key(key).Label(label).Width(width).Height(28).PaddingX(12).Radius(8).
-		Border(1, pal.text.Alpha(.15)).Row().AlignItems(ui.Center).Gap(8)
-	if button.Hovered() {
-		button.Background(pal.text.Alpha(.08))
-	}
-	settingDropdownChevron(button, pal.speaker)
-	return button.Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
-	})
-}
-
 func (a *lab) speakerPortraitControls(c *ui.Context, pal palette, s *speakerSettingsState, width float32, entry ktory.ScriptSpeaker) {
 	ui.Row(c).Width(width).Height(56).AlignItems(ui.Center).Gap(10).Children(func() {
 		a.speakerAvatar(c, pal, entry.ID, entry.PortraitID, 56, true)
@@ -121,7 +109,7 @@ func (a *lab) speakerPortraitControls(c *ui.Context, pal palette, s *speakerSett
 		if label == "" {
 			label = tr("scriptSpeakerUnsetPortrait")
 		}
-		button := speakerDropdown(c, pal, "script-speaker-portrait-picker", label, max(1, width-66)).
+		button := dropdownButton(c, pal, "script-speaker-portrait-picker", label, max(1, width-66)).
 			HasPopup(ui.PopupDialog).Bind(a.settingsPage.focusControl("script-speaker-portrait-picker")).
 			HandleInput(a.handleApplicationOverlayKey).
 			OnClick(func() {

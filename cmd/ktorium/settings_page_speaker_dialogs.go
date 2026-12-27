@@ -169,7 +169,7 @@ func (a *lab) renderDeclareSpeakers(c *ui.Context, pal palette, s *speakerSettin
 			name := tr("scriptSpeakerNameLanguage")
 			ui.Text(c, name).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
 			label := speakerLanguageLabel(dialog.language)
-			button := speakerDropdown(c, pal, speakerDeclarationLanguageMenu, label, min(width, max(144, settingsDropdownWidth(c, label)))).
+			button := dropdownButton(c, pal, speakerDeclarationLanguageMenu, label, min(width, max(144, settingsDropdownWidth(c, label)))).
 				Label(name + " · " + label).HasPopup(ui.PopupMenu)
 			button.OnClick(func() {
 				_, languages := a.scriptSettingsLanguages()
@@ -286,7 +286,7 @@ func (a *lab) renderDeleteSpeaker(c *ui.Context, pal palette, s *speakerSettings
 								break
 							}
 						}
-						button := speakerDropdown(c, pal, speakerReplacementMenu, label, 145).Disabled(len(other) == 0).HasPopup(ui.PopupMenu)
+						button := dropdownButton(c, pal, speakerReplacementMenu, label, 145).Disabled(len(other) == 0).HasPopup(ui.PopupMenu)
 						button.OnClick(func() {
 							var items []menuItem
 							for _, candidate := range other {
