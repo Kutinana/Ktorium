@@ -12,9 +12,9 @@ import (
 	"ktorium/internal/history"
 )
 
-func startupDocumentWithSettings(requested string, state fileState, sample string) (*ktory.Document, error) {
+func startupDocumentWithSettings(requested string, state fileState) (*ktory.Document, error) {
 	if state.Settings.Startup != "blank" {
-		return startupDocument(requested, state.LastPath, sample)
+		return startupDocument(requested, state.LastPath)
 	}
 	if requested == "" {
 		return ktory.NewDocument(), nil
@@ -36,7 +36,7 @@ type idleAutoSave struct {
 }
 
 func (a *lab) tickAutoSave(c *ui.Context) {
-	if a.files.transfer.open {
+	if a.files.transfer.open || a.files.newProject.open {
 		return
 	}
 	a.updateHistoryAutoSave(c.Now())
@@ -69,7 +69,7 @@ func (a *lab) tickAutoSave(c *ui.Context) {
 }
 
 func (a *lab) canAutoSave() bool {
-	return a.doc.Path != "" && a.doc.Dirty() && !a.files.selecting && !a.files.transfer.open &&
+	return a.doc.Path != "" && a.doc.Dirty() && !a.files.selecting && !a.files.transfer.open && !a.files.newProject.open &&
 		a.files.confirm == nil && a.client.marked == nil && !a.historyDetailOpen() &&
 		(a.files.notice == nil || !a.files.notice.conflict)
 }

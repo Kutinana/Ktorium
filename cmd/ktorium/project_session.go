@@ -55,7 +55,20 @@ func isProjectFolder(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-func startupWorkspace(requested string, state fileState, sample string) (*ktory.Document, projectSession, error) {
+func shouldOfferNewProjectOnStartup(requested string, pending []string, state fileState, snapshot bool) bool {
+	return !snapshot && requested == "" && len(pending) == 0 &&
+		state.LastPath == "" && state.ProjectRoot == "" &&
+		state.Settings.Startup != "blank"
+}
+
+func (a *lab) finishStartup(offerFirstRun bool) {
+	a.promptRecovery()
+	if offerFirstRun && a.files.confirm == nil {
+		a.openFirstRunWizard()
+	}
+}
+
+func startupWorkspace(requested string, state fileState) (*ktory.Document, projectSession, error) {
 	folder := ""
 	switch {
 	case requested != "" && isProjectFolder(requested):
@@ -71,10 +84,10 @@ func startupWorkspace(requested string, state fileState, sample string) (*ktory.
 		if requested != "" {
 			return ktory.NewDocument(), projectSession{}, err
 		}
-		doc, _ = startupDocumentWithSettings("", state, sample)
+		doc, _ = startupDocumentWithSettings("", state)
 		return doc, projectSession{}, err
 	}
-	doc, err := startupDocumentWithSettings(requested, state, sample)
+	doc, err := startupDocumentWithSettings(requested, state)
 	return doc, projectSession{}, err
 }
 

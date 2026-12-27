@@ -40,7 +40,7 @@ type transferDialog struct {
 }
 
 func (a *lab) transferBlocked() bool {
-	return a.files.selecting || a.files.confirm != nil || a.files.transfer.open || a.webExport.dialog.open
+	return a.files.selecting || a.files.confirm != nil || a.files.transfer.open || a.files.newProject.open || a.webExport.dialog.open
 }
 
 // Only immutable selections cross the worker boundary. The returned
