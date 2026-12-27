@@ -128,7 +128,7 @@ Ktorium 按 [Ktory 跨文件规格](https://github.com/Kutinana/Ktory/blob/3bbf6
 }
 ```
 
-> `defaultLocale` 记录入口文件声明或从工程继承的原文语言。两处都没写 `@defaultLang` 时导出 `null`。`locales` 只列出作品里出现的语言代码，可以为空。即使列表只有一项，自动模式也不会把它当作玩家的首选语言。
+> `defaultLocale` 记录入口文件声明或从工程继承的原文语言。两处都没写 `@defaultLang` 时导出 `null`。`locales` 列出作品中供玩家选择的语言，可以为空。旧版 `zh` 保留在剧本和原有的 `defaultLocale` 中，排除在 `locales` 之外。即使列表只有一项，自动模式也不会把它当作玩家的首选语言。
 >
 > `projectId` 在第一次导出时生成，记在项目根目录的 `ktory.export.json`，之后每次导出沿用，作者改标题或入口文件也不变。存档按它隔离（见 6.2）。命名节范围用于读档失败后的节入口选择。
 >

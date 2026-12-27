@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -147,12 +146,17 @@ func (a *lab) renderWebExportCheck(c *ui.Context, pal palette, width float32) {
 	if analysis.EntryPath != "" {
 		scope = speakerMessage("webExportScopeProject", map[string]any{"entry": analysis.EntryPath, "count": webScriptCount(analysis.Files)})
 	}
-	languages := slices.Clone(analysis.Locales)
-	if primary := analysis.DefaultLocale; primary != nil {
-		languages = slices.DeleteFunc(languages, func(lang string) bool { return locale.Equal(lang, *primary) })
-		languages = append([]string{speakerMessage("webExportDefaultLocale", map[string]any{"locale": *primary})}, languages...)
+	var languages []string
+	primary := analysis.DefaultLocale
+	if primary != nil {
+		languages = append(languages, messages().WebExportDefaultLocale(scriptLanguageName(*primary)))
 	} else if ready {
-		languages = append([]string{tr("previewFollowScript")}, languages...)
+		languages = append(languages, tr("previewFollowScript"))
+	}
+	for _, tag := range analysis.Locales {
+		if primary == nil || !locale.Equal(tag, *primary) {
+			languages = append(languages, scriptLanguageName(tag))
+		}
 	}
 	style, assets := tr("webExportUnknown"), tr("webExportUnknown")
 	if ready {

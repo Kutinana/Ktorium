@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"ktorium/internal/locale"
 	"ktorium/internal/preview"
 	"ktorium/internal/storyfont"
 )
@@ -172,6 +173,9 @@ func exportManifest(opts Options, id string) (manifest, error) {
 	if primary := opts.Analysis.DefaultLocale; len(locales) == 0 && primary != nil {
 		locales = []string{*primary}
 	}
+	// The player builds both language menus from Locales. Keep the original
+	// script and its default intact for automatic playback of older projects.
+	locales = slices.DeleteFunc(slices.Clone(locales), locale.LegacyChinese)
 	if locales == nil {
 		locales = []string{}
 	}

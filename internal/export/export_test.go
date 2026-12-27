@@ -325,3 +325,19 @@ func TestWriteCreateZipCleansUpOnCancel(t *testing.T) {
 		t.Fatalf("writeZip with canceled context returned %v", err)
 	}
 }
+
+func TestManifestLegacyChineseIsNotAPlayerOption(t *testing.T) {
+	analysis := preview.ExportAnalysis{DefaultLocale: new("zh"), Locales: []string{"zh", "zh-Hant", "en"}}
+	m, err := exportManifest(Options{Analysis: analysis}, "story")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(m.Locales, []string{"zh-Hant", "en"}) || m.DefaultLocale == nil || *m.DefaultLocale != "zh" || analysis.Locales[0] != "zh" {
+		t.Fatalf("player choices %v, original %v, default %v", m.Locales, analysis.Locales, m.DefaultLocale)
+	}
+	analysis.Locales = nil
+	m, err = exportManifest(Options{Analysis: analysis}, "story")
+	if err != nil || m.Locales == nil || len(m.Locales) != 0 {
+		t.Fatalf("legacy-only menus should have an empty array, got %#v, %v", m.Locales, err)
+	}
+}
