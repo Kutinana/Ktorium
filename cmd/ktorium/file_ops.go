@@ -23,24 +23,25 @@ type scriptBackupError struct{ error }
 
 type fileController struct {
 	transfer           transferDialog
+	newProject         newProjectDialog
 	translationPreview translationImportPreviewDialog
 	translationReport  translationImportReportDialog
 	saveProjectCSVFile func(path, text string) error
 	openQueue          []string
-	state             fileState
-	location          string
-	dialogs           fileDialogs
-	selecting         bool
-	themeOverride     bool
-	close             func()
-	allowedUnreadable os.FileInfo
-	confirm           *fileConfirmation
-	notice            *fileNotice
-	toast             fileToast
-	idleSave          idleAutoSave
-	saveAfterBlur     bool
-	autoSavePaused    bool
-	autoSavePausedAt  time.Time
+	state              fileState
+	location           string
+	dialogs            fileDialogs
+	selecting          bool
+	themeOverride      bool
+	close              func()
+	allowedUnreadable  os.FileInfo
+	confirm            *fileConfirmation
+	notice             *fileNotice
+	toast              fileToast
+	idleSave           idleAutoSave
+	saveAfterBlur      bool
+	autoSavePaused     bool
+	autoSavePausedAt   time.Time
 }
 
 type fileConfirmation struct {
@@ -159,6 +160,10 @@ func (a *lab) requestFileDrop(paths []string) {
 }
 
 func (a *lab) requestFileClose() bool {
+	if a.files.newProject.open {
+		a.dismissNewProject()
+		return false
+	}
 	if a.files.transfer.open {
 		a.dismissTransfer()
 		return false
@@ -548,7 +553,7 @@ func (a *lab) pickPaths(options mygo.OpenDialogOptions, fileName string, done fu
 }
 
 func (a *lab) checkExternalFile() {
-	if a.doc.Path == "" || a.files.selecting || a.files.transfer.open {
+	if a.doc.Path == "" || a.files.selecting || a.files.transfer.open || a.files.newProject.open {
 		return
 	}
 	defer func() { a.recovery.capture(a.doc) }()

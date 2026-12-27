@@ -16,10 +16,13 @@ func TestMacMenuMirrorsWorkspaceCommands(t *testing.T) {
 	if !slices.Equal(actual, order) {
 		t.Fatalf("menu order %v, want %v", actual, order)
 	}
-	for _, command := range []string{"app.settings", "file.exportWeb", "edit.undo", "nav.start", "script.assets", "view.previewStage", "app.about"} {
+	for _, command := range []string{"app.settings", "file.exportWeb", "edit.undo", "nav.start", "script.assets", "view.previewStage", "app.docs", "app.syntaxReference", "app.reportIssue", "app.about"} {
 		if item := menu.ItemByID(command); item == nil || item.Click == nil {
 			t.Fatalf("missing a native command for %s", command)
 		}
+	}
+	if docs := menu.ItemByID("app.docs"); docs.Badge != a.shortcutText("app.docs") || docs.Badge != "F1" {
+		t.Fatalf("app.docs shortcut badge = %q, want F1", docs.Badge)
 	}
 	if item := menu.ItemByID("edit.undo"); item.IsEnabled() || item.Badge != a.shortcutText("edit.undo") {
 		t.Fatalf("Undo did not reflect the editor state or shortcut: %+v", item)

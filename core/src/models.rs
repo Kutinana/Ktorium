@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use ktory_core::{DiagnosticCode, DiagnosticParams, ProjectContext, SyntaxError, json::Json};
 
 #[derive(Clone, Debug)]
@@ -14,6 +16,8 @@ pub struct PreviewRequest {
     pub locale: Option<String>,
     pub secondary_locale: Option<String>,
     pub extra_steps: i32,
+    pub variables: BTreeMap<String, bool>,
+    pub unknown_condition_mode: Option<bool>,
 }
 
 impl Default for PreviewRequest {
@@ -31,6 +35,8 @@ impl Default for PreviewRequest {
             locale: None,
             secondary_locale: None,
             extra_steps: 0,
+            variables: BTreeMap::new(),
+            unknown_condition_mode: None,
         }
     }
 }
@@ -47,6 +53,7 @@ pub struct PreviewResult {
     pub step_limit_hit: bool,
     pub languages: Vec<String>,
     pub has_unlabeled_text: bool,
+    pub conditions: Vec<String>,
     pub locale: Option<String>,
     pub secondary_locale: Option<String>,
     pub error: Option<PreviewError>,
@@ -66,6 +73,7 @@ impl PreviewResult {
             step_limit_hit: false,
             languages: Vec::new(),
             has_unlabeled_text: false,
+            conditions: Vec::new(),
             locale: None,
             secondary_locale: None,
             error: Some(error),
@@ -205,6 +213,10 @@ impl PreviewResult {
                 Json::Array(self.languages.into_iter().map(Json::from).collect()),
             ),
             ("hasUnlabeledText", self.has_unlabeled_text.into()),
+            (
+                "conditions",
+                Json::Array(self.conditions.into_iter().map(Json::from).collect()),
+            ),
             ("locale", nullable(self.locale, Json::from)),
             (
                 "secondaryLocale",

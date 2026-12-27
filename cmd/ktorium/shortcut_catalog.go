@@ -16,6 +16,7 @@ func (c shortcutCommand) Group() string { return tr(c.GroupKey) }
 
 var shortcutCommands = []shortcutCommand{
 	{"file.new", "commandFileNew", "chromeFile", "new document script", []shortcutChord{{ui.Ctrl, ui.KeyN}}},
+	{"file.newProject", "commandFileNewProject", "chromeFile", "new project workspace template wizard folder", []shortcutChord{{ui.Ctrl | ui.Shift, ui.KeyN}}},
 	{"file.open", "commandFileOpen", "chromeFile", "open document script", []shortcutChord{{ui.Ctrl, ui.KeyO}}},
 	{"file.openProject", "commandFileOpenProject", "chromeFile", "open project workspace folder", []shortcutChord{{ui.Ctrl | ui.Shift, ui.KeyO}}},
 	{"file.projectFiles", "commandFileProjectFiles", "chromeFile", "project files workspace sidebar", nil},
@@ -81,6 +82,9 @@ var shortcutCommands = []shortcutCommand{
 	{"view.zoomOut", "commandViewZoomOut", "chromeDisplay", "zoom out decrease size", []shortcutChord{{ui.Ctrl, ui.KeyMinus}}},
 	{"view.zoomReset", "commandViewZoomReset", "chromeDisplay", "reset zoom size", []shortcutChord{{ui.Ctrl, ui.Key0}}},
 	{"app.commandPalette", "commandAppCommandPalette", "shortcutGroupApp", "command palette action", []shortcutChord{{ui.Ctrl, ui.KeyP}, {ui.Ctrl | ui.Shift, ui.KeyP}}},
+	{"app.docs", "commandAppDocs", "shortcutGroupApp", "documentation docs guide manual help website", []shortcutChord{{0, ui.KeyF1}}},
+	{"app.syntaxReference", "commandAppSyntaxReference", "shortcutGroupApp", "syntax reference ktory language", nil},
+	{"app.reportIssue", "commandAppReportIssue", "shortcutGroupApp", "report issue bug feedback github", nil},
 	{"app.about", "commandAppAbout", "shortcutGroupApp", "about version license", nil},
 	{"app.settings", "commandAppSettings", "shortcutGroupApp", "settings preferences configuration", []shortcutChord{{ui.Ctrl, ui.KeyComma}}},
 	{"app.menuFile", "commandAppMenuFile", "shortcutGroupApp", "file menu", []shortcutChord{{ui.Alt, ui.Key1}}},

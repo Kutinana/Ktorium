@@ -1,6 +1,7 @@
 package webexport
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/rand"
 	"embed"
@@ -27,6 +28,7 @@ var player embed.FS
 type Options struct {
 	Title, Root, Parent, Source, AspectRatio, Theme string
 	Cover                                           string // An explicit image path, absolute or relative to Root.
+	CreateZip                                       bool
 	Folders                                         map[string][]string
 	Analysis                                        preview.ExportAnalysis
 	ProjectFiles                                    map[string]string
@@ -50,8 +52,10 @@ type DiagnosticParams struct {
 
 type Result struct {
 	Path     string
+	ZipPath  string
 	Files    int
 	Bytes    int64
+	ZipBytes int64
 	Warnings []Diagnostic
 }
 
@@ -200,22 +204,99 @@ func Write(ctx context.Context, opts Options) (Result, error) {
 	if root != nil {
 		defer root.Close()
 	}
-	destination, err := newDestination(opts.Parent, opts.Title)
+	destination, zipFile, err := newDestination(opts.Parent, opts.Title, opts.CreateZip)
 	if err != nil {
 		return Result{}, err
 	}
-	writer, err := os.OpenRoot(destination)
-	if err == nil {
-		result, _, buildErr := build(ctx, opts, root, writer)
-		_ = writer.Close()
-		if buildErr == nil {
-			result.Path = destination
-			return result, nil
-		}
-		err = buildErr
+	zipPath := ""
+	if opts.CreateZip {
+		zipPath = destination + ".zip"
 	}
-	// This invocation owns destination and can discard a partial export.
-	return Result{}, errors.Join(err, os.RemoveAll(destination))
+	cleanup := func(cause error) (Result, error) {
+		var closeErr, removeZipErr error
+		if zipFile != nil {
+			closeErr = zipFile.Close()
+			zipFile = nil
+		}
+		if zipPath != "" {
+			if err := os.Remove(zipPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				removeZipErr = err
+			}
+		}
+		// This invocation owns destination and can discard a partial export.
+		return Result{}, errors.Join(cause, closeErr, removeZipErr, os.RemoveAll(destination))
+	}
+	writer, err := os.OpenRoot(destination)
+	if err != nil {
+		return cleanup(err)
+	}
+	result, _, buildErr := build(ctx, opts, root, writer)
+	_ = writer.Close()
+	if buildErr != nil {
+		return cleanup(buildErr)
+	}
+	result.Path = destination
+	if opts.CreateZip {
+		zipBytes, zipErr := writeZip(ctx, destination, zipFile)
+		zipFile = nil
+		if zipErr != nil {
+			return cleanup(zipErr)
+		}
+		result.ZipPath = zipPath
+		result.ZipBytes = zipBytes
+	}
+	return result, nil
+}
+
+func writeZip(ctx context.Context, destination string, zipFile *os.File) (int64, error) {
+	zw := zip.NewWriter(zipFile)
+	walkErr := filepath.WalkDir(destination, func(entryPath string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(destination, entryPath)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		header, err := zip.FileInfoHeader(info)
+		if err != nil {
+			return err
+		}
+		header.Name = filepath.ToSlash(rel)
+		header.Method = zip.Deflate
+		w, err := zw.CreateHeader(header)
+		if err != nil {
+			return err
+		}
+		src, err := os.Open(entryPath)
+		if err != nil {
+			return err
+		}
+		_, copyErr := io.Copy(w, exportReader{ctx, src})
+		closeErr := src.Close()
+		return errors.Join(copyErr, closeErr)
+	})
+	closeZipErr := zw.Close()
+	if err := errors.Join(walkErr, closeZipErr, ctx.Err()); err != nil {
+		_ = zipFile.Close()
+		return 0, err
+	}
+	info, statErr := zipFile.Stat()
+	closeFileErr := zipFile.Close()
+	if err := errors.Join(statErr, closeFileErr); err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
 }
 
 func openSource(path string) (*os.Root, error) {
@@ -340,12 +421,43 @@ func availableDestination(parent, title string, reserve func(string) error) (str
 	}
 }
 
-func newDestination(parent, title string) (string, error) {
-	return availableDestination(parent, title, func(path string) error { return os.Mkdir(path, 0755) })
+func newDestination(parent, title string, createZip bool) (string, *os.File, error) {
+	var zipFile *os.File
+	destination, err := availableDestination(parent, title, func(path string) error {
+		if err := os.Mkdir(path, 0755); err != nil {
+			return err
+		}
+		if !createZip {
+			return nil
+		}
+		file, err := os.OpenFile(path+".zip", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if err != nil {
+			_ = os.Remove(path)
+			return err
+		}
+		zipFile = file
+		return nil
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	return destination, zipFile, nil
+}
+
+func checkAvailable(path string) error {
+	_, err := os.Lstat(path)
+	if err == nil {
+		return fs.ErrExist
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // Destination previews the first available name without reserving it.
-func Destination(parent, title string) (string, error) {
+// Pass createZip=true to also avoid colliding with an existing sibling .zip archive.
+func Destination(parent, title string, createZip ...bool) (string, error) {
 	if parent == "" {
 		return "", fs.ErrInvalid
 	}
@@ -356,15 +468,17 @@ func Destination(parent, title string) (string, error) {
 	if !info.IsDir() {
 		return "", fs.ErrInvalid
 	}
+	zipOutput := len(createZip) > 0 && createZip[0]
 	return availableDestination(parent, title, func(path string) error {
-		_, err := os.Lstat(path)
-		if err == nil {
-			return fs.ErrExist
+		if err := checkAvailable(path); err != nil {
+			return err
 		}
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+		if zipOutput {
+			if err := checkAvailable(path + ".zip"); err != nil {
+				return err
+			}
 		}
-		return err
+		return nil
 	})
 }
 

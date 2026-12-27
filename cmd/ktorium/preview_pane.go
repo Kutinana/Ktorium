@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -22,12 +23,18 @@ type previewAction struct {
 	stageControl                  string
 	locale, secondaryLocale       string
 	followScript, changeSecondary bool
+	toggleCondition               string
+	setUnknownDefault             bool
+	unknownDefault                bool
+	resetConditions               bool
 	menu                          previewMenu
 	choiceLine                    int
-	advance, activate             bool
+	advance, stepBack, activate   bool
 	automatic                     bool
 	toggleError                   bool
 	copyError                     bool
+	jumpError                     bool
+	retryError                    bool
 }
 
 type previewText struct {
@@ -82,8 +89,10 @@ type previewPane struct {
 	locale                     string
 	secondaryLocale            *string
 	languages                  []string
+	conditions                 []string
 	ended, limitHit            bool
 	errorBar                   previewErrorBar
+	canJumpExternal            func(string) bool
 	errorSource                string
 	historyDim                 motion.Spring
 	lastFrame, wheelUntil      time.Time
@@ -115,7 +124,9 @@ type previewPane struct {
 
 func (p *previewPane) follow(request coreRequest) {
 	before := p.request
-	if p.stage != nil && (!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale)) {
+	conditionsChanged := !maps.Equal(before.Variables, request.Variables) ||
+		!sameOptionalBool(before.UnknownConditionMode, request.UnknownConditionMode)
+	if p.stage != nil && (!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale) || conditionsChanged) {
 		p.stage.baseline = stageBaseline{}
 		p.stage.stopTyping()
 	}
@@ -123,13 +134,21 @@ func (p *previewPane) follow(request coreRequest) {
 	if section != previewSection(request.EntryBlock) ||
 		before.TargetLine != request.TargetLine ||
 		!slices.Equal(before.ChoicePath, request.ChoicePath) ||
-		before.ExtraSteps != request.ExtraSteps {
+		before.ExtraSteps != request.ExtraSteps ||
+		conditionsChanged {
 		p.manual = false
 		p.wheel.Reset()
 		p.edge.Snap(0)
+		if request.ExtraSteps == 0 && (before.ExtraSteps > 0 || len(before.ChoicePath) > 0) {
+			p.pending = nil
+			if p.stage != nil {
+				p.stage.choice = nil
+			}
+		}
 	}
 	p.reflow = p.reflow || section != previewSection(request.EntryBlock) ||
-		!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale)
+		!sameOptionalString(before.Locale, request.Locale) || !sameOptionalString(before.SecondaryLocale, request.SecondaryLocale) ||
+		conditionsChanged
 	p.request, p.waiting, p.requested = request, true, true
 }
 
@@ -181,7 +200,7 @@ func (p *previewPane) apply(reply coreReply) {
 		p.current = len(items) - 1
 	}
 	p.ended, p.limitHit = reply.Ended, reply.StepLimitHit
-	p.locale, p.secondaryLocale, p.languages = reply.Locale, reply.SecondaryLocale, reply.Languages
+	p.locale, p.secondaryLocale, p.languages, p.conditions = reply.Locale, reply.SecondaryLocale, reply.Languages, reply.Conditions
 	p.reflow = true
 
 	common := 0
@@ -550,7 +569,9 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 	}
 	zoom := p.contentZoom()
 	oldColumn, requested := p.columnWidth, p.reflow
-	reflow := p.reflow || width != p.width || height != p.height || p.lastInset != p.titleRightInset
+	canJump := p.errorBar.active && p.errorBar.canJumpIssue(p.canJumpExternal)
+	reflow := p.reflow || width != p.width || height != p.height || p.lastInset != p.titleRightInset ||
+		p.errorBar.active && p.errorBar.canJump != canJump
 	if reflow {
 		p.width, p.height = width, height
 		p.lastInset = p.titleRightInset
@@ -561,7 +582,7 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 		p.left = (width - p.columnWidth) / 2
 		p.layoutToolbar()
 		if p.errorBar.active {
-			p.errorBar.layout(p.left, p.columnWidth)
+			p.errorBar.layout(p.left, p.columnWidth, canJump)
 		}
 		p.reflow = false
 	}
@@ -860,7 +881,14 @@ func (p *previewPane) clickAction(x, y float32) previewAction {
 		if !p.errorBar.active {
 			return previewAction{}
 		}
-		if p.errorBar.expanded && contains(p.errorBar.copyBox, x, y-p.historyBottom) {
+		localY := y - p.historyBottom
+		if p.errorBar.canJump && contains(p.errorBar.jumpBox, x, localY) {
+			return previewAction{jumpError: true}
+		}
+		if contains(p.errorBar.retryBox, x, localY) {
+			return previewAction{retryError: true}
+		}
+		if p.errorBar.expanded && contains(p.errorBar.copyBox, x, localY) {
 			return previewAction{copyError: true}
 		}
 		return previewAction{toggleError: true}
@@ -951,12 +979,17 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 		if ev.Mods != 0 {
 			break
 		}
+		if p.stage != nil && p.stage.backlogOpen {
+			return previewAction{}, true
+		}
 		switch {
 		case ev.Key == ui.KeySpace || ev.Key == ui.KeyEnter:
 			if p.stage != nil && p.stage.typing {
 				return previewAction{stageControl: "reveal"}, true
 			}
 			return previewAction{advance: p.canAdvance(), activate: !p.active}, true
+		case ev.Key == ui.KeyBackspace || ev.Key == ui.KeyLeft:
+			return previewAction{stepBack: true}, true
 		case ev.Key >= ui.Key1 && ev.Key <= ui.Key9:
 			index := int(ev.Key - ui.Key1)
 			if p.pending != nil && !p.waiting && !p.errorBar.active && index < len(p.pending.item.Options) {

@@ -73,6 +73,14 @@ func (a *lab) handleStageControl(control string) bool {
 		s.cues.Expanded = !s.cues.Expanded
 	case "issues":
 		s.expanded = !s.expanded
+	case "backlog":
+		if s.backlogOpen {
+			s.closeBacklog()
+		} else {
+			a.setPreviewActive(false, a.now)
+			s.openBacklog()
+		}
+		a.ui.Invalidate()
 	}
 	return true
 }

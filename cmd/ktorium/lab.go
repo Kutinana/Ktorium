@@ -140,6 +140,7 @@ func (a *lab) view(c *ui.Context) {
 	a.previousFrame, a.now = a.now, c.Now()
 	a.ui = c.Services()
 	a.syncTransfer()
+	a.syncNewProject()
 	a.finishHistoryEdits(false)
 	a.applyEditingSettings()
 	a.rememberOverlayFocus(c)
@@ -238,6 +239,7 @@ func (a *lab) view(c *ui.Context) {
 		a.renderTransfer(c, pal)
 		a.renderTranslationImportPreview(c, pal)
 		a.renderTranslationImportReport(c, pal)
+		a.renderNewProject(c, pal)
 		a.renderFileConfirmation(c, width, height, pal)
 	})
 	a.tickPreviewTiming(c)
@@ -280,6 +282,7 @@ func (a *lab) renderDocumentWorkspace(c *ui.Context, width, height float32, pal 
 		a.preview.splitResizing = a.splitResizing()
 		a.preview.onTitleDoubleClick = a.toggleWindowMaximize
 		a.preview.selectMode = a.setStageMode
+		a.preview.canJumpExternal = a.canOpenProjectScript
 		a.preview.render(c, surface, paneWidth, height, a.splitShown)
 	}
 }

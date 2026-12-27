@@ -217,8 +217,30 @@ type stageView struct {
 	optionScale                  float32
 	optionMarkUntranslated       bool
 	optionScroll, optionLimit    float32
+	backlogOpen                  bool
+	backlogScrollToBottom        bool
+	backlog                      stageBacklog
+	backlogScroll                panelScroll
+	backlogScrollY               float32
 	hoverX, hoverY               float32
 	over                         bool
+}
+
+func (s *stageView) openBacklog() {
+	s.backlogOpen = true
+	s.backlogScrollToBottom = true
+	s.backlogScroll.reset()
+}
+
+func (s *stageView) closeBacklog() {
+	s.backlog = stageBacklog{}
+	if !s.backlogOpen {
+		return
+	}
+	s.backlogOpen = false
+	s.backlogScrollToBottom = false
+	s.backlogScroll.reset()
+	s.backlogScrollY = 0
 }
 
 func (s *stageView) resetPlayback() {
@@ -240,6 +262,8 @@ func (s *stageView) resetPlayback() {
 	s.scroll, s.optionScroll = 0, 0
 	s.stageScroll.reset()
 	s.optionsScroll.reset()
+	s.closeBacklog()
+	s.backlog = stageBacklog{}
 	s.issuesFade.Snap(0)
 	s.issuesHeight.Snap(0)
 	s.optionsFade.Snap(0)
@@ -484,6 +508,15 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	s.stageScroll.update(c, wallTime, dt, p.reduced)
 	s.optionsScroll.update(c, wallTime, dt, p.reduced)
 	s.scroll, s.optionScroll = float32(s.stageScroll.viewport.Value), float32(s.optionsScroll.viewport.Value)
+	if s.backlogOpen {
+		s.backlogScroll.limit, s.backlogScroll.height, s.backlogScroll.clampEdges = float64(s.backlog.limit), s.backlog.content.H, true
+		if s.backlogScrollToBottom {
+			s.backlogScroll.viewport.Snap(float64(s.backlog.limit))
+			s.backlogScrollToBottom = false
+		}
+		s.backlogScroll.update(c, wallTime, dt, p.reduced)
+		s.backlogScrollY = float32(s.backlogScroll.viewport.Value)
+	}
 	return moving || visualsMoving || cueMoving || s.typing || picturesMoving || audioMoving || len(s.pulses) > 0
 }
 
@@ -747,6 +780,15 @@ func (s *stageView) animatePulses(now time.Time, height float32, reduced bool) {
 }
 
 func (s *stageView) inputScroll(ev ui.InputEvent) {
+	if s.backlogOpen {
+		local := ev
+		_, sy := s.overlayScale()
+		if sy > 0 {
+			local.DY /= sy
+		}
+		s.backlogScroll.input(local)
+		return
+	}
 	x, y := s.overlayPoint(ev.X, ev.Y+s.scroll)
 	if s.choice != nil && s.optionView.Contains(x, y) {
 		local := ev
@@ -760,6 +802,14 @@ func (s *stageView) inputScroll(ev ui.InputEvent) {
 }
 
 func (s *stageView) action(p *previewPane, x, y float32) previewAction {
+	if s.backlogOpen {
+		sy := y + s.scroll
+		ox, oy := s.overlayPoint(x, sy)
+		if s.frame.Contains(x, sy) && s.backlog.panel.Contains(ox, oy) {
+			return previewAction{}
+		}
+		return previewAction{stageControl: "backlog"}
+	}
 	y += s.scroll
 	switch {
 	case s.cueAlpha > 0 && s.frame.Contains(x, y) && s.cueMore.Contains(x, y):

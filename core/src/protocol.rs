@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use ktory_core::json::Json;
@@ -278,6 +279,36 @@ impl WireRequest {
                 self.request.secondary_locale = optional_string(value, "secondaryLocale")?;
             }
             "extraSteps" => self.request.extra_steps = integer(&value, "extraSteps")?,
+            "variables" => {
+                self.request.variables = match value {
+                    Json::Null => BTreeMap::new(),
+                    Json::Object(entries) => {
+                        let mut variables = BTreeMap::new();
+                        for (key, entry) in entries {
+                            let Json::Bool(flag) = entry else {
+                                return Err(format!("Field 'variables.{key}' must be a boolean."));
+                            };
+                            variables.insert(key, flag);
+                        }
+                        variables
+                    }
+                    _ => return Err("Field 'variables' must be an object or null.".into()),
+                }
+            }
+            "unknownConditionMode" => {
+                self.request.unknown_condition_mode = match value {
+                    Json::Null => None,
+                    Json::Bool(flag) => Some(flag),
+                    Json::String(ref text) if text.eq_ignore_ascii_case("true") => Some(true),
+                    Json::String(ref text) if text.eq_ignore_ascii_case("false") => Some(false),
+                    _ => {
+                        return Err(
+                            "Field 'unknownConditionMode' must be a boolean, 'true'/'false', or null."
+                                .into(),
+                        );
+                    }
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -1015,5 +1046,109 @@ mod tests {
             legacy.get("error").and_then(|e| e.get("message")),
             Some(&MISSING_TEXT.into())
         );
+    }
+
+    #[test]
+    fn condition_discovery_overrides_and_unknown_mode_round_trip() {
+        let script = concat!(
+            "#if flag_a\n",
+            "  : Branch A\n",
+            "#elif flag_b\n",
+            "  : Branch B\n",
+            "#else\n",
+            "  : Branch Else\n",
+            "#endif\n",
+            "#if not flag_a\n",
+            "  : Negated A\n",
+            "#elif NOT has_key\n",
+            "  : Negated Key\n",
+            "#endif\n",
+        );
+
+        let first_text = |reply: &Json| -> String {
+            reply
+                .get("items")
+                .and_then(Json::as_array)
+                .and_then(|items| items.first())
+                .and_then(|item| item.get("text"))
+                .and_then(Json::as_str)
+                .unwrap()
+                .to_owned()
+        };
+
+        // Default (omitted unknownConditionMode) preserves TreatUnknownAsTrue.
+        let default_req = Json::object([
+            ("id", 1_i64.into()),
+            ("docVersion", 1_i64.into()),
+            ("text", script.into()),
+            ("targetLine", 12.into()),
+        ]);
+        let mut session = Session::default();
+        let default_reply = Json::parse(&session.handle_line(&default_req.stringify())).unwrap();
+        assert_eq!(default_reply.get("ok"), Some(&true.into()));
+        assert_eq!(
+            default_reply.get("conditions"),
+            Some(&Json::Array(vec![
+                "flag_a".into(),
+                "flag_b".into(),
+                "has_key".into(),
+            ]))
+        );
+        assert_eq!(first_text(&default_reply), "Branch A");
+
+        // Overriding flag_a=false and flag_b=true enters #elif branch on cached doc.
+        let elif_req = Json::object([
+            ("id", 2_i64.into()),
+            ("docVersion", 1_i64.into()),
+            ("targetLine", 12.into()),
+            (
+                "variables",
+                Json::object([("flag_a", false.into()), ("flag_b", true.into())]),
+            ),
+        ]);
+        let elif_reply = Json::parse(&session.handle_line(&elif_req.stringify())).unwrap();
+        assert_eq!(elif_reply.get("ok"), Some(&true.into()));
+        assert_eq!(first_text(&elif_reply), "Branch B");
+        assert_eq!(session.compile_count, 1);
+
+        // Switching unknownConditionMode=false with no overrides enters #else and does not leak prior flag_b=true.
+        let else_req = Json::object([
+            ("id", 3_i64.into()),
+            ("docVersion", 1_i64.into()),
+            ("targetLine", 12.into()),
+            ("unknownConditionMode", false.into()),
+        ]);
+        let else_reply = Json::parse(&session.handle_line(&else_req.stringify())).unwrap();
+        assert_eq!(else_reply.get("ok"), Some(&true.into()));
+        assert_eq!(first_text(&else_reply), "Branch Else");
+        assert_eq!(session.compile_count, 1);
+
+        // Explicit override stays active when unknownConditionMode is false.
+        let override_on_false = Json::object([
+            ("id", 4_i64.into()),
+            ("docVersion", 1_i64.into()),
+            ("targetLine", 12.into()),
+            ("unknownConditionMode", "false".into()),
+            ("variables", Json::object([("flag_b", true.into())])),
+        ]);
+        let override_reply =
+            Json::parse(&session.handle_line(&override_on_false.stringify())).unwrap();
+        assert_eq!(override_reply.get("ok"), Some(&true.into()));
+        assert_eq!(first_text(&override_reply), "Branch B");
+
+        // Invalid variables / unknownConditionMode return request_error.
+        for payload in [
+            r#"{"text":": hi","variables":123}"#,
+            r#"{"text":": hi","variables":{"flag_a":"yes"}}"#,
+            r#"{"text":": hi","unknownConditionMode":"maybe"}"#,
+        ] {
+            let reply = Json::parse(&handle_line(payload)).unwrap();
+            assert_eq!(reply.get("ok"), Some(&false.into()), "payload: {payload}");
+            assert_eq!(
+                reply.get("error").and_then(|e| e.get("code")),
+                Some(&"request_error".into()),
+                "payload: {payload}"
+            );
+        }
     }
 }

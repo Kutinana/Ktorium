@@ -610,3 +610,69 @@ func TestPendingChoiceHoverFollowsPointer(t *testing.T) {
 		t.Fatal("hover did not snap into place with reduced motion")
 	}
 }
+
+func TestPreviewErrorBarJumpAndRetry(t *testing.T) {
+	a, tt := openTestLab(t, ": 第一行\n: 第二行\n: 第三行\n", 1200)
+	client := newPreviewTestClient()
+	a.previewSession = previewSession{started: true, client: client}
+	tt.Frame()
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	t.Cleanup(a.closeStage)
+	a.goToSourceLine(0)
+	tt.Frame()
+
+	// Deliver an error on line 3.
+	firstReq := client.latest()
+	if firstReq == nil {
+		t.Fatal("initial preview request was not submitted")
+	}
+	prevID := firstReq.ID
+	issue := coreError{Line: 3, Column: 2, Code: preview.RuntimeError, Message: "Boom"}
+	deliverStage(t, tt, client, coreReply{Error: &issue})
+	tt.Frame()
+
+	p := &a.preview
+	b := &p.errorBar
+	if !b.active || !b.canJump || b.jumpBox.W <= 0 || b.retryBox.W <= 0 {
+		t.Fatalf("error bar did not expose jump and retry actions: active=%v canJump=%v jump=%+v retry=%+v",
+			b.active, b.canJump, b.jumpBox, b.retryBox)
+	}
+
+	originX := a.editorWidth + dividerWidth
+	bar := b.rect(p.width, p.height)
+
+	// Clicking Retry re-submits a preview request even when the script did not change.
+	tt.ClickAt(originX+b.retryBox.X+b.retryBox.W/2, bar.Y+b.retryBox.Y+b.retryBox.H/2)
+	tt.Frame()
+	retryReq := client.latest()
+	if retryReq == nil || retryReq.ID <= prevID {
+		t.Fatalf("retry button did not re-submit preview request: prevID=%d retryReq=%+v", prevID, retryReq)
+	}
+
+	// Clicking Jump moves cursor to line 3 without showing "1 / 0" in the toast.
+	tt.ClickAt(originX+b.jumpBox.X+b.jumpBox.W/2, bar.Y+b.jumpBox.Y+b.jumpBox.H/2)
+	tt.Frame()
+	if block, ok := a.doc.Editor.CursorBlock(); !ok || block.LineIndex != 2 {
+		t.Fatalf("jump button moved cursor to line %d (ok=%v), want 2", block.LineIndex, ok)
+	}
+	if strings.Contains(a.files.toast.Text, "/ 0") {
+		t.Fatalf("ad-hoc error jump produced a 1 / 0 toast: %q", a.files.toast.Text)
+	}
+
+	// Hide Jump when Line <= 0.
+	noLine := coreError{Line: 0, Code: preview.RuntimeError, Message: "No line"}
+	p.apply(coreReply{Error: &noLine})
+	tt.Frame()
+	if b.canJump || b.jumpBox.W != 0 {
+		t.Fatalf("jump button should be hidden when Line <= 0: canJump=%v jumpBox=%+v", b.canJump, b.jumpBox)
+	}
+
+	// Hide Jump when ExternalSection lacks a resolvable project file.
+	extMissing := coreError{Line: 2, Code: preview.ExternalSection}
+	extMissing.Params.Path = "missing.ktr"
+	p.apply(coreReply{Error: &extMissing})
+	tt.Frame()
+	if b.canJump || b.jumpBox.W != 0 {
+		t.Fatalf("jump button should be hidden for unresolvable ExternalSection: canJump=%v jumpBox=%+v", b.canJump, b.jumpBox)
+	}
+}

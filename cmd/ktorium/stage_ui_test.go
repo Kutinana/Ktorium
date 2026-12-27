@@ -1035,14 +1035,14 @@ func TestPreviewCirclesAndPopups(t *testing.T) {
 	}
 	checkAbsent := func() {
 		t.Helper()
-		for _, l := range []string{"素材文件夹", "画面比例", "声音：开", "已静音"} {
+		for _, l := range []string{"素材文件夹", "画面比例", "对话记录", "声音：开", "已静音"} {
 			if _, ok := tt.Find(l); ok {
 				t.Fatal(l)
 			}
 		}
 	}
 	checkAbsent()
-	if got, want := rect("播放"), a.previewButtonRect(0, 3); got != want {
+	if got, want := rect("播放"), a.previewButtonRect(0, len(previewButtonLists[false])); got != want {
 		t.Fatal("text preview button", got, want)
 	}
 	secondary := func() {
@@ -1078,8 +1078,8 @@ func TestPreviewCirclesAndPopups(t *testing.T) {
 			t.Fatalf("%s is still in the stage controls", label)
 		}
 	}
-	for i, label := range []string{"播放", "从头播放", "自动播放：关", "声音：开"} {
-		want := ui.Rect{X: 1800 - 14 - 32, Y: 680 - 12 - 32 - float32(3-i)*40, W: 32, H: 32}
+	for i, label := range []string{"播放", "回退一步", "从头播放", "自动播放：关", "对话记录", "声音：开"} {
+		want := ui.Rect{X: 1800 - 14 - 32, Y: 680 - 12 - 32 - float32(len(stagePreviewButtons)-1-i)*40, W: 32, H: 32}
 		if got := rect(label); got != want {
 			t.Fatal(label, got, want)
 		}
@@ -1159,7 +1159,7 @@ func TestPreviewCirclesTypingAndHover(t *testing.T) {
 		t.Fatal("hovering the lower left corner did not reveal the preview controls")
 	}
 	tt.Move(330, 300)
-	r := a.previewButtonRect(3, len(stagePreviewButtons))
+	r := a.previewButtonRect(len(stagePreviewButtons)-1, len(stagePreviewButtons))
 	tt.Move(r.X+16, r.Y+16)
 	if a.chrome.previewOpacity.Value != 1 || a.chrome.opacity.Value != .35 {
 		t.Fatal("wrong edge revealed controls")

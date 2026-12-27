@@ -25,7 +25,9 @@ type previewErrorBar struct {
 	summary, detail               previewText
 	closedArrow, openArrow        previewText
 	copyLabel, copiedLabel        previewText
-	copyBox                       ui.Rect
+	jumpLabel, retryLabel         previewText
+	copyBox, jumpBox, retryBox    ui.Rect
+	canJump                       bool
 }
 
 func errorInk(dark bool) ui.Color {
@@ -104,24 +106,57 @@ func coreDiagnosticMessage(issue coreError) string {
 	return m.PreviewFailed()
 }
 
-func (b *previewErrorBar) layout(left, width float32) {
+func (b *previewErrorBar) canJumpIssue(resolveExternal func(string) bool) bool {
+	if b.issue.Line <= 0 {
+		return false
+	}
+	if b.issue.Code == preview.ExternalSection {
+		return b.issue.Params.Path != "" && resolveExternal != nil && resolveExternal(b.issue.Params.Path)
+	}
+	return true
+}
+
+func (b *previewErrorBar) layout(left, width float32, canJump bool) {
+	b.canJump = canJump
 	font := interfaceFont(12, 16, 400)
 	arrowFont := interfaceFont(16, 20, 400)
 	b.closedArrow = newPreviewText("›", arrowFont, 0, left, 5)
 	b.openArrow = newPreviewText("⌄", arrowFont, 0, left, 5)
 	textLeft := left + 18
+
+	const buttonGap float32 = 6
+	rightEdge := left + width
+
+	b.retryLabel = newPreviewText(messages().PreviewErrorRetry(), font, 0, 0, 8)
+	retryWidth := b.retryLabel.box.W + 2*previewErrorInset
+	b.retryBox = ui.Rect{X: rightEdge - retryWidth, Y: 4, W: retryWidth, H: 24}
+	b.retryLabel.box.X = b.retryBox.X + previewErrorInset
+	actionsLeft := b.retryBox.X
+
+	if canJump {
+		b.jumpLabel = newPreviewText(messages().PreviewErrorJump(), font, 0, 0, 8)
+		jumpWidth := b.jumpLabel.box.W + 2*previewErrorInset
+		b.jumpBox = ui.Rect{X: actionsLeft - buttonGap - jumpWidth, Y: 4, W: jumpWidth, H: 24}
+		b.jumpLabel.box.X = b.jumpBox.X + previewErrorInset
+		actionsLeft = b.jumpBox.X
+	} else {
+		b.jumpLabel = previewText{}
+		b.jumpBox = ui.Rect{}
+	}
+
+	b.copyLabel = newPreviewText(messages().PreviewErrorCopy(), font, 0, 0, 8)
+	b.copiedLabel = newPreviewText(messages().PreviewErrorCopied(), font, 0, 0, 8)
+	copyWidth := max(b.copyLabel.box.W, b.copiedLabel.box.W) + 2*previewErrorInset
+	b.copyBox = ui.Rect{X: actionsLeft - buttonGap - copyWidth, Y: 4, W: copyWidth, H: 24}
+	b.copyLabel.box.X = b.copyBox.X + (copyWidth-b.copyLabel.box.W)/2
+	b.copiedLabel.box.X = b.copyBox.X + (copyWidth-b.copiedLabel.box.W)/2
+
 	message := b.message()
 	if b.issue.Line > 0 {
 		message = messages().PreviewErrorLine(strconv.Itoa(b.issue.Line), message)
 	}
-	b.summary = previewSingleLine(message, font, max(1, width-18), textLeft, 8)
+	b.summary = previewSingleLine(message, font, max(1, actionsLeft-buttonGap-textLeft), textLeft, 8)
 	b.detail = newPreviewText(b.fullMessage(), font, max(1, width-18), textLeft, 0)
-	b.copyLabel = newPreviewText(messages().PreviewErrorCopy(), font, 0, 0, 8)
-	b.copiedLabel = newPreviewText(messages().PreviewErrorCopied(), font, 0, 0, 8)
-	buttonWidth := b.copiedLabel.box.W + 2*previewErrorInset
-	b.copyBox = ui.Rect{X: left + width - buttonWidth, Y: 4, W: buttonWidth, H: 24}
-	b.copyLabel.box.X = b.copyBox.X + (buttonWidth-b.copyLabel.box.W)/2
-	b.copiedLabel.box.X = b.copyBox.X + previewErrorInset
 }
 
 func (b *previewErrorBar) rect(width, height float32) ui.Rect {
@@ -177,6 +212,12 @@ func (b *previewErrorBar) draw(out *ui.Painter, viewport ui.Rect, dark bool) {
 			paintPreviewText(out, b.closedArrow, bar.X, bar.Y, summary)
 			paintPreviewText(out, b.summary, bar.X, bar.Y, summary)
 		}
+		if b.canJump {
+			out.Fill(offsetRect(b.jumpBox, bar.X, bar.Y), color.Alpha(.08*alpha), 4)
+			paintPreviewText(out, b.jumpLabel, bar.X, bar.Y, color.Alpha(alpha))
+		}
+		out.Fill(offsetRect(b.retryBox, bar.X, bar.Y), color.Alpha(.08*alpha), 4)
+		paintPreviewText(out, b.retryLabel, bar.X, bar.Y, color.Alpha(alpha))
 		if expanded == 0 {
 			return
 		}

@@ -331,7 +331,7 @@ func (m *popupMenu) place(c *ui.Context, width, height float32) {
 			h = max(0, min(h, below))
 		}
 	}
-	if m.id == "preview-secondary" {
+	if m.id == "preview-secondary" || m.id == "preview-conditions" {
 		x = m.anchor.X + m.anchor.W - w
 	}
 	if m.chrome >= 0 {
@@ -454,10 +454,13 @@ func (a *lab) renderMenu(c *ui.Context, width, height float32, pal palette) {
 	if a.files.confirm != nil || !c.WindowActive() || c.WindowHidden() {
 		m.open = false
 	}
-	if m.open && (m.id == "preview-main" || m.id == "preview-secondary") {
+	if m.open && (m.id == "preview-main" || m.id == "preview-secondary" || m.id == "preview-conditions") {
 		anchor := a.preview.toolbar.main.hit
-		if m.id == "preview-secondary" {
+		switch m.id {
+		case "preview-secondary":
 			anchor = a.preview.toolbar.secondary.hit
+		case "preview-conditions":
+			anchor = a.preview.toolbar.conditions.hit
 		}
 		if !a.splitShown || anchor.W == 0 {
 			m.open = false

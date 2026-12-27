@@ -98,7 +98,7 @@ func (a *lab) aboutSettings(c *ui.Context, pal palette, width float32, content *
 			if row.id == "Update" {
 				a.aboutUpdateRow(c, pal, width, content)
 				content.space(16)
-			} else {
+			} else if len(row.buttons) > 0 {
 				content.add(row.id, 36, func() {
 					a.settingButton(c, pal, row.id+".button.0", row.buttons[0])
 				})

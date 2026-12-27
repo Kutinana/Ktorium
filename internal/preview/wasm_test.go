@@ -536,3 +536,52 @@ func TestWASMCachedCursorNavigationMatchesStateless(t *testing.T) {
 		}
 	}
 }
+
+func TestWASMConditionOverridesAndUnknownModeRoundTrip(t *testing.T) {
+	const script = "#if flag_a\n  : Branch A\n#elif flag_b\n  : Branch B\n#else\n  : Branch Else\n#endif\n#if not flag_a\n  : Negated A\n#elif NOT has_key\n  : Negated Key\n#endif\n"
+	data := loadTestWASM(t)
+	client := openTestClient(t, func(ctx context.Context) (Transport, error) {
+		return OpenWASM(ctx, data, false, nil)
+	})
+
+	// 1. Default omitted unknownConditionMode -> TreatUnknownAsTrue, #if branch runs.
+	client.Submit(Request{Text: script, TargetLine: 12})
+	reply := waitCoreReply(t, client)
+	if !reply.OK || len(reply.Items) == 0 || reply.Items[0].Text != "Branch A" {
+		t.Fatalf("default reply = %+v", reply)
+	}
+	wantConditions := []string{"flag_a", "flag_b", "has_key"}
+	if fmt.Sprint(reply.Conditions) != fmt.Sprint(wantConditions) {
+		t.Fatalf("conditions = %v, want %v", reply.Conditions, wantConditions)
+	}
+
+	// 2. Override flag_a=false and flag_b=true -> #elif branch runs (reusing cached DocVersion).
+	vars := map[string]bool{"flag_a": false, "flag_b": true}
+	if !client.Submit(Request{Text: script, TargetLine: 12, Variables: vars}) {
+		t.Fatal("condition override request was deduplicated")
+	}
+	// Mutating caller map after Submit must not affect the queued request.
+	vars["flag_a"] = true
+	reply = waitCoreReply(t, client)
+	if !reply.OK || len(reply.Items) == 0 || reply.Items[0].Text != "Branch B" {
+		t.Fatalf("elif override reply = %+v", reply)
+	}
+
+	// 3. Switch unknownConditionMode=false with no overrides -> #else branch runs (no leaked vars).
+	if !client.Submit(Request{Text: script, TargetLine: 12, UnknownConditionMode: new(false)}) {
+		t.Fatal("unknown-false request was deduplicated")
+	}
+	reply = waitCoreReply(t, client)
+	if !reply.OK || len(reply.Items) == 0 || reply.Items[0].Text != "Branch Else" {
+		t.Fatalf("else fallback reply = %+v", reply)
+	}
+
+	// 4. Explicit override stays active when unknownConditionMode=false.
+	if !client.Submit(Request{Text: script, TargetLine: 12, Variables: map[string]bool{"flag_b": true}, UnknownConditionMode: new(false)}) {
+		t.Fatal("override+unknown-false request was deduplicated")
+	}
+	reply = waitCoreReply(t, client)
+	if !reply.OK || len(reply.Items) == 0 || reply.Items[0].Text != "Branch B" {
+		t.Fatalf("override on unknown-false reply = %+v", reply)
+	}
+}

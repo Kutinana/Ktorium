@@ -27,7 +27,7 @@ func (a *lab) rememberOverlayFocus(c *ui.Context) {
 }
 
 func (a *lab) overlayComposing() bool {
-	return a.commandPalette.preedit != "" || a.settingsPageComposing()
+	return a.commandPalette.preedit != "" || a.files.newProject.preedit != "" || a.settingsPageComposing()
 }
 
 func trackSearchPreedit(ev ui.InputEvent, preedit *string) {

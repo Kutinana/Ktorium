@@ -3,6 +3,7 @@ package preview
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 
@@ -72,6 +73,10 @@ func (c *Client) Submit(req Request) bool {
 	}
 	if req.SecondaryLocale != nil {
 		req.SecondaryLocale = new(*req.SecondaryLocale)
+	}
+	req.Variables = maps.Clone(req.Variables)
+	if req.UnknownConditionMode != nil {
+		req.UnknownConditionMode = new(*req.UnknownConditionMode)
 	}
 	c.desired = &req
 	c.mu.Unlock()

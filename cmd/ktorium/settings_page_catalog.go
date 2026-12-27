@@ -224,6 +224,9 @@ func (a *lab) settingsCatalog() []settingsCategory {
 		{id: "about", label: "settingsAbout", keywords: "settingsAboutKeywords", sections: []settingsSection{
 			{rows: []settingRow{
 				{id: "Update"},
+				{id: "Docs", buttons: []settingAction{{name: messages().SettingsDocs(), run: func() { a.ui.OpenURL(helpDocsURL(currentInterfaceLanguage())) }}}},
+				{id: "SyntaxReference", buttons: []settingAction{{name: messages().SettingsSyntaxReference(), run: func() { a.ui.OpenURL(helpSyntaxReferenceURL(currentInterfaceLanguage())) }}}},
+				{id: "ReportIssue", buttons: []settingAction{{name: messages().SettingsReportIssue(), run: func() { a.ui.OpenURL(reportIssueURL) }}}},
 			}},
 		}},
 	}
