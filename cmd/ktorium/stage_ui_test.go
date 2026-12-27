@@ -1035,14 +1035,14 @@ func TestPreviewCirclesAndPopups(t *testing.T) {
 	}
 	checkAbsent := func() {
 		t.Helper()
-		for _, l := range []string{"素材文件夹", "画面比例", "对话记录", "声音：开", "已静音"} {
+		for _, l := range []string{"素材文件夹", "画面比例", "回退一步", "对话记录", "声音：开", "已静音"} {
 			if _, ok := tt.Find(l); ok {
 				t.Fatal(l)
 			}
 		}
 	}
 	checkAbsent()
-	if got, want := rect("播放"), a.previewButtonRect(0, len(previewButtonLists[false])); got != want {
+	if got, want := rect("播放"), a.previewButtonRect(0, 3); got != want {
 		t.Fatal("text preview button", got, want)
 	}
 	secondary := func() {
@@ -1073,13 +1073,13 @@ func TestPreviewCirclesAndPopups(t *testing.T) {
 		t.Fatalf("stage did not use the ratio set in text mode: %+v", f)
 	}
 	secondary()
-	for _, label := range []string{"素材文件夹", "画面比例"} {
+	for _, label := range []string{"素材文件夹", "画面比例", "回退一步", "对话记录"} {
 		if _, ok := tt.Find(label); ok {
 			t.Fatalf("%s is still in the stage controls", label)
 		}
 	}
-	for i, label := range []string{"播放", "回退一步", "从头播放", "自动播放：关", "对话记录", "声音：开"} {
-		want := ui.Rect{X: 1800 - 14 - 32, Y: 680 - 12 - 32 - float32(len(stagePreviewButtons)-1-i)*40, W: 32, H: 32}
+	for i, label := range []string{"播放", "从头播放", "自动播放：关", "声音：开"} {
+		want := ui.Rect{X: 1800 - 14 - 32, Y: 680 - 12 - 32 - float32(3-i)*40, W: 32, H: 32}
 		if got := rect(label); got != want {
 			t.Fatal(label, got, want)
 		}

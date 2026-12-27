@@ -979,9 +979,6 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 		if ev.Mods != 0 {
 			break
 		}
-		if p.stage != nil && p.stage.backlogOpen {
-			return previewAction{}, true
-		}
 		switch {
 		case ev.Key == ui.KeySpace || ev.Key == ui.KeyEnter:
 			if p.stage != nil && p.stage.typing {

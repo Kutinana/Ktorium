@@ -130,9 +130,6 @@ func (a *lab) syncPreview(c *ui.Context, visible bool) {
 		}
 		s.replay = nil
 		s.clearStepHistory()
-		if stage := a.preview.stage; stage != nil {
-			stage.closeBacklog()
-		}
 		switch {
 		case !s.observed || moved:
 			s.due = c.Now()
@@ -198,9 +195,6 @@ func (a *lab) setPreviewActive(active bool, now time.Time) {
 }
 
 func (a *lab) playPreviewBeat(now time.Time) {
-	if s := a.preview.stage; s != nil {
-		s.closeBacklog()
-	}
 	if !a.preview.active {
 		a.setPreviewActive(true, now)
 		a.preview.playBackground = true
@@ -250,9 +244,6 @@ func (a *lab) restartPreview(now time.Time) {
 
 func (a *lab) freezePreviewAtCursor(now time.Time) {
 	a.setPreviewActive(false, now)
-	if stage := a.preview.stage; stage != nil {
-		stage.closeBacklog()
-	}
 	s := &a.previewSession
 	if s.replay != nil || s.extraSteps != 0 || len(s.choicePath) != 0 || len(s.stepWasChoice) != 0 {
 		s.replay = nil
@@ -288,7 +279,6 @@ func (a *lab) restartPreviewFromAnchor(now time.Time) {
 		stage.options = nil
 		stage.optionsFade.Snap(0)
 		stage.optionsOffset.Snap(0)
-		stage.closeBacklog()
 	}
 	a.submitPreview()
 }
@@ -316,7 +306,7 @@ func (a *lab) togglePreviewAutoPlay(now time.Time) {
 func (a *lab) tickPreviewTiming(c *ui.Context) {
 	p, s := &a.preview, &a.previewSession
 	r := p.lastReply
-	if !a.splitShown || !p.active || p.stage != nil && p.stage.backlogOpen || !p.canAdvance() || r == nil || r.Timing == nil || s.client == nil {
+	if !a.splitShown || !p.active || !p.canAdvance() || r == nil || r.Timing == nil || s.client == nil {
 		s.resetTiming()
 		return
 	}
@@ -406,10 +396,6 @@ func (a *lab) submitPreview() {
 				stage.choice = nil
 				stage.optionItem = nil
 				stage.options = nil
-				stage.backlog = stageBacklog{}
-				if stage.backlogOpen {
-					stage.backlogScrollToBottom = true
-				}
 			}
 		}
 	} else if len(s.stepWasChoice) > s.extraSteps {
@@ -570,9 +556,6 @@ func (a *lab) applyPreviewAction(action previewAction, now time.Time) {
 		}
 		a.previewAutoPlay = false
 		a.setPreviewActive(false, now)
-		if stage := a.preview.stage; stage != nil {
-			stage.closeBacklog()
-		}
 	default:
 		return
 	}

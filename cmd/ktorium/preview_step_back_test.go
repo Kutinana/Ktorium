@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -28,16 +27,14 @@ func TestPreviewStepBackAcrossLinesAndChoices(t *testing.T) {
 			],"stage":{"events":[]}}`)
 			deliverStage(t, tt, client, line1)
 
-			// Step-back button is disabled and ignores clicks at extraSteps == 0.
-			before := client.latest()
-			stepBackRect, ok := tt.Find("回退一步")
-			if !ok {
-				t.Fatal("missing step-back button")
-			}
-			tt.ClickAt(stepBackRect.X+stepBackRect.W/2, stepBackRect.Y+stepBackRect.H/2)
+			// Neither shortcut can move past the preview's starting point.
+			a.previewRef.Focus()
 			tt.Frame()
+			before := client.latest()
+			tt.Key(0, ui.KeyLeft)
+			tt.Key(0, ui.KeyBackspace)
 			if client.latest() != before || a.previewSession.extraSteps != 0 {
-				t.Fatalf("disabled step-back button triggered a request: %+v", client.latest())
+				t.Fatalf("step-back at the starting point triggered a request: %+v", client.latest())
 			}
 
 			// Step 1: advance to pending choice.
@@ -88,8 +85,8 @@ func TestPreviewStepBackAcrossLinesAndChoices(t *testing.T) {
 			],"stage":{"events":[]}}`)
 			deliverStage(t, tt, client, branchA2)
 
-			// Step back over the dialogue line via toolbar button.
-			timingClick(t, tt, "回退一步")
+			// Step back over a line without replaying its effects.
+			tt.Key(0, ui.KeyLeft)
 			if req := client.latest(); req.ExtraSteps != 2 || !slices.Equal(req.ChoicePath, []int{3}) || a.previewAutoPlay || a.preview.active {
 				t.Fatalf("step-back from line: req=%+v auto=%v active=%v", req, a.previewAutoPlay, a.preview.active)
 			}
@@ -103,9 +100,7 @@ func TestPreviewStepBackAcrossLinesAndChoices(t *testing.T) {
 				t.Fatalf("text mode step-back line = %q", got)
 			}
 
-			// Step back over the choice via keyboard shortcut (Backspace).
-			a.previewRef.Focus()
-			tt.Frame()
+			// Step back over the choice to select a different option.
 			tt.Key(0, ui.KeyBackspace)
 			if req := client.latest(); req.ExtraSteps != 1 || len(req.ChoicePath) != 0 {
 				t.Fatalf("step-back from choice did not pop choicePath: %+v", req)
@@ -123,9 +118,9 @@ func TestPreviewStepBackAcrossLinesAndChoices(t *testing.T) {
 			deliverStage(t, tt, client, branchA)
 
 			// Step back all the way to extraSteps == 0.
-			timingClick(t, tt, "回退一步")
+			tt.Key(0, ui.KeyLeft)
 			deliverStage(t, tt, client, choiceReply)
-			timingClick(t, tt, "回退一步")
+			tt.Key(0, ui.KeyLeft)
 			deliverStage(t, tt, client, line1)
 			if a.previewSession.extraSteps != 0 || len(a.previewSession.choicePath) != 0 || len(a.previewSession.stepWasChoice) != 0 {
 				t.Fatalf("step-back to start left residual state: extraSteps=%d choicePath=%v stepWasChoice=%v",
@@ -184,7 +179,9 @@ func TestPreviewStepBackWithRealCore(t *testing.T) {
 	})
 
 	// Step back to choice menu.
-	timingClick(t, tt, "回退一步")
+	a.previewRef.Focus()
+	tt.Frame()
+	tt.Key(0, ui.KeyBackspace)
 	waitReply(func() bool {
 		return a.preview.pending != nil && a.preview.stage.choice != nil && a.preview.stage.choice.Pending
 	})
@@ -196,162 +193,36 @@ func TestPreviewStepBackWithRealCore(t *testing.T) {
 	})
 }
 
-func TestStageBacklogOverlayContentScrollAndClose(t *testing.T) {
+func TestPreviewStepHistoryClearsOnEditAndRestart(t *testing.T) {
 	a, tt, client := stageLab(t)
-	a.doc.Editor = ktory.NewEditor("@speaker byakuya: zh=\"白夜\" | en=\"Byakuya\"\nbyakuya: 海。\nbyakuya: 船靠岸了。")
 	a.setStageMode(true)
 	tt.Frame()
-	tt.Advance(previewEditDelay + time.Millisecond)
-
-	items := make([]coreItem, 0, 14)
-	for i := 1; i <= 10; i++ {
-		speakerID := "byakuya"
-		speakerName := "白夜"
-		sec := fmt.Sprintf("Line %d in English.", i)
-		items = append(items, coreItem{
-			Kind:            "line",
-			LineNumber:      i,
-			SpeakerID:       &speakerID,
-			SpeakerName:     &speakerName,
-			SpeakerLocale:   "zh",
-			Text:            fmt.Sprintf("第 %d 句对白，海浪拍打着防波堤。", i),
-			ActualLocale:    "zh",
-			RequestedLocale: "zh",
-			SecondaryText:   &sec,
-			SecondaryLocale: "en",
-		})
-	}
-	optSec := "Head to the lighthouse"
-	items = append(items, coreItem{
-		Kind:       "choice",
-		LineNumber: 11,
-		Pending:    false,
-		Options: []coreOption{
-			{LineNumber: 12, Text: "走向灯塔", SecondaryText: &optSec, SecondaryLocale: "en", Chosen: true, CanSelect: true},
-			{LineNumber: 13, Text: "留在原地", Chosen: false, CanSelect: true},
-		},
-	})
-	items = append(items, coreItem{
-		Kind:       "choice",
-		LineNumber: 14,
-		Pending:    true,
-		Options: []coreOption{
-			{LineNumber: 15, Text: "尚未选择的选项", Chosen: false, CanSelect: true},
-		},
-	})
-	reply := coreReply{
-		OK:              true,
-		Locale:          "zh",
-		SecondaryLocale: new("en"),
-		CurrentIndex:    len(items) - 1,
-		Items:           items,
-		Stage:           &coreStage{},
-	}
+	reply := coreReply{OK: true, Items: []coreItem{{Kind: "line", LineNumber: 1, Text: "海。"}}, Stage: &coreStage{}}
 	deliverStage(t, tt, client, reply)
-	s := a.preview.stage
 
-	// Start active playback, then open the Backlog overlay.
-	a.playPreviewBeat(tt.Now())
-	tt.Frame()
-	if !a.preview.active {
-		t.Fatal("preview should be active before opening backlog")
-	}
-
-	timingClick(t, tt, "对话记录")
-	if !s.backlogOpen || a.preview.active {
-		t.Fatalf("backlog open=%v active=%v", s.backlogOpen, a.preview.active)
-	}
-	// 10 lines + 1 chosen option (unchosen and pending options excluded).
-	if len(s.backlog.entries) != 11 {
-		t.Fatalf("backlog entries = %d, want 11", len(s.backlog.entries))
-	}
-	if first := s.backlog.entries[0]; first.speaker != "白夜" || first.text != "第 1 句对白，海浪拍打着防波堤。" || first.secondaryText != "Line 1 in English." {
-		t.Fatalf("first backlog entry = %+v", first)
-	}
-	if chosen := s.backlog.entries[10]; !chosen.choice || chosen.text != "走向灯塔" || chosen.secondaryText != "Head to the lighthouse" {
-		t.Fatalf("chosen backlog entry = %+v", chosen)
-	}
-	if s.backlog.limit <= 0 || s.backlogScrollY != s.backlog.limit {
-		t.Fatalf("backlog should be scrollable and start at bottom: scrollY=%v limit=%v", s.backlogScrollY, s.backlog.limit)
-	}
-
-	// Scroll up inside the backlog overlay; scroll events route to backlogScroll only.
-	beforeScrollY := s.backlogScrollY
-	panelCenterX := a.editorWidth + dividerWidth + s.frame.X + s.backlog.panel.X + s.backlog.panel.W/2
-	panelCenterY := s.frame.Y + s.backlog.panel.Y + s.backlog.panel.H/2
-	tt.Scroll(panelCenterX, panelCenterY, 0, -120)
-	tt.Frame()
-	if s.backlogScrollY >= beforeScrollY || s.scroll != 0 || s.optionScroll != 0 {
-		t.Fatalf("backlog scroll did not move: before=%v after=%v stageScroll=%v optionScroll=%v",
-			beforeScrollY, s.backlogScrollY, s.scroll, s.optionScroll)
-	}
-
-	// Clicking inside the backlog panel keeps it open and does not advance.
-	beforeReq := client.latest()
-	tt.ClickAt(panelCenterX, panelCenterY)
-	tt.Frame()
-	if !s.backlogOpen || client.latest() != beforeReq {
-		t.Fatal("clicking inside backlog panel closed it or advanced playback")
-	}
-
-	// Clicking outside the backlog panel (in the dimmed stage margin) closes it.
-	outsideX := a.editorWidth + dividerWidth + s.frame.X + 4
-	outsideY := s.frame.Y + 4
-	tt.ClickAt(outsideX, outsideY)
-	tt.Frame()
-	if s.backlogOpen {
-		t.Fatal("clicking outside backlog panel did not close it")
-	}
-
-	// Escape closes the backlog overlay without losing preview state.
-	timingClick(t, tt, "对话记录")
-	if !s.backlogOpen {
-		t.Fatal("failed to reopen backlog")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if s.backlogOpen {
-		t.Fatal("Escape did not close backlog overlay")
-	}
-
-	// Toolbar toggle closes the backlog overlay.
-	timingClick(t, tt, "对话记录")
-	if !s.backlogOpen {
-		t.Fatal("failed to reopen backlog for toggle test")
-	}
-	timingClick(t, tt, "对话记录")
-	if s.backlogOpen {
-		t.Fatal("toolbar toggle did not close backlog overlay")
-	}
-
-	// Editing the script resets step-kind stack and closes backlog overlay.
+	s := &a.previewSession
 	a.applyPreviewAction(previewAction{advance: true}, tt.Now())
 	deliverStage(t, tt, client, reply)
-	timingClick(t, tt, "对话记录")
-	if !s.backlogOpen || len(a.previewSession.stepWasChoice) != 1 {
-		t.Fatalf("expected open backlog and non-empty step stack: open=%v stack=%v", s.backlogOpen, a.previewSession.stepWasChoice)
+	if len(s.stepWasChoice) != 1 {
+		t.Fatal("missing step before editing")
 	}
 	place(t, a, tt, 1, ktory.BodyField, -1)
 	tt.Type("！")
 	tt.Frame()
-	if s.backlogOpen || len(a.previewSession.stepWasChoice) != 0 || a.previewSession.extraSteps != 0 {
-		t.Fatalf("editing script did not reset step stack and close backlog: open=%v stack=%v extraSteps=%d",
-			s.backlogOpen, a.previewSession.stepWasChoice, a.previewSession.extraSteps)
+	if len(s.stepWasChoice) != 0 || s.extraSteps != 0 {
+		t.Fatal("editing left stale preview steps")
 	}
 
-	// Restart resets step-kind stack and closes backlog overlay.
 	tt.Advance(previewEditDelay + time.Millisecond)
 	deliverStage(t, tt, client, reply)
-	a.applyPreviewAction(previewAction{choiceLine: 12}, tt.Now())
+	a.applyPreviewAction(previewAction{choiceLine: 2}, tt.Now())
 	deliverStage(t, tt, client, reply)
-	timingClick(t, tt, "对话记录")
-	if !s.backlogOpen || len(a.previewSession.stepWasChoice) != 1 {
-		t.Fatalf("expected open backlog before restart: open=%v stack=%v", s.backlogOpen, a.previewSession.stepWasChoice)
+	if len(s.stepWasChoice) != 1 || len(s.choicePath) != 1 {
+		t.Fatal("missing choice before restart")
 	}
 	timingClick(t, tt, "从头播放")
-	if s.backlogOpen || len(s.backlog.entries) != 0 || len(a.previewSession.stepWasChoice) != 0 || a.previewSession.extraSteps != 0 || len(a.previewSession.choicePath) != 0 {
-		t.Fatalf("restart did not reset step stack and close backlog: open=%v entries=%d stack=%v extraSteps=%d choicePath=%v",
-			s.backlogOpen, len(s.backlog.entries), a.previewSession.stepWasChoice, a.previewSession.extraSteps, a.previewSession.choicePath)
+	if len(s.stepWasChoice) != 0 || s.extraSteps != 0 || len(s.choicePath) != 0 {
+		t.Fatal("restart left stale preview steps or choices")
 	}
 }
 
@@ -460,7 +331,7 @@ func TestPreviewStepBackAnchorAndEditorUndoUntouched(t *testing.T) {
 	}
 }
 
-func TestPreviewRouteRestartSyncsStepHistoryPendingAndBacklog(t *testing.T) {
+func TestPreviewRouteRestartClearsStepsAndPendingChoice(t *testing.T) {
 	for _, stage := range []bool{false, true} {
 		mode := "text"
 		if stage {
@@ -490,10 +361,6 @@ func TestPreviewRouteRestartSyncsStepHistoryPendingAndBacklog(t *testing.T) {
 				]},
 				{"kind":"line","lineNumber":4,"text":"Branch A"}
 			],"stage":{"events":[]}}`)
-			other1 := stageJSON(t, `{"ok":true,"locale":"zh","currentIndex":1,"items":[
-				{"kind":"line","lineNumber":1,"text":"Opening"},
-				{"kind":"line","lineNumber":8,"text":"Other 1"}
-			],"stage":{"events":[]}}`)
 
 			deliverStage(t, tt, client, opening)
 			a.applyPreviewAction(previewAction{advance: true}, tt.Now())
@@ -501,14 +368,6 @@ func TestPreviewRouteRestartSyncsStepHistoryPendingAndBacklog(t *testing.T) {
 			a.applyPreviewAction(previewAction{choiceLine: 3}, tt.Now())
 			deliverStage(t, tt, client, branchA)
 
-			if stage {
-				timingClick(t, tt, "对话记录")
-				if !a.preview.stage.backlogOpen || len(a.preview.stage.backlog.entries) != 3 {
-					t.Fatalf("expected 3 backlog entries on branch A, got open=%v len=%d", a.preview.stage.backlogOpen, len(a.preview.stage.backlog.entries))
-				}
-			}
-
-			// Route restart via restartPreviewFromAnchor clears step history, pending choices, and backlog.
 			a.restartPreviewFromAnchor(tt.Now())
 			if req := client.latest(); req.ExtraSteps != 0 || len(req.ChoicePath) != 0 {
 				t.Fatalf("restartPreviewFromAnchor request = %+v", req)
@@ -522,22 +381,7 @@ func TestPreviewRouteRestartSyncsStepHistoryPendingAndBacklog(t *testing.T) {
 			}
 			deliverStage(t, tt, client, opening)
 
-			// Advance onto the new branch ("Other 1") and verify backlog only shows the new route.
-			a.applyPreviewAction(previewAction{advance: true}, tt.Now())
-			deliverStage(t, tt, client, other1)
-			if stage {
-				timingClick(t, tt, "对话记录")
-				got := make([]string, 0, len(a.preview.stage.backlog.entries))
-				for _, e := range a.preview.stage.backlog.entries {
-					got = append(got, e.text)
-				}
-				if !slices.Equal(got, []string{"Opening", "Other 1"}) {
-					t.Fatalf("backlog after route restart = %v, want [Opening Other 1]", got)
-				}
-			}
-
-			// Defensive sync: even if another caller resets choicePath/extraSteps directly before submitPreview,
-			// stepWasChoice, pending choices, and backlog stay in sync.
+			// Also reconcile a route reset directly before submitPreview.
 			a.applyPreviewAction(previewAction{advance: true}, tt.Now())
 			deliverStage(t, tt, client, choicePending)
 			a.previewSession.choicePath = nil
@@ -548,15 +392,6 @@ func TestPreviewRouteRestartSyncsStepHistoryPendingAndBacklog(t *testing.T) {
 					a.previewSession.stepWasChoice, a.preview.pending)
 			}
 			deliverStage(t, tt, client, opening)
-			if stage && a.preview.stage.backlogOpen {
-				got := make([]string, 0, len(a.preview.stage.backlog.entries))
-				for _, e := range a.preview.stage.backlog.entries {
-					got = append(got, e.text)
-				}
-				if !slices.Equal(got, []string{"Opening"}) {
-					t.Fatalf("rebuilt open backlog = %v, want [Opening]", got)
-				}
-			}
 		})
 	}
 }

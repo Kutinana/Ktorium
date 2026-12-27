@@ -102,15 +102,7 @@ func (a *lab) overlayKey(ev ui.InputEvent) bool {
 		}
 		return true
 	}
-	if a.handleApplicationOverlayKey(ev) || a.menuKey(ev) {
-		return true
-	}
-	if ev.Key == ui.KeyEscape && ev.Mods == 0 && a.preview.stage != nil && a.preview.stage.backlogOpen {
-		a.preview.stage.closeBacklog()
-		a.ui.Invalidate()
-		return true
-	}
-	return false
+	return a.handleApplicationOverlayKey(ev) || a.menuKey(ev)
 }
 
 func (a *lab) previewInput(ev ui.InputEvent) bool {
