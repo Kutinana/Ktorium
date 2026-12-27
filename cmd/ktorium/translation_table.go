@@ -243,6 +243,10 @@ func (a *lab) projectCSVSaveFunc() func(path, text string) error {
 }
 
 func (a *lab) importProjectTranslationTable(text string) {
+	if a.files.translationRecovery.needsRecovery() {
+		a.showTranslationImportRecoveryBlocked()
+		return
+	}
 	workspace := a.project.workspace
 	if workspace == nil {
 		a.showFileToast(tr("translationCSVNeedsProject"))
@@ -320,6 +324,10 @@ func (a *lab) confirmProjectTranslationImport() {
 		return
 	}
 	a.files.translationPreview.open = false
+	if a.files.translationRecovery.needsRecovery() {
+		a.showTranslationImportRecoveryBlocked()
+		return
+	}
 	workspace := preview.workspace
 	if workspace == nil || a.project.workspace != workspace || len(preview.plan.Files) == 0 {
 		a.ui.Invalidate()

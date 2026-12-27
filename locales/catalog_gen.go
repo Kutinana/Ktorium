@@ -11028,6 +11028,18 @@ func (msgs Messages) TranslationCSVReportRolledBack() string {
 	return Catalog.Format(msgs.locale, "translationCSVReportRolledBack", nil)
 }
 
+// TranslationCSVRecoveryBlocked says "请先恢复或放弃 {count, number} 个待恢复文件，再开始新的工程译文导入。"
+// in the language the app shows.
+func TranslationCSVRecoveryBlocked(count int) string {
+	return In(i18n.Locale()).TranslationCSVRecoveryBlocked(count)
+}
+
+// TranslationCSVRecoveryBlocked says "请先恢复或放弃 {count, number} 个待恢复文件，再开始新的工程译文导入。"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVRecoveryBlocked(count int) string {
+	return Catalog.Format(msgs.locale, "translationCSVRecoveryBlocked", map[string]any{"count": count})
+}
+
 // TranslationCSVRecoveryPending says "译文导入待恢复（{count, number} 个文件）"
 // in the language the app shows.
 func TranslationCSVRecoveryPending(count int) string {

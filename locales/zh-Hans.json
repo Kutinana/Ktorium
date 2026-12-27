@@ -1066,6 +1066,7 @@
   "translationCSVReportRetryRollback": "重试恢复",
   "translationCSVReportRollback": "回滚磁盘写入",
   "translationCSVReportRolledBack": "已回滚本次写入磁盘的剧本文件",
+  "translationCSVRecoveryBlocked": "请先恢复或放弃 {count, number} 个待恢复文件，再开始新的工程译文导入。",
   "translationCSVRecoveryPending": "译文导入待恢复（{count, number} 个文件）",
   "translationCSVRecoveryReopen": "打开恢复",
   "translationCSVReportDiscard": "放弃恢复",

@@ -1066,6 +1066,7 @@
   "translationCSVReportRetryRollback": "Retry Recovery",
   "translationCSVReportRollback": "Rollback Disk Writes",
   "translationCSVReportRolledBack": "Disk writes from this import were restored",
+  "translationCSVRecoveryBlocked": "{count, plural, one {Resolve or discard # pending translation recovery before starting another project import.} other {Resolve or discard # pending translation recoveries before starting another project import.}}",
   "translationCSVRecoveryPending": "{count, plural, one {Translation import recovery pending (# file)} other {Translation import recovery pending (# files)}}",
   "translationCSVRecoveryReopen": "Open Recovery",
   "translationCSVReportDiscard": "Discard Recovery",

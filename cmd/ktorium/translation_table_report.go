@@ -256,12 +256,23 @@ func (a *lab) openTranslationImportReport(result ktory.TranslationImportResult, 
 		backups: clonedBackups,
 		rows:    buildTranslationReportRows(clonedResult),
 	}
-	if len(clonedBackups) > 0 || len(clonedResult.RecoveryNeeded) > 0 {
+	if !a.files.translationRecovery.needsRecovery() && (len(clonedBackups) > 0 || len(clonedResult.RecoveryNeeded) > 0) {
 		a.files.translationRecovery = translationRecoveryState{
 			result:  cloneTranslationImportResult(clonedResult),
 			backups: slices.Clone(clonedBackups),
 		}
 	}
+	a.ui.Invalidate()
+}
+
+func (a *lab) showTranslationImportRecoveryBlocked() {
+	count := len(a.files.translationRecovery.result.RecoveryNeeded)
+	a.showFileToastFor(messages().TranslationCSVRecoveryBlocked(count), actionToastHold)
+	a.files.toast.Actions = []fileNoticeAction{{
+		Label: tr("translationCSVRecoveryReopen"),
+		Run:   a.reopenTranslationImportRecovery,
+	}}
+	a.files.toast.Valid = a.files.translationRecovery.needsRecovery
 	a.ui.Invalidate()
 }
 

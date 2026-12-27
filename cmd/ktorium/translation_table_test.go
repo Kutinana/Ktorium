@@ -1229,3 +1229,252 @@ func TestProjectTranslationRecoveryPersistsAcrossNavigationAndDismissal(t *testi
 		t.Fatal("persistent recovery bar still visible after explicit discard")
 	}
 }
+
+func TestProjectTranslationImportBlockedWhileRecoveryPending(t *testing.T) {
+	dir := t.TempDir()
+	writeOverviewFile(t, dir, "_project.ktr", "@defaultLang: zh\n")
+	act1Orig := ": 活动\n"
+	act2Orig := ": 剧本二\n"
+	act3Orig := ": 剧本三\n"
+	act1Path := writeOverviewFile(t, dir, "act1.ktr", act1Orig)
+	act2Path := writeOverviewFile(t, dir, "act2.ktr", act2Orig)
+	act3Path := writeOverviewFile(t, dir, "act3.ktr", act3Orig)
+
+	a, tt := openTestLab(t, ": placeholder", 1080)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(dir)
+	a.requestProjectFile(act1Path)
+	tt.Frame()
+
+	resolvedAct2, err := filepath.EvalSymlinks(act2Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolvedAct3, err := filepath.EvalSymlinks(act3Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	batchACSV := filepath.Join(t.TempDir(), "batch_a.csv")
+	writeTestScript(t, batchACSV, "file,id,zh,en\n"+
+		"act2.ktr,root/1,剧本二,Batch A act2\n"+
+		"act3.ktr,root/1,剧本三,Batch A act3\n"+
+		"act1.ktr,root/1,活动,Batch A act1\n")
+
+	// Disjoint second batch: targets act3.ktr alone.
+	batchBCSV := filepath.Join(t.TempDir(), "batch_b.csv")
+	writeTestScript(t, batchBCSV, "file,id,zh,en\n"+
+		"act3.ktr,root/1,剧本三,Batch B act3\n")
+
+	// Overlapping second batch: targets act2.ktr (already modified by A) and act3.ktr.
+	batchCCSV := filepath.Join(t.TempDir(), "batch_c.csv")
+	writeTestScript(t, batchCCSV, "file,id,zh,en\n"+
+		"act2.ktr,root/1,剧本二,Batch C act2\n"+
+		"act3.ktr,root/1,剧本三,Batch C act3\n")
+
+	failAct3Save := true
+	failAct2Restore := true
+	act2Writes := 0
+	saveCalls := 0
+	a.files.saveProjectCSVFile = func(path, text string) error {
+		saveCalls++
+		if failAct3Save && sameFilePath(path, resolvedAct3) {
+			return errors.New("simulated save failure on act3")
+		}
+		if sameFilePath(path, resolvedAct2) {
+			act2Writes++
+			if act2Writes >= 2 && failAct2Restore {
+				return errors.New("simulated restore failure on act2")
+			}
+		}
+		return ktory.WriteTextFile(path, text)
+	}
+
+	dialogs := &testFileDialogs{openPath: batchACSV}
+	a.files.dialogs = dialogs
+
+	runBatchAWithPendingRecovery := func() string {
+		failAct3Save = true
+		failAct2Restore = true
+		act2Writes = 0
+		dialogs.openPath = batchACSV
+		a.importTranslationTable()
+		waitTransfer(t, a, tt)
+		if !a.files.translationPreview.open {
+			t.Fatal("expected preview modal for batch A")
+		}
+		a.confirmProjectTranslationImport()
+		waitTransfer(t, a, tt)
+		if !a.files.translationReport.open {
+			t.Fatal("expected report modal after batch A failure")
+		}
+		if len(a.files.translationRecovery.result.RecoveryNeeded) != 1 ||
+			a.files.translationRecovery.result.RecoveryNeeded[0].File != "act2.ktr" ||
+			len(a.files.translationRecovery.backups) != 1 ||
+			a.files.translationRecovery.backups[0].OriginalText != act2Orig {
+			t.Fatalf("unexpected pending recovery after batch A: recovery=%+v backups=%+v",
+				a.files.translationRecovery.result.RecoveryNeeded, a.files.translationRecovery.backups)
+		}
+		b, err := os.ReadFile(act2Path)
+		if err != nil || !strings.Contains(string(b), "@en: Batch A act2") {
+			t.Fatalf("expected act2.ktr to contain batch A text on disk, got %q (err=%v)", b, err)
+		}
+		// Close report without retrying or discarding recovery.
+		a.dismissTranslationImportReport()
+		tt.Frame()
+		tt.Frame()
+		return string(b)
+	}
+
+	assertRecoveryIntact := func(stage string, expectedAct2Disk string) {
+		t.Helper()
+		if a.files.translationPreview.open || a.files.transfer.open {
+			t.Fatalf("%s: expected second import blocked before preview/transfer, preview=%v transfer=%v",
+				stage, a.files.translationPreview.open, a.files.transfer.open)
+		}
+		if b, _ := os.ReadFile(act2Path); string(b) != expectedAct2Disk {
+			t.Fatalf("%s: act2.ktr disk contents changed: got %q, want %q", stage, b, expectedAct2Disk)
+		}
+		if b, _ := os.ReadFile(act3Path); string(b) != act3Orig {
+			t.Fatalf("%s: act3.ktr disk contents changed: got %q, want %q", stage, b, act3Orig)
+		}
+		if len(a.files.translationRecovery.result.RecoveryNeeded) != 1 ||
+			a.files.translationRecovery.result.RecoveryNeeded[0].File != "act2.ktr" {
+			t.Fatalf("%s: pending recovery warning lost: %+v", stage, a.files.translationRecovery.result.RecoveryNeeded)
+		}
+		if len(a.files.translationRecovery.backups) != 1 ||
+			a.files.translationRecovery.backups[0].Relative != "act2.ktr" ||
+			a.files.translationRecovery.backups[0].OriginalText != act2Orig {
+			t.Fatalf("%s: original act2.ktr snapshot lost: %+v", stage, a.files.translationRecovery.backups)
+		}
+		if a.files.toast.Text != messages().TranslationCSVRecoveryBlocked(1) {
+			t.Fatalf("%s: expected recovery-blocked toast %q, got %q", stage, messages().TranslationCSVRecoveryBlocked(1), a.files.toast.Text)
+		}
+		if len(a.files.toast.Actions) != 1 || a.files.toast.Actions[0].Label != tr("translationCSVRecoveryReopen") {
+			t.Fatalf("%s: expected Open Recovery action on blocked toast, got %+v", stage, a.files.toast.Actions)
+		}
+	}
+
+	// 1. Trigger batch A recovery failure and dismiss the report.
+	act2FromA := runBatchAWithPendingRecovery()
+
+	// Allow disk saves to succeed so any unblocked import would have written to disk.
+	failAct3Save = false
+	savesBeforeSecond := saveCalls
+
+	// 2. Attempt disjoint batch B (act3.ktr alone): must be blocked before any writes.
+	dialogs.openPath = batchBCSV
+	a.importTranslationTable()
+	tt.Frame()
+	if saveCalls != savesBeforeSecond {
+		t.Fatalf("disjoint batch B triggered %d unexpected save calls while recovery pending", saveCalls-savesBeforeSecond)
+	}
+	assertRecoveryIntact("disjoint batch B", act2FromA)
+
+	// 3. Attempt overlapping batch C (act2.ktr + act3.ktr): must be blocked before any writes.
+	dialogs.openPath = batchCCSV
+	a.importTranslationTable()
+	tt.Frame()
+	if saveCalls != savesBeforeSecond {
+		t.Fatalf("overlapping batch C triggered %d unexpected save calls while recovery pending", saveCalls-savesBeforeSecond)
+	}
+	assertRecoveryIntact("overlapping batch C", act2FromA)
+
+	// 4. Reopen recovery via the blocked toast action and verify warning, snapshot, and recovery controls.
+	a.files.toast.Actions[0].Run()
+	tt.Frame()
+	if !a.files.translationReport.open {
+		t.Fatal("blocked toast Open Recovery action did not reopen recovery report")
+	}
+	if len(a.files.translationReport.result.RecoveryNeeded) != 1 ||
+		a.files.translationReport.result.RecoveryNeeded[0].File != "act2.ktr" ||
+		len(a.files.translationReport.backups) != 1 ||
+		a.files.translationReport.backups[0].OriginalText != act2Orig {
+		t.Fatalf("reopened recovery report mismatch: recovery=%+v backups=%+v",
+			a.files.translationReport.result.RecoveryNeeded, a.files.translationReport.backups)
+	}
+	if !tt.HasText(tr("translationCSVReportRetryRollback")) ||
+		!tt.HasText(tr("translationCSVReportExportOriginal")) ||
+		!tt.HasText(tr("translationCSVReportDiscard")) {
+		t.Fatalf("reopened recovery report missing controls: %v", tt.Texts())
+	}
+
+	// 5. Exporting a copy and closing the report must leave recovery available and imports still blocked.
+	exportPath := filepath.Join(t.TempDir(), "act2.original.ktr")
+	dialogs.savePath = exportPath
+	a.exportProjectTranslationBackup("act2.ktr")
+	if b, err := os.ReadFile(exportPath); err != nil || string(b) != act2Orig {
+		t.Fatalf("exported original snapshot mismatch: got %q, want %q, err=%v", b, act2Orig, err)
+	}
+	a.dismissTranslationImportReport()
+	tt.Frame()
+	tt.Frame()
+	dialogs.openPath = batchBCSV
+	a.importTranslationTable()
+	tt.Frame()
+	assertRecoveryIntact("after export and close", act2FromA)
+
+	// 6. After successful recovery retry, a new project import (batch B) can proceed.
+	a.reopenTranslationImportRecovery()
+	tt.Frame()
+	failAct2Restore = false
+	a.rollbackProjectTranslationImport()
+	tt.Frame()
+	if b, _ := os.ReadFile(act2Path); string(b) != act2Orig {
+		t.Fatalf("act2.ktr not restored on retry: got %q, want %q", b, act2Orig)
+	}
+	if a.hasTranslationImportRecovery() {
+		t.Fatalf("expected recovery cleared after successful retry: %+v", a.files.translationRecovery)
+	}
+	a.dismissTranslationImportReport()
+	tt.Frame()
+
+	dialogs.openPath = batchBCSV
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	if !a.files.translationPreview.open {
+		t.Fatal("expected batch B preview to open after successful recovery")
+	}
+	a.confirmProjectTranslationImport()
+	waitTransfer(t, a, tt)
+	if b, _ := os.ReadFile(act3Path); !strings.Contains(string(b), "@en: Batch B act3") {
+		t.Fatalf("batch B did not update act3.ktr after recovery: got %q", b)
+	}
+	if b, _ := os.ReadFile(act2Path); string(b) != act2Orig {
+		t.Fatalf("act2.ktr unexpectedly changed during batch B: got %q", b)
+	}
+	a.dismissTranslationImportReport()
+	tt.Frame()
+
+	// 7. After explicit discard of pending recovery, a new overlapping project import (batch C) can proceed.
+	writeTestScript(t, act3Path, act3Orig)
+	act2FromA = runBatchAWithPendingRecovery()
+	failAct3Save = false
+	dialogs.openPath = batchCCSV
+	a.importTranslationTable()
+	tt.Frame()
+	assertRecoveryIntact("before explicit discard", act2FromA)
+
+	a.discardTranslationImportRecovery()
+	tt.Frame()
+	if a.hasTranslationImportRecovery() {
+		t.Fatalf("expected recovery cleared after explicit discard: %+v", a.files.translationRecovery)
+	}
+
+	failAct2Restore = false
+	dialogs.openPath = batchCCSV
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	if !a.files.translationPreview.open {
+		t.Fatal("expected batch C preview to open after explicit discard")
+	}
+	a.confirmProjectTranslationImport()
+	waitTransfer(t, a, tt)
+	if b, _ := os.ReadFile(act2Path); !strings.Contains(string(b), "@en: Batch C act2") {
+		t.Fatalf("batch C did not update act2.ktr after explicit discard: got %q", b)
+	}
+	if b, _ := os.ReadFile(act3Path); !strings.Contains(string(b), "@en: Batch C act3") {
+		t.Fatalf("batch C did not update act3.ktr after explicit discard: got %q", b)
+	}
+}

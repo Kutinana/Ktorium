@@ -1066,6 +1066,7 @@
   "translationCSVReportRetryRollback": "復旧を再試行",
   "translationCSVReportRollback": "ディスク書き込みをロールバック",
   "translationCSVReportRolledBack": "このインポートによるディスク書き込みを元に戻しました",
+  "translationCSVRecoveryBlocked": "新しいプロジェクト訳文インポートを始める前に、保留中の復旧（{count, number}件）を解決または破棄してください。",
   "translationCSVRecoveryPending": "訳文インポートの復旧が保留中です（{count, number} 件）",
   "translationCSVRecoveryReopen": "復旧を開く",
   "translationCSVReportDiscard": "復旧を破棄",
