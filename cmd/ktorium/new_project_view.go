@@ -2,11 +2,13 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"ktorium/internal/locale"
 	"ktorium/internal/project"
+	"ktorium/motion"
 )
 
 func (a *lab) renderNewProject(c *ui.Context, pal palette) {
@@ -126,83 +128,8 @@ func (a *lab) renderNewProjectFormBody(c *ui.Context, pal palette, width float32
 		})
 	})
 
-	// Source language selector (independent of UI locale)
-	ui.Column(c).Width(width).Gap(6).Shrink(0).Children(func() {
-		ui.Text(c, tr("newProjectSourceLangLabel")).FontSize(13).TextColor(pal.text)
-		ui.Row(c).Width(width).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-			for _, code := range commonScriptLanguages {
-				active := locale.Equal(strings.TrimSpace(d.sourceLang), code)
-				btn := ui.ButtonBase(c).Key("lang-"+code).Label(scriptLanguageName(code)).Tooltip(scriptLanguageName(code)).
-					Role(ui.RoleRadio).Checked(active).
-					Height(30).PaddingX(9).Radius(6).Center().Disabled(busy).OnClick(func() {
-					a.selectNewProjectSourceLanguage(code)
-				})
-				ink := pal.text
-				if active {
-					btn.Background(pal.text)
-					ink = pal.paper
-				} else {
-					btn.Border(1, pal.text.Alpha(.18))
-					if btn.Hovered() {
-						btn.Background(pal.text.Alpha(.07))
-					}
-				}
-				btn.Children(func() {
-					ui.Text(c, code).FontSize(12).SingleLine().TextColor(ink)
-				})
-			}
-			langInput := ui.TextInputBase(c, &d.sourceLang).Label(tr("newProjectSourceLangLabel")).Height(30).Grow(1).MinWidth(96).PaddingX(9).
-				Radius(6).FontSize(12.5).TextColor(pal.text).CaretColor(pal.text).Background(pal.paper).
-				Border(1, pal.text.Alpha(.30)).Placeholder(tr("newProjectSourceLangHint")).PlaceholderColor(pal.speaker).
-				Disabled(busy).
-				ObserveInput(func(ev ui.InputEvent) { trackSearchPreedit(ev, &d.preedit) }).
-				OnChange(d.clearProblem)
-			if langInput.Focused() {
-				langInput.Border(1.5, pal.text.Alpha(.85))
-			}
-			if langInput.Submitted() && d.preedit == "" {
-				a.createNewProject()
-			}
-		})
-	})
-
-	// Project name input
-	ui.Column(c).Width(width).Gap(6).Shrink(0).Children(func() {
-		ui.Text(c, tr("newProjectNameLabel")).FontSize(13).TextColor(pal.text)
-		input := ui.TextInputBase(c, &d.projectName).Label(tr("newProjectNameLabel")).Size(width, 34).PaddingX(10).
-			Radius(6).FontSize(13.5).TextColor(pal.text).CaretColor(pal.text).Background(pal.paper).
-			Border(1, pal.text.Alpha(.30)).Placeholder(tr("newProjectNameHint")).PlaceholderColor(pal.speaker).
-			Disabled(busy).
-			ObserveInput(func(ev ui.InputEvent) { trackSearchPreedit(ev, &d.preedit) }).
-			OnChange(d.clearProblem)
-		if input.Focused() {
-			input.Border(1.5, pal.text.Alpha(.85))
-		}
-		if input.Submitted() && d.preedit == "" {
-			a.createNewProject()
-		}
-	})
-
-	// Parent folder picker
-	ui.Column(c).Width(width).Gap(6).Shrink(0).Children(func() {
-		ui.Text(c, tr("newProjectParentLabel")).FontSize(13).TextColor(pal.text)
-		ui.Row(c).Width(width).Gap(8).AlignItems(ui.Center).Children(func() {
-			parentDisplay := d.parent
-			if parentDisplay == "" {
-				parentDisplay = tr("newProjectParentMissing")
-			}
-			ui.Box(c).Height(32).Grow(1).MinWidth(0).PaddingX(10).Radius(6).Border(1, pal.text.Alpha(.16)).
-				Row().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, parentDisplay).Tooltip(d.parent).SingleLine().TruncateMiddle().FontSize(12.5).TextColor(pal.speaker).MinWidth(0).Grow(1)
-			})
-			barButton(c, tr("importChangeLocation"), pal, false, a.chooseNewProjectParent).Disabled(busy)
-		})
-		if strings.TrimSpace(d.parent) != "" && strings.TrimSpace(d.projectName) != "" {
-			target := filepath.Join(d.parent, d.projectName)
-			ui.Text(c, formatLocale("newProjectTarget", map[string]any{"path": target})).Tooltip(target).
-				SingleLine().TruncateMiddle().Width(width).FontSize(12).TextColor(pal.speaker)
-		}
-	})
+	a.renderProjectPath(c, pal, width, busy)
+	a.renderProjectAdvanced(c, pal, width, busy)
 
 	if d.pending != nil {
 		ui.Text(c, tr("newProjectCreating")).FontSize(12.5).TextColor(pal.speaker)
@@ -223,4 +150,136 @@ func (a *lab) renderNewProjectFormBody(c *ui.Context, pal palette, width float32
 		barButton(c, tr("newProjectCreate"), pal, true, a.createNewProject).PaddingX(16).
 			Disabled(busy || d.preedit != "")
 	})
+}
+
+func projectPathPrefix(parent string) string {
+	if parent == "" {
+		return ""
+	}
+	prefix := filepath.ToSlash(filepath.Clean(parent))
+	if !strings.HasSuffix(prefix, "/") {
+		prefix += "/"
+	}
+	return prefix
+}
+
+func (a *lab) renderProjectPath(c *ui.Context, pal palette, width float32, busy bool) {
+	d := &a.files.newProject
+	title, change := tr("newProjectNameLabel"), tr("newProjectChangePath")
+	prefix := projectPathPrefix(d.parent)
+	fieldWidth := max(1, width-settingLabelWidth(c, change, 13)-24)
+	ui.Column(c).Width(width).Gap(6).Shrink(0).Children(func() {
+		ui.Text(c, title).FontSize(13).TextColor(pal.text)
+		ui.Row(c).Width(width).Gap(8).AlignItems(ui.Center).Children(func() {
+			field := ui.Row(c).Size(fieldWidth, 34).Padding(2).Radius(6).AlignItems(ui.Center).
+				Background(pal.paper).Border(1, pal.text.Alpha(.30))
+			field.Children(func() {
+				path := ui.Row(c).MaxWidth(max(1, (fieldWidth-4)*.55)).Height(30).PaddingX(8).AlignItems(ui.Center).
+					Background(pal.text.Alpha(.055)).Radius(4).Tooltip(d.parent).Cursor(ui.CursorText)
+				path.Children(func() {
+					ui.Text(c, prefix).FontSize(13.5).TextColor(pal.speaker).SingleLine().TruncateMiddle().MinWidth(0)
+				})
+				c.Key("project-name")
+				input := ui.TextInputBase(c, &d.projectName).Label(title).Grow(1).MinWidth(0).Height(30).PaddingX(8).
+					FontSize(13.5).TextColor(pal.text).CaretColor(pal.text).FocusRing(false).
+					Placeholder(tr("newProjectNameHint")).PlaceholderColor(pal.speaker).Disabled(busy).
+					ObserveInput(func(ev ui.InputEvent) { trackSearchPreedit(ev, &d.preedit) }).
+					OnChange(d.clearProblem).AutoFocus()
+				path.OnClick(func() { input.Focus() })
+				if input.Focused() {
+					field.Border(1.5, pal.text.Alpha(.85))
+				}
+				if input.Submitted() && d.preedit == "" {
+					a.createNewProject()
+				}
+			})
+			barButton(c, change, pal, false, a.chooseNewProjectParent).Disabled(busy)
+		})
+	})
+}
+
+func (a *lab) renderProjectAdvanced(c *ui.Context, pal palette, width float32, busy bool) {
+	d := &a.files.newProject
+	title := tr("newProjectAdvanced")
+	ui.Column(c).Width(width).Shrink(0).Children(func() {
+		toggle := ui.ButtonBase(c).Key("project-advanced").Label(title).Expanded(d.advanced).Disabled(busy).
+			Row().Height(24).Gap(6).AlignSelf(ui.Start).AlignItems(ui.Center)
+		if toggle.Clicked() {
+			d.advanced = !d.advanced
+		}
+		target := 0.
+		if d.advanced {
+			target = 1
+		}
+		if advanceSettingsSpring(&d.advancedMotion, target, a.frameDelta(), motion.Layout, true, a.reduceMotion(c)) {
+			c.AnimationFrame()
+		}
+		progress := float32(d.advancedMotion.Value)
+		ink := pal.speaker
+		if toggle.Hovered() || d.advanced {
+			ink = pal.text
+		}
+		toggle.Children(func() {
+			ui.Box(c).Size(12, 14).Rotate(progress * 90).Draw(func(out *ui.Painter, box ui.Rect) {
+				drawSettingsChevron(out, box.X+box.W/2, box.Y+box.H/2, ui.KeyRight, ink)
+			})
+			ui.Text(c, title).FontSize(13).TextColor(ink)
+		})
+		if progress > 0 {
+			ui.Box(c).Size(width, 42*progress).Clip().Opacity(progress).IgnoreInput(!d.advanced).AccessHidden(!d.advanced).Children(func() {
+				a.renderSourceLanguage(c, pal, width, busy)
+			})
+		}
+	})
+}
+
+const newProjectLanguageMenu = "new-project-language"
+
+func (a *lab) renderSourceLanguage(c *ui.Context, pal palette, width float32, busy bool) {
+	d := &a.files.newProject
+	title := tr("newProjectSourceLangLabel")
+	current := scriptLanguageName(d.sourceLang)
+	custom := d.sourceLang == ""
+	if custom {
+		current = tr("scriptLanguageOther")
+	}
+	ui.Row(c).Size(width, 34).Shrink(0).MarginTop(8).PaddingLeft(18).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, title).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
+		room := max(1, width-26-settingLabelWidth(c, title, 13))
+		buttonWidth := min(room, max(156, settingLabelWidth(c, current, 13)+42))
+		if custom {
+			buttonWidth = min(room*.45, settingsDropdownWidth(c, current))
+		}
+		button := a.dialogDropdown(c, pal, newProjectLanguageMenu, current, buttonWidth, busy, d.languageOptions)
+		button.Label(title).Value(current)
+		if !custom {
+			return
+		}
+		searchWidth := max(1, min(230, room-buttonWidth-8))
+		code, submitted := languageSearch(c, pal, &d.customLang, &d.preedit, searchWidth, d.focusCustom, busy, d.clearProblem)
+		d.focusCustom = false
+		if code != "" {
+			d.sourceLang, d.customLang = code, ""
+		} else if submitted {
+			a.createNewProject()
+		}
+	})
+}
+
+func (d *newProjectDialog) languageOptions() []menuItem {
+	var items []menuItem
+	option := func(code, label string) {
+		items = append(items, menuItem{label: label, radio: true, checked: d.sourceLang == code, action: func() {
+			d.sourceLang, d.customLang, d.focusCustom = code, "", code == ""
+			d.clearProblem()
+		}})
+	}
+	for _, code := range commonScriptLanguages {
+		option(code, scriptLanguageName(code))
+	}
+	if d.sourceLang != "" && !locale.LegacyChinese(d.sourceLang) && !slices.Contains(commonScriptLanguages, d.sourceLang) {
+		option(d.sourceLang, scriptLanguageName(d.sourceLang))
+	}
+	option("", tr("scriptLanguageOther"))
+	return items
 }

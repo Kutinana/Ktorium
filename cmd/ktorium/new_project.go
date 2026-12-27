@@ -12,6 +12,7 @@ import (
 	"ktorium/internal/locale"
 	"ktorium/internal/project"
 	"ktorium/locales"
+	"ktorium/motion"
 )
 
 type wizardMode uint8
@@ -22,18 +23,22 @@ const (
 )
 
 type newProjectDialog struct {
-	open        bool
-	mode        wizardMode
-	fromStart   bool
-	motion      overlayMotion
-	template    project.TemplateKind
-	sourceLang  string
-	projectName string
-	parent      string
-	problem     string
-	preedit     string
-	pending     <-chan func()
-	cancel      context.CancelFunc
+	open           bool
+	mode           wizardMode
+	fromStart      bool
+	motion         overlayMotion
+	template       project.TemplateKind
+	sourceLang     string // Empty selects the custom language field.
+	customLang     string
+	focusCustom    bool
+	advanced       bool
+	advancedMotion motion.Spring
+	projectName    string
+	parent         string
+	problem        string
+	preedit        string
+	pending        <-chan func()
+	cancel         context.CancelFunc
 }
 
 func (d *newProjectDialog) clearProblem() {
@@ -42,6 +47,9 @@ func (d *newProjectDialog) clearProblem() {
 
 func defaultNewProjectSourceLanguage() string {
 	lang := locale.Normalize(currentInterfaceLanguage())
+	if locale.LegacyChinese(lang) {
+		return "zh-Hans"
+	}
 	if validScriptLanguage(lang) {
 		return lang
 	}
@@ -128,8 +136,6 @@ func (a *lab) enterNewProjectMode() {
 	d.preedit = ""
 	if d.template == "" {
 		d.template = project.TemplateBlank
-	}
-	if strings.TrimSpace(d.sourceLang) == "" {
 		d.sourceLang = defaultNewProjectSourceLanguage()
 	}
 	if strings.TrimSpace(d.parent) == "" {
@@ -261,15 +267,6 @@ func (a *lab) selectNewProjectTemplate(kind project.TemplateKind) {
 	d.clearProblem()
 }
 
-func (a *lab) selectNewProjectSourceLanguage(code string) {
-	d := &a.files.newProject
-	if d.pending != nil {
-		return
-	}
-	d.sourceLang = locale.Normalize(code)
-	d.clearProblem()
-}
-
 func formatLocale(key string, args map[string]any) string {
 	return locales.Catalog.Format(currentInterfaceLanguage(), key, args)
 }
@@ -291,8 +288,18 @@ func (a *lab) createNewProject() {
 		d.problem = tr("newProjectParentMissing")
 		return
 	}
-	sourceLang := locale.Normalize(strings.TrimSpace(d.sourceLang))
-	if sourceLang == "" || !validScriptLanguage(sourceLang) {
+	sourceLang := d.sourceLang
+	if sourceLang == "" {
+		sourceLang = resolveLanguageSearch(d.customLang)
+	}
+	sourceLang = locale.Normalize(strings.TrimSpace(sourceLang))
+	if locale.LegacyChinese(sourceLang) || sourceLang == "" && locale.LegacyChinese(strings.TrimSpace(d.customLang)) {
+		d.advanced = true
+		d.problem = tr("problemLegacyChinese")
+		return
+	}
+	if !validScriptLanguage(sourceLang) {
+		d.advanced = true
 		d.problem = tr("newProjectInvalidSourceLang")
 		return
 	}

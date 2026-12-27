@@ -12046,11 +12046,11 @@ func (msgs Messages) NewProjectTemplateBlankDesc() string {
 	return Catalog.Format(msgs.locale, "newProjectTemplateBlankDesc", nil)
 }
 
-// NewProjectTemplateVN says "视觉小说起步"
+// NewProjectTemplateVN says "视觉小说"
 // in the language the app shows.
 func NewProjectTemplateVN() string { return In(i18n.Locale()).NewProjectTemplateVN() }
 
-// NewProjectTemplateVN says "视觉小说起步"
+// NewProjectTemplateVN says "视觉小说"
 // in the language of msgs.
 func (msgs Messages) NewProjectTemplateVN() string {
 	return Catalog.Format(msgs.locale, "newProjectTemplateVN", nil)
@@ -12064,6 +12064,16 @@ func NewProjectTemplateVNDesc() string { return In(i18n.Locale()).NewProjectTemp
 // in the language of msgs.
 func (msgs Messages) NewProjectTemplateVNDesc() string {
 	return Catalog.Format(msgs.locale, "newProjectTemplateVNDesc", nil)
+}
+
+// NewProjectAdvanced says "高级选项"
+// in the language the app shows.
+func NewProjectAdvanced() string { return In(i18n.Locale()).NewProjectAdvanced() }
+
+// NewProjectAdvanced says "高级选项"
+// in the language of msgs.
+func (msgs Messages) NewProjectAdvanced() string {
+	return Catalog.Format(msgs.locale, "newProjectAdvanced", nil)
 }
 
 // NewProjectSourceLangLabel says "剧本原语言"
@@ -12086,11 +12096,11 @@ func (msgs Messages) NewProjectSourceLangHint() string {
 	return Catalog.Format(msgs.locale, "newProjectSourceLangHint", nil)
 }
 
-// NewProjectInvalidSourceLang says "请输入有效的语言标签（例如：zh-Hans、ja、en、fr）。"
+// NewProjectInvalidSourceLang says "请选择剧本原语言。"
 // in the language the app shows.
 func NewProjectInvalidSourceLang() string { return In(i18n.Locale()).NewProjectInvalidSourceLang() }
 
-// NewProjectInvalidSourceLang says "请输入有效的语言标签（例如：zh-Hans、ja、en、fr）。"
+// NewProjectInvalidSourceLang says "请选择剧本原语言。"
 // in the language of msgs.
 func (msgs Messages) NewProjectInvalidSourceLang() string {
 	return Catalog.Format(msgs.locale, "newProjectInvalidSourceLang", nil)
@@ -12116,14 +12126,14 @@ func (msgs Messages) NewProjectNameHint() string {
 	return Catalog.Format(msgs.locale, "newProjectNameHint", nil)
 }
 
-// NewProjectParentLabel says "所在位置"
+// NewProjectChangePath says "更改路径…"
 // in the language the app shows.
-func NewProjectParentLabel() string { return In(i18n.Locale()).NewProjectParentLabel() }
+func NewProjectChangePath() string { return In(i18n.Locale()).NewProjectChangePath() }
 
-// NewProjectParentLabel says "所在位置"
+// NewProjectChangePath says "更改路径…"
 // in the language of msgs.
-func (msgs Messages) NewProjectParentLabel() string {
-	return Catalog.Format(msgs.locale, "newProjectParentLabel", nil)
+func (msgs Messages) NewProjectChangePath() string {
+	return Catalog.Format(msgs.locale, "newProjectChangePath", nil)
 }
 
 // NewProjectParentTitle says "选择工程所在文件夹"
@@ -12144,16 +12154,6 @@ func NewProjectParentMissing() string { return In(i18n.Locale()).NewProjectParen
 // in the language of msgs.
 func (msgs Messages) NewProjectParentMissing() string {
 	return Catalog.Format(msgs.locale, "newProjectParentMissing", nil)
-}
-
-// NewProjectTarget says "将创建目录：{path}"
-// in the language the app shows.
-func NewProjectTarget(path string) string { return In(i18n.Locale()).NewProjectTarget(path) }
-
-// NewProjectTarget says "将创建目录：{path}"
-// in the language of msgs.
-func (msgs Messages) NewProjectTarget(path string) string {
-	return Catalog.Format(msgs.locale, "newProjectTarget", map[string]any{"path": path})
 }
 
 // NewProjectCreate says "创建工程"

@@ -379,6 +379,96 @@ func TestNewProjectMenuShortcutAndGuards(t *testing.T) {
 	}
 }
 
+func expandProjectOptions(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if _, ok := tt.AccessByRole(ui.RolePopUpButton, tr("newProjectSourceLangLabel")); !ok {
+		if err := tt.Click(tr("newProjectAdvanced")); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+	}
+}
+
+func openProjectLanguagePicker(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	expandProjectOptions(t, tt)
+	button, ok := tt.AccessByRole(ui.RolePopUpButton, tr("newProjectSourceLangLabel"))
+	if !ok {
+		t.Fatal("missing project language dropdown", tt.Texts())
+	}
+	tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+}
+
+func chooseProjectLanguage(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	openProjectLanguagePicker(t, tt)
+	item, ok := tt.AccessByRole(ui.RoleMenuItemRadio, name)
+	if !ok {
+		t.Fatalf("missing language option %q: %v", name, tt.Texts())
+	}
+	tt.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+	button, ok := tt.AccessByRole(ui.RolePopUpButton, tr("newProjectSourceLangLabel"))
+	if !ok || button.Expanded || button.Value != name {
+		t.Fatalf("selecting %q left value %q, expanded=%t", name, button.Value, button.Expanded)
+	}
+}
+
+func TestNewProjectLanguagePicker(t *testing.T) {
+	prevLang := locales.InterfaceChoice()
+	t.Cleanup(func() { locales.SetInterfaceChoice(prevLang) })
+	locales.SetInterfaceChoice("zh-Hans")
+	a, tt := openTestLab(t, "", 800)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openNewProjectWizard()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleRadio, "视觉小说"); !ok {
+		t.Fatal("missing visual novel template", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RolePopUpButton, "剧本原语言"); ok {
+		t.Fatal("source language should be hidden until advanced options expand")
+	}
+	expandProjectOptions(t, tt)
+	if button, ok := tt.AccessByRole(ui.RolePopUpButton, "剧本原语言"); !ok || button.Value != "简体中文" {
+		t.Fatalf("initial language = %q", button.Value)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleComboBox, tr("newProjectSourceLangHint")); ok {
+		t.Fatal("custom code field should be hidden")
+	}
+	openProjectLanguagePicker(t, tt)
+	if _, ok := tt.AccessByRole(ui.RoleMenuItemRadio, tr("scriptLanguageChinese")); ok {
+		t.Fatal("generic Chinese is not a new project option")
+	}
+	for _, code := range commonScriptLanguages {
+		if _, ok := tt.AccessByRole(ui.RoleMenuItemRadio, scriptLanguageName(code)); !ok || slices.Contains(tt.Texts(), code) {
+			t.Fatalf("expected a name instead of %q: %v", code, tt.Texts())
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	if button, ok := tt.AccessByRole(ui.RolePopUpButton, "剧本原语言"); !ok || button.Expanded || !a.files.newProject.open {
+		t.Fatal("Escape should close only the language menu")
+	}
+	chooseProjectLanguage(t, tt, "繁體中文")
+	if a.files.newProject.sourceLang != "zh-Hant" || currentInterfaceLanguage() != "zh-Hans" {
+		t.Fatal("source language and interface language should be independent")
+	}
+
+	openProjectLanguagePicker(t, tt)
+	tt.Key(0, ui.KeyEnd)
+	tt.Key(0, ui.KeyEnter)
+	if _, ok := tt.AccessByRole(ui.RoleComboBox, tr("newProjectSourceLangHint")); !ok {
+		t.Fatal("missing custom code field", tt.Texts())
+	}
+	tt.Type("pt_br")
+	a.files.location = filepath.Join(t.TempDir(), "state.json")
+	a.files.newProject.parent = t.TempDir()
+	a.files.newProject.projectName = "Custom"
+	a.createNewProject()
+	waitNewProject(t, a, tt)
+	if a.files.newProject.open || a.doc.Editor.SourceText() != "@defaultLang: pt-BR\n\n" {
+		t.Fatalf("custom source language: %q, problem %q", a.doc.Editor.SourceText(), a.files.newProject.problem)
+	}
+}
+
 func TestNewProjectWizardValidationTemplatesAndSourceLanguage(t *testing.T) {
 	prevLang := locales.InterfaceChoice()
 	t.Cleanup(func() { locales.SetInterfaceChoice(prevLang) })
@@ -459,9 +549,10 @@ func TestNewProjectWizardValidationTemplatesAndSourceLanguage(t *testing.T) {
 		t.Fatalf("existing folder was modified: %q, err=%v", string(data), err)
 	}
 
-	// Visual Novel Starter with non-English source language ("ja") while UI locale is "en"
+	// Visual Novel with non-English source language ("ja") while UI locale is "en"
 	a.selectNewProjectTemplate(project.TemplateVisualNovel)
-	a.selectNewProjectSourceLanguage("ja")
+	tt.Frame()
+	chooseProjectLanguage(t, tt, "Japanese")
 	a.files.newProject.projectName = "星明かり"
 	a.files.newProject.clearProblem()
 	tt.Frame()
@@ -515,7 +606,8 @@ func TestNewProjectWizardValidationTemplatesAndSourceLanguage(t *testing.T) {
 	// Blank Project with non-English source language ("zh-Hans") while UI locale is "en"
 	a.openNewProjectWizard()
 	a.selectNewProjectTemplate(project.TemplateBlank)
-	a.selectNewProjectSourceLanguage("zh-Hans")
+	tt.Frame()
+	chooseProjectLanguage(t, tt, "Simplified Chinese")
 	a.files.newProject.parent = parent
 	a.files.newProject.projectName = "BlankTale"
 	tt.Frame()
@@ -530,5 +622,115 @@ func TestNewProjectWizardValidationTemplatesAndSourceLanguage(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.project.workspace.Root(), "_project.ktr")); !os.IsNotExist(err) {
 		t.Fatalf("blank project should not create _project.ktr: %v", err)
+	}
+}
+
+func TestNewProjectSearchLanguageByName(t *testing.T) {
+	prev := locales.InterfaceChoice()
+	t.Cleanup(func() { locales.SetInterfaceChoice(prev) })
+	locales.SetInterfaceChoice("zh-Hans")
+	a, tt := openTestLab(t, "", 800)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openNewProjectWizard()
+	tt.Frame()
+	chooseProjectLanguage(t, tt, tr("scriptLanguageOther"))
+	tt.Type("巴西葡萄牙语")
+	tt.Key(0, ui.KeyEnter)
+	button, ok := tt.AccessByRole(ui.RolePopUpButton, tr("newProjectSourceLangLabel"))
+	if !ok || button.Value != "巴西葡萄牙语" || a.files.newProject.sourceLang != "pt-BR" || !a.files.newProject.open {
+		t.Fatalf("search did not select Brazilian Portuguese: %q %q %v", button.Value, a.files.newProject.sourceLang, tt.Texts())
+	}
+}
+
+func TestNewProjectRejectsLegacyChinese(t *testing.T) {
+	a, tt := openTestLab(t, "", 800)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openNewProjectWizard()
+	d := &a.files.newProject
+	d.parent, d.projectName = t.TempDir(), "Story"
+	tt.Frame()
+	chooseProjectLanguage(t, tt, tr("scriptLanguageOther"))
+	tt.Type("ZH")
+	tt.Key(0, ui.KeyEnter)
+	if !d.open || d.pending != nil || d.sourceLang != "" || d.problem != tr("problemLegacyChinese") {
+		t.Fatalf("legacy Chinese should prompt for a writing system, got %q, %q", d.sourceLang, d.problem)
+	}
+}
+
+func TestNewProjectPathAndDisclosure(t *testing.T) {
+	a, tt := openTestLab(t, "", 800)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	parent := t.TempDir()
+	dialogs := &testFileDialogs{openPath: parent}
+	a.files.dialogs = dialogs
+	a.files.location = filepath.Join(t.TempDir(), "state.json")
+	a.openNewProjectWizard()
+	d := &a.files.newProject
+	initial := d.parent
+	tt.Frame()
+	if !tt.Focused(tr("newProjectNameLabel")) || projectPathPrefix("/") != "/" {
+		t.Fatal("the name field should be ready to type without editing the parent path")
+	}
+	tt.Type("Station")
+	if err := tt.Click(tr("newProjectChangePath")); err != nil {
+		t.Fatal(err)
+	}
+	if len(dialogs.openCalls) != 1 || dialogs.openCalls[0].DefaultPath != initial || d.projectName != "Station" || d.parent != parent {
+		t.Fatal("changing the parent directory should keep the project name")
+	}
+	prefix := filepath.ToSlash(parent) + "/"
+	if !tt.HasText(prefix) || projectPathPrefix(prefix) != prefix {
+		t.Fatal("the read-only path should end in a single slash", tt.Texts())
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, tr("newProjectNameLabel"))
+	path, found := tt.Find(prefix)
+	if !ok || !found || field.Bounds.W < 150 || path.X+path.W > field.Bounds.X ||
+		path.Y+path.H < field.Bounds.Y || path.Y > field.Bounds.Y+field.Bounds.H {
+		t.Fatalf("path and editable name must share one row: %+v, %+v", path, field.Bounds)
+	}
+	chooseProjectLanguage(t, tt, scriptLanguageName("ja"))
+	if err := tt.Click(tr("newProjectAdvanced")); err != nil {
+		t.Fatal(err)
+	}
+	if d.advanced || tt.HasText(tr("newProjectSourceLangLabel")) || d.sourceLang != "ja" {
+		t.Fatal("collapsing advanced options should retain the selected language")
+	}
+	if err := tt.Click(tr("newProjectCreate")); err != nil {
+		t.Fatal(err)
+	}
+	waitNewProject(t, a, tt)
+	if readOverviewFile(t, filepath.Join(parent, "Station", "Station.ktr")) != "@defaultLang: ja\n\n" || a.doc.Editor.Script.Language != "ja" {
+		t.Fatalf("unexpected project path or language: %q, %q", a.doc.Path, a.doc.Editor.Script.Language)
+	}
+}
+
+func TestNewProjectLanguageMenuMotionAndDismissal(t *testing.T) {
+	a, tt := openTestLab(t, "", 800)
+	a.openNewProjectWizard()
+	tt.Frame()
+	tt.Advance(time.Second)
+	expandProjectOptions(t, tt)
+	tt.Advance(50 * time.Millisecond)
+	if v := a.files.newProject.advancedMotion.Value; v <= 0 || v >= 1 {
+		t.Fatalf("advanced options did not animate: %v", v)
+	}
+	tt.Advance(time.Second)
+	openProjectLanguagePicker(t, tt)
+	tt.Advance(30 * time.Millisecond)
+	if !a.menu.open || a.menu.id != newProjectLanguageMenu || a.menu.fade.Value <= 0 || a.menu.fade.Value >= 1 {
+		t.Fatalf("language menu did not fade in: %v", a.menu.fade.Value)
+	}
+	tt.Advance(time.Second)
+	tt.ClickAt(12, 12)
+	if a.menu.open || !a.files.newProject.open || a.menu.fade.Value == 0 {
+		t.Fatal("an outside click should fade out just the menu")
+	}
+	tt.Advance(time.Second)
+	if !tt.Focused(tr("newProjectSourceLangLabel")) {
+		t.Fatal("the menu did not return focus to its trigger")
+	}
+	tt.Key(0, ui.KeyDown)
+	if !a.menu.open || a.menu.selected < 0 || !a.menu.entries[a.menu.selected].checked {
+		t.Fatal("keyboard navigation should start on the selected language")
 	}
 }
