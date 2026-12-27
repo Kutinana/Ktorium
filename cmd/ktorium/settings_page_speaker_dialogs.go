@@ -132,8 +132,7 @@ func (a *lab) scriptSettingsDialogLook(c *ui.Context, pal palette, open *bool, m
 		visible := true
 		ui.DialogBase(c, &visible, draw)
 		if !visible {
-			if a.menu.open && (a.menu.id == speakerReplacementMenu && key == "script-speaker-delete-dialog" ||
-				a.menu.id == speakerDeclarationLanguageMenu && key == "script-speaker-declare-dialog") {
+			if a.menu.open && a.menu.dialog {
 				a.menu.open = false
 			} else if style.dismiss != nil {
 				style.dismiss()
@@ -168,16 +167,14 @@ func (a *lab) renderDeclareSpeakers(c *ui.Context, pal palette, s *speakerSettin
 		ui.Row(c).Size(width, 28).AlignItems(ui.Center).Gap(8).Children(func() {
 			name := tr("scriptSpeakerNameLanguage")
 			ui.Text(c, name).FontSize(13).TextColor(pal.text).SingleLine().MinWidth(0).Grow(1)
-			label := speakerLanguageLabel(dialog.language)
-			button := dropdownButton(c, pal, speakerDeclarationLanguageMenu, label, min(width, max(144, settingsDropdownWidth(c, label)))).
-				Label(name + " · " + label).HasPopup(ui.PopupMenu)
-			button.OnClick(func() {
+			label := scriptLanguageName(dialog.language)
+			buttonWidth := min(width, max(144, settingsDropdownWidth(c, label)))
+			a.dialogDropdown(c, pal, speakerDeclarationLanguageMenu, label, buttonWidth, false, func() []menuItem {
 				_, languages := a.scriptSettingsLanguages()
-				items := a.speakerLanguageOptions(s, dialog.language, []string{dialog.language}, languages, func(code string) {
+				return a.speakerLanguageOptions(s, dialog.language, []string{dialog.language}, languages, func(code string) {
 					dialog.language, dialog.errorText = code, ""
 				})
-				a.openDropdown(speakerDeclarationLanguageMenu, button.Bounds(), items)
-			})
+			}).Label(name + " · " + label)
 		})
 		height := min(max(36, windowHeight-188), float32(len(dialog.declarations)*38))
 		scroll := &dialog.scroll
@@ -286,15 +283,14 @@ func (a *lab) renderDeleteSpeaker(c *ui.Context, pal palette, s *speakerSettings
 								break
 							}
 						}
-						button := dropdownButton(c, pal, speakerReplacementMenu, label, 145).Disabled(len(other) == 0).HasPopup(ui.PopupMenu)
-						button.OnClick(func() {
+						a.dialogDropdown(c, pal, speakerReplacementMenu, label, 145, len(other) == 0, func() []menuItem {
 							var items []menuItem
 							for _, candidate := range other {
 								items = append(items, menuItem{label: speakerDisplayName(candidate, original), action: func() {
 									dialog.replacement, dialog.reassign = candidate.Reference, true
 								}})
 							}
-							a.openDropdown(speakerReplacementMenu, button.Bounds(), items)
+							return items
 						})
 					})
 				})

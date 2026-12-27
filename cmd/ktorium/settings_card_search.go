@@ -217,13 +217,14 @@ func (a *lab) settingsCategorySummary(category string) string {
 		if original == "" {
 			return tr("settingsSummaryNoOriginal")
 		}
+		original = scriptLanguageName(original)
 		switch len(s.translations) {
 		case 0:
 			return original
 		case 1:
-			return original + " → " + s.translations[0].code
+			return original + " → " + scriptLanguageName(s.translations[0].code)
 		case 2:
-			return original + " → " + s.translations[0].code + " · " + s.translations[1].code
+			return original + " → " + scriptLanguageName(s.translations[0].code) + " · " + scriptLanguageName(s.translations[1].code)
 		default:
 			return original + " → " + scriptLanguageMessage("settingsSummaryTranslations", map[string]any{"count": len(s.translations)})
 		}

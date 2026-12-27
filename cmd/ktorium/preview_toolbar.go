@@ -64,7 +64,7 @@ func (p *previewPane) activeLocale() string {
 
 func (p *previewPane) showLanguages() bool {
 	return len(p.languages) > 1 || p.activeLocale() != "" || p.activeSecondaryLocale() != "" ||
-		len(p.languages) == 1 && (p.locale == "" || p.lastReply != nil && p.lastReply.HasUnlabeledText)
+		len(p.languages) == 1 && (!locale.Equal(p.locale, p.languages[0]) || p.lastReply != nil && p.lastReply.HasUnlabeledText)
 }
 
 func (p *previewPane) activeVariables() map[string]bool {
@@ -205,7 +205,7 @@ func (p *previewPane) layoutToolbar() {
 	secondaryArrow := secondary != "" && choices > 1
 	closeSpace := float32(0)
 	if secondary != "" {
-		secondaryLabel = messages().PreviewSecondaryLanguage(previewLanguageLabel(secondary))
+		secondaryLabel = messages().PreviewSecondaryLanguage(scriptLanguageName(secondary))
 		closeSpace = 25
 		hit := ui.Rect{X: right - closeSpace, Y: previewControlY + 3, W: 22, H: 22}
 		label := newPreviewText("×", interfaceFont(10, 14, 400), 0, 0, 0)
@@ -213,7 +213,7 @@ func (p *previewPane) layoutToolbar() {
 		t.close = previewLanguage{hit: hit, label: label, hover: old.close.hover}
 	}
 	main := p.activeLocale()
-	mainLabel := previewLanguageLabel(main)
+	mainLabel := scriptLanguageName(main)
 	if main == "" {
 		mainLabel = tr("previewFollowScript")
 	}
@@ -449,7 +449,7 @@ func (p *previewPane) localeEntries(kind previewMenu) []previewLocaleEntry {
 		entries = append(entries, previewLocaleEntry{label: tr("previewFollowScript"), checked: main == ""})
 	}
 	for _, tag := range p.languages {
-		entry := previewLocaleEntry{locale: tag, label: previewLanguageLabel(tag)}
+		entry := previewLocaleEntry{locale: tag, label: scriptLanguageName(tag)}
 		if kind == previewMainMenu {
 			entry.checked = locale.Equal(tag, main)
 		} else {

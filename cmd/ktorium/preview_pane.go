@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/locale"
 	"ktorium/internal/stage"
 	"ktorium/motion"
 )
@@ -200,7 +201,8 @@ func (p *previewPane) apply(reply coreReply) {
 		p.current = len(items) - 1
 	}
 	p.ended, p.limitHit = reply.Ended, reply.StepLimitHit
-	p.locale, p.secondaryLocale, p.languages, p.conditions = reply.Locale, reply.SecondaryLocale, reply.Languages, reply.Conditions
+	p.locale, p.secondaryLocale, p.conditions = reply.Locale, reply.SecondaryLocale, reply.Conditions
+	p.languages = slices.DeleteFunc(slices.Clone(reply.Languages), locale.LegacyChinese)
 	p.reflow = true
 
 	common := 0

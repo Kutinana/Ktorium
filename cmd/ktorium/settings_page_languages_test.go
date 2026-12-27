@@ -50,7 +50,7 @@ func TestScriptLanguageEditAndRestoreInheritedValues(t *testing.T) {
 	const source = "// title\r\n@tagCheck: off\r\n: root\r\n=== Music ===\r\n\t: lyrics"
 	e := ktory.NewEditor(source)
 	model := readScriptLanguageModel(e, nil)
-	if !model.file.write(e, scriptOriginalLanguage, "zh") || e.Text != "@defaultLang: zh\r\n"+source {
+	if !model.file.write(e, scriptOriginalLanguage, "zh-Hans") || e.Text != "@defaultLang: zh-Hans\r\n"+source {
 		t.Fatalf("new file language did not precede the existing heading: %q", e.Text)
 	}
 	for _, item := range []struct {
@@ -81,8 +81,8 @@ func TestScriptLanguagePageKeepsBaselineUnsetUntilChosenAndShowsErrors(t *testin
 		t.Fatal("a tagged translation should not set the file language")
 	}
 	clickLanguageSetting(t, tt, tr("scriptLanguageOriginal")+" · "+tr("scriptLanguageNone"))
-	clickLanguageSetting(t, tt, scriptLanguageLabel("zh"))
-	requireSource(t, a, "@defaultLang: zh\r\n"+source)
+	clickLanguageSetting(t, tt, scriptLanguageName("zh-Hans"))
+	requireSource(t, a, "@defaultLang: zh-Hans\r\n"+source)
 	if !a.doc.Dirty() {
 		t.Fatal("the settings edit did not dirty the manuscript")
 	}
@@ -116,7 +116,7 @@ func TestScriptLanguagePageKeepsBaselineUnsetUntilChosenAndShowsErrors(t *testin
 	e.ReplaceWithinCell(0, len(broken), "@defaultLang = ko // keep this", time.Time{})
 	a.openSettingsPage("languages", "")
 	tt.Frame()
-	if !tt.HasText(scriptLanguageLabel("ko")) || tt.HasText(errLabel) {
+	if !tt.HasText(scriptLanguageName("ko")) || tt.HasText(errLabel) {
 		t.Fatalf("language page did not update after direct manuscript edit: %v", tt.Texts())
 	}
 }
@@ -132,6 +132,13 @@ func TestScriptLanguageDropdownCustomCode(t *testing.T) {
 	clickLanguageSetting(t, tt, tr("scriptLanguageChoose"))
 	if !tt.HasText(tr("scriptLanguageInvalidCode")) {
 		t.Fatalf("the custom-code dialog accepted invalid input: %v", tt.Texts())
+	}
+	requireSource(t, a, ": words")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("zh")
+	clickLanguageSetting(t, tt, tr("scriptLanguageChoose"))
+	if !tt.HasText(tr("problemLegacyChinese")) {
+		t.Fatal("the language picker accepted bare zh or did not explain the warning")
 	}
 	requireSource(t, a, ": words")
 	tt.Key(ui.Cmd, ui.KeyA)
@@ -156,7 +163,7 @@ func TestScriptLanguageProjectInheritanceAndFileOverride(t *testing.T) {
 	tt.Frame()
 	a.openSettingsPage("languages", "")
 	tt.Frame()
-	for _, code := range []string{"zh-TW", "en", tr("scriptLanguageOff")} {
+	for _, code := range []string{"Chinese (Taiwan)", "English", tr("scriptLanguageOff")} {
 		label := messages().ScriptLanguageProjectInherited(code)
 		want := newPreviewText(label, interfaceFont(13, 18, 400), 0, 0, 0).box.W
 		if box, ok := tt.Find(label); !ok || box.W+.5 < want {
@@ -165,37 +172,37 @@ func TestScriptLanguageProjectInheritanceAndFileOverride(t *testing.T) {
 	}
 	requireSource(t, a, source)
 	name := tr("scriptLanguageOriginal") + " · "
-	project := messages().ScriptLanguageProjectInherited("zh-TW")
+	project := messages().ScriptLanguageProjectInherited("Chinese (Taiwan)")
 	clickLanguageSetting(t, tt, name+project)
-	clickLanguageSetting(t, tt, scriptLanguageLabel("ja"))
+	clickLanguageSetting(t, tt, scriptLanguageName("ja"))
 	requireSource(t, a, "@defaultLang: ja\n"+source)
-	clickLanguageSetting(t, tt, name+scriptLanguageLabel("ja"))
+	clickLanguageSetting(t, tt, name+scriptLanguageName("ja"))
 	clickLanguageSetting(t, tt, project)
 	requireSource(t, a, source)
 	if a.doc.Editor.Script.Language != "zh-TW" || a.doc.Editor.Script.HasDefaultLanguage {
 		t.Fatal("clearing an override should restore the inherited project language")
 	}
 	clickLanguageSetting(t, tt, "Scene")
-	if !tt.HasText(messages().ScriptLanguageInherited("zh-TW")) {
+	if !tt.HasText(messages().ScriptLanguageInherited("Chinese (Taiwan)")) {
 		t.Fatalf("a section did not inherit the effective file language: %v", tt.Texts())
 	}
 }
 
 func TestTranslationMenuDistinguishesUntaggedSourceAndOnlyTranslation(t *testing.T) {
-	const source = ": Good morning.\n  @zh: 早上好。\n: Good night."
+	const source = ": Good morning.\n  @zh-Hans: 早上好。\n: Good night."
 	a, tt := openTestLab(t, source, 1150)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Key(ui.Ctrl, ui.Key3)
 	e := a.doc.Editor
-	if from, to := e.TranslationLanguages(); from != "" || to != "zh" {
-		t.Fatalf("wanted original → zh, got %q → %q", from, to)
+	if from, to := e.TranslationLanguages(); from != "" || to != "zh-Hans" {
+		t.Fatalf("wanted original → zh-Hans, got %q → %q", from, to)
 	}
 	items := a.translationMenu("translate-from", false)
 	if len(items) != 2 || items[0].label != messages().TranslationOriginal() || !items[0].checked ||
-		items[1].label != previewLanguageLabel("zh") || items[1].checked {
+		items[1].label != scriptLanguageName("zh-Hans") || items[1].checked {
 		t.Fatalf("unexpected source menu: %+v", items)
 	}
-	e.SetTranslationLanguages("zh", "ja")
+	e.SetTranslationLanguages("zh-Hans", "ja")
 	tt.Frame()
 	badge := a.paper.byID[e.SourceLineID(2)].sourceBadge
 	if badge == nil || badge.label.value != messages().TranslationOriginal() {
@@ -223,7 +230,7 @@ func TestTaggedOnlyOptionUsesItsOwnLanguageInEachView(t *testing.T) {
 		if label != "zh-TW" {
 			t.Fatalf("view %v used %q to render a Taiwanese Chinese option", key, label)
 		}
-		if key == ui.Key3 && hint != messages().TranslationSameAsOriginal(previewLanguageLabel("zh-TW")) {
+		if key == ui.Key3 && hint != messages().TranslationSameAsOriginal(scriptLanguageName("zh-TW")) {
 			t.Fatalf("wrong protected original hint: %q", hint)
 		}
 	}
@@ -241,17 +248,17 @@ func TestScriptLanguageSectionDropdownAndJump(t *testing.T) {
 	}
 	clickLanguageSetting(t, tt, "Credits")
 	label := tr("scriptLanguageOriginal") + " · "
-	inherited := scriptLanguageMessage("scriptLanguageInherited", map[string]any{"language": "zh"})
+	inherited := scriptLanguageMessage("scriptLanguageInherited", map[string]any{"language": scriptLanguageName("zh")})
 	clickLanguageSetting(t, tt, label+inherited)
-	clickLanguageSetting(t, tt, scriptLanguageLabel("en"))
+	clickLanguageSetting(t, tt, scriptLanguageName("en"))
 	requireSource(t, a, "@defaultLang: zh\n: root\n=== Credits ===\n\t@defaultLang: en\n\t: credits")
 	tt.Key(ui.Alt, ui.KeyLeft)
 	if !tt.HasText(scriptLanguageMessage("settingsSectionOverrides", map[string]any{"count": 1})) || !tt.Focused("Credits") {
 		t.Fatal("section summary did not count its override")
 	}
 	clickLanguageSetting(t, tt, "Credits")
-	clickLanguageSetting(t, tt, label+scriptLanguageLabel("en"))
-	clickLanguageSetting(t, tt, inherited)
+	clickLanguageSetting(t, tt, label+scriptLanguageName("en"))
+	clickLanguageSetting(t, tt, tr("scriptLanguageInherit"))
 	requireSource(t, a, source)
 	tt.Key(ui.Alt, ui.KeyLeft)
 	if !tt.Focused("Credits") || !tt.HasText(tr("scriptLanguageInherit")) {
@@ -265,7 +272,7 @@ func TestScriptLanguageSectionDropdownAndJump(t *testing.T) {
 }
 
 func TestScriptLanguageTranslationNavigationAndProgress(t *testing.T) {
-	const source = "@defaultLang: zh\n: first\n  @en: first translation\n: still missing\n=== Credits ===\n  @defaultLang: en\n  : credits"
+	const source = "@defaultLang: zh-Hans\n: first\n  @en: first translation\n: still missing\n=== Credits ===\n  @defaultLang: en\n  : credits"
 	a, tt := openTestLab(t, source, 1100)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.openSettingsPage("languages", "")
@@ -293,7 +300,7 @@ func TestScriptLanguageTranslationNavigationAndProgress(t *testing.T) {
 	}
 	tt.Scroll(heading.Bounds.X+heading.Bounds.W/2, heading.Bounds.Y+heading.Bounds.H/2, 0, 640)
 	clickLanguageSetting(t, tt, tr("scriptLanguageAddTranslation"))
-	clickLanguageSetting(t, tt, scriptLanguageLabel("ko"))
+	clickLanguageSetting(t, tt, scriptLanguageName("ko"))
 	if _, to := e.TranslationLanguages(); a.settingsPage.open || to != "ko" || e.Cursor.Block != e.SourceLineID(1) {
 		t.Fatalf("Add Translation did not select the unstarted language: %q, %+v", to, e.Cursor)
 	}
@@ -337,7 +344,7 @@ func TestLegacyLocaleUsesOneMenuItemAndRestoresTranslationPreferences(t *testing
 		t.Fatalf("restored translation pair = %s → %s", from, to)
 	}
 	for _, item := range a.translationMenu("target", true) {
-		if item.label == previewLanguageLabel("zh-TW") {
+		if item.label == scriptLanguageName("zh-TW") {
 			t.Fatal("the source locale appeared in the target menu")
 		}
 	}
@@ -358,9 +365,9 @@ func TestLegacyLocaleUsesOneMenuItemAndRestoresTranslationPreferences(t *testing
 		}
 	}
 	restoreTranslationPreferences(e, "en", "zh_tw")
-	assertOneChecked(a.translationMenu("target", true), previewLanguageLabel("zh-TW"))
-	assertOneChecked(a.scriptLanguageMenu(0, scriptPrimaryLanguage, "zh_tw", ""), scriptLanguageLabel("zh-TW"))
-	assertOneChecked(a.speakerLanguageOptions(new(speakerSettingsState), "zh_tw", []string{"zh-TW"}, e.Script.Languages, func(string) {}), speakerLanguageLabel("zh-TW"))
+	assertOneChecked(a.translationMenu("target", true), scriptLanguageName("zh-TW"))
+	assertOneChecked(a.scriptLanguageMenu(0, scriptPrimaryLanguage, "zh_tw", ""), scriptLanguageName("zh-TW"))
+	assertOneChecked(a.speakerLanguageOptions(new(speakerSettingsState), "zh_tw", []string{"zh-TW"}, e.Script.Languages, func(string) {}), scriptLanguageName("zh-TW"))
 }
 
 func TestScriptLanguageSummaryAndWriteDuringLiveTyping(t *testing.T) {
@@ -392,13 +399,13 @@ func TestScriptLanguageSummaryAndWriteDuringLiveTyping(t *testing.T) {
 	if got := e.Text; got != ": ABCDa" {
 		t.Fatalf("expected active-beat overlay before writeScriptLanguage, got materialized e.Text=%q", got)
 	}
-	a.writeScriptLanguage(0, scriptOriginalLanguage, "zh")
-	if got := a.settingsCategorySummary("languages"); got != "zh" {
-		t.Fatalf("summary after writeScriptLanguage = %q, want %q", got, "zh")
+	a.writeScriptLanguage(0, scriptOriginalLanguage, "zh-Hans")
+	if got := a.settingsCategorySummary("languages"); got != "简体中文" {
+		t.Fatalf("summary after writeScriptLanguage = %q, want %q", got, "简体中文")
 	}
 	tt.Frame()
-	if got := a.settingsCategorySummary("languages"); got != "zh" {
-		t.Fatalf("summary after frame = %q, want %q", got, "zh")
+	if got := a.settingsCategorySummary("languages"); got != "简体中文" {
+		t.Fatalf("summary after frame = %q, want %q", got, "简体中文")
 	}
-	requireSource(t, a, "@defaultLang: zh\n: ABCDEFa")
+	requireSource(t, a, "@defaultLang: zh-Hans\n: ABCDEFa")
 }

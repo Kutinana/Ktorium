@@ -5016,6 +5016,16 @@ func (msgs Messages) ProblemLine(line string) string {
 	return Catalog.Format(msgs.locale, "problemLine", map[string]any{"line": line})
 }
 
+// ProblemLegacyChinese says "旧版中文标记未区分简繁。请选择简体中文或繁体中文。"
+// in the language the app shows.
+func ProblemLegacyChinese() string { return In(i18n.Locale()).ProblemLegacyChinese() }
+
+// ProblemLegacyChinese says "旧版中文标记未区分简繁。请选择简体中文或繁体中文。"
+// in the language of msgs.
+func (msgs Messages) ProblemLegacyChinese() string {
+	return Catalog.Format(msgs.locale, "problemLegacyChinese", nil)
+}
+
 // ProblemMissingBackground says "未找到背景“{id}”"
 // in the language the app shows.
 func ProblemMissingBackground(id string) string {
@@ -5312,11 +5322,11 @@ func (msgs Messages) ScriptLanguageAddTranslation() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageAddTranslation", nil)
 }
 
-// ScriptLanguageChinese says "中文"
+// ScriptLanguageChinese says "中文（未区分简繁）"
 // in the language the app shows.
 func ScriptLanguageChinese() string { return In(i18n.Locale()).ScriptLanguageChinese() }
 
-// ScriptLanguageChinese says "中文"
+// ScriptLanguageChinese says "中文（未区分简繁）"
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageChinese() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageChinese", nil)
@@ -5332,14 +5342,54 @@ func (msgs Messages) ScriptLanguageChoose() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageChoose", nil)
 }
 
-// ScriptLanguageCode says "语言代码"
+// ScriptLanguageCode says "选择语言"
 // in the language the app shows.
 func ScriptLanguageCode() string { return In(i18n.Locale()).ScriptLanguageCode() }
 
-// ScriptLanguageCode says "语言代码"
+// ScriptLanguageCode says "选择语言"
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageCode() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageCode", nil)
+}
+
+// ScriptLanguageHongKong says "中文（香港）"
+// in the language the app shows.
+func ScriptLanguageHongKong() string { return In(i18n.Locale()).ScriptLanguageHongKong() }
+
+// ScriptLanguageHongKong says "中文（香港）"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageHongKong() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageHongKong", nil)
+}
+
+// ScriptLanguageMacao says "中文（澳门）"
+// in the language the app shows.
+func ScriptLanguageMacao() string { return In(i18n.Locale()).ScriptLanguageMacao() }
+
+// ScriptLanguageMacao says "中文（澳门）"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageMacao() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageMacao", nil)
+}
+
+// ScriptLanguageTaiwan says "中文（台湾）"
+// in the language the app shows.
+func ScriptLanguageTaiwan() string { return In(i18n.Locale()).ScriptLanguageTaiwan() }
+
+// ScriptLanguageTaiwan says "中文（台湾）"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageTaiwan() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageTaiwan", nil)
+}
+
+// ScriptLanguageCustom says "自定义语言"
+// in the language the app shows.
+func ScriptLanguageCustom() string { return In(i18n.Locale()).ScriptLanguageCustom() }
+
+// ScriptLanguageCustom says "自定义语言"
+// in the language of msgs.
+func (msgs Messages) ScriptLanguageCustom() string {
+	return Catalog.Format(msgs.locale, "scriptLanguageCustom", nil)
 }
 
 // ScriptLanguageDelete says "删除"
@@ -5432,11 +5482,11 @@ func (msgs Messages) ScriptLanguageInherited(language string) string {
 	return Catalog.Format(msgs.locale, "scriptLanguageInherited", map[string]any{"language": language})
 }
 
-// ScriptLanguageInvalidCode says "请输入有效的语言代码，例如 en、ja 或 zh-Hant。"
+// ScriptLanguageInvalidCode says "请选择列表中的语言。"
 // in the language the app shows.
 func ScriptLanguageInvalidCode() string { return In(i18n.Locale()).ScriptLanguageInvalidCode() }
 
-// ScriptLanguageInvalidCode says "请输入有效的语言代码，例如 en、ja 或 zh-Hant。"
+// ScriptLanguageInvalidCode says "请选择列表中的语言。"
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageInvalidCode() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageInvalidCode", nil)
@@ -5452,11 +5502,11 @@ func (msgs Messages) ScriptLanguageInvalidOff() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageInvalidOff", nil)
 }
 
-// ScriptLanguageInvalidValue says "此处需填写语言代码。"
+// ScriptLanguageInvalidValue says "此处的语言设置无效。"
 // in the language the app shows.
 func ScriptLanguageInvalidValue() string { return In(i18n.Locale()).ScriptLanguageInvalidValue() }
 
-// ScriptLanguageInvalidValue says "此处需填写语言代码。"
+// ScriptLanguageInvalidValue says "此处的语言设置无效。"
 // in the language of msgs.
 func (msgs Messages) ScriptLanguageInvalidValue() string {
 	return Catalog.Format(msgs.locale, "scriptLanguageInvalidValue", nil)
@@ -5906,11 +5956,11 @@ func (msgs Messages) ScriptSpeakerInvalidName() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerInvalidName", nil)
 }
 
-// ScriptSpeakerLanguageCode says "语言代码"
+// ScriptSpeakerLanguageCode says "选择显示名语言"
 // in the language the app shows.
 func ScriptSpeakerLanguageCode() string { return In(i18n.Locale()).ScriptSpeakerLanguageCode() }
 
-// ScriptSpeakerLanguageCode says "语言代码"
+// ScriptSpeakerLanguageCode says "选择显示名语言"
 // in the language of msgs.
 func (msgs Messages) ScriptSpeakerLanguageCode() string {
 	return Catalog.Format(msgs.locale, "scriptSpeakerLanguageCode", nil)
@@ -12026,11 +12076,11 @@ func (msgs Messages) NewProjectSourceLangLabel() string {
 	return Catalog.Format(msgs.locale, "newProjectSourceLangLabel", nil)
 }
 
-// NewProjectSourceLangHint says "例如：zh-Hans、ja、en"
+// NewProjectSourceLangHint says "搜索语言名称"
 // in the language the app shows.
 func NewProjectSourceLangHint() string { return In(i18n.Locale()).NewProjectSourceLangHint() }
 
-// NewProjectSourceLangHint says "例如：zh-Hans、ja、en"
+// NewProjectSourceLangHint says "搜索语言名称"
 // in the language of msgs.
 func (msgs Messages) NewProjectSourceLangHint() string {
 	return Catalog.Format(msgs.locale, "newProjectSourceLangHint", nil)

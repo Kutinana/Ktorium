@@ -254,7 +254,7 @@ func TestPreviewPaneAdvanceChoiceAndLanguage(t *testing.T) {
 	tt := previewTester(&pane)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	line := coreItem{Kind: "line", LineNumber: 4, Text: "来选一个吧。"}
-	reply := coreReply{OK: true, Items: []coreItem{line}, CurrentIndex: 0, Languages: []string{"zh", "ja", "en"}, Locale: "zh"}
+	reply := coreReply{OK: true, Items: []coreItem{line}, CurrentIndex: 0, Languages: []string{"zh-Hans", "ja", "en"}, Locale: "zh-Hans"}
 	request := coreRequest{TargetLine: 4}
 	pane.follow(request)
 	pane.apply(reply)
@@ -310,9 +310,9 @@ func TestPreviewToolbarSwitchesByPaneWidthAndLanguageCount(t *testing.T) {
 	var pane previewPane
 	tt := previewTester(&pane)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	reply := coreReply{OK: true, CurrentIndex: -1, Locale: "zh",
-		Languages: []string{"zh", "ja"}}
-	pane.follow(coreRequest{Locale: new("zh")})
+	reply := coreReply{OK: true, CurrentIndex: -1, Locale: "zh-Hans",
+		Languages: []string{"zh-Hans", "ja"}}
+	pane.follow(coreRequest{Locale: new("zh-Hans")})
 	pane.apply(reply)
 	tt.Frame()
 	toolbar := &pane.toolbar
@@ -341,13 +341,13 @@ func TestPreviewToolbarSwitchesByPaneWidthAndLanguageCount(t *testing.T) {
 		t.Fatalf("main dropdown action = %+v", got)
 	}
 	tt.SetSize(700, 640)
-	reply.Languages = []string{"zh", "ja", "en", "zh-Hant"}
+	reply.Languages = []string{"zh-Hans", "ja", "en", "zh-Hant"}
 	pane.apply(reply)
 	tt.Frame()
 	if len(toolbar.segments) != 0 || toolbar.main.hit.W == 0 || pane.localeEntries(previewMainMenu)[4].label != "繁體中文" {
 		t.Fatal("four languages must use a menu with full language names")
 	}
-	reply.Languages, reply.SecondaryLocale = []string{"zh"}, nil
+	reply.Languages, reply.SecondaryLocale = []string{"zh-Hans"}, nil
 	pane.follow(coreRequest{})
 	pane.apply(reply)
 	tt.Frame()
@@ -357,7 +357,7 @@ func TestPreviewToolbarSwitchesByPaneWidthAndLanguageCount(t *testing.T) {
 	reply.HasUnlabeledText = true
 	pane.apply(reply)
 	tt.Frame()
-	if len(toolbar.segments) != 2 || toolbar.segments[0].locale != "" || toolbar.segments[1].locale != "zh" {
+	if len(toolbar.segments) != 2 || toolbar.segments[0].locale != "" || toolbar.segments[1].locale != "zh-Hans" {
 		t.Fatal("one shared language and a file with no default must still allow a choice")
 	}
 }

@@ -21,7 +21,7 @@ func (e *Editor) TranslationLanguages() (from, to string) {
 		}
 		to = ""
 		for _, language := range e.Script.Languages {
-			if !locale.Equal(language, source) {
+			if !locale.LegacyChinese(language) && !locale.Equal(language, source) {
 				to = language
 				break
 			}

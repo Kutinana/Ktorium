@@ -77,7 +77,7 @@ func (p *paper) translationRow(e *ktory.Editor, block ktory.Block, row paperRowL
 		row.stop = true
 	case block.TargetIsOriginal:
 		row.stop = true
-		hint := p.text(messages().TranslationSameAsOriginal(previewLanguageLabel(to)), interfaceFont(p.s(12), p.s(21), 400),
+		hint := p.text(messages().TranslationSameAsOriginal(scriptLanguageName(to)), interfaceFont(p.s(12), p.s(21), 400),
 			room, row.body, next, ui.Start, pal.speaker.Alpha(.60), ktory.StopField)
 		row.texts = append(row.texts, hint)
 		row.height = max(row.height, next+hint.height)
@@ -108,8 +108,9 @@ type paperSourceBadge struct {
 
 func (p *paper) translationSourceBadge(original paperText, name string) (paperText, *paperSourceBadge) {
 	font := interfaceFont(p.s(11), p.s(15), 400)
-	label := p.text(name, font, 0, 0, 0, ui.Start, p.palette.speaker.Alpha(.60), ktory.StopField)
 	gap, inset := p.s(6), p.s(5)
+	name = p.ellipsize(name, font, max(1, original.room*.45-2*inset))
+	label := p.text(name, font, 0, 0, 0, ui.Start, p.palette.speaker.Alpha(.60), ktory.StopField)
 	badgeWidth := label.width + 2*inset
 	room := original.room
 	lastLine := func(text paperText) ui.Rect {

@@ -72,7 +72,7 @@ func TestSpeakerSettingsNoticeAndBatchDeclaration(t *testing.T) {
 	}
 	clickSpeakerSetting(t, tt, tr("scriptSpeakerFillConfirm"))
 	if a.settingsPage.speakers.dialog.open || len(a.doc.Editor.UndeclaredSpeakers()) != 0 ||
-		!strings.Contains(a.doc.Editor.Text, "miki: zh=\u307f\u304d") || !a.doc.Dirty() {
+		!strings.Contains(a.doc.Editor.Text, "miki: und=\u307f\u304d") || !a.doc.Dirty() {
 		t.Fatalf("applying the dialog should declare the literal speakers: %q", a.doc.Editor.Text)
 	}
 	clickLanguageSetting(t, tt, tr("chromeScript"))
@@ -122,7 +122,7 @@ func TestSpeakerSettingsDeclarationLanguageWithoutBaseline(t *testing.T) {
 			a.openSettingsPage("speakers", "")
 			tt.Frame()
 			clickSpeakerSetting(t, tt, tr("scriptSpeakerFillDeclarations"))
-			picker := tr("scriptSpeakerNameLanguage") + " · " + speakerLanguageLabel("und")
+			picker := tr("scriptSpeakerNameLanguage") + " · " + scriptLanguageName("und")
 			clickSpeakerSetting(t, tt, picker)
 			tt.Key(0, ui.KeyEscape)
 			if a.menu.open || !a.settingsPage.speakers.dialog.open {
@@ -135,7 +135,7 @@ func TestSpeakerSettingsDeclarationLanguageWithoutBaseline(t *testing.T) {
 					tt.Type("pt_br")
 					clickSpeakerSetting(t, tt, tr("scriptLanguageChoose"))
 				} else {
-					clickSpeakerSetting(t, tt, speakerLanguageLabel(code))
+					clickSpeakerSetting(t, tt, scriptLanguageName(code))
 				}
 			}
 			requireSource(t, a, source)
@@ -162,12 +162,12 @@ func TestSpeakerSettingsUsesDeclarationOrderAndNewNamesStartUnspecified(t *testi
 		t.Fatalf("missing first available names: %v", tt.Texts())
 	}
 	clickSpeakerSetting(t, tt, tr("scriptSpeakerNew"))
-	if !tt.Focused(messages().ScriptSpeakerNameForLanguage(speakerLanguageLabel("und"))) {
+	if !tt.Focused(messages().ScriptSpeakerNameForLanguage(scriptLanguageName("und"))) {
 		t.Fatalf("new name field did not start at the unspecified language: %v", tt.Texts())
 	}
-	clickSpeakerSetting(t, tt, tr("scriptSpeakerNameLanguage")+" · "+speakerLanguageLabel("und"))
-	clickSpeakerSetting(t, tt, speakerLanguageLabel("ja"))
-	clickSpeakerSetting(t, tt, messages().ScriptSpeakerNameForLanguage(speakerLanguageLabel("ja")))
+	clickSpeakerSetting(t, tt, tr("scriptSpeakerNameLanguage")+" · "+scriptLanguageName("und"))
+	clickSpeakerSetting(t, tt, scriptLanguageName("ja"))
+	clickSpeakerSetting(t, tt, messages().ScriptSpeakerNameForLanguage(scriptLanguageName("ja")))
 	tt.Type("サキ")
 	tt.Key(0, ui.KeyEnter)
 	e := a.doc.Editor
@@ -223,7 +223,7 @@ func TestSpeakerSettingsRenameAndNewFocus(t *testing.T) {
 	tt.Key(ui.Alt, ui.KeyLeft)
 	clickSpeakerSetting(t, tt, tr("scriptSpeakerNew"))
 	if list := a.doc.Editor.ScriptSpeakers(); len(list) != 2 || list[1].ID != "speaker" ||
-		!tt.Focused(speakerMessage("scriptSpeakerNameForLanguage", map[string]any{"language": speakerLanguageLabel("zh")})) {
+		!tt.Focused(speakerMessage("scriptSpeakerNameForLanguage", map[string]any{"language": scriptLanguageName("und")})) {
 		t.Fatalf("new speaker must be inserted and focus its name: %+v, %v", list, tt.Texts())
 	}
 }
@@ -266,7 +266,7 @@ func TestSpeakerSettingsPortraitPickerWriteback(t *testing.T) {
 	clickSpeakerSetting(t, tt, "Pilot")
 	portraitLabel := tr("scriptSpeakerUnsetPortrait")
 	picker, hasPicker := tt.Find(portraitLabel)
-	nameLabel := speakerMessage("scriptSpeakerNameForLanguage", map[string]any{"language": speakerLanguageLabel("zh")})
+	nameLabel := speakerMessage("scriptSpeakerNameForLanguage", map[string]any{"language": scriptLanguageName("zh")})
 	name, hasName := tt.Find(nameLabel)
 	right := name.X + name.W
 	if edge := picker.X + picker.W; !hasPicker || !hasName || edge < right-.5 || edge > right+.5 {
@@ -390,24 +390,24 @@ func TestSpeakerDetailsLanguagePickerAndOptionalID(t *testing.T) {
 	a.openSettingsPage("speakers", "")
 	tt.Frame()
 	clickSpeakerSetting(t, tt, "领航员")
-	locale := speakerLanguageLabel("zh")
+	locale := scriptLanguageName("zh")
 	menuLabel := tr("scriptSpeakerNameLanguage") + " · " + locale
 	language, hasLanguage := tt.Find(menuLabel)
 	id, hasID := tt.AccessByRole(ui.RoleTextField, tr("scriptSpeakerID"))
 	if !hasLanguage || !hasID || id.Bounds.Y <= language.Y ||
-		!tt.HasText("zh · "+tr("scriptSpeakerSimplifiedChinese")) || !tt.HasText(tr("scriptSpeakerIDOptional")) {
+		!tt.HasText(tr("scriptLanguageChinese")) || !tt.HasText(tr("scriptSpeakerIDOptional")) {
 		t.Fatalf("wrong order or labels in speaker details: %v", tt.Texts())
 	}
 	clickSpeakerSetting(t, tt, menuLabel)
 	for _, item := range a.menu.entries {
-		if item.label == speakerLanguageLabel("en") && !item.disabled {
+		if item.label == scriptLanguageName("en") && !item.disabled {
 			t.Fatal("picker can overwrite an existing display name")
 		}
 	}
-	clickSpeakerSetting(t, tt, speakerLanguageLabel("ja"))
+	clickSpeakerSetting(t, tt, scriptLanguageName("ja"))
 	const retagged = "@defaultLang: zh\n@speaker pilot: ja='领航员' | en=Pilot\n\npilot: 你好"
 	requireSource(t, a, retagged)
-	if _, found := tt.Find(tr("scriptSpeakerNameLanguage") + " · " + speakerLanguageLabel("ja")); !found {
+	if _, found := tt.Find(tr("scriptSpeakerNameLanguage") + " · " + scriptLanguageName("ja")); !found {
 		t.Fatal("retagging did not replace the picker in the edited row")
 	}
 

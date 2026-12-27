@@ -203,7 +203,16 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, workspace projectContext, ass
 	manifest, hasManifest := readProblemTagManifest(workspace.tagManifestPath())
 	checkManifest := hasManifest && !tagCheckOff(e)
 
+	// Group legacy references so a long bilingual script still has one
+	// actionable reminder, anchored to its first affected source line.
+	legacyLine, legacyCount := -1, 0
 	for i := range lines {
+		if lines[i].UsesLegacyChinese(source) {
+			if legacyLine < 0 {
+				legacyLine = i
+			}
+			legacyCount++
+		}
 		for _, tag := range ktory.SourceLineTags(source, lines, i) {
 			var reason string
 			switch {
@@ -230,6 +239,13 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, workspace projectContext, ass
 					stageDetail: messages().StageInvalidTagLine(tag.Name, strconv.Itoa(i+1), reason)})
 			}
 		}
+	}
+	if legacyLine >= 0 {
+		reason := tr("problemLegacyChinese")
+		if legacyCount > 1 {
+			reason = messages().ProblemOccurrences(reason, legacyCount)
+		}
+		problems = append(problems, scriptProblem{level: problemWarning, line: legacyLine, reason: reason})
 	}
 	for _, item := range assets {
 		if item.file.path != "" {

@@ -132,7 +132,7 @@ func (a *lab) renderNewProjectFormBody(c *ui.Context, pal palette, width float32
 		ui.Row(c).Width(width).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 			for _, code := range commonScriptLanguages {
 				active := locale.Equal(strings.TrimSpace(d.sourceLang), code)
-				btn := ui.ButtonBase(c).Key("lang-"+code).Label(scriptLanguageLabel(code)).Tooltip(scriptLanguageName(code)).
+				btn := ui.ButtonBase(c).Key("lang-"+code).Label(scriptLanguageName(code)).Tooltip(scriptLanguageName(code)).
 					Role(ui.RoleRadio).Checked(active).
 					Height(30).PaddingX(9).Radius(6).Center().Disabled(busy).OnClick(func() {
 					a.selectNewProjectSourceLanguage(code)

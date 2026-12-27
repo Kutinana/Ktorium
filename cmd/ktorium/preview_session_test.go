@@ -167,10 +167,10 @@ func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
 		t.Fatalf("initial request = %+v", first)
 	}
 	p := &a.preview
-	p.apply(coreReply{OK: true, Locale: "zh", Languages: []string{"zh", "ja", "en"}, CurrentIndex: -1})
+	p.apply(coreReply{OK: true, Locale: "zh-Hans", Languages: []string{"zh-Hans", "ja", "en"}, CurrentIndex: -1})
 	tt.Frame()
 	segments := p.toolbar.segments
-	if len(segments) != 4 || segments[0].locale != "" || segments[1].locale != "zh" || segments[2].locale != "ja" || segments[3].locale != "en" {
+	if len(segments) != 4 || segments[0].locale != "" || segments[1].locale != "zh-Hans" || segments[2].locale != "ja" || segments[3].locale != "en" {
 		t.Fatal("sample does not show the script and three primary-language segments")
 	}
 	click := func(box ui.Rect) {
@@ -179,7 +179,7 @@ func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
 		tt.ClickAt(x, box.Y+box.H/2)
 	}
 	click(p.toolbar.segments[1].hit)
-	if got := client.latest(); !sameOptionalString(got.Locale, new("zh")) {
+	if got := client.latest(); !sameOptionalString(got.Locale, new("zh-Hans")) {
 		t.Fatalf("pinning the file default must differ from following the script: %+v", got)
 	}
 	click(p.toolbar.secondary.hit)
@@ -190,7 +190,7 @@ func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
-	if got := client.latest(); !sameOptionalString(got.Locale, new("zh")) || !sameOptionalString(got.SecondaryLocale, new("ja")) || !samePreviewTarget(*got, *first) {
+	if got := client.latest(); !sameOptionalString(got.Locale, new("zh-Hans")) || !sameOptionalString(got.SecondaryLocale, new("ja")) || !samePreviewTarget(*got, *first) {
 		t.Fatalf("setting Japanese as secondary gave request %+v", got)
 	}
 	if !m.open || !m.entries[1].checked {
@@ -202,7 +202,7 @@ func TestPreviewSessionSwitchesSecondaryLanguageAtSameTarget(t *testing.T) {
 	}
 	click(p.toolbar.segments[2].hit)
 	primary := client.latest()
-	if !sameOptionalString(primary.Locale, new("ja")) || !sameOptionalString(primary.SecondaryLocale, new("zh")) ||
+	if !sameOptionalString(primary.Locale, new("ja")) || !sameOptionalString(primary.SecondaryLocale, new("zh-Hans")) ||
 		!samePreviewTarget(*primary, *first) {
 		t.Fatalf("switching primary to Japanese failed to swap it with secondary: %+v", primary)
 	}
@@ -293,7 +293,7 @@ func TestPreviewLanguageControlsUseCoreLanguageList(t *testing.T) {
 	for _, entry := range a.preview.localeEntries(previewMainMenu) {
 		locales = append(locales, entry.locale)
 	}
-	if !slices.Equal(locales, []string{"", "zh", "ja", "en", "es"}) {
+	if !slices.Equal(locales, []string{"", "ja", "en", "es"}) {
 		t.Fatalf("language controls did not use Core's list: %v", locales)
 	}
 }

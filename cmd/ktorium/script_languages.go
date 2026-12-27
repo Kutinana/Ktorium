@@ -27,15 +27,6 @@ func validScriptLanguage(code string) bool {
 	return !strings.EqualFold(code, "off") && ktory.ValidScriptLanguage(code)
 }
 
-func scriptLanguageLabel(code string) string {
-	code = locale.Normalize(code)
-	name := scriptLanguageName(code)
-	if name == code || strings.EqualFold(code, "off") {
-		return name
-	}
-	return name + " " + code
-}
-
 func (a *lab) scriptSettingsLanguages() (original string, codes []string) {
 	e := a.doc.Editor
 	original = e.Script.Language
@@ -176,7 +167,7 @@ func (scope *scriptLanguageScope) write(e *ktory.Editor, field scriptLanguageFie
 
 func (scope *scriptLanguageScope) writeText(e *ktory.Editor, text string, field scriptLanguageField, value string) bool {
 	value = locale.Normalize(value)
-	if scope.hasIssue(field) || value != "" && !(field == scriptSecondaryLanguage && value == "off") && !validScriptLanguage(value) {
+	if scope.hasIssue(field) || locale.LegacyChinese(value) || value != "" && !(field == scriptSecondaryLanguage && value == "off") && !validScriptLanguage(value) {
 		return false
 	}
 	existing := scope.declarations[field]

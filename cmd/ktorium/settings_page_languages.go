@@ -30,6 +30,7 @@ type scriptLanguageDialog struct {
 	open, invalid, focus        bool
 	motion                      overlayMotion
 	title, value, page, preedit string
+	selected                    string
 	choose                      func(string)
 	editor                      *ktory.Editor
 }
@@ -80,6 +81,9 @@ func (a *lab) scriptLanguageSettings(c *ui.Context, pal palette, width float32, 
 	s := &page.languages
 	original, primary, secondary := a.project.headerLanguages()
 	project := [scriptLanguageFieldCount]string{original, primary, secondary}
+	if slices.ContainsFunc(s.codes, locale.LegacyChinese) || slices.ContainsFunc(project[:], locale.LegacyChinese) {
+		legacyChineseNotice(c, pal, width, content)
+	}
 	if page.child != 0 {
 		section := a.settingsLanguageSection(page.child)
 		if section == nil {
@@ -140,6 +144,20 @@ func (a *lab) scriptLanguageSettings(c *ui.Context, pal palette, width float32, 
 	})
 }
 
+func legacyChineseNotice(c *ui.Context, pal palette, width float32, content *settingsContent) {
+	label := tr("problemLegacyChinese")
+	text := newPreviewText(label, interfaceFont(12, 18, 400), max(1, width-40), 0, 0)
+	height := text.box.H + 16
+	content.add("legacy-chinese-notice", height+10, func() {
+		ui.Row(c).Size(width, height).Padding(8).Gap(8).Background(pal.text.Alpha(.05)).Radius(8).Children(func() {
+			ui.Box(c).Size(14, 14).MarginTop(2).Draw(func(p *ui.Painter, box ui.Rect) {
+				drawProblemIcon(p, box, pal, problemWarning)
+			})
+			settingsFormText(c, label, text, width-40, pal.text)
+		})
+	})
+}
+
 func sectionLanguageOverrideCount(section *scriptLanguageScope) int {
 	count := 0
 	for field := scriptOriginalLanguage; field < scriptLanguageFieldCount; field++ {
@@ -172,18 +190,22 @@ func (a *lab) scriptLanguageRow(c *ui.Context, pal palette, width float32, conte
 	}
 	disabled := scope.hasIssue(field)
 	inherited := value == "" && (sectionID != 0 || resolved != "")
-	label := scriptLanguageLabel(value)
+	label := scriptLanguageName(value)
 	if value == "" {
 		label = scriptLanguageUnset(sectionID != 0, field, resolved)
 	}
-	// Inherited labels put the effective language last. Let the field name
-	// wrap before truncating the language code in the single-line control.
-	dropdownWidth := min(width*.7, settingLabelWidth(c, label, 13)+40)
-	a.settingsFormRow(c, pal, width, content, settingRow{id: key, name: name}, dropdownWidth, 28,
-		field != scriptOriginalLanguage, func() {
-			a.settingsDropdown(c, pal, key, name, label, dropdownWidth, inherited, disabled,
-				a.scriptLanguageMenu(sectionID, field, value, resolved))
-		}, nil)
+	// Long inherited names get a full row instead of losing the region suffix.
+	dropdownWidth := min(width, settingLabelWidth(c, label, 13)+40)
+	row := settingRow{id: key, name: name}
+	dropdown := func() {
+		a.settingsDropdown(c, pal, key, name, label, dropdownWidth, inherited, disabled,
+			a.scriptLanguageMenu(sectionID, field, value, resolved))
+	}
+	if dropdownWidth > width*.7 {
+		a.settingsFormRow(c, pal, width, content, row, 0, 0, field != scriptOriginalLanguage, func() {}, dropdown)
+	} else {
+		a.settingsFormRow(c, pal, width, content, row, dropdownWidth, 28, field != scriptOriginalLanguage, dropdown, nil)
+	}
 	a.scriptLanguageErrors(c, pal, width, content, scope.declarations[field])
 }
 
@@ -210,10 +232,7 @@ func (a *lab) scriptLanguageErrors(c *ui.Context, pal palette, width float32, co
 
 func scriptLanguageUnset(section bool, field scriptLanguageField, resolved string) string {
 	if resolved != "" {
-		resolved = locale.Normalize(resolved)
-		if field == scriptSecondaryLanguage && resolved == "off" {
-			resolved = tr("scriptLanguageOff")
-		}
+		resolved = scriptLanguageName(resolved)
 		if section {
 			return messages().ScriptLanguageInherited(resolved)
 		}
@@ -263,20 +282,23 @@ func (a *lab) scriptLanguageMenu(sectionID int, field scriptLanguageField, value
 		return menuItem{label: label, checked: locale.Equal(value, code), radio: true, action: func() { choose(code) }}
 	}
 	unset := scriptLanguageUnset(sectionID != 0, field, resolved)
+	if locale.LegacyChinese(resolved) {
+		unset = tr("scriptLanguageInherit")
+	}
 	items := []menuItem{item(unset, "")}
 	if field == scriptSecondaryLanguage {
 		items = append(items, item(tr("scriptLanguageOff"), "off"))
 	}
 	for _, code := range commonScriptLanguages {
-		items = append(items, item(scriptLanguageLabel(code), code))
+		items = append(items, item(scriptLanguageName(code), code))
 	}
 	_, other := a.scriptSettingsLanguages()
 	other = append(other, locale.Normalize(value), locale.Normalize(resolved))
 	seen := slices.Clone(commonScriptLanguages)
 	for _, code := range other {
-		if validScriptLanguage(code) && !slices.ContainsFunc(seen, func(known string) bool { return locale.Equal(known, code) }) {
+		if !locale.LegacyChinese(code) && validScriptLanguage(code) && !slices.ContainsFunc(seen, func(known string) bool { return locale.Equal(known, code) }) {
 			seen = append(seen, code)
-			items = append(items, item(scriptLanguageLabel(code), code))
+			items = append(items, item(scriptLanguageName(code), code))
 		}
 	}
 	items = append(items, menuItem{label: tr("scriptLanguageOther"), action: func() {
@@ -333,7 +355,7 @@ func (a *lab) scriptAddTranslationMenu() []menuItem {
 	var items []menuItem
 	for _, code := range commonScriptLanguages {
 		if !locale.Equal(code, original) {
-			items = append(items, menuItem{label: scriptLanguageLabel(code), action: func() { a.goToScriptTranslation(code) }})
+			items = append(items, menuItem{label: scriptLanguageName(code), action: func() { a.goToScriptTranslation(code) }})
 		}
 	}
 	return append(items, menuItem{label: tr("scriptLanguageOther"), action: func() {
@@ -401,8 +423,11 @@ func (a *lab) renderScriptLanguageDialog(c *ui.Context, _, _ float32, pal palett
 		if !dialog.open || dialog.preedit != "" {
 			return
 		}
-		value := locale.Normalize(strings.TrimSpace(dialog.value))
-		if !validScriptLanguage(value) {
+		value := dialog.selected
+		if value == "" {
+			value = resolveLanguageSearch(dialog.value)
+		}
+		if value == "" {
 			dialog.invalid = true
 			a.ui.Invalidate()
 			return
@@ -413,23 +438,22 @@ func (a *lab) renderScriptLanguageDialog(c *ui.Context, _, _ float32, pal palett
 		a.ui.Invalidate()
 	}
 	a.scriptSettingsDialogLook(c, pal, &dialog.open, &dialog.motion, "script-language-code-dialog", dialog.title, 360, func(room float32) {
-		label := tr("scriptLanguageCode")
-		input := ui.TextInputBase(c, &dialog.value).Label(label).Size(room, 30).Radius(6).PaddingX(8).FontSize(13).
-			Background(popupFill(pal)).Border(1, pal.text.Alpha(.40)).FocusRing(false).
-			TextColor(pal.text).CaretColor(pal.text).OnChange(func() { dialog.invalid = false }).
-			ObserveInput(func(ev ui.InputEvent) { trackSearchPreedit(ev, &dialog.preedit) }).HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyEnter && dialog.preedit == "" {
-				choose()
-				return true
-			}
-			return false
+		chosen, submitted := languageSearch(c, pal, &dialog.value, &dialog.preedit, room, dialog.focus, false, func() {
+			dialog.invalid, dialog.selected = false, ""
 		})
-		if dialog.focus {
-			input.Focus()
-			dialog.focus = false
+		if chosen != "" {
+			dialog.selected = chosen
+		}
+		dialog.focus = false
+		if submitted {
+			choose()
 		}
 		if dialog.invalid {
-			ui.Text(c, tr("scriptLanguageInvalidCode")).FontSize(12).TextColor(errorInk(pal.dark))
+			message := tr("scriptLanguageInvalidCode")
+			if locale.LegacyChinese(strings.TrimSpace(dialog.value)) {
+				message = tr("problemLegacyChinese")
+			}
+			ui.Text(c, message).FontSize(12).TextColor(errorInk(pal.dark))
 		}
 		ui.Row(c).Height(30).Gap(6).Justify(ui.End).Children(func() {
 			barButton(c, tr("settingsCancel"), pal, false, func() { dialog.open = false })

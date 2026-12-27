@@ -524,7 +524,7 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 			available := max(1, width-p.s(88))
 			var suffix paperText
 			if e.Mode == ktory.Writing && !locale.Equal(line.OriginalLocale, e.Script.Language) {
-				language := " · " + previewLanguageLabel(line.OriginalLocale)
+				language := " · " + scriptLanguageName(line.OriginalLocale)
 				suffix = p.text(language, p.style(p.font, 12, 25, 400), 0, 0, p.s(28), ui.Start, pal.speaker.Alpha(.60), ktory.StopField)
 				available = max(1, available-suffix.width)
 			}
@@ -604,7 +604,8 @@ func (p *paper) block(e *ktory.Editor, block ktory.Block, owners map[int]int, se
 			if block.Kind == ktory.OptionTranslation {
 				textFont, height = italic(p.proseStyle(code, branchSize, branchLine, 400)), p.leading(branchLine)
 			}
-			badge := p.shape(code, font, 0, ui.Start)
+			name := p.ellipsize(scriptLanguageName(code), font, max(1, room*.45-p.s(12)))
+			badge := p.shape(name, font, 0, ui.Start)
 			badgeW := badge.width + p.s(12)
 			row.chips = []paperChip{{label: badge, box: ui.Rect{X: row.body, Y: (height - p.s(20)) / 2, W: badgeW, H: p.s(20)},
 				ink: ink{pal.tint, pal.muted}, field: ktory.RawField, offset: max(0, line.BodyStart-cell.Start)}}

@@ -308,3 +308,27 @@ func scanScriptComment(text string, start, end int, rawText bool, openFence int)
 	}
 	return end, openFence
 }
+
+// UsesLegacyChinese checks explicit language keys, never the content of a
+// dialogue, a comment, or the language inherited by each subsequent line.
+func (line Line) UsesLegacyChinese(source string) bool {
+	switch line.Kind {
+	case LanguageDeclaration, Translation, OptionTranslation:
+		return locale.LegacyChinese(line.Language)
+	case SpeakerDeclaration:
+		_, _, parts := speakerParts(source, line)
+		for _, part := range parts {
+			if locale.LegacyChinese(part.language) {
+				return true
+			}
+		}
+	case Option:
+		labels, _ := inlineOptionLabels(source, line)
+		for _, label := range labels {
+			if locale.LegacyChinese(label.language) {
+				return true
+			}
+		}
+	}
+	return false
+}

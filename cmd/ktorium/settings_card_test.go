@@ -305,7 +305,7 @@ func TestSettingsCardScrollAndSpeakerNavigation(t *testing.T) {
 		t.Fatal("speaker list did not focus its search")
 	}
 	clickSpeakerSetting(t, tt, "Voice0")
-	if a.settingsPage.child == 0 || !tt.Focused(tr("scriptSpeakerNameLanguage")+" · "+speakerLanguageLabel("zh")) {
+	if a.settingsPage.child == 0 || !tt.Focused(tr("scriptSpeakerNameLanguage")+" · "+scriptLanguageName("zh")) {
 		t.Fatalf("speaker detail %d did not focus the display name language (index %d, controls %d, search focused %v, reverse focused %v)", a.settingsPage.child, a.settingsPage.focusIndex, len(a.settingsPage.focusOrder), tt.Focused(tr("scriptSpeakerSearch")), tt.Focused(tr("settingsBack")))
 	}
 	tt.Key(ui.Alt, ui.KeyDown)
@@ -474,11 +474,11 @@ func TestSettingsCardSummaries(t *testing.T) {
 	if got := a.settingsCategorySummary("speakers"); got != "1 位 · 1 位未声明" {
 		t.Fatalf("speaker summary = %q", got)
 	}
-	if got := a.settingsCategorySummary("languages"); got != "zh → 3 门译文" {
+	if got := a.settingsCategorySummary("languages"); got != "中文（未区分简繁） → 3 门译文" {
 		t.Fatalf("language summary = %q", got)
 	}
 	a, _ = openTestLab(t, "@defaultLang: zh\n: original\n=== Credits ===\n  @defaultLang: en\n  : credits", 1120)
-	if got := a.settingsCategorySummary("languages"); got != "zh" {
+	if got := a.settingsCategorySummary("languages"); got != "中文（未区分简繁）" {
 		t.Fatalf("a section language without translations appeared in the summary: %q", got)
 	}
 }

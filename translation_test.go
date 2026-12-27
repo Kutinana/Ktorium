@@ -76,7 +76,7 @@ func TestTranslationUsesScarboroughParagraphLanguages(t *testing.T) {
 	const dialogue = "「いつまでも一緒にいるよ」と誓った"
 	source := loadSample(t, "scarborough")
 	editor := translationEditor(source, "", "")
-	if from, to := editor.TranslationLanguages(); from != "" || to != "zh" {
+	if from, to := editor.TranslationLanguages(); from != "" || to != "en" {
 		t.Fatalf("default source and target = %q, %q", from, to)
 	}
 	editor.SetTranslationLanguages("", "en")
@@ -201,8 +201,8 @@ func TestTranslationDoesNotInferLanguageOrWriteHeader(t *testing.T) {
 }
 
 func TestTranslationKeepsUnknownSourceSeparateFromFirstLocale(t *testing.T) {
-	editor := translationEditor(": Good morning.\n  @zh: 早上好。", "", "")
-	if from, to := editor.TranslationLanguages(); from != "" || to != "zh" {
+	editor := translationEditor(": Good morning.\n  @zh-Hans: 早上好。", "", "")
+	if from, to := editor.TranslationLanguages(); from != "" || to != "zh-Hans" {
 		t.Fatalf("unexpected automatic translation pair %q → %q", from, to)
 	}
 	row := translationRow(t, editor, Narration, "Good morning.")

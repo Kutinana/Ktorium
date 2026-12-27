@@ -58,6 +58,10 @@ func Equal(a, b string) bool {
 	return strings.EqualFold(strings.ReplaceAll(a, "_", "-"), strings.ReplaceAll(b, "_", "-"))
 }
 
+// LegacyChinese marks the script-neutral Chinese tag. Existing text keeps its
+// original key, but authoring tools must offer explicit writing systems.
+func LegacyChinese(tag string) bool { return strings.EqualFold(tag, "zh") }
+
 // Candidates returns Core's ordered locale matches before the script baseline.
 // An unspecified language does not request a particular translation.
 func Candidates(requested string) []string {

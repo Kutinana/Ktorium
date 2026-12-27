@@ -162,14 +162,14 @@ func TestTranslationLanguageBarAndSpeakerCardLayout(t *testing.T) {
 }
 
 func TestTranslationParagraphHintsBadgesAndNavigation(t *testing.T) {
-	const source = "@defaultLang: ja\n: 日本語\n=== Lyrics ===\n  @defaultLang: EN\n  : English lyrics\n: 終わり\n  @zh: 结尾"
+	const source = "@defaultLang: ja\n: 日本語\n=== Lyrics ===\n  @defaultLang: EN\n  : English lyrics\n: 終わり\n  @zh-Hans: 结尾"
 	a, tt := openTestLab(t, source, 1120)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Key(ui.Ctrl, ui.Key3)
 	if err := tt.Click("原文"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("中文"); err != nil {
+	if err := tt.Click("简体中文"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyEscape)

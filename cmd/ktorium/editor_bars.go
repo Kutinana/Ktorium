@@ -234,9 +234,9 @@ func (a *lab) renderTranslationBar(c *ui.Context, width float32, pal palette) {
 		ui.Row(c).Absolute().Left(manuscriptLeft(width, content)).Top(0).Size(content, 34).
 			Gap(8).AlignItems(ui.Center).Children(func() {
 			languageBarLabel(c, messages().TranslationFrom(), color)
-			a.translationDropdown(c, false, from, pal)
+			a.translationDropdown(c, false, from, content*.25, pal)
 			languageBarLabel(c, messages().TranslationTo(), color)
-			a.translationDropdown(c, true, to, pal)
+			a.translationDropdown(c, true, to, content*.25, pal)
 			ui.Box(c).Grow(1)
 			if to == "" {
 				a.translationSettingsButton(c, pal)
@@ -275,16 +275,19 @@ func languageBarLabel(c *ui.Context, value string, color ui.Color) {
 		Draw(func(out *ui.Painter, box ui.Rect) { paintLanguageLabel(out, box, label, false, color) })
 }
 
-func (a *lab) translationDropdown(c *ui.Context, target bool, locale string, pal palette) {
+func (a *lab) translationDropdown(c *ui.Context, target bool, locale string, limit float32, pal palette) {
 	label, id := translationLanguageName(locale, target), "translate-from"
 	if target {
 		id = "translate-to"
 	}
-	text, width := languageButtonLabel(label, true, 0, 0, dropdownPadding)
+	text, width := languageButtonLabel(label, true, 0, limit, dropdownPadding)
 	b := ui.ButtonBase(c).Label(label).KeepFocus().Size(width, dropdownHeight).Shrink(0)
 	hover := float32(0)
 	if b.Hovered() {
 		hover = 1
+		if languageLabel(label, 0).box.W > text.box.W {
+			b.Tooltip(label)
+		}
 	}
 	b.Draw(func(out *ui.Painter, box ui.Rect) {
 		paintLanguageDropdown(out, box, text, hover, 1, pal)
@@ -304,7 +307,7 @@ func (a *lab) translationMenu(id string, target bool) []menuItem {
 	seen := make(map[string]bool)
 	for _, tag := range e.Script.Languages {
 		code := locale.Normalize(tag)
-		if seen[code] {
+		if seen[code] || locale.LegacyChinese(code) {
 			continue
 		}
 		seen[code] = true
@@ -351,7 +354,7 @@ func (a *lab) translationMenuItem(id string, target bool, code, from, to string)
 
 func translationLanguageName(locale string, target bool) string {
 	if locale != "" {
-		return previewLanguageLabel(locale)
+		return scriptLanguageName(locale)
 	}
 	if target {
 		return messages().TranslationChooseLanguage()

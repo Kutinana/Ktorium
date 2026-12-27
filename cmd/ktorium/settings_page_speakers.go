@@ -153,7 +153,7 @@ func speakerDisplayName(entry ktory.ScriptSpeaker, original string) string {
 
 // A speaker mapping requires a language tag even when the script has no baseline.
 func speakerNameLanguage(original string) string {
-	if original == "" {
+	if original == "" || locale.LegacyChinese(original) {
 		return "und"
 	}
 	return original
@@ -411,9 +411,12 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 	if len(codes) == 0 {
 		codes = []string{speakerNameLanguage(original)}
 	}
+	if slices.ContainsFunc(codes, locale.LegacyChinese) {
+		legacyChineseNotice(c, pal, width, content)
+	}
 	langWidth := float32(136)
 	for _, code := range codes {
-		langWidth = max(langWidth, settingLabelWidth(c, speakerLanguageLabel(code), 13)+42)
+		langWidth = max(langWidth, settingLabelWidth(c, scriptLanguageName(code), 13)+42)
 	}
 	for _, code := range codes {
 		a.speakerNameRow(c, pal, s, width, langWidth, content, entry, code, codes, languages)
@@ -516,7 +519,7 @@ func (a *lab) speakerNameRow(c *ui.Context, pal palette, s *speakerSettingsState
 		s.names[lang] = draft
 	}
 	draft.sync(entry.Names[locale.Normalize(code)])
-	label := speakerLanguageLabel(code)
+	label := scriptLanguageName(code)
 	stacked := width < max(320, langWidth+128)
 	height := float32(36)
 	if stacked {
@@ -590,8 +593,11 @@ func (a *lab) speakerLanguageOptions(s *speakerSettingsState, current string, co
 	options = appendSpeakerLanguages(options, codes...)
 	var entries []menuItem
 	for _, code := range options {
+		if locale.LegacyChinese(code) {
+			continue
+		}
 		checked := locale.Equal(code, current)
-		entries = append(entries, menuItem{label: speakerLanguageLabel(code), radio: current != "", checked: checked,
+		entries = append(entries, menuItem{label: scriptLanguageName(code), radio: current != "", checked: checked,
 			disabled: !checked && speakerLanguageListed(codes, code), action: func() { choose(code) }})
 	}
 	return append(entries, menuItem{label: tr("scriptSpeakerCustomLanguage"), action: func() {
