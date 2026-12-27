@@ -58,7 +58,7 @@ func TestProjectFolderDialogSwitchSaveAndStartup(t *testing.T) {
 	if context := a.projectContext(); context.root() != root || context.tagManifestPath() != filepath.Join(root, tagCatalogName) {
 		t.Fatalf("nested manuscript changed project resource paths: %+v", context)
 	}
-	doc, session, err := startupWorkspace("", a.files.state, "")
+	doc, session, err := startupWorkspace("", a.files.state)
 	if err != nil || session.workspace == nil || doc.Path != second || session.workspace.Root() != root {
 		t.Fatalf("startup did not reopen the project and its last manuscript: %q, %+v, %v", doc.Path, session.workspace, err)
 	}
