@@ -456,6 +456,14 @@ func (a *lab) rollbackProjectTranslationImport() {
 	d.result.RecoveryNeeded = remainingRecovery
 	d.backups = remaining
 	d.rows = buildTranslationReportRows(d.result)
+	if len(remaining) > 0 || len(remainingRecovery) > 0 {
+		a.files.translationRecovery = translationRecoveryState{
+			result:  cloneTranslationImportResult(d.result),
+			backups: slices.Clone(remaining),
+		}
+	} else {
+		a.files.translationRecovery = translationRecoveryState{}
+	}
 	if a.project.workspace != nil {
 		a.refreshProjectFiles(false)
 	}
@@ -467,12 +475,16 @@ func (a *lab) rollbackProjectTranslationImport() {
 
 func (a *lab) exportProjectTranslationBackup(relative string) {
 	d := &a.files.translationReport
-	if !d.open || len(d.backups) == 0 || a.files.selecting || a.files.confirm != nil {
+	backups := d.backups
+	if len(backups) == 0 {
+		backups = a.files.translationRecovery.backups
+	}
+	if len(backups) == 0 || a.files.selecting || a.files.confirm != nil {
 		return
 	}
 	var backup ktory.ProjectTranslationFilePlan
 	found := false
-	for _, candidate := range d.backups {
+	for _, candidate := range backups {
 		if relative == "" || candidate.Relative == relative {
 			backup = candidate
 			found = true

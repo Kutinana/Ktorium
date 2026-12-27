@@ -631,17 +631,23 @@ func PrepareProjectTranslationImport(text string, opts ProjectTranslationImportO
 }
 
 // RollbackProjectTranslationFiles restores written disk files in reverse order
-// to their OriginalText snapshots, verifying via read (when provided) that each
-// file still contains the UpdatedText written by this import before overwriting.
+// to their OriginalText snapshots, verifying via read that each file still
+// contains the UpdatedText written by this import before overwriting.
+// If read is nil (verification unavailable) or restore is nil, it refuses to
+// overwrite any file and returns all snapshots in remaining with recovery issues.
 // It returns restored relative paths, unrecovered/conflicted issues, and the
 // unresolved snapshots still available for recovery or export.
 func RollbackProjectTranslationFiles(written []ProjectTranslationFilePlan, read func(path string) (string, error), restore func(path, text string) error) (restored []string, unrecovered []TranslationRecoveryIssue, remaining []ProjectTranslationFilePlan) {
 	msgs := locales.Interface()
-	if restore == nil {
+	if restore == nil || read == nil {
+		reason := "no restore handler configured"
+		if restore != nil && read == nil {
+			reason = msgs.TranslationCSVRollbackVerifyUnavailable()
+		}
 		for i := len(written) - 1; i >= 0; i-- {
 			unrecovered = append(unrecovered, TranslationRecoveryIssue{
 				File:   written[i].Relative,
-				Reason: "no restore handler configured",
+				Reason: reason,
 			})
 			remaining = append(remaining, written[i])
 		}
@@ -650,25 +656,23 @@ func RollbackProjectTranslationFiles(written []ProjectTranslationFilePlan, read 
 	}
 	for i := len(written) - 1; i >= 0; i-- {
 		file := written[i]
-		if read != nil {
-			current, err := read(file.Path)
-			if err != nil {
-				unrecovered = append(unrecovered, TranslationRecoveryIssue{
-					File:   file.Relative,
-					Reason: err.Error(),
-				})
-				remaining = append(remaining, file)
-				continue
-			}
-			if current != file.UpdatedText {
-				unrecovered = append(unrecovered, TranslationRecoveryIssue{
-					File:     file.Relative,
-					Reason:   msgs.TranslationCSVRollbackChanged(),
-					Conflict: true,
-				})
-				remaining = append(remaining, file)
-				continue
-			}
+		current, err := read(file.Path)
+		if err != nil {
+			unrecovered = append(unrecovered, TranslationRecoveryIssue{
+				File:   file.Relative,
+				Reason: err.Error(),
+			})
+			remaining = append(remaining, file)
+			continue
+		}
+		if current != file.UpdatedText {
+			unrecovered = append(unrecovered, TranslationRecoveryIssue{
+				File:     file.Relative,
+				Reason:   msgs.TranslationCSVRollbackChanged(),
+				Conflict: true,
+			})
+			remaining = append(remaining, file)
+			continue
 		}
 		if err := restore(file.Path, file.OriginalText); err != nil {
 			unrecovered = append(unrecovered, TranslationRecoveryIssue{

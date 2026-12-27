@@ -32,6 +32,7 @@ var shortcutCommands = []shortcutCommand{
 	{"file.importAssets", "commandFileImportAssets", "chromeFile", "import assets images audio files", nil},
 	{"file.importAssetFolder", "commandFileImportAssetFolder", "chromeFile", "import assets folder directory", nil},
 	{"file.importTranslations", "commandFileImportTranslations", "chromeFile", "import translation csv", nil},
+	{"file.translationRecovery", "commandFileTranslationRecovery", "chromeFile", "translation csv recovery rollback backup report", nil},
 	{"file.clearRecent", "commandFileClearRecent", "chromeFile", "recent files history clear", nil},
 	{"file.reveal", "commandFileReveal", "chromeFile", "reveal explorer finder folder file path", nil},
 	{"edit.undo", "commandEditUndo", "chromeEdit", "undo revert history", []shortcutChord{{ui.Ctrl, ui.KeyZ}}},

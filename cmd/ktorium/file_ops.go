@@ -24,9 +24,10 @@ type scriptBackupError struct{ error }
 type fileController struct {
 	transfer           transferDialog
 	newProject         newProjectDialog
-	translationPreview translationImportPreviewDialog
-	translationReport  translationImportReportDialog
-	saveProjectCSVFile func(path, text string) error
+	translationPreview  translationImportPreviewDialog
+	translationReport   translationImportReportDialog
+	translationRecovery translationRecoveryState
+	saveProjectCSVFile  func(path, text string) error
 	openQueue          []string
 	state              fileState
 	location           string

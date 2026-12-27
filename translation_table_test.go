@@ -1017,3 +1017,113 @@ func TestProjectTranslationImportRetainsUnresolvedBackupsOnRecoveryFailure(t *te
 		t.Fatalf("b.ktr not restored after retry: got %q, want %q", disk["/proj/b.ktr"], origB)
 	}
 }
+
+func TestProjectTranslationRollbackRefusesUnverifiedRestoreWithoutReader(t *testing.T) {
+	origB := "@defaultLang: zh\n: 剧本乙\n"
+	origC := "@defaultLang: zh\n: 剧本丙\n"
+	newerB := "@defaultLang: zh\n: 剧本乙（外部已编辑）\n@en: Script B\n"
+	csvText := "file,id,zh,en\n" +
+		"b.ktr,root/1,剧本乙,Script B\n" +
+		"c.ktr,root/1,剧本丙,Script C\n"
+
+	prepare := func(t *testing.T, disk map[string]string) ProjectTranslationImportPlan {
+		t.Helper()
+		plan, err := PrepareProjectTranslationImport(csvText, ProjectTranslationImportOptions{
+			Resolve: func(rel string) (string, string, error) { return "/proj/" + rel, rel, nil },
+			Load:    func(path, rel string) (*Editor, error) { return NewEditor(disk[path]), nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan
+	}
+
+	t.Run("DirectCallWithoutReader", func(t *testing.T) {
+		disk := map[string]string{
+			"/proj/b.ktr": origB,
+			"/proj/c.ktr": origC,
+		}
+		plan := prepare(t, disk)
+		_, written, err := ApplyProjectTranslationImport(plan, ProjectTranslationApplyOptions{
+			Read: func(path string) (string, error) { return disk[path], nil },
+			Save: func(path, text string) error { disk[path] = text; return nil },
+		})
+		if err != nil || len(written) != 2 {
+			t.Fatalf("apply failed: written=%d err=%v", len(written), err)
+		}
+
+		// Edit b.ktr externally, then attempt direct rollback with nil reader.
+		disk["/proj/b.ktr"] = newerB
+		restoreCalls := 0
+		restored, unrecovered, remaining := RollbackProjectTranslationFiles(written, nil, func(path, text string) error {
+			restoreCalls++
+			disk[path] = text
+			return nil
+		})
+		if restoreCalls != 0 {
+			t.Fatalf("restore must not be called when reader is nil, got %d calls", restoreCalls)
+		}
+		if len(restored) != 0 {
+			t.Fatalf("expected no restored files without reader, got %v", restored)
+		}
+		if disk["/proj/b.ktr"] != newerB {
+			t.Fatalf("newer external edits in b.ktr were overwritten: got %q, want %q", disk["/proj/b.ktr"], newerB)
+		}
+		if len(unrecovered) != 2 || unrecovered[0].File != "c.ktr" || unrecovered[1].File != "b.ktr" || unrecovered[0].Reason == "" || unrecovered[1].Reason == "" {
+			t.Fatalf("expected both files reported unresolved without reader, got %+v", unrecovered)
+		}
+		if len(remaining) != 2 || remaining[0].Relative != "b.ktr" || remaining[0].OriginalText != origB || remaining[1].Relative != "c.ktr" || remaining[1].OriginalText != origC {
+			t.Fatalf("expected all original snapshots retained, got %+v", remaining)
+		}
+	})
+
+	t.Run("AutomaticRollbackWithoutReader", func(t *testing.T) {
+		disk := map[string]string{
+			"/proj/b.ktr": origB,
+			"/proj/c.ktr": origC,
+		}
+		plan := prepare(t, disk)
+		restoreCalls := 0
+		res, remaining, err := ApplyProjectTranslationImport(plan, ProjectTranslationApplyOptions{
+			Read: nil,
+			Save: func(path, text string) error {
+				if path == "/proj/c.ktr" {
+					// First save succeeded; external edit happened before second save fails.
+					disk["/proj/b.ktr"] = newerB
+					return errors.New("simulated second save failure")
+				}
+				disk[path] = text
+				return nil
+			},
+			Restore: func(path, text string) error {
+				restoreCalls++
+				disk[path] = text
+				return nil
+			},
+		})
+		if err == nil {
+			t.Fatal("expected error when second save fails")
+		}
+		if restoreCalls != 0 {
+			t.Fatalf("automatic rollback must not call restore when Read is nil, got %d calls", restoreCalls)
+		}
+		if disk["/proj/b.ktr"] != newerB {
+			t.Fatalf("automatic rollback without Read overwrote newer edits in b.ktr: got %q, want %q", disk["/proj/b.ktr"], newerB)
+		}
+		if disk["/proj/c.ktr"] != origC {
+			t.Fatalf("c.ktr should remain untouched: got %q", disk["/proj/c.ktr"])
+		}
+		if len(res.RestoredFiles) != 0 {
+			t.Fatalf("expected no RestoredFiles when Read is nil, got %v", res.RestoredFiles)
+		}
+		if !slices.Equal(res.ChangedFiles, []string{"b.ktr"}) || res.FilesUpdated != 1 {
+			t.Fatalf("expected b.ktr still recorded in ChangedFiles, got %+v", res)
+		}
+		if len(res.RecoveryNeeded) != 1 || res.RecoveryNeeded[0].File != "b.ktr" || res.RecoveryNeeded[0].Reason == "" {
+			t.Fatalf("expected unresolved recovery issue for b.ktr, got %+v", res.RecoveryNeeded)
+		}
+		if len(remaining) != 1 || remaining[0].Relative != "b.ktr" || remaining[0].OriginalText != origB {
+			t.Fatalf("expected original snapshot of b.ktr retained, got %+v", remaining)
+		}
+	})
+}

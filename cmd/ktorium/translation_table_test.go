@@ -1050,4 +1050,182 @@ func TestProjectTranslationImportRecoveryFailureRetainsBackupRetryAndExport(t *t
 	if len(res.RecoveryNeeded) != 0 || len(res.ChangedFiles) != 0 || !slices.Equal(res.RestoredFiles, []string{"act2.ktr"}) || len(a.files.translationReport.backups) != 0 {
 		t.Fatalf("expected recovery warning cleared and file restored after retry: res=%+v backups=%d", res, len(a.files.translationReport.backups))
 	}
+	if a.hasTranslationImportRecovery() {
+		t.Fatalf("expected persistent recovery state cleared after successful retry: %+v", a.files.translationRecovery)
+	}
+}
+
+func TestProjectTranslationRecoveryPersistsAcrossNavigationAndDismissal(t *testing.T) {
+	dir := t.TempDir()
+	writeOverviewFile(t, dir, "_project.ktr", "@defaultLang: zh\n")
+	act1Orig := ": 活动\n"
+	act2Orig := ": 剧本二\n"
+	act3Orig := ": 剧本三\n"
+	act1Path := writeOverviewFile(t, dir, "act1.ktr", act1Orig)
+	act2Path := writeOverviewFile(t, dir, "act2.ktr", act2Orig)
+	act3Path := writeOverviewFile(t, dir, "act3.ktr", act3Orig)
+
+	a, tt := openTestLab(t, ": placeholder", 1080)
+	t.Cleanup(a.closePreview)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.requestProjectPath(dir)
+	a.requestProjectFile(act1Path)
+	tt.Frame()
+
+	csvPath := filepath.Join(t.TempDir(), "persist_recovery.csv")
+	writeTestScript(t, csvPath, "file,id,zh,en\n"+
+		"act2.ktr,root/1,剧本二,Script two\n"+
+		"act3.ktr,root/1,剧本三,Script three\n"+
+		"act1.ktr,root/1,活动,Active\n")
+
+	resolvedAct2, err := filepath.EvalSymlinks(act2Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolvedAct3, err := filepath.EvalSymlinks(act3Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	failRestore := true
+	act2Writes := 0
+	a.files.saveProjectCSVFile = func(path, text string) error {
+		if sameFilePath(path, resolvedAct3) {
+			return errors.New("simulated second save failure")
+		}
+		if sameFilePath(path, resolvedAct2) {
+			act2Writes++
+			if act2Writes >= 2 && failRestore {
+				return errors.New("simulated restore failure on act2")
+			}
+		}
+		return ktory.WriteTextFile(path, text)
+	}
+
+	dialogs := &testFileDialogs{openPath: csvPath}
+	a.files.dialogs = dialogs
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	a.confirmProjectTranslationImport()
+	waitTransfer(t, a, tt)
+
+	if !a.files.translationReport.open || len(a.files.translationReport.backups) != 1 || len(a.files.translationReport.result.RecoveryNeeded) != 1 {
+		t.Fatalf("expected report modal with 1 backup and 1 recovery warning, got open=%v backups=%d recovery=%+v",
+			a.files.translationReport.open, len(a.files.translationReport.backups), a.files.translationReport.result.RecoveryNeeded)
+	}
+	tt.Frame()
+
+	// 1. Click the recovery row to navigate to act2.ktr.
+	recoveryRowLabel := "act2.ktr — " + a.files.translationReport.result.RecoveryNeeded[0].Reason
+	if err := tt.Click(recoveryRowLabel); err != nil {
+		t.Fatalf("recovery row button %q click failed: %v", recoveryRowLabel, err)
+	}
+	tt.Frame()
+	tt.Frame()
+
+	if !sameFilePath(a.doc.Path, resolvedAct2) {
+		t.Fatalf("clicking recovery row did not open act2.ktr: got %q, want %q", a.doc.Path, resolvedAct2)
+	}
+	if a.files.translationReport.open {
+		t.Fatal("expected report modal to dismiss on row navigation")
+	}
+	// Pending snapshot and warning MUST remain outside the transient dialog.
+	if !a.hasTranslationImportRecovery() || len(a.files.translationRecovery.backups) != 1 || len(a.files.translationRecovery.result.RecoveryNeeded) != 1 {
+		t.Fatalf("row navigation cleared pending recovery state: backups=%d recovery=%+v",
+			len(a.files.translationRecovery.backups), a.files.translationRecovery.result.RecoveryNeeded)
+	}
+	// Persistent recovery bar and File -> Import menu entry must offer reopening recovery.
+	if !tt.HasText(tr("translationCSVRecoveryReopen")) || !tt.HasText(tr("translationCSVReportDiscard")) {
+		t.Fatalf("expected persistent recovery bar after navigation, texts=%v", tt.Texts())
+	}
+	foundMenu := false
+	for _, item := range a.fileMenuItems(false) {
+		if item.id == "file.import" {
+			for _, child := range item.children {
+				if child.id == "file.translationRecovery" && !child.disabled {
+					foundMenu = true
+				}
+			}
+		}
+	}
+	if !foundMenu {
+		t.Fatal("expected enabled file.translationRecovery entry in File -> Import menu")
+	}
+
+	// 2. Reopen recovery via the persistent status bar button.
+	if err := tt.Click(tr("translationCSVRecoveryReopen")); err != nil {
+		t.Fatalf("Open Recovery button click failed: %v", err)
+	}
+	tt.Frame()
+
+	if !a.files.translationReport.open || len(a.files.translationReport.backups) != 1 || len(a.files.translationReport.result.RecoveryNeeded) != 1 {
+		t.Fatalf("reopened report missing backup/warning: open=%v backups=%d recovery=%+v",
+			a.files.translationReport.open, len(a.files.translationReport.backups), a.files.translationReport.result.RecoveryNeeded)
+	}
+	if !tt.HasText(tr("translationCSVReportRetryRollback")) || !tt.HasText(tr("translationCSVReportExportOriginal")) || !tt.HasText(tr("translationCSVReportDiscard")) {
+		t.Fatalf("reopened report missing retry/export/discard controls: %v", tt.Texts())
+	}
+
+	// 3. Close the modal explicitly and reopen again; state must still persist.
+	a.dismissTranslationImportReport()
+	tt.Frame()
+	tt.Frame()
+	if !a.hasTranslationImportRecovery() || len(a.files.translationRecovery.backups) != 1 || len(a.files.translationRecovery.result.RecoveryNeeded) != 1 {
+		t.Fatalf("closing report cleared pending recovery state: backups=%d recovery=%+v",
+			len(a.files.translationRecovery.backups), a.files.translationRecovery.result.RecoveryNeeded)
+	}
+	a.reopenTranslationImportRecovery()
+	tt.Frame()
+
+	// 4. Export original snapshot to a separate file; live file, warning, and backup remain intact.
+	exportPath := filepath.Join(t.TempDir(), "act2.recovered.ktr")
+	dialogs.savePath = exportPath
+	a.exportProjectTranslationBackup("act2.ktr")
+	if b, err := os.ReadFile(exportPath); err != nil || string(b) != act2Orig {
+		t.Fatalf("exported snapshot mismatch: got %q, want %q, err=%v", b, act2Orig, err)
+	}
+	if len(a.files.translationReport.backups) != 1 || len(a.files.translationReport.result.RecoveryNeeded) != 1 ||
+		len(a.files.translationRecovery.backups) != 1 || len(a.files.translationRecovery.result.RecoveryNeeded) != 1 {
+		t.Fatalf("exporting backup cleared pending recovery state")
+	}
+
+	// 5. Safe retry once restore succeeds clears both dialog and persistent state.
+	failRestore = false
+	a.rollbackProjectTranslationImport()
+	tt.Frame()
+	if b, _ := os.ReadFile(act2Path); string(b) != act2Orig {
+		t.Fatalf("act2.ktr was not restored on retry: got %q, want %q", b, act2Orig)
+	}
+	if a.hasTranslationImportRecovery() || len(a.files.translationReport.backups) != 0 || len(a.files.translationReport.result.RecoveryNeeded) != 0 {
+		t.Fatalf("expected recovery state cleared after successful retry: persistent=%+v dialogBackups=%d dialogRecovery=%+v",
+			a.files.translationRecovery, len(a.files.translationReport.backups), a.files.translationReport.result.RecoveryNeeded)
+	}
+
+	// 6. Explicit user discard clears unresolved snapshots and warnings.
+	a.dismissTranslationImportReport()
+	tt.Frame()
+	a.requestProjectFile(act1Path)
+	tt.Frame()
+	failRestore = true
+	act2Writes = 0
+	a.importTranslationTable()
+	waitTransfer(t, a, tt)
+	a.confirmProjectTranslationImport()
+	waitTransfer(t, a, tt)
+	a.dismissTranslationImportReport()
+	tt.Frame()
+	tt.Frame()
+	if !a.hasTranslationImportRecovery() {
+		t.Fatal("expected pending recovery before explicit discard")
+	}
+	if err := tt.Click(tr("translationCSVReportDiscard")); err != nil {
+		t.Fatalf("Discard Recovery button click failed: %v", err)
+	}
+	tt.Frame()
+	if a.hasTranslationImportRecovery() || len(a.files.translationRecovery.backups) != 0 || len(a.files.translationRecovery.result.RecoveryNeeded) != 0 {
+		t.Fatalf("explicit discard did not clear pending recovery state: %+v", a.files.translationRecovery)
+	}
+	if tt.HasText(tr("translationCSVRecoveryReopen")) {
+		t.Fatal("persistent recovery bar still visible after explicit discard")
+	}
 }

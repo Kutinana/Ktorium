@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +33,28 @@ type translationPreviewRow struct {
 	headline string
 	detail   string
 	isError  bool
+}
+
+type translationRecoveryState struct {
+	result  ktory.TranslationImportResult
+	backups []ktory.ProjectTranslationFilePlan
+}
+
+func (s *translationRecoveryState) active() bool {
+	return len(s.backups) > 0 || len(s.result.RecoveryNeeded) > 0
+}
+
+func (s *translationRecoveryState) needsRecovery() bool {
+	return len(s.result.RecoveryNeeded) > 0
+}
+
+func cloneTranslationImportResult(res ktory.TranslationImportResult) ktory.TranslationImportResult {
+	res.ChangedFiles = slices.Clone(res.ChangedFiles)
+	res.RestoredFiles = slices.Clone(res.RestoredFiles)
+	res.RecoveryNeeded = slices.Clone(res.RecoveryNeeded)
+	res.Changes = slices.Clone(res.Changes)
+	res.Skips = slices.Clone(res.Skips)
+	return res
 }
 
 type translationImportReportDialog struct {
@@ -225,11 +248,19 @@ func (a *lab) renderTranslationPreviewRow(c *ui.Context, pal palette, width, hei
 }
 
 func (a *lab) openTranslationImportReport(result ktory.TranslationImportResult, backups []ktory.ProjectTranslationFilePlan) {
+	clonedResult := cloneTranslationImportResult(result)
+	clonedBackups := slices.Clone(backups)
 	a.files.translationReport = translationImportReportDialog{
 		open:    true,
-		result:  result,
-		backups: backups,
-		rows:    buildTranslationReportRows(result),
+		result:  clonedResult,
+		backups: clonedBackups,
+		rows:    buildTranslationReportRows(clonedResult),
+	}
+	if len(clonedBackups) > 0 || len(clonedResult.RecoveryNeeded) > 0 {
+		a.files.translationRecovery = translationRecoveryState{
+			result:  cloneTranslationImportResult(clonedResult),
+			backups: slices.Clone(clonedBackups),
+		}
 	}
 	a.ui.Invalidate()
 }
@@ -237,6 +268,90 @@ func (a *lab) openTranslationImportReport(result ktory.TranslationImportResult, 
 func (a *lab) dismissTranslationImportReport() {
 	a.files.translationReport.open = false
 	a.ui.Invalidate()
+}
+
+func (a *lab) hasTranslationImportRecovery() bool {
+	return a.files.translationRecovery.active()
+}
+
+func (a *lab) reopenTranslationImportRecovery() {
+	if !a.files.translationRecovery.active() || a.transferBlocked() {
+		return
+	}
+	res := cloneTranslationImportResult(a.files.translationRecovery.result)
+	backups := slices.Clone(a.files.translationRecovery.backups)
+	a.files.translationReport = translationImportReportDialog{
+		open:    true,
+		result:  res,
+		backups: backups,
+		rows:    buildTranslationReportRows(res),
+	}
+	a.ui.Invalidate()
+}
+
+func (a *lab) discardTranslationImportRecovery() {
+	a.files.translationRecovery = translationRecoveryState{}
+	d := &a.files.translationReport
+	if d.open {
+		d.backups = nil
+		d.result.RecoveryNeeded = nil
+		d.rows = buildTranslationReportRows(d.result)
+	}
+	a.ui.Invalidate()
+}
+
+func (a *lab) discardTranslationRecoveryFile(relative string) {
+	if relative == "" {
+		a.discardTranslationImportRecovery()
+		return
+	}
+	filterBackups := func(list []ktory.ProjectTranslationFilePlan) []ktory.ProjectTranslationFilePlan {
+		var out []ktory.ProjectTranslationFilePlan
+		for _, b := range list {
+			if b.Relative != relative {
+				out = append(out, b)
+			}
+		}
+		return out
+	}
+	filterRecovery := func(list []ktory.TranslationRecoveryIssue) []ktory.TranslationRecoveryIssue {
+		var out []ktory.TranslationRecoveryIssue
+		for _, issue := range list {
+			if issue.File != relative {
+				out = append(out, issue)
+			}
+		}
+		return out
+	}
+	r := &a.files.translationRecovery
+	r.backups = filterBackups(r.backups)
+	r.result.RecoveryNeeded = filterRecovery(r.result.RecoveryNeeded)
+	if !r.active() {
+		*r = translationRecoveryState{}
+	}
+	d := &a.files.translationReport
+	if d.open {
+		d.backups = filterBackups(d.backups)
+		d.result.RecoveryNeeded = filterRecovery(d.result.RecoveryNeeded)
+		d.rows = buildTranslationReportRows(d.result)
+	}
+	a.ui.Invalidate()
+}
+
+func (a *lab) renderTranslationRecoveryStatus(c *ui.Context, pal palette, width float32) {
+	count := len(a.files.translationRecovery.result.RecoveryNeeded)
+	if count == 0 {
+		return
+	}
+	ink := errorInk(pal.dark)
+	ui.Row(c).Size(max(1, width-32), 40).Shrink(0).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Height(32).PaddingX(8).Gap(4).Radius(8).Background(ink.Alpha(.10)).
+			AlignItems(ui.Center).Children(func() {
+			ui.Text(c, messages().TranslationCSVRecoveryPending(count)).FontSize(12).TextColor(ink).MinWidth(0).SingleLine().Grow(1)
+			barButton(c, tr("translationCSVRecoveryReopen"), pal, false, a.reopenTranslationImportRecovery)
+			barButton(c, tr("translationCSVReportDiscard"), pal, false, a.discardTranslationImportRecovery)
+		})
+	})
 }
 
 func buildTranslationReportRows(result ktory.TranslationImportResult) []translationReportRow {
@@ -364,6 +479,9 @@ func (a *lab) renderTranslationImportReport(c *ui.Context, pal palette) {
 					rollbackLabel = tr("translationCSVReportRetryRollback")
 				}
 				barButton(c, rollbackLabel, pal, false, a.rollbackProjectTranslationImport)
+			}
+			if len(d.backups) > 0 || len(d.result.RecoveryNeeded) > 0 {
+				barButton(c, tr("translationCSVReportDiscard"), pal, false, a.discardTranslationImportRecovery)
 			}
 			ui.Box(c).Grow(1)
 			barButton(c, tr("webExportDone"), pal, true, a.dismissTranslationImportReport)

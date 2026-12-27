@@ -565,13 +565,19 @@ func (a *lab) fileMenuItems(includeUnavailable bool) []menuItem {
 	if a.project.workspace == nil {
 		projectTranslations.disabled, projectTranslations.detail = true, tr("zipNeedsProject")
 	}
+	importItems := []menuItem{
+		a.menuCommand("file.importAssets", func() { a.chooseAssets(false) }),
+		a.menuCommand("file.importAssetFolder", func() { a.chooseAssets(true) }),
+		{separator: true},
+		a.menuCommand("file.importTranslations", a.importTranslationTable),
+	}
+	if a.hasTranslationImportRecovery() || includeUnavailable {
+		recovery := a.menuCommand("file.translationRecovery", a.reopenTranslationImportRecovery)
+		recovery.disabled = !a.hasTranslationImportRecovery()
+		importItems = append(importItems, recovery)
+	}
 	items = append(items, menuItem{separator: true},
-		menuItem{id: "file.import", label: tr("menuImport"), children: []menuItem{
-			a.menuCommand("file.importAssets", func() { a.chooseAssets(false) }),
-			a.menuCommand("file.importAssetFolder", func() { a.chooseAssets(true) }),
-			{separator: true},
-			a.menuCommand("file.importTranslations", a.importTranslationTable),
-		}},
+		menuItem{id: "file.import", label: tr("menuImport"), children: importItems},
 		menuItem{id: "file.export", label: tr("menuExport"), children: []menuItem{
 			a.menuCommand("file.exportWeb", a.exportWeb),
 			archive,

@@ -36,6 +36,10 @@ func (a *lab) renderEditorBars(c *ui.Context, width float32, pal palette) float3
 		a.renderWebPreviewStatus(c, pal, width)
 		bars += 40
 	}
+	if a.files.translationRecovery.needsRecovery() && !a.files.translationReport.open {
+		a.renderTranslationRecoveryStatus(c, pal, width)
+		bars += 40
+	}
 	noticeTarget := 0.
 	if a.files.notice != nil {
 		a.chrome.notice = a.files.notice

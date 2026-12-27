@@ -2328,6 +2328,30 @@ func (msgs Messages) CommandFileExportProjectTranslationsKeywords() string {
 	return Catalog.Format(msgs.locale, "commandFileExportProjectTranslationsKeywords", nil)
 }
 
+// CommandFileTranslationRecovery says "译文导入恢复…"
+// in the language the app shows.
+func CommandFileTranslationRecovery() string {
+	return In(i18n.Locale()).CommandFileTranslationRecovery()
+}
+
+// CommandFileTranslationRecovery says "译文导入恢复…"
+// in the language of msgs.
+func (msgs Messages) CommandFileTranslationRecovery() string {
+	return Catalog.Format(msgs.locale, "commandFileTranslationRecovery", nil)
+}
+
+// CommandFileTranslationRecoveryKeywords says "译文 翻译 导入 恢复 回滚 备份 报告"
+// in the language the app shows.
+func CommandFileTranslationRecoveryKeywords() string {
+	return In(i18n.Locale()).CommandFileTranslationRecoveryKeywords()
+}
+
+// CommandFileTranslationRecoveryKeywords says "译文 翻译 导入 恢复 回滚 备份 报告"
+// in the language of msgs.
+func (msgs Messages) CommandFileTranslationRecoveryKeywords() string {
+	return Catalog.Format(msgs.locale, "commandFileTranslationRecoveryKeywords", nil)
+}
+
 // CommandFileExportTranslations says "导出译文表…"
 // in the language the app shows.
 func CommandFileExportTranslations() string { return In(i18n.Locale()).CommandFileExportTranslations() }
@@ -11004,6 +11028,38 @@ func (msgs Messages) TranslationCSVReportRolledBack() string {
 	return Catalog.Format(msgs.locale, "translationCSVReportRolledBack", nil)
 }
 
+// TranslationCSVRecoveryPending says "译文导入待恢复（{count, number} 个文件）"
+// in the language the app shows.
+func TranslationCSVRecoveryPending(count int) string {
+	return In(i18n.Locale()).TranslationCSVRecoveryPending(count)
+}
+
+// TranslationCSVRecoveryPending says "译文导入待恢复（{count, number} 个文件）"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVRecoveryPending(count int) string {
+	return Catalog.Format(msgs.locale, "translationCSVRecoveryPending", map[string]any{"count": count})
+}
+
+// TranslationCSVRecoveryReopen says "打开恢复"
+// in the language the app shows.
+func TranslationCSVRecoveryReopen() string { return In(i18n.Locale()).TranslationCSVRecoveryReopen() }
+
+// TranslationCSVRecoveryReopen says "打开恢复"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVRecoveryReopen() string {
+	return Catalog.Format(msgs.locale, "translationCSVRecoveryReopen", nil)
+}
+
+// TranslationCSVReportDiscard says "放弃恢复"
+// in the language the app shows.
+func TranslationCSVReportDiscard() string { return In(i18n.Locale()).TranslationCSVReportDiscard() }
+
+// TranslationCSVReportDiscard says "放弃恢复"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVReportDiscard() string {
+	return Catalog.Format(msgs.locale, "translationCSVReportDiscard", nil)
+}
+
 // TranslationCSVReportRow says "第 {row, number} 行"
 // in the language the app shows.
 func TranslationCSVReportRow(row int) string { return In(i18n.Locale()).TranslationCSVReportRow(row) }
@@ -11032,6 +11088,18 @@ func TranslationCSVRollbackChanged() string { return In(i18n.Locale()).Translati
 // in the language of msgs.
 func (msgs Messages) TranslationCSVRollbackChanged() string {
 	return Catalog.Format(msgs.locale, "translationCSVRollbackChanged", nil)
+}
+
+// TranslationCSVRollbackVerifyUnavailable says "回滚前无法校验当前文件内容，已保留原文件未覆盖。"
+// in the language the app shows.
+func TranslationCSVRollbackVerifyUnavailable() string {
+	return In(i18n.Locale()).TranslationCSVRollbackVerifyUnavailable()
+}
+
+// TranslationCSVRollbackVerifyUnavailable says "回滚前无法校验当前文件内容，已保留原文件未覆盖。"
+// in the language of msgs.
+func (msgs Messages) TranslationCSVRollbackVerifyUnavailable() string {
+	return Catalog.Format(msgs.locale, "translationCSVRollbackVerifyUnavailable", nil)
 }
 
 // TranslationCSVSkipReason says "{name} {count}"
