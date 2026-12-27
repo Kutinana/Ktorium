@@ -22,23 +22,27 @@ type fileDialogs interface {
 type scriptBackupError struct{ error }
 
 type fileController struct {
-	transfer          transferDialog
-	newProject        newProjectDialog
-	openQueue         []string
-	state             fileState
-	location          string
-	dialogs           fileDialogs
-	selecting         bool
-	themeOverride     bool
-	close             func()
-	allowedUnreadable os.FileInfo
-	confirm           *fileConfirmation
-	notice            *fileNotice
-	toast             fileToast
-	idleSave          idleAutoSave
-	saveAfterBlur     bool
-	autoSavePaused    bool
-	autoSavePausedAt  time.Time
+	transfer           transferDialog
+	newProject         newProjectDialog
+	translationPreview  translationImportPreviewDialog
+	translationReport   translationImportReportDialog
+	translationRecovery translationRecoveryState
+	saveProjectCSVFile  func(path, text string) error
+	openQueue          []string
+	state              fileState
+	location           string
+	dialogs            fileDialogs
+	selecting          bool
+	themeOverride      bool
+	close              func()
+	allowedUnreadable  os.FileInfo
+	confirm            *fileConfirmation
+	notice             *fileNotice
+	toast              fileToast
+	idleSave           idleAutoSave
+	saveAfterBlur      bool
+	autoSavePaused     bool
+	autoSavePausedAt   time.Time
 }
 
 type fileConfirmation struct {

@@ -19,7 +19,7 @@ type macMenuInput struct {
 	workspace, sidebar                    bool
 	selection, undo, redo                 bool
 	preview, stage, previewTarget         bool
-	typewriter, focus, structure, blocked bool
+	typewriter, focus, structure, blocked, translationRecovery bool
 }
 
 type macMenuGroup struct {
@@ -36,7 +36,7 @@ type macMenuState struct {
 
 func (a *lab) macMenuBlocked() bool {
 	return a.client.marked != nil || a.search.marked || a.search.replaceMarked || a.project.search.marked || a.overlayComposing() ||
-		a.files.confirm != nil || a.files.selecting || a.webExport.dialog.open || a.files.transfer.open || a.files.newProject.open || a.search.review.open
+		a.files.confirm != nil || a.files.selecting || a.webExport.dialog.open || a.files.transfer.open || a.files.newProject.open || a.search.review.open || a.files.translationPreview.open || a.files.translationReport.open
 }
 
 func (a *lab) macMenuInput() macMenuInput {
@@ -48,6 +48,7 @@ func (a *lab) macMenuInput() macMenuInput {
 		selection: editor.Cursor != editor.Anchor, undo: editor.CanUndo(), redo: editor.CanRedo(),
 		preview: !a.previewClosed, stage: a.stageMode, previewTarget: a.previewPosition().Block != 0,
 		typewriter: a.typewriter, focus: a.focus, structure: a.structure.active, blocked: a.macMenuBlocked(),
+		translationRecovery: a.hasTranslationImportRecovery(),
 	}
 	for i, entry := range a.files.state.Recent[:min(len(input.recent), len(a.files.state.Recent))] {
 		input.recent[i] = entry.Path

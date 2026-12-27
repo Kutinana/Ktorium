@@ -239,6 +239,8 @@ func (a *lab) view(c *ui.Context) {
 		a.renderWebExportDialog(c, pal)
 		a.renderReplaceReviewDialog(c, pal)
 		a.renderTransfer(c, pal)
+		a.renderTranslationImportPreview(c, pal)
+		a.renderTranslationImportReport(c, pal)
 		a.renderNewProject(c, pal)
 		a.renderFileConfirmation(c, width, height, pal)
 	})
