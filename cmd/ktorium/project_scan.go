@@ -146,6 +146,7 @@ func (a *lab) applyProjectScan(listing project.Listing, symbols map[string]proje
 		return a.Source == b.Source && a.Equal(b)
 	}) {
 		p.indexChanged = true
+		p.diskRevision++
 		a.previewSession.recalculate = true
 	}
 	p.diskSymbols = symbols

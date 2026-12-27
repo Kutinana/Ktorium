@@ -19,6 +19,8 @@ func (a *lab) rememberOverlayFocus(c *ui.Context) {
 		a.overlayFocus = &a.search.replaceInput
 	case a.search.input.Focused(c):
 		a.overlayFocus = &a.search.input
+	case a.project.search.input.Focused(c):
+		a.overlayFocus = &a.project.search.input
 	case a.previewRef.Focused(c):
 		a.overlayFocus = &a.previewRef
 	default:
