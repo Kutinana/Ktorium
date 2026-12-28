@@ -18,13 +18,7 @@ class StoreSubmissionTests(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.package = Path(directory.name) / 'Ktorium-v1.1.0-windows-x64.msix'
-        identity = json.loads((Path(__file__).parent / 'msix' / 'identity.json').read_text())
-        with ZipFile(self.package, 'w') as archive:
-            archive.writestr('AppxManifest.xml', f'''
-                <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10">
-                  <Identity Name="{identity['name']}" Publisher="{identity['publisher']}"
-                            ProcessorArchitecture="x64" Version="1.1.0.0" />
-                </Package>''')
+        self.write_package('1.1.0.0')
         self.published = {
             'pricing': {'priceId': 'Free'},
             'listings': {'en-us': {'baseListing': {'title': 'Ktorium'}}},
@@ -34,7 +28,36 @@ class StoreSubmissionTests(unittest.TestCase):
             ],
         }
 
+    def write_package(self, version):
+        identity = json.loads((Path(__file__).parent / 'msix' / 'identity.json').read_text())
+        with ZipFile(self.package, 'w') as archive:
+            archive.writestr('AppxManifest.xml', f'''
+                <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10">
+                  <Identity Name="{identity['name']}" Publisher="{identity['publisher']}"
+                            ProcessorArchitecture="x64" Version="{version}" />
+                </Package>''')
+
+    def test_invalid_store_versions_do_not_write(self):
+        with patch.object(store, 'request_microsoft') as api:
+            for version in ('0.1.0.0', '1.0.6.1', '1.0.65536.0', '0.1.0-alpha.4'):
+                with self.subTest(version=version):
+                    self.write_package(version)
+                    with self.assertRaises(ValueError):
+                        store.publish({}, {}, self.published, self.package)
+            api.assert_not_called()
+
+    def test_store_assigned_revision_is_the_same_release(self):
+        with patch.object(store, 'request_microsoft') as api:
+            self.published['applicationPackages'][0]['version'] = '1.1.0.2'
+            store.publish({}, {}, self.published, self.package)
+            pending = dict(self.published, id='456', status='Certification')
+            store.publish({}, pending, self.published, self.package)
+            api.assert_not_called()
+
     def test_updates_x64_only_and_commits_after_upload(self):
+        self.package = self.package.with_name('Ktorium-v0.1.0-alpha.4-windows-x64.msix')
+        self.write_package('1.0.6.0')
+        self.published['applicationPackages'][0]['version'] = '0.1.0.0'
         new_submission = {**self.published, 'id': '123', 'status': 'PendingCommit',
                           'fileUploadUrl': 'https://example.blob.core.windows.net/container/blob?sig=test'}
         with patch.object(store, 'request_microsoft', side_effect=[new_submission, {}, None,

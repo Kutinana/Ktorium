@@ -56,17 +56,21 @@ The script builds both the per-user installer and the portable ZIP. Neither requ
 
 ### Microsoft Store
 
-For stable tags, a separate Windows job produces an unsigned x64 MSIX as the workflow artifact `release-windows-msix`. To build locally, install the Windows SDK with MakeAppx and MakePri. Set `MAKEAPPX_DIR` if you need to specify the SDK's x64 tools directory.
+Every release tag, including a prerelease such as `v0.1.0-alpha.4`, builds a separate unsigned x64 MSIX as the workflow artifact `release-windows-msix`. Pushing a prerelease tag **also sends an update to the regular Store listing**. The GitHub release remains a prerelease.
+
+About, the Windows executable and the download names keep the Git tag. Only the MSIX identity uses the [Release workflow run number](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context). For run N the version is `1.(N ÷ 65536 rounded down).(N mod 65536).0`. Run 6 yields `1.0.6.0`, and run 65536 yields `1.1.0.0`. This keeps the [Store revision](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/package-version-numbering) at zero. Manual runs can leave gaps. A rerun of the same workflow run keeps its number. If replacing the Release workflow, check its counter against the published version first.
+
+For a local packaging check, install the Windows SDK with MakeAppx and MakePri. Set `MAKEAPPX_DIR` if you need to specify the SDK's x64 tools directory.
 
 ```powershell
-.\scripts\package-msix.ps1 -Tag v0.1.0 -OutputDirectory dist/release
+.\scripts\package-msix.ps1 -Tag v0.1.0-alpha.4 -StoreBuildNumber 6 -OutputDirectory dist/release
 ```
 
 `scripts/msix/identity.json` holds the Partner Center identity of the Store product (ID `9P0THN36MFJ7`); keep it in sync with **Product identity** there. Microsoft Store signs and distributes the package. Store builds deliver updates through Microsoft Store, as shown in About.
 
 After the first listing is published, add the Entra application to **Partner Center → Account settings → User management → Microsoft Entra applications** and assign it the **Manager** role. Set `MICROSOFT_AZURE_AD_TENANT_ID`, `MICROSOFT_AZURE_AD_APPLICATION_CLIENT_ID`, and `MICROSOFT_AZURE_AD_APPLICATION_SECRET` in GitHub Actions. The secret must contain the client secret value. The MSIX submission API uses those three credentials. The connection check can also report whether `MICROSOFT_PUBLISHER_ID` contains the numeric Seller ID needed by Microsoft's CLI.
 
-Run **Microsoft Store** manually in Actions to check access, list published package versions, and see whether a submission is pending. A stable tag automatically submits the existing x64 MSIX artifact to certification. The workflow skips a package version already published or sent to certification. A different pending submission, an unfinished draft, or a lower MSIX version stops the Store job. If Microsoft creates a draft and a later step fails, use the logged submission ID to inspect it in Partner Center before retrying. The Windows, macOS, and Linux assets on GitHub Release can publish while Store packaging or submission is pending or has failed.
+Run **Microsoft Store** manually in Actions to check access, list published package versions, and see whether a submission is pending. Only the tag workflow passes the MSIX for certification. The workflow skips a build already published or sent to certification, including when the Store has set the fourth version component. A different pending submission, an unfinished draft, or a lower MSIX version stops the Store job. If Microsoft creates a draft and a later step fails, use the logged submission ID to inspect it in Partner Center before retrying. The Windows, macOS, and Linux assets on GitHub Release can publish while Store packaging or submission is pending or has failed.
 
 ## Linux packaging (experimental)
 
@@ -76,12 +80,12 @@ Install the `.deb` on Ubuntu 24.04 with `sudo apt install ./Ktorium-*-linux-amd6
 
 ## Update feed
 
-The Release workflow attaches `beta.json` for a prerelease or `stable.json` for a stable tag. The JSON points to the tagged GitHub Release. After publication, put the matching file in the separate `Kutinana/Ktory` repository at `website/public/editor/<channel>.json`. The `ktory-home` Vercel production project deploys that site from Ktory `main`.
+The Release workflow attaches `beta.json` for a prerelease or `stable.json` for a stable tag. The JSON points to the tagged GitHub Release. The `ktory-home` site in `Kutinana/Ktory` reads public releases at `/editor/<channel>.json`. It offers an update to each desktop platform once the matching download is available. No cross-repository write token or per-release website commit is required.
 
 Check the website after its deployment and confirm the JSON carries the published release version and download URL.
 
 ```sh
-curl --fail --silent --show-error --location https://ktory.ink/editor/beta.json
+curl --fail --silent --show-error --location -A 'Ktorium/v0.1.0-alpha.3 (darwin)' https://ktory.ink/editor/beta.json
 ```
 
 ## Install check

@@ -111,7 +111,10 @@ def package_version(package):
         'Name': identity['name'], 'Publisher': identity['publisher'], 'ProcessorArchitecture': 'x64',
     }.items()):
         raise ValueError('The MSIX identity or architecture does not match Ktorium.')
-    return version_parts(actual.get('Version'))
+    version = version_parts(actual.get('Version'))
+    if version[0] == 0 or version[3] != 0:
+        raise ValueError('The MSIX must have a positive major version and a zero Store revision.')
+    return version
 
 
 def x64_package(package):
@@ -126,7 +129,8 @@ def publish(headers, pending, published, package):
         if pending.get('status') in submitted:
             pending_versions = [version_parts(item['version']) for item in pending['applicationPackages']
                                 if x64_package(item) and item.get('version')]
-            if version in pending_versions:
+            # Partner Center may assign the fourth component after upload.
+            if any(version[:3] == other[:3] for other in pending_versions):
                 print(f'This x64 package version was already submitted ({pending["id"]}).')
                 return
         raise ValueError(f'Partner Center already has submission {pending.get("id", "unknown")}. '
@@ -135,7 +139,7 @@ def publish(headers, pending, published, package):
         raise ValueError('Publish the first Ktorium submission in Partner Center before automating updates.')
     old_versions = [version_parts(item.get('version')) for item in published['applicationPackages']
                     if x64_package(item)]
-    if old_versions and version == max(old_versions):
+    if old_versions and version[:3] == max(old_versions)[:3]:
         print('This x64 package version is already published.')
         return
     if old_versions and version < max(old_versions):

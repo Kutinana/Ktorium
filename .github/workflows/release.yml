@@ -238,7 +238,7 @@ jobs:
   windows-store:
     name: Build Microsoft Store MSIX
     needs: [core, windows]
-    if: github.event_name == 'push' && needs.core.outputs.channel == 'stable'
+    if: github.event_name == 'push' && (needs.core.outputs.channel == 'stable' || needs.core.outputs.channel == 'beta')
     runs-on: windows-latest
     env:
       CGO_ENABLED: '0'
@@ -254,7 +254,7 @@ jobs:
           path: ${{ runner.temp }}/preview-wasm
       - run: Copy-Item "$env:RUNNER_TEMP/preview-wasm/ktory_core_host.wasm" cmd/ktorium/ktory_core.wasm
       - name: Build the unsigned Microsoft Store MSIX
-        run: ./scripts/package-msix.ps1 -Tag $env:TAG -OutputDirectory dist/release
+        run: ./scripts/package-msix.ps1 -Tag $env:TAG -StoreBuildNumber $env:GITHUB_RUN_NUMBER -OutputDirectory dist/release
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows-msix

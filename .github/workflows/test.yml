@@ -108,8 +108,8 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: |
           $output = Join-Path $env:RUNNER_TEMP 'ktorium-msix-test'
-          ./scripts/package-msix.ps1 -Tag v0.0.0 -OutputDirectory $output
-          $package = Join-Path $output 'Ktorium-v0.0.0-windows-x64.msix'
+          ./scripts/package-msix.ps1 -Tag v0.1.0-alpha.4 -StoreBuildNumber 65538 -OutputDirectory $output
+          $package = Join-Path $output 'Ktorium-v0.1.0-alpha.4-windows-x64.msix'
           if (-not (Test-Path $package -PathType Leaf)) { throw "Missing MSIX: $package" }
           . ./scripts/msix/sdk.ps1
           $makeappx = Join-Path (Get-MSIXSdkDirectory) 'makeappx.exe'
@@ -120,9 +120,12 @@ jobs:
           [xml]$manifest = Get-Content (Join-Path $unpacked 'AppxManifest.xml') -Raw
           $actual = $manifest.Package.Identity
           if ($actual.Name -cne $identity.name -or $actual.Publisher -cne $identity.publisher -or
-              $actual.Version -cne '0.0.0.0' -or $actual.ProcessorArchitecture -cne 'x64' -or
+              $actual.Version -cne '1.1.2.0' -or $actual.ProcessorArchitecture -cne 'x64' -or
               $manifest.Package.Properties.PublisherDisplayName -cne $identity.publisherDisplayName) {
             throw 'Unexpected MSIX manifest identity.'
+          }
+          if ((Get-Item (Join-Path $unpacked 'Ktorium.exe')).VersionInfo.ProductVersion -cne '0.1.0-alpha.4') {
+            throw 'Store package lost the GitHub release version.'
           }
           foreach ($file in 'Ktorium.exe', 'LICENSE', 'data/licenses', 'resources.pri', 'Assets/Square44x44Logo.scale-100.png', 'Assets/KtrFile.targetsize-256_altform-unplated.png') {
             if (-not (Test-Path (Join-Path $unpacked $file))) { throw "Missing MSIX payload: $file" }
