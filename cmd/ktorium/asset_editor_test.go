@@ -157,12 +157,15 @@ func TestAssetEditorReplacePreviewAndUndo(t *testing.T) {
 				t.Fatal("did not offer undo")
 			}
 			a.files.toast.Actions[0].Run()
+			if got := a.files.toast.Text; got != tr("assetsEditRestored") {
+				t.Fatalf("replacement undo failed: %s", got)
+			}
 			if readOverviewFile(t, old) != "original" {
 				t.Fatal("did not restore original")
 			}
 			requireSource(t, a, source)
 			if !a.doc.Editor.Redo() || readOverviewFile(t, dst) != buf.String() {
-				t.Fatal("format change redo failed")
+				t.Fatal("format change redo failed", a.files.toast.Text)
 			}
 		})
 	}

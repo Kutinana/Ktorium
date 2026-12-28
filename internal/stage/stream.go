@@ -43,7 +43,7 @@ func (d streamDecoder) Close() error {
 }
 
 func OpenAudio(path string, volume float64, guard func(string)) (*audio.Player, error) {
-	f, err := os.Open(path)
+	f, err := openMedia(path)
 	if err != nil {
 		return nil, err
 	}

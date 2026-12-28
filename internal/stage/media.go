@@ -6,7 +6,6 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"os"
 	"time"
 
 	"github.com/egoist/mygo/audio"
@@ -20,25 +19,25 @@ type DecodedAsset struct {
 	Duration time.Duration
 }
 
-func DecodeAsset(ctx context.Context, path, kind string, width, height int) (DecodedAsset, error) {
-	if kind == "sound" {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return DecodedAsset{}, err
-		}
-		sound, err := audio.DecodeSound(data)
-		return DecodedAsset{Sound: sound}, err
-	}
-	file, err := os.Open(path)
+// Release the file before scaling the image into a preview or thumbnail.
+func readMedia(ctx context.Context, path, kind string) (DecodedAsset, error) {
+	file, err := openMedia(path)
 	if err != nil {
 		return DecodedAsset{}, err
 	}
 	defer file.Close()
 	reader := decodeReader{ctx, file}
-	if kind == "duration" {
+	if kind == "duration" || kind == "sound" {
 		decoder, _, err := audio.NewDecoder(reader)
-		if err != nil || decoder.Len() <= 0 {
+		if err != nil {
 			return DecodedAsset{}, err
+		}
+		if kind == "sound" {
+			sound, err := audio.ReadSound(decoder)
+			return DecodedAsset{Sound: sound}, err
+		}
+		if decoder.Len() <= 0 {
+			return DecodedAsset{}, nil
 		}
 		duration := time.Duration(float64(time.Second) * float64(decoder.Len()) / float64(decoder.SampleRate()))
 		return DecodedAsset{Duration: duration}, nil
@@ -47,9 +46,18 @@ func DecodeAsset(ctx context.Context, path, kind string, width, height int) (Dec
 	if err != nil {
 		return DecodedAsset{}, err
 	}
+	return DecodedAsset{Image: img}, nil
+}
+
+func DecodeAsset(ctx context.Context, path, kind string, width, height int) (DecodedAsset, error) {
+	asset, err := readMedia(ctx, path, kind)
+	if err != nil || asset.Image == nil {
+		return asset, err
+	}
 	if ctx.Err() != nil {
 		return DecodedAsset{}, nil
 	}
+	img := asset.Image
 	b := img.Bounds()
 	switch kind {
 	case "portrait-avatar":
