@@ -61,6 +61,19 @@ function lazyValue(object, key, read) {
     get() { const value = read(); set(value); return value; }, set });
 }
 
+const emptyFrozenArray = Object.freeze([]);
+
+function deepFreeze(value) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) deepFreeze(value[i]);
+  } else {
+    for (const key of Object.keys(value)) deepFreeze(value[key]);
+  }
+  return value;
+}
+
 function copyValue(value) {
   return typeof structuredClone === 'function' ? structuredClone(value) : JSON.parse(JSON.stringify(value));
 }
@@ -69,28 +82,35 @@ function readTiming(timing) {
   return timing && { ...timing, fastForwardLockRemaining: timing.fastForwardLockRemaining ?? Infinity };
 }
 
-function readLaneTimings(lanes, timing, state) {
-  for (const lane of lanes) {
-    lane.timing = lane.isMain && lane.token.sessionId === state.sessionId &&
+function readLaneTimings(lanes, timing, state, freeze = false) {
+  const result = lanes.map(lane => {
+    const laneTiming = lane.isMain && lane.token.sessionId === state.sessionId &&
       lane.token.presentationId === state.presentationId ? readTiming(timing) : null;
-  }
-  return lanes;
+    const next = { ...lane, timing: freeze && laneTiming ? Object.freeze(laneTiming) : laneTiming };
+    return freeze ? Object.freeze(next) : next;
+  });
+  return freeze ? Object.freeze(result) : result;
 }
 
 export class SessionChanges {
   revision = 0;
+  constructor(options = {}) {
+    this.frozenViews = Boolean(options?.frozenViews);
+  }
   apply(reply) {
     const change = reply.changes;
     if (!change) {
       if ('timing' in reply) {
         reply.timing = readTiming(reply.timing);
-        readLaneTimings(reply.activePresentations, reply.timing, reply);
-        readLaneTimings(reply.retainedPresentations, reply.timing, reply);
+        reply.activePresentations = readLaneTimings(reply.activePresentations, reply.timing, reply);
+        reply.retainedPresentations = readLaneTimings(reply.retainedPresentations, reply.timing, reply);
       }
       return reply;
     }
+    const frozen = this.frozenViews;
     if (change.reset) {
       this.fields = {};
+      this.main = null;
       this.visited = [];
       this.recent = {};
       this.slots = null;
@@ -98,14 +118,22 @@ export class SessionChanges {
     } else if (change.revision !== this.revision + 1) {
       throw new KtoryError('SESSION', 'Out-of-order session reply.');
     }
+    if (frozen) {
+      for (const value of Object.values(change.fields)) deepFreeze(value);
+    }
     const fields = this.fields = { ...this.fields, ...change.fields };
-    const main = fields.main && { ...fields.main, payload: fields.payload, choice: fields.choice };
+    if (change.reset || 'main' in change.fields || 'payload' in change.fields || 'choice' in change.fields) {
+      const nextMain = fields.main ? { ...fields.main, payload: fields.payload, choice: fields.choice } : null;
+      this.main = nextMain && frozen ? Object.freeze(nextMain) : nextMain;
+    }
+    const main = this.main;
     for (const [slot, value] of change.slots) {
       while (slot >= 16 ** (this.level + 1)) {
         this.slots = [this.slots];
         this.level++;
       }
-      this.slots = changeSlot(this.slots, slot, this.level, value === true ? main : value);
+      const entry = value === true ? main : (frozen ? deepFreeze(value) : value);
+      this.slots = changeSlot(this.slots, slot, this.level, entry);
     }
     this.revision = change.revision;
     const state = { outputEvents: reply.outputEvents, deliveryEvents: reply.deliveryEvents,
@@ -118,30 +146,45 @@ export class SessionChanges {
       state.hasPendingDisplayLifetime = reply.hasPendingDisplayLifetime;
     }
     function copyLanes(lanes) {
-      const copies = copyValue(lanes);
-      return hasTiming ? readLaneTimings(copies, reply.timing, fields) : copies;
+      if (!frozen) {
+        const copies = copyValue(lanes);
+        return hasTiming ? readLaneTimings(copies, reply.timing, fields, false) : copies;
+      }
+      return hasTiming ? readLaneTimings(lanes, reply.timing, fields, true) : Object.freeze(lanes);
     }
     for (const [key, value] of Object.entries(fields)) {
       if (key === 'main') continue;
-      if (value && typeof value === 'object') lazyValue(state, key, () => copyValue(value));
+      if (!frozen && value && typeof value === 'object') lazyValue(state, key, () => copyValue(value));
       else state[key] = value;
     }
     const visited = this.visited;
     for (const id of change.visitedAdded) visited.push(id);
     const length = visited.length;
-    lazyValue(state, 'visitedItems', () => visited.slice(0, length));
-    lazyValue(state, 'activePresentations', () => main ? copyLanes([main]) : []);
+    lazyValue(state, 'visitedItems', () => {
+      const copy = visited.slice(0, length);
+      return frozen ? Object.freeze(copy) : copy;
+    });
+    lazyValue(state, 'activePresentations', () => main ? copyLanes([main]) : (frozen ? emptyFrozenArray : []));
     const slots = this.slots, level = this.level;
     lazyValue(state, 'retainedPresentations', () => {
       const values = collectSlots(slots, level, []);
       if (fields.status === 'AwaitingChoice' && main) values.push(main);
-      return copyLanes(values);
+      return values.length ? copyLanes(values) : (frozen ? emptyFrozenArray : []);
     });
     for (const key of ['recentTags', 'recentLaneTags', 'diagnostics']) {
-      let items = this.recent[key] || [];
-      if (reply[key].length) items = items.concat(reply[key]).slice(-50);
-      this.recent[key] = items;
-      lazyValue(state, key, () => copyValue(items));
+      let items = this.recent[key];
+      if (!items) {
+        items = frozen ? emptyFrozenArray : [];
+        this.recent[key] = items;
+      }
+      if (reply[key].length) {
+        const added = frozen ? reply[key].map(deepFreeze) : reply[key];
+        items = items.concat(added).slice(-50);
+        if (frozen) Object.freeze(items);
+        this.recent[key] = items;
+      }
+      if (!frozen) lazyValue(state, key, () => copyValue(items));
+      else state[key] = items;
     }
     return state;
   }
@@ -221,6 +264,11 @@ export async function createKtoryWasm(source = defaultWasmUrl, defaultConditionM
         return invoke('lint_with_project_declarations', [script, declarationJson(declarations)]);
       },
     } : {}),
+    ...(typeof wasm.inspect_declarations === 'function' ? {
+      inspectDeclarations(declarations = null) {
+        return invoke('inspect_declarations', [declarationJson(declarations)]);
+      },
+    } : {}),
     ...(lintSessions ? {
       createLintSession() {
         let handle = wasm.lint_session_create() >>> 0;
@@ -247,9 +295,13 @@ export async function createKtoryWasm(source = defaultWasmUrl, defaultConditionM
         };
       },
     } : {}),
-    createSession(onStateChanges) {
+    createSession(onStateChanges, options) {
+      if (typeof onStateChanges === 'object' && onStateChanges !== null) {
+        options = onStateChanges;
+        onStateChanges = undefined;
+      }
       let handle = wasm.session_create() >>> 0;
-      const changes = typeof wasm.session_start_source === 'function' ? new SessionChanges() : null;
+      const changes = typeof wasm.session_start_source === 'function' ? new SessionChanges(options) : null;
       function readReply(reply) {
         const state = changes ? changes.apply(reply) : reply;
         if (reply.changes && onStateChanges) onStateChanges(reply);
@@ -368,7 +420,7 @@ export async function createReaderWasm(source, samplesUrl = new URL(readerCatalo
     fetchAsset(samplesUrl).then(response => response.json())
   ]);
   return {
-    ...runtime.createSession(),
+    ...runtime.createSession({ frozenViews: true }),
     async getSamples() {
       return { ...samples };
     },
