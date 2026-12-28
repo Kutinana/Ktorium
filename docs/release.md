@@ -42,6 +42,14 @@ python -m pip install --require-hashes -r packaging/macos/requirements.txt
 sh scripts/package-macos.sh v0.1.0-alpha.1 dist/release
 ```
 
+By default the script saves only the DMG. It leaves any existing `Ktorium.app` in the output directory untouched. To keep one local copy across builds, quit it and pass the same path each time.
+
+```sh
+sh scripts/package-macos.sh --update-app "$HOME/Applications/Ktorium.app" v0.1.0-alpha.4 dist/release
+```
+
+After saving the verified DMG, the script installs the app at that path or swaps in the new build. It refuses to replace a running copy, a different application or a symbolic link. If the local update fails, the DMG remains available for manual installation. Use a separate destination for local builds if you also use the notarized release.
+
 The app and volume icons share `packaging/macos/ktorium_logo.png`. Keep the arrow in `background.svg` aligned with the icon centers in `dmg-settings.py`. Open the DMG in Finder to check that the app appears on the left and the Applications link on the right.
 
 ## Windows packaging

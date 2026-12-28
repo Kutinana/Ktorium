@@ -8,15 +8,30 @@ valid_tag() {
     printf '%s\n' "$1" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
 }
 
-prepare_notarization=0
-if [ "${1:-}" = "--prepare-notarization" ]; then
-    prepare_notarization=1
-    shift
-fi
-if [ "$#" -ne 2 ] || ! valid_tag "$1"; then
-    printf 'Usage: sh %s [--prepare-notarization] vMAJOR.MINOR.PATCH[-PRERELEASE] OUTPUT_DIRECTORY\n' "$0" >&2
+usage() {
+    printf 'Usage: sh %s [--prepare-notarization | --update-app PATH/TO/Ktorium.app] vMAJOR.MINOR.PATCH[-PRERELEASE] OUTPUT_DIRECTORY\n' "$0" >&2
     exit 2
-fi
+}
+
+prepare_notarization=0
+update_app=
+case "${1:-}" in
+    --prepare-notarization)
+        prepare_notarization=1
+        shift
+        ;;
+    --update-app)
+        [ "$#" -eq 4 ] || usage
+        update_app=${2%/}
+        [ "${update_app##*/}" = Ktorium.app ] || usage
+        case "$update_app" in
+            /*) ;;
+            *) update_app="$PWD/$update_app" ;;
+        esac
+        shift 2
+        ;;
+esac
+[ "$#" -eq 2 ] && valid_tag "$1" || usage
 
 tag=$1
 version=${tag#v}
@@ -43,8 +58,8 @@ project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 mkdir -p "$2"
 output_dir=$(CDPATH= cd -- "$2" && pwd)
 dmg_name="Ktorium-$tag-macos-arm64.dmg"
-if [ -e "$output_dir/Ktorium.app" ] || [ -e "$output_dir/$dmg_name" ]; then
-    printf 'Choose an output directory without Ktorium.app or %s.\n' "$dmg_name" >&2
+if [ -e "$output_dir/$dmg_name" ] || [ -L "$output_dir/$dmg_name" ]; then
+    printf 'Choose an output directory without %s.\n' "$dmg_name" >&2
     exit 2
 fi
 if ! dmgbuild --version >/dev/null 2>&1; then
@@ -153,7 +168,20 @@ if [ -n "$signing_identity" ]; then
     fi
 fi
 hdiutil verify -quiet "$work/$dmg_name"
-
-mv "$app" "$output_dir/Ktorium.app"
 mv "$work/$dmg_name" "$output_dir/$dmg_name"
 printf 'Built %s\n' "$output_dir/$dmg_name"
+
+# Save the verified DMG even if the optional local install cannot proceed.
+if [ -n "$update_app" ]; then
+    (
+        # Stage on the destination volume so the final swap is atomic.
+        parent=$(dirname "$update_app")
+        mkdir -p "$parent"
+        stage=$(mktemp -d "$parent/.ktorium-update.XXXXXX")
+        trap 'rm -rf "$stage"' EXIT
+        ditto "$app" "$stage/Ktorium.app"
+        codesign --verify --deep --strict "$stage/Ktorium.app"
+        swift packaging/macos/update-local-app.swift "$stage/Ktorium.app" "$update_app"
+    )
+    printf 'Installed %s\n' "$update_app"
+fi
