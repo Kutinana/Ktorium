@@ -93,6 +93,7 @@ func TestEnglishStageControlsFitTranslatedLabels(t *testing.T) {
 	if after := rect(switchLabel); !a.settingsPage.assetManaging || before != after {
 		t.Fatalf("management changed the toolbar position: %+v vs %+v", before, after)
 	}
+	click(tr("assetsFolders"))
 	rect(messages().AssetsAddFolder())
 }
 

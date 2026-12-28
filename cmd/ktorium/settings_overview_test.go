@@ -161,9 +161,10 @@ func TestAssetPageFolderRefreshAndKeyboard(t *testing.T) {
 	navigation := a.settingsPage.navigation
 	clickOverview(t, tt, manage)
 	if !a.settingsPage.assetManaging || a.settingsPage.child != 0 || a.settingsPage.navigation != navigation ||
-		tt.HasText(tr("assetsSearch")) || tt.HasText(messages().SettingsRestoreDefault()) {
-		t.Fatal("management should replace the browser inside the current assets page")
+		!tt.HasText(tr("assetsSearch")) || tt.HasText(tr("assetsAdd")) || tt.HasText(messages().SettingsRestoreDefault()) {
+		t.Fatal("management should keep search and switch from import to selection in place")
 	}
+	clickOverview(t, tt, tr("assetsFolders"))
 	base := filepath.Dir(a.doc.Path)
 	folderAction := func(key, folder string) string { return messages().AssetsFolderAction(tr(key), folder) }
 	clickOverview(t, tt, folderAction("assetsCreateFolder", "backgrounds"))

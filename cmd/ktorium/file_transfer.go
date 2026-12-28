@@ -98,6 +98,10 @@ func (a *lab) dismissTransfer() {
 }
 
 func (a *lab) chooseAssets(folder bool) {
+	a.chooseAssetsFor(folder, "")
+}
+
+func (a *lab) chooseAssetsFor(folder bool, category string) {
 	if a.transferBlocked() {
 		return
 	}
@@ -106,7 +110,13 @@ func (a *lab) chooseAssets(folder bool) {
 		opts.Title = tr("commandFileImportAssetFolder")
 	} else {
 		filter := mygo.FileFilter{Name: tr("importSupported")}
-		for _, kind := range []string{"background", "music"} {
+		kinds := []string{"background", "music"}
+		if category == "audio" {
+			kinds = kinds[1:]
+		} else if category != "" {
+			kinds = kinds[:1]
+		}
+		for _, kind := range kinds {
 			for _, ext := range stage.Extensions(kind) {
 				filter.Extensions = append(filter.Extensions, strings.TrimPrefix(ext, "."))
 			}
@@ -117,12 +127,16 @@ func (a *lab) chooseAssets(folder bool) {
 		if err != nil {
 			a.showFileToast(openErrorMessage(err))
 		} else if len(paths) > 0 {
-			a.scanImport(paths, false)
+			a.scanImportFor(paths, false, category)
 		}
 	})
 }
 
 func (a *lab) scanImport(paths []string, drop bool) {
+	a.scanImportFor(paths, drop, "")
+}
+
+func (a *lab) scanImportFor(paths []string, drop bool, category string) {
 	if a.transferBlocked() {
 		return
 	}
@@ -153,12 +167,18 @@ func (a *lab) scanImport(paths []string, drop bool) {
 			default:
 				d.skipped = result.Skipped
 				for _, asset := range result.Assets {
+					if category == "portrait" && !stage.IsAudioAsset(asset.Kind) {
+						asset.Kind = "portrait"
+					} else if category == "background" && asset.Kind == "portrait" {
+						asset.Kind = "background"
+					}
 					d.rows = append(d.rows, importRow{AssetSource: asset, included: true, audio: stage.IsAudioAsset(asset.Kind)})
 				}
 				if a.project.workspace == nil {
 					d.projectName = strings.TrimSuffix(a.fileName(), filepath.Ext(a.fileName()))
 					d.parent = a.files.state.LastDirectory
 					if a.doc.Path != "" {
+						d.useCurrent = category != ""
 						d.parent = filepath.Dir(a.doc.Path)
 					}
 					if d.parent == "" && a.window != nil {
@@ -322,11 +342,8 @@ func (a *lab) importAssets() {
 				a.persistFileState()
 				a.resetPreview()
 			}
-			a.startProjectScan(true)
 			d.open = false
-			a.staging.index = stage.AssetIndex{}
-			a.stageConfig.folderRevision++
-			a.refreshAssetFolders()
+			a.assetsChanged()
 			a.showFileToast(counted("importComplete", len(plan.Files)))
 			target := filepath.Join(workspace.Root(), plan.Files[0].Destination)
 			a.files.toast.Actions = []fileNoticeAction{{tr("assetsReveal"), func() { a.openOverviewPath(target, true) }}}

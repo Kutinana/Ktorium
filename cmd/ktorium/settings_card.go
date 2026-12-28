@@ -105,7 +105,8 @@ type settingsPage struct {
 	tags                                tagSettingsPage
 	history                             historySettingsPage
 	assetQuery, assetPreedit            string
-	assetManaging                       bool
+	assetManaging, assetFoldersOpen     bool
+	assetSelection                      map[string]stageFile
 	assetFilter                         int
 	assetsMissing                       bool
 	assetRows                           []assetFocusRow
@@ -343,7 +344,8 @@ func (a *lab) navigateSettings(target settingsTarget, direction float32, returnK
 	if target.category != s.category {
 		if target.category == "assets" {
 			a.assetBrowser.poll = time.Time{}
-			s.assetManaging = false
+			s.assetManaging, s.assetFoldersOpen = false, false
+			s.assetSelection = nil
 		}
 		if target.category == "tags" {
 			a.tagPoll = time.Time{}
@@ -525,8 +527,16 @@ func (a *lab) settingsPageKey(ev ui.InputEvent) bool {
 		case s.category == "shortcuts" && s.shortcutQuery != "":
 			s.shortcutQuery = ""
 			s.scroll.reset()
-		case s.category == "assets" && !s.assetManaging && s.assetQuery != "":
+		case s.category == "assets" && !s.assetFoldersOpen && s.assetQuery != "":
 			s.assetQuery = ""
+			s.resetAssetResults()
+		case s.category == "assets" && s.assetManaging:
+			s.assetSelection = nil
+			if s.assetFoldersOpen {
+				s.assetFoldersOpen = false
+			} else {
+				s.assetManaging = false
+			}
 			s.scroll.reset()
 		case s.category == "tags" && s.child == 0 && s.tags.query != "":
 			s.tags.query = ""
@@ -1139,7 +1149,11 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 				a.assetToolbar(c, pal, left, top, contentWidth)
 				top += 36
 			}
-			a.assetSettings(c, pal, contentWidth, &content)
+			visible := a.assetSettings(c, pal, contentWidth, &content)
+			if s.assetManaging && a.projectContext().root() != "" {
+				a.assetManagementBar(c, pal, left, top, contentWidth, visible)
+				top += 36
+			}
 		case "projectFonts":
 			a.projectFontSettings(c, pal, contentWidth, &content, category.sections)
 		case "statistics":

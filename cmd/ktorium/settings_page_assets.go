@@ -23,6 +23,7 @@ type assetScanResult struct {
 }
 
 type assetBrowser struct {
+	trashItem            func(string) (string, error)
 	editor               *ktory.Editor
 	base, text, category string
 	folderRevision       uint64
@@ -107,6 +108,7 @@ func (a *lab) invalidateStaleAssetState(e *ktory.Editor, base string, config *st
 			b.stopAudio()
 		}
 		a.settingsPage.assetRows = nil
+		a.settingsPage.assetSelection = nil
 		if a.menu.open && a.menu.settings && strings.HasPrefix(a.menu.id, "asset-") {
 			a.menu.open = false
 		}
@@ -279,6 +281,7 @@ func (a *lab) leaveAssetPage() {
 	b.cache.frameStart = b.cache.tick + 1
 	b.cache.cancelInvisible()
 	a.settingsPage.assetPreedit = ""
+	a.settingsPage.assetSelection = nil
 }
 
 func (b *assetBrowser) stopAudio() {
@@ -403,7 +406,7 @@ func (a *lab) assetToolbar(c *ui.Context, pal palette, left, top, width float32)
 	for _, option := range []settingOption{{"background", "assetsBackground"}, {"portrait", "assetsPortrait"}, {"audio", "assetsAudio"}} {
 		choices.options = append(choices.options, settingChoice{option.name, category == option.value, func() {
 			b.category = option.value
-			s.scroll.reset()
+			s.resetAssetResults()
 		}})
 	}
 	ui.Row(c).Key("assets-toolbar").Absolute().Left(left).Top(top).Size(width, 28).
@@ -413,30 +416,39 @@ func (a *lab) assetToolbar(c *ui.Context, pal palette, left, top, width float32)
 			ui.Text(c, tr("assetsManage")).FontSize(12).TextColor(pal.speaker).SingleLine()
 			a.settingToggle(c, pal, settingRow{id: "assets-manage-folders", name: tr("assetsManageFolders"), on: s.assetManaging, toggle: func() {
 				s.assetManaging = !s.assetManaging
+				s.assetFoldersOpen = false
+				b.stopAudio()
 				s.assetPreedit = ""
-				s.scroll.reset()
+				s.resetAssetResults()
 			}})
 		})
 	})
 }
 
-func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *settingsContent) {
+func (s *settingsPage) resetAssetResults() {
+	s.assetSelection = nil
+	s.scroll.reset()
+}
+
+func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *settingsContent) []scriptAsset {
 	s, b := a.settingsPage, &a.assetBrowser
 	if !s.paintingOutgoing {
 		s.assetRows = nil
 	}
 	base := a.projectContext().root()
 	a.invalidateStaleAssetState(a.doc.Editor, base, a.stageConfig)
-	if base == "" {
-		a.centerAssetState(c, pal, width, content, tr("assetsNeedsSave"))
-		return
-	}
 	category := b.categoryName()
-	if s.assetManaging {
-		a.assetFolderSettings(c, pal, width, content, base, category)
-		return
+	if base == "" {
+		content.add("asset-add", 88, func() { a.assetAddButton(c, pal, width, 88, "") })
+		content.space(10)
+		overviewNote(c, pal, width, content, tr("assetsNeedsSave"))
+		return nil
 	}
-	if n := a.missingAssetCount(); n > 0 {
+	if s.assetManaging && s.assetFoldersOpen {
+		a.assetFolderSettings(c, pal, width, content, base, category)
+		return nil
+	}
+	if n := a.missingAssetCount(); !s.assetManaging && n > 0 {
 		a.assetMissingSection(c, pal, width, content, n)
 	}
 	content.add("assets-search-row", 32, func() {
@@ -450,14 +462,18 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 		for i, key := range filter {
 			entries = append(entries, menuItem{label: tr(key), checked: i == s.assetFilter, action: func() {
 				s.assetFilter = i
-				s.scroll.reset()
+				s.resetAssetResults()
 			}})
 		}
 		ui.Row(c).Width(width).Height(32).Gap(8).AlignItems(ui.Center).Children(func() {
 			pageSearch(c, "asset-search", max(1, width-filterWidth-8), pal, &s.assetQuery, tr("assetsSearch"),
-				s.focusControl("asset-search"), &s.assetPreedit, new(bool), s.scroll.reset, func(ev ui.InputEvent) bool {
+				s.focusControl("asset-search"), &s.assetPreedit, new(bool), s.resetAssetResults, func(ev ui.InputEvent) bool {
 					if ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyDown && len(s.assetRows) != 0 {
-						a.focusAsset(0)
+						first := 0
+						if !s.assetManaging && len(s.assetRows) > 1 {
+							first++ // Skip the import tile when there are search results.
+						}
+						a.focusAsset(first)
 						return true
 					}
 					return a.handleApplicationOverlayKey(ev)
@@ -466,19 +482,14 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 		})
 	})
 	content.space(10)
-	if category == "portrait" {
+	if category == "portrait" && !s.assetManaging {
 		overviewNote(c, pal, width, content, a.assetDialogueHint())
-	}
-	if len(b.pages[category]) == 0 {
-		label := tr("assetsNoFolders")
-		if folders := assetFolders(a.stageConfig, category); len(folders) != 0 {
-			label = speakerMessage("assetsEmpty", map[string]any{"kind": tr("assetsPlace" + defaultAssetFolder(category)), "folder": folders[0]})
-		}
-		a.centerAssetState(c, pal, width, content, label)
-		return
 	}
 	query := searchQuery(s.assetQuery, s.assetPreedit)
 	var filtered []scriptAsset
+	if !s.assetManaging {
+		filtered = append(filtered, scriptAsset{}) // First grid cell opens the importer.
+	}
 	folders := make(map[string]map[string]bool)
 	for _, file := range b.pages[category] {
 		if folders[file.stem] == nil {
@@ -489,9 +500,21 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 			filtered = append(filtered, file)
 		}
 	}
+	if !s.paintingOutgoing && len(s.assetSelection) > 0 {
+		// A rescan may change usage, replace a file, or remove it entirely.
+		remaining := 0
+		for _, file := range filtered {
+			if !file.external && s.assetSelection[file.file.path] == file.file {
+				remaining++
+			}
+		}
+		if remaining != len(s.assetSelection) {
+			s.assetSelection = nil
+		}
+	}
 	if len(filtered) == 0 {
 		a.centerAssetState(c, pal, width, content, tr("assetsNoResults"))
-		return
+		return nil
 	}
 	columns, rowHeight, cellWidth, imageHeight := assetGrid(category, width)
 	// Use the settled grid size for the cache while the card animates its width.
@@ -506,8 +529,22 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 		content.add(fmt.Sprintf("asset-row-%d", i/columns), rowHeight, func() {
 			ui.Row(c).Size(width, rowHeight).Gap(8).Children(func() {
 				for j, file := range files {
+					if file.file.path == "" {
+						if category == "audio" {
+							a.assetAddButton(c, pal, width, 38, category)
+						} else {
+							a.assetAddButton(c, pal, cellWidth, imageHeight, category)
+						}
+						continue
+					}
 					showFolder := len(folders[file.stem]) > 1
-					if category == "audio" {
+					if s.assetManaging {
+						if category == "audio" {
+							a.assetSelectionTile(c, pal, width, rowHeight, file, i+j, stageAssetKey{})
+						} else {
+							a.assetSelectionTile(c, pal, cellWidth, rowHeight, file, i+j, assetThumbnailKey(c, file, thumbWidth, thumbHeight))
+						}
+					} else if category == "audio" {
 						a.assetAudioRow(c, pal, width, file, showFolder, i+j)
 					} else {
 						key := assetThumbnailKey(c, file, thumbWidth, thumbHeight)
@@ -526,6 +563,10 @@ func (a *lab) assetSettings(c *ui.Context, pal palette, width float32, content *
 			content.space(8)
 		}
 	}
+	if !s.assetManaging && len(filtered) == 1 && len(b.pages[category]) > 0 {
+		overviewNote(c, pal, width, content, tr("assetsNoResults"))
+	}
+	return filtered
 }
 
 func (a *lab) centerAssetState(c *ui.Context, pal palette, width float32, content *settingsContent, label string) {
@@ -611,17 +652,6 @@ func (a *lab) assetDialogueHint() string {
 	return speakerMessage("assetsCurrentDialogue", map[string]any{"name": name, "text": excerpt})
 }
 
-func defaultAssetFolder(category string) string {
-	switch category {
-	case "background":
-		return "backgrounds"
-	case "portrait":
-		return "portraits"
-	default:
-		return "audio"
-	}
-}
-
 func (a *lab) openOverviewPath(path string, reveal bool) {
 	if a.window == nil {
 		return
@@ -647,7 +677,12 @@ type assetFocusRow struct {
 	columns     int
 }
 
-func assetKey(file scriptAsset) string { return "asset-" + file.file.path }
+func assetKey(file scriptAsset) string {
+	if file.file.path == "" {
+		return "asset-add"
+	}
+	return "asset-" + file.file.path
+}
 
 func (a *lab) focusAsset(index int) {
 	s := a.settingsPage
@@ -674,7 +709,7 @@ func (a *lab) assetInput(ev ui.InputEvent, index int) bool {
 		case ui.KeyRight:
 			a.focusAsset(index + 1)
 		case ui.KeySpace:
-			if row.file.kind != "audio" || !a.assetBrowser.matchesPageScope(a.doc.Editor, a.projectContext().root(), a.stageConfig) {
+			if a.settingsPage.assetManaging || row.file.kind != "audio" || !a.assetBrowser.matchesPageScope(a.doc.Editor, a.projectContext().root(), a.stageConfig) {
 				return false
 			}
 			a.toggleAssetAudio(row.file)

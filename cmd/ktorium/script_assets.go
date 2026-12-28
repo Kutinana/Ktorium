@@ -78,12 +78,12 @@ func scriptReferencesEqual(a, b scriptReferences) bool {
 }
 
 type scriptAsset struct {
-	file             stageFile
-	id, stem, folder string
-	kind, primary    string
-	music, sound     bool
-	musicID, soundID string
-	lines            []int
+	file                   stageFile
+	id, stem, folder       string
+	kind, primary          string
+	music, sound, external bool
+	musicID, soundID       string
+	lines                  []int
 }
 
 func assetKinds(category string) []string {
@@ -176,7 +176,7 @@ func scanScriptAssets(base string, config *stageConfig, refs scriptReferences) m
 					if !exists {
 						index = len(assets)
 						paths[path] = index
-						assets = append(assets, scriptAsset{file: file, id: id, stem: stem, folder: dir, kind: category, primary: kind})
+						assets = append(assets, scriptAsset{file: file, id: id, stem: stem, folder: dir, kind: category, primary: kind, external: !filepath.IsLocal(dir) || entry.Type()&fs.ModeSymlink != 0})
 					}
 					if resolved && id == stem && shortPath != path {
 						paths[shortPath] = index

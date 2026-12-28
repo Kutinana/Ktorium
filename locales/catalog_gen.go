@@ -36,6 +36,148 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// AssetsAdd says "添加素材"
+// in the language the app shows.
+func AssetsAdd() string { return In(i18n.Locale()).AssetsAdd() }
+
+// AssetsAdd says "添加素材"
+// in the language of msgs.
+func (msgs Messages) AssetsAdd() string {
+	return Catalog.Format(msgs.locale, "assetsAdd", nil)
+}
+
+// AssetsFolders says "素材文件夹"
+// in the language the app shows.
+func AssetsFolders() string { return In(i18n.Locale()).AssetsFolders() }
+
+// AssetsFolders says "素材文件夹"
+// in the language of msgs.
+func (msgs Messages) AssetsFolders() string {
+	return Catalog.Format(msgs.locale, "assetsFolders", nil)
+}
+
+// AssetsReturn says "返回素材"
+// in the language the app shows.
+func AssetsReturn() string { return In(i18n.Locale()).AssetsReturn() }
+
+// AssetsReturn says "返回素材"
+// in the language of msgs.
+func (msgs Messages) AssetsReturn() string {
+	return Catalog.Format(msgs.locale, "assetsReturn", nil)
+}
+
+// AssetsSelectAll says "全选"
+// in the language the app shows.
+func AssetsSelectAll() string { return In(i18n.Locale()).AssetsSelectAll() }
+
+// AssetsSelectAll says "全选"
+// in the language of msgs.
+func (msgs Messages) AssetsSelectAll() string {
+	return Catalog.Format(msgs.locale, "assetsSelectAll", nil)
+}
+
+// AssetsDeselect says "取消全选"
+// in the language the app shows.
+func AssetsDeselect() string { return In(i18n.Locale()).AssetsDeselect() }
+
+// AssetsDeselect says "取消全选"
+// in the language of msgs.
+func (msgs Messages) AssetsDeselect() string {
+	return Catalog.Format(msgs.locale, "assetsDeselect", nil)
+}
+
+// AssetsRemoveSelected says "删除所选（{count}）"
+// in the language the app shows.
+func AssetsRemoveSelected(count string) string { return In(i18n.Locale()).AssetsRemoveSelected(count) }
+
+// AssetsRemoveSelected says "删除所选（{count}）"
+// in the language of msgs.
+func (msgs Messages) AssetsRemoveSelected(count string) string {
+	return Catalog.Format(msgs.locale, "assetsRemoveSelected", map[string]any{"count": count})
+}
+
+// AssetsTrash says "移到废纸篓"
+// in the language the app shows.
+func AssetsTrash() string { return In(i18n.Locale()).AssetsTrash() }
+
+// AssetsTrash says "移到废纸篓"
+// in the language of msgs.
+func (msgs Messages) AssetsTrash() string {
+	return Catalog.Format(msgs.locale, "assetsTrash", nil)
+}
+
+// AssetsTrashDetail says "将 {count} 个素材移到系统废纸篓。剧本中的引用将保留。"
+// in the language the app shows.
+func AssetsTrashDetail(count string) string { return In(i18n.Locale()).AssetsTrashDetail(count) }
+
+// AssetsTrashDetail says "将 {count} 个素材移到系统废纸篓。剧本中的引用将保留。"
+// in the language of msgs.
+func (msgs Messages) AssetsTrashDetail(count string) string {
+	return Catalog.Format(msgs.locale, "assetsTrashDetail", map[string]any{"count": count})
+}
+
+// AssetsTrashUsed says "当前剧本仍在使用其中 {count} 个素材。"
+// in the language the app shows.
+func AssetsTrashUsed(count string) string { return In(i18n.Locale()).AssetsTrashUsed(count) }
+
+// AssetsTrashUsed says "当前剧本仍在使用其中 {count} 个素材。"
+// in the language of msgs.
+func (msgs Messages) AssetsTrashUsed(count string) string {
+	return Catalog.Format(msgs.locale, "assetsTrashUsed", map[string]any{"count": count})
+}
+
+// AssetsTrashResult says "已将 {count} 个素材移到废纸篓"
+// in the language the app shows.
+func AssetsTrashResult(count string) string { return In(i18n.Locale()).AssetsTrashResult(count) }
+
+// AssetsTrashResult says "已将 {count} 个素材移到废纸篓"
+// in the language of msgs.
+func (msgs Messages) AssetsTrashResult(count string) string {
+	return Catalog.Format(msgs.locale, "assetsTrashResult", map[string]any{"count": count})
+}
+
+// AssetsTrashPartial says "已移走 {count} 个素材，{failed} 个未移走"
+// in the language the app shows.
+func AssetsTrashPartial(count string, failed string) string {
+	return In(i18n.Locale()).AssetsTrashPartial(count, failed)
+}
+
+// AssetsTrashPartial says "已移走 {count} 个素材，{failed} 个未移走"
+// in the language of msgs.
+func (msgs Messages) AssetsTrashPartial(count string, failed string) string {
+	return Catalog.Format(msgs.locale, "assetsTrashPartial", map[string]any{"count": count, "failed": failed})
+}
+
+// AssetsExternal says "工程外的素材和符号链接不能在这里删除。"
+// in the language the app shows.
+func AssetsExternal() string { return In(i18n.Locale()).AssetsExternal() }
+
+// AssetsExternal says "工程外的素材和符号链接不能在这里删除。"
+// in the language of msgs.
+func (msgs Messages) AssetsExternal() string {
+	return Catalog.Format(msgs.locale, "assetsExternal", nil)
+}
+
+// AssetsRestoreFailed says "有 {count} 个素材未能还原，请在系统废纸篓中查看。"
+// in the language the app shows.
+func AssetsRestoreFailed(count string) string { return In(i18n.Locale()).AssetsRestoreFailed(count) }
+
+// AssetsRestoreFailed says "有 {count} 个素材未能还原，请在系统废纸篓中查看。"
+// in the language of msgs.
+func (msgs Messages) AssetsRestoreFailed(count string) string {
+	return Catalog.Format(msgs.locale, "assetsRestoreFailed", map[string]any{"count": count})
+}
+
+// AssetsRestored says "已还原 {count} 个素材"
+// in the language the app shows.
+func AssetsRestored(count string) string { return In(i18n.Locale()).AssetsRestored(count) }
+
+// AssetsRestored says "已还原 {count} 个素材"
+// in the language of msgs.
+func (msgs Messages) AssetsRestored(count string) string {
+	return Catalog.Format(msgs.locale, "assetsRestored", map[string]any{"count": count})
+}
+
 // AssetsAddFolder says "新增文件夹"
 // in the language the app shows.
 func AssetsAddFolder() string { return In(i18n.Locale()).AssetsAddFolder() }
@@ -286,11 +428,11 @@ func (msgs Messages) AssetsManage() string {
 	return Catalog.Format(msgs.locale, "assetsManage", nil)
 }
 
-// AssetsManageFolders says "管理文件夹"
+// AssetsManageFolders says "管理素材"
 // in the language the app shows.
 func AssetsManageFolders() string { return In(i18n.Locale()).AssetsManageFolders() }
 
-// AssetsManageFolders says "管理文件夹"
+// AssetsManageFolders says "管理素材"
 // in the language of msgs.
 func (msgs Messages) AssetsManageFolders() string {
 	return Catalog.Format(msgs.locale, "assetsManageFolders", nil)
@@ -326,11 +468,11 @@ func (msgs Messages) AssetsMusic() string {
 	return Catalog.Format(msgs.locale, "assetsMusic", nil)
 }
 
-// AssetsNeedsSave says "请先保存剧本，以定位素材路径。"
+// AssetsNeedsSave says "导入时可以一并创建工程文件夹。"
 // in the language the app shows.
 func AssetsNeedsSave() string { return In(i18n.Locale()).AssetsNeedsSave() }
 
-// AssetsNeedsSave says "请先保存剧本，以定位素材路径。"
+// AssetsNeedsSave says "导入时可以一并创建工程文件夹。"
 // in the language of msgs.
 func (msgs Messages) AssetsNeedsSave() string {
 	return Catalog.Format(msgs.locale, "assetsNeedsSave", nil)
