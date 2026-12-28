@@ -36,6 +36,176 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// AssetsEdit says "编辑素材"
+// in the language the app shows.
+func AssetsEdit() string { return In(i18n.Locale()).AssetsEdit() }
+
+// AssetsEdit says "编辑素材"
+// in the language of msgs.
+func (msgs Messages) AssetsEdit() string {
+	return Catalog.Format(msgs.locale, "assetsEdit", nil)
+}
+
+// AssetsEditShort says "编辑"
+// in the language the app shows.
+func AssetsEditShort() string { return In(i18n.Locale()).AssetsEditShort() }
+
+// AssetsEditShort says "编辑"
+// in the language of msgs.
+func (msgs Messages) AssetsEditShort() string {
+	return Catalog.Format(msgs.locale, "assetsEditShort", nil)
+}
+
+// AssetsEditID says "素材 ID"
+// in the language the app shows.
+func AssetsEditID() string { return In(i18n.Locale()).AssetsEditID() }
+
+// AssetsEditID says "素材 ID"
+// in the language of msgs.
+func (msgs Messages) AssetsEditID() string {
+	return Catalog.Format(msgs.locale, "assetsEditID", nil)
+}
+
+// AssetsReplaceFile says "替换文件…"
+// in the language the app shows.
+func AssetsReplaceFile() string { return In(i18n.Locale()).AssetsReplaceFile() }
+
+// AssetsReplaceFile says "替换文件…"
+// in the language of msgs.
+func (msgs Messages) AssetsReplaceFile() string {
+	return Catalog.Format(msgs.locale, "assetsReplaceFile", nil)
+}
+
+// AssetsKeepOriginal says "还原原文件"
+// in the language the app shows.
+func AssetsKeepOriginal() string { return In(i18n.Locale()).AssetsKeepOriginal() }
+
+// AssetsKeepOriginal says "还原原文件"
+// in the language of msgs.
+func (msgs Messages) AssetsKeepOriginal() string {
+	return Catalog.Format(msgs.locale, "assetsKeepOriginal", nil)
+}
+
+// AssetsEditScope says "更名只同步当前剧本的引用。"
+// in the language the app shows.
+func AssetsEditScope() string { return In(i18n.Locale()).AssetsEditScope() }
+
+// AssetsEditScope says "更名只同步当前剧本的引用。"
+// in the language of msgs.
+func (msgs Messages) AssetsEditScope() string {
+	return Catalog.Format(msgs.locale, "assetsEditScope", nil)
+}
+
+// AssetsReplaceNote says "保存后，原文件将移到废纸篓。"
+// in the language the app shows.
+func AssetsReplaceNote() string { return In(i18n.Locale()).AssetsReplaceNote() }
+
+// AssetsReplaceNote says "保存后，原文件将移到废纸篓。"
+// in the language of msgs.
+func (msgs Messages) AssetsReplaceNote() string {
+	return Catalog.Format(msgs.locale, "assetsReplaceNote", nil)
+}
+
+// AssetsEditInvalid says "请输入新的 ID，省略文件夹和扩展名。"
+// in the language the app shows.
+func AssetsEditInvalid() string { return In(i18n.Locale()).AssetsEditInvalid() }
+
+// AssetsEditInvalid says "请输入新的 ID，省略文件夹和扩展名。"
+// in the language of msgs.
+func (msgs Messages) AssetsEditInvalid() string {
+	return Catalog.Format(msgs.locale, "assetsEditInvalid", nil)
+}
+
+// AssetsEditStale says "素材或剧本已变化，请重新打开素材后再试。"
+// in the language the app shows.
+func AssetsEditStale() string { return In(i18n.Locale()).AssetsEditStale() }
+
+// AssetsEditStale says "素材或剧本已变化，请重新打开素材后再试。"
+// in the language of msgs.
+func (msgs Messages) AssetsEditStale() string {
+	return Catalog.Format(msgs.locale, "assetsEditStale", nil)
+}
+
+// AssetsEditFormat says "请选择相同类型且可正常读取的图片或音频。"
+// in the language the app shows.
+func AssetsEditFormat() string { return In(i18n.Locale()).AssetsEditFormat() }
+
+// AssetsEditFormat says "请选择相同类型且可正常读取的图片或音频。"
+// in the language of msgs.
+func (msgs Messages) AssetsEditFormat() string {
+	return Catalog.Format(msgs.locale, "assetsEditFormat", nil)
+}
+
+// AssetsEditFailed says "无法更新素材。{reason}"
+// in the language the app shows.
+func AssetsEditFailed(reason string) string { return In(i18n.Locale()).AssetsEditFailed(reason) }
+
+// AssetsEditFailed says "无法更新素材。{reason}"
+// in the language of msgs.
+func (msgs Messages) AssetsEditFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "assetsEditFailed", map[string]any{"reason": reason})
+}
+
+// AssetsEditSaving says "正在保存素材…"
+// in the language the app shows.
+func AssetsEditSaving() string { return In(i18n.Locale()).AssetsEditSaving() }
+
+// AssetsEditSaving says "正在保存素材…"
+// in the language of msgs.
+func (msgs Messages) AssetsEditSaving() string {
+	return Catalog.Format(msgs.locale, "assetsEditSaving", nil)
+}
+
+// AssetsEditSaved says "已更新素材「{id}」"
+// in the language the app shows.
+func AssetsEditSaved(id string) string { return In(i18n.Locale()).AssetsEditSaved(id) }
+
+// AssetsEditSaved says "已更新素材「{id}」"
+// in the language of msgs.
+func (msgs Messages) AssetsEditSaved(id string) string {
+	return Catalog.Format(msgs.locale, "assetsEditSaved", map[string]any{"id": id})
+}
+
+// AssetsEditRestored says "已还原素材"
+// in the language the app shows.
+func AssetsEditRestored() string { return In(i18n.Locale()).AssetsEditRestored() }
+
+// AssetsEditRestored says "已还原素材"
+// in the language of msgs.
+func (msgs Messages) AssetsEditRestored() string {
+	return Catalog.Format(msgs.locale, "assetsEditRestored", nil)
+}
+
+// AssetsDelete says "删除素材…"
+// in the language the app shows.
+func AssetsDelete() string { return In(i18n.Locale()).AssetsDelete() }
+
+// AssetsDelete says "删除素材…"
+// in the language of msgs.
+func (msgs Messages) AssetsDelete() string {
+	return Catalog.Format(msgs.locale, "assetsDelete", nil)
+}
+
+// AssetsDeleteTitle says "删除「{id}」？"
+// in the language the app shows.
+func AssetsDeleteTitle(id string) string { return In(i18n.Locale()).AssetsDeleteTitle(id) }
+
+// AssetsDeleteTitle says "删除「{id}」？"
+// in the language of msgs.
+func (msgs Messages) AssetsDeleteTitle(id string) string {
+	return Catalog.Format(msgs.locale, "assetsDeleteTitle", map[string]any{"id": id})
+}
+
+// AssetsDeleteNote says "文件将移到废纸篓，剧本中的引用会保留。"
+// in the language the app shows.
+func AssetsDeleteNote() string { return In(i18n.Locale()).AssetsDeleteNote() }
+
+// AssetsDeleteNote says "文件将移到废纸篓，剧本中的引用会保留。"
+// in the language of msgs.
+func (msgs Messages) AssetsDeleteNote() string {
+	return Catalog.Format(msgs.locale, "assetsDeleteNote", nil)
+}
+
 // AssetsAdd says "添加素材"
 // in the language the app shows.
 func AssetsAdd() string { return In(i18n.Locale()).AssetsAdd() }

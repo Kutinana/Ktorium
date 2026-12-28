@@ -49,6 +49,14 @@ func (a *lab) assetManagementBar(c *ui.Context, pal palette, left, top, width fl
 			return
 		}
 		ui.Spacer(c)
+		if len(s.assetSelection) == 1 {
+			for _, file := range files {
+				if s.assetSelection[file.file.path] == file.file {
+					a.settingTextButton(c, pal, "asset-edit", tr("assetsEditShort"), func() { a.openAssetEditor(file) })
+					break
+				}
+			}
+		}
 		if len(files) > 0 {
 			available := 0
 			for _, file := range files {

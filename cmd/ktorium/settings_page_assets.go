@@ -708,6 +708,11 @@ func (a *lab) assetInput(ev ui.InputEvent, index int) bool {
 			a.focusAsset(index - 1)
 		case ui.KeyRight:
 			a.focusAsset(index + 1)
+		case ui.KeyF2:
+			if row.file.file.path == "" || row.file.external {
+				return false
+			}
+			a.openAssetEditor(row.file)
 		case ui.KeySpace:
 			if a.settingsPage.assetManaging || row.file.kind != "audio" || !a.assetBrowser.matchesPageScope(a.doc.Editor, a.projectContext().root(), a.stageConfig) {
 				return false
@@ -1057,6 +1062,11 @@ func (a *lab) assetMenuItems(c *ui.Context, file scriptAsset) []menuItem {
 			entries = append(entries, insert("assetsInsertSound", "sound", file.soundID))
 		}
 	}
+	entries = append(entries, menuItem{label: tr("assetsEdit"), disabled: file.external, action: func() {
+		if validSnapshot() {
+			a.openAssetEditor(file)
+		}
+	}})
 	services := c.Services()
 	return append(entries, menuItem{label: tr("assetsCopyID"), action: func() {
 		if validSnapshot() {

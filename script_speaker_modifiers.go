@@ -187,6 +187,20 @@ func firstTagArgument(text string, tag Tag) string {
 }
 
 func parsePortrait(text string, tag Tag) portraitArgs {
+	return parseAssetArgs(text, tag, "id")
+}
+
+// AssetIDEdit preserves the source spelling around the argument, including
+// its quotes and any named arguments before or after it.
+func (tag Tag) AssetIDEdit(text, parameter, id string) (ScriptSettingsEdit, bool) {
+	arg := parseAssetArgs(text, tag, parameter).id
+	if !arg.present {
+		return ScriptSettingsEdit{}, false
+	}
+	return ScriptSettingsEdit{Start: arg.start, End: arg.end, Text: portraitLiteral(id, arg.quote)}, true
+}
+
+func parseAssetArgs(text string, tag Tag, parameter string) portraitArgs {
 	open := tag.Start + 1 + len(tag.Name)
 	a := portraitArgs{open: open, appendAt: open}
 	if open == tag.End {
@@ -208,7 +222,7 @@ func parsePortrait(text string, tag Tag) portraitArgs {
 		if delimiter < to {
 			a.named = true
 			switch strings.ToLower(strings.TrimSpace(text[from:delimiter])) {
-			case "id":
+			case parameter:
 				slot = &a.id
 			case "side":
 				slot = &a.side

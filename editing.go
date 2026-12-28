@@ -118,6 +118,7 @@ type editorState struct {
 	choice              *choiceUndo
 	blockDeletion       *blockDeletionUndo
 	scriptSettings      bool
+	asset               *assetHistory
 	restoreAt           uint64
 }
 
@@ -626,7 +627,7 @@ func (e *Editor) state() editorState {
 	if block, ok := e.block(e.performanceRaw); ok {
 		rawStart = block.Line.Start
 	}
-	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart, e.stageTagEdit, nil, nil, false, e.restoreAt}
+	return editorState{e.Text, e.ids, maps.Clone(e.separators), cursor, anchor, e.emptyBeat, e.Mode, e.translationEmpty, rawStart, e.stageTagEdit, nil, nil, false, nil, e.restoreAt}
 }
 
 func (s editorState) canRestoreIn(mode Mode) bool {
@@ -647,6 +648,9 @@ func (e *Editor) record(key Key, at time.Time, group bool) {
 }
 
 func (e *Editor) restore(state editorState) {
+	if state.asset != nil && state.asset.fileOnly {
+		return
+	}
 	e.overlay = nil
 	e.restoreAt = state.restoreAt
 	e.setText(state.text)
@@ -715,6 +719,9 @@ func (e *Editor) Undo() bool {
 		return false
 	}
 	state := e.past[i]
+	if state.asset != nil && !state.asset.swap() {
+		return false
+	}
 	e.future = limitEditorHistory(append(e.future, e.historyState(state)))
 	e.past[i] = editorState{}
 	e.past = e.past[:i]
@@ -740,6 +747,9 @@ func (e *Editor) Redo() bool {
 		return false
 	}
 	state := e.future[i]
+	if state.asset != nil && !state.asset.swap() {
+		return false
+	}
 	e.recordPast(e.historyState(state))
 	e.future[i] = editorState{}
 	e.future = e.future[:i]

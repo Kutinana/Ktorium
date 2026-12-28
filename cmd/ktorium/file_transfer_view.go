@@ -19,6 +19,10 @@ func (a *lab) renderTransfer(c *ui.Context, pal palette) {
 		}
 		return
 	}
+	if d.edit != nil {
+		a.renderAssetEditor(c, pal)
+		return
+	}
 	_, height := c.Size()
 	title := tr("importTitle")
 	switch {

@@ -1188,7 +1188,7 @@ func (a *lab) renderSettingsView(c *ui.Context, pal palette, width, height float
 			viewportHeight = max(0, viewportHeight-settingsListInset)
 		}
 		a.settingsViewport(c, pal, left, top, contentWidth, viewportHeight, content)
-		if s.collectFocus {
+		if s.collectFocus && !a.files.transfer.open {
 			recoverFocus := !a.menu.open && !a.commandPalette.open && a.files.confirm == nil &&
 				!s.speakers.dialog.open && !s.speakers.portraitOpen && !s.languages.dialog.open && !s.history.dialog.open
 			s.applyFocus(c, firstControl, recoverFocus)

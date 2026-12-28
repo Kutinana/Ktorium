@@ -329,10 +329,14 @@ func (e *Editor) recordBlockDeletion() {
 // A deletion may start or end on a temporary writing field. Other history
 // entries keep the editor's usual source-only undo behavior.
 func (e *Editor) historyState(target editorState) editorState {
+	if target.asset != nil && target.asset.fileOnly {
+		return target
+	}
 	if target.blockDeletion != nil {
 		return e.blockDeletionState()
 	}
 	state := e.state()
 	state.scriptSettings = target.scriptSettings
+	state.asset = target.asset
 	return state
 }

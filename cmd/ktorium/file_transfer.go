@@ -31,6 +31,7 @@ type transferDialog struct {
 	cancel                   context.CancelFunc
 	zipPath                  string
 
+	edit                *assetEdit
 	rows                []importRow
 	list                ui.ListState
 	skipped             int
