@@ -409,3 +409,22 @@ func TestScriptLanguageSummaryAndWriteDuringLiveTyping(t *testing.T) {
 	}
 	requireSource(t, a, "@defaultLang: zh-Hans\n: ABCDEFa")
 }
+
+func TestChineseMigrationFromTranslationOnlyAndUndo(t *testing.T) {
+	const source = "@defaultLang: en\n: words\n  @zh: 你好\n#choice\n  * [Yes][@zh: 好]"
+	a, tt := openTestLab(t, source, 1100)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openSettingsPage("languages", "")
+	tt.Frame()
+	clickLanguageSetting(t, tt, scriptLanguageName("zh-Hans"))
+	requireSource(t, a, strings.ReplaceAll(source, "@zh:", "@zh-Hans:"))
+	if len(a.files.toast.Actions) != 1 || tt.HasText(counted("languageMigrationNotice", 2)) {
+		t.Fatal("migration did not clear the warning or offer undo", tt.Texts())
+	}
+	a.files.toast.Actions[0].Run()
+	tt.Frame()
+	requireSource(t, a, source)
+	if !tt.HasText(counted("languageMigrationNotice", 2)) {
+		t.Fatal("Undo did not restore migration controls")
+	}
+}

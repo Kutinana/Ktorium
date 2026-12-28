@@ -17,6 +17,7 @@ type scriptLanguagePage struct {
 	coreRevision             uint64
 	codes                    []string
 	model                    scriptLanguageModel
+	migrations               [2]ktory.ChineseMigration
 	translations             []scriptTranslationSummary
 	dialog                   scriptLanguageDialog
 }
@@ -62,6 +63,10 @@ func (a *lab) refreshScriptLanguagePage() {
 	s.editor, s.text, s.language = e, text, currentInterfaceLanguage()
 	s.coreRevision, s.codes, s.original = a.diagnostics.revision, codes, original
 	s.model = readScriptLanguageModelText(e, text, a.scriptSettingsDiagnostic)
+	s.migrations = [2]ktory.ChineseMigration{}
+	if slices.ContainsFunc(codes, locale.LegacyChinese) {
+		s.migrations = [2]ktory.ChineseMigration{e.PlanChineseMigration("zh-Hans"), e.PlanChineseMigration("zh-Hant")}
+	}
 	s.translations = s.translations[:0]
 	for _, code := range codes {
 		if locale.Equal(code, original) || locale.Equal(code, s.model.file.value(scriptOriginalLanguage)) {
@@ -81,8 +86,10 @@ func (a *lab) scriptLanguageSettings(c *ui.Context, pal palette, width float32, 
 	s := &page.languages
 	original, primary, secondary := a.project.headerLanguages()
 	project := [scriptLanguageFieldCount]string{original, primary, secondary}
-	if slices.ContainsFunc(s.codes, locale.LegacyChinese) || slices.ContainsFunc(project[:], locale.LegacyChinese) {
-		legacyChineseNotice(c, pal, width, content)
+	if s.migrations[0].Count()+s.migrations[0].Conflicts > 0 {
+		a.chineseMigrationNotice(c, pal, width, content, s)
+	} else if slices.ContainsFunc(project[:], locale.LegacyChinese) {
+		overviewNote(c, pal, width, content, tr("languageMigrationInherited"))
 	}
 	if page.child != 0 {
 		section := a.settingsLanguageSection(page.child)
@@ -144,18 +151,79 @@ func (a *lab) scriptLanguageSettings(c *ui.Context, pal palette, width float32, 
 	})
 }
 
-func legacyChineseNotice(c *ui.Context, pal palette, width float32, content *settingsContent) {
-	label := tr("problemLegacyChinese")
-	text := newPreviewText(label, interfaceFont(12, 18, 400), max(1, width-40), 0, 0)
-	height := text.box.H + 16
-	content.add("legacy-chinese-notice", height+10, func() {
-		ui.Row(c).Size(width, height).Padding(8).Gap(8).Background(pal.text.Alpha(.05)).Radius(8).Children(func() {
-			ui.Box(c).Size(14, 14).MarginTop(2).Draw(func(p *ui.Painter, box ui.Rect) {
-				drawProblemIcon(p, box, pal, problemWarning)
+func (a *lab) openChineseMigration() {
+	a.openSettingsPage("languages", "legacy-chinese-notice")
+}
+
+func (a *lab) chineseMigrationNotice(c *ui.Context, pal palette, width float32, content *settingsContent, page *scriptLanguagePage) {
+	plans, editor := page.migrations, page.editor
+	label := counted("languageMigrationNotice", plans[0].Count()+plans[0].Conflicts)
+	text := newPreviewText(label, interfaceFont(12, 18, 400), max(1, width-38), 0, 0)
+	height := text.box.H + 48
+	content.add("legacy-chinese-notice", height, func() {
+		ui.Column(c).Size(width, height).Padding(8).Gap(8).Background(pal.text.Alpha(.05)).Radius(8).Children(func() {
+			ui.Row(c).Width(width - 16).Gap(8).AlignItems(ui.Start).Children(func() {
+				ui.Box(c).Size(14, 14).MarginTop(2).Draw(func(p *ui.Painter, box ui.Rect) {
+					drawProblemIcon(p, box, pal, problemWarning)
+				})
+				settingsFormText(c, label, text, width-38, pal.text)
 			})
-			settingsFormText(c, label, text, width-40, pal.text)
+			ui.Row(c).Width(width - 16).Gap(8).Children(func() {
+				for i, code := range []string{"zh-Hans", "zh-Hant"} {
+					plan := plans[i]
+					name := scriptLanguageName(code)
+					key := "migrate-" + code
+					button := ui.ButtonBase(c).Key(key).Label(name).Size((width-24)/2, 24).Radius(6).
+						Disabled(plan.Count() == 0).Bind(a.settingsPage.focusControl(key, plan.Count() == 0)).
+						HandleInput(a.handleApplicationOverlayKey).OnClick(func() { a.applyChineseMigration(editor, plan) })
+					fill := float32(.075)
+					if plan.Count() == 0 {
+						button.Opacity(.45)
+					} else if button.Hovered() {
+						fill = .14
+					}
+					button.Background(pal.text.Alpha(fill)).Children(func() {
+						ui.Text(c, name).FontSize(12).TextColor(pal.text).MinWidth(0).SingleLine().Ellipsis("…")
+					})
+				}
+			})
 		})
 	})
+	for i, code := range []string{"zh-Hans", "zh-Hant"} {
+		plan := plans[i]
+		if plan.Conflicts == 0 {
+			continue
+		}
+		message := scriptLanguageMessage("languageMigrationConflict", map[string]any{"language": scriptLanguageName(code), "count": plan.Conflicts})
+		content.space(6)
+		overviewNote(c, pal, width, content, message)
+		content.add("migration-conflict-"+code, 24, func() {
+			label := speakerMessage("scriptSpeakerGoToLine", map[string]any{"line": plan.FirstConflict})
+			a.settingTextButton(c, pal, "migration-line-"+code, label, func() { a.jumpToScriptLine(plan.FirstConflict) })
+		})
+	}
+	content.space(10)
+}
+
+func (a *lab) applyChineseMigration(editor *ktory.Editor, plan ktory.ChineseMigration) {
+	if a.doc.Editor != editor || a.client.marked != nil || !plan.Apply(editor) {
+		return
+	}
+	label := counted("languageMigrationComplete", plan.Count())
+	if plan.Conflicts > 0 {
+		label = scriptLanguageMessage("languageMigrationPartial", map[string]any{"count": plan.Count(), "skipped": plan.Conflicts})
+	}
+	a.showFileToastFor(label, actionToastHold)
+	a.files.toast.aboveSettings = true
+	revision := editor.TextRevision()
+	valid := func() bool { return a.doc.Editor == editor && editor.TextRevision() == revision }
+	a.files.toast.Valid = valid
+	a.files.toast.Actions = []fileNoticeAction{{messages().CommandEditUndo(), func() {
+		if valid() {
+			a.command("undo", a.now)
+		}
+	}}}
+	a.problems.scanPending = true
 }
 
 func sectionLanguageOverrideCount(section *scriptLanguageScope) int {

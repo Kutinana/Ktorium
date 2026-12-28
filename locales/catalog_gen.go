@@ -5016,6 +5016,74 @@ func (msgs Messages) ProblemLine(line string) string {
 	return Catalog.Format(msgs.locale, "problemLine", map[string]any{"line": line})
 }
 
+// LanguageMigrate says "迁移中文标记"
+// in the language the app shows.
+func LanguageMigrate() string { return In(i18n.Locale()).LanguageMigrate() }
+
+// LanguageMigrate says "迁移中文标记"
+// in the language of msgs.
+func (msgs Messages) LanguageMigrate() string {
+	return Catalog.Format(msgs.locale, "languageMigrate", nil)
+}
+
+// LanguageMigrationNotice says "统一本剧本的 {count} 处旧中文标记，文字保持原样。"
+// in the language the app shows.
+func LanguageMigrationNotice(count string) string {
+	return In(i18n.Locale()).LanguageMigrationNotice(count)
+}
+
+// LanguageMigrationNotice says "统一本剧本的 {count} 处旧中文标记，文字保持原样。"
+// in the language of msgs.
+func (msgs Messages) LanguageMigrationNotice(count string) string {
+	return Catalog.Format(msgs.locale, "languageMigrationNotice", map[string]any{"count": count})
+}
+
+// LanguageMigrationConflict says "改为{language}时将跳过 {count} 处重复标记，保留已有内容。"
+// in the language the app shows.
+func LanguageMigrationConflict(language string, count string) string {
+	return In(i18n.Locale()).LanguageMigrationConflict(language, count)
+}
+
+// LanguageMigrationConflict says "改为{language}时将跳过 {count} 处重复标记，保留已有内容。"
+// in the language of msgs.
+func (msgs Messages) LanguageMigrationConflict(language string, count string) string {
+	return Catalog.Format(msgs.locale, "languageMigrationConflict", map[string]any{"language": language, "count": count})
+}
+
+// LanguageMigrationComplete says "已更新 {count} 处中文标记"
+// in the language the app shows.
+func LanguageMigrationComplete(count string) string {
+	return In(i18n.Locale()).LanguageMigrationComplete(count)
+}
+
+// LanguageMigrationComplete says "已更新 {count} 处中文标记"
+// in the language of msgs.
+func (msgs Messages) LanguageMigrationComplete(count string) string {
+	return Catalog.Format(msgs.locale, "languageMigrationComplete", map[string]any{"count": count})
+}
+
+// LanguageMigrationPartial says "已更新 {count} 处，跳过 {skipped} 处冲突"
+// in the language the app shows.
+func LanguageMigrationPartial(count string, skipped string) string {
+	return In(i18n.Locale()).LanguageMigrationPartial(count, skipped)
+}
+
+// LanguageMigrationPartial says "已更新 {count} 处，跳过 {skipped} 处冲突"
+// in the language of msgs.
+func (msgs Messages) LanguageMigrationPartial(count string, skipped string) string {
+	return Catalog.Format(msgs.locale, "languageMigrationPartial", map[string]any{"count": count, "skipped": skipped})
+}
+
+// LanguageMigrationInherited says "旧中文标记来自工程头。请打开工程头文件迁移。"
+// in the language the app shows.
+func LanguageMigrationInherited() string { return In(i18n.Locale()).LanguageMigrationInherited() }
+
+// LanguageMigrationInherited says "旧中文标记来自工程头。请打开工程头文件迁移。"
+// in the language of msgs.
+func (msgs Messages) LanguageMigrationInherited() string {
+	return Catalog.Format(msgs.locale, "languageMigrationInherited", nil)
+}
+
 // ProblemLegacyChinese says "旧版中文标记未区分简繁。请选择简体中文或繁体中文。"
 // in the language the app shows.
 func ProblemLegacyChinese() string { return In(i18n.Locale()).ProblemLegacyChinese() }

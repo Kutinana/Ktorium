@@ -309,26 +309,44 @@ func scanScriptComment(text string, start, end int, rawText bool, openFence int)
 	return end, openFence
 }
 
-// UsesLegacyChinese checks explicit language keys, never the content of a
-// dialogue, a comment, or the language inherited by each subsequent line.
-func (line Line) UsesLegacyChinese(source string) bool {
+// visitLanguageKeys reports only explicit locale tokens, in source order.
+// The offsets exclude @, delimiters, and any whitespace around the key.
+func (line Line) visitLanguageKeys(source string, visit func(string, int)) {
+	at := line.ContentStart
 	switch line.Kind {
-	case LanguageDeclaration, Translation, OptionTranslation:
-		return locale.LegacyChinese(line.Language)
+	case LanguageDeclaration:
+		if line.Language != "" {
+			marker := strings.IndexAny(source[at:line.End], ":=")
+			visit(line.Language, skipSpace(source, at+marker+1, line.End))
+		}
+	case Translation:
+		visit(line.Language, skipSpace(source, at+1, line.End))
+	case OptionTranslation:
+		if line.Language != "" {
+			at = skipSpace(source, at+1, line.End)
+			visit(line.Language, skipSpace(source, at+1, line.End))
+		}
 	case SpeakerDeclaration:
 		_, _, parts := speakerParts(source, line)
 		for _, part := range parts {
-			if locale.LegacyChinese(part.language) {
-				return true
-			}
+			visit(part.language, skipSpace(source, part.start, part.end))
 		}
 	case Option:
 		labels, _ := inlineOptionLabels(source, line)
 		for _, label := range labels {
-			if locale.LegacyChinese(label.language) {
-				return true
+			if label.language != "" {
+				at = skipSpace(source, label.bracketStart+1, label.bracketEnd)
+				visit(label.language, skipSpace(source, at+1, label.bracketEnd))
 			}
 		}
 	}
-	return false
+}
+
+// UsesLegacyChinese ignores literal text, comments, and inherited languages.
+func (line Line) UsesLegacyChinese(source string) bool {
+	found := false
+	line.visitLanguageKeys(source, func(code string, _ int) {
+		found = found || locale.LegacyChinese(code)
+	})
+	return found
 }

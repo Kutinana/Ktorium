@@ -411,9 +411,6 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 	if len(codes) == 0 {
 		codes = []string{speakerNameLanguage(original)}
 	}
-	if slices.ContainsFunc(codes, locale.LegacyChinese) {
-		legacyChineseNotice(c, pal, width, content)
-	}
 	langWidth := float32(136)
 	for _, code := range codes {
 		langWidth = max(langWidth, settingLabelWidth(c, scriptLanguageName(code), 13)+42)
@@ -425,6 +422,12 @@ func (a *lab) speakerDetails(c *ui.Context, pal palette, s *speakerSettingsState
 		a.speakerLanguageMenu(c, pal, s, codes, languages)
 	})
 
+	if slices.ContainsFunc(codes, locale.LegacyChinese) {
+		overviewNote(c, pal, width, content, tr("problemLegacyChinese"))
+		content.add("speaker-migrate", 30, func() {
+			a.settingTextButton(c, pal, "speaker-migrate", tr("languageMigrate"), a.openChineseMigration)
+		})
+	}
 	content.space(20)
 	content.heading(c, pal, tr("scriptSpeakerIDOptional"))
 	content.add("script-speaker-identifier", 30, func() {

@@ -187,10 +187,16 @@ func (a *lab) problemSettings(c *ui.Context, pal palette, width float32, content
 		key := problemRowKey(i)
 		location := a.problemLocation(p)
 		textWidth := width - 16 - 14 - 10
-		declareWidth := float32(0)
+		var action settingAction
 		if p.speaker != "" {
-			declareWidth = settingLabelWidth(c, messages().ProblemDeclare(), 12) + 18
-			textWidth -= declareWidth + 16
+			action = settingAction{name: messages().ProblemDeclare(), run: func() { a.declareProblemSpeaker(p.speaker) }}
+		} else if p.legacyChinese {
+			action = settingAction{name: tr("languageMigrate"), run: a.openChineseMigration}
+		}
+		actionWidth := float32(0)
+		if action.run != nil {
+			actionWidth = settingLabelWidth(c, action.name, 12) + 18
+			textWidth -= actionWidth + 16
 		}
 		reason := newPreviewText(p.reason, interfaceFont(13, 17, 400), textWidth, 0, 0)
 		detail := newPreviewText(location, interfaceFont(11, 15, 400), textWidth, 0, 0)
@@ -209,8 +215,8 @@ func (a *lab) problemSettings(c *ui.Context, pal palette, width float32, content
 			}
 			rowFrame.Children(func() {
 				rowWidth := width
-				if declareWidth > 0 {
-					rowWidth -= declareWidth + 16
+				if actionWidth > 0 {
+					rowWidth -= actionWidth + 16
 				}
 				row := ui.ButtonBase(c).Key(key).Label(p.reason).Size(rowWidth, height).PaddingX(8).Radius(6).
 					Row().AlignItems(ui.Center).Gap(10).AccessSelected(selected).
@@ -228,10 +234,8 @@ func (a *lab) problemSettings(c *ui.Context, pal palette, width float32, content
 						settingsFormText(c, location, detail, textWidth, pal.speaker)
 					})
 				})
-				if declareWidth > 0 {
-					button := a.settingActionButton(c, pal, key+"-declare", settingAction{
-						name: messages().ProblemDeclare(), run: func() { a.declareProblemSpeaker(p.speaker) },
-					}, 24, 8, 12)
+				if actionWidth > 0 {
+					button := a.settingActionButton(c, pal, key+"-action", action, 24, 8, 12)
 					button.Shrink(0).MarginLeft(8)
 				}
 			})

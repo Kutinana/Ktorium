@@ -50,6 +50,11 @@ func (e *Editor) applyScriptSettingsChange(restoringSnapshot bool, edits ...sour
 	}
 	view := e.tableProjection()
 	view.apply(changes...)
+	e.commitSettingsProjection(view, restoringSnapshot)
+	return true
+}
+
+func (e *Editor) commitSettingsProjection(view *Editor, restoringSnapshot bool) {
 	e.CancelDeletionConfirmation()
 	e.commitSourceProjection(view, restoringSnapshot)
 	e.past[len(e.past)-1].scriptSettings = true
@@ -57,5 +62,4 @@ func (e *Editor) applyScriptSettingsChange(restoringSnapshot bool, edits ...sour
 	if _, exists := e.block(e.translationEmpty); !exists {
 		e.translationEmpty = 0
 	}
-	return true
 }

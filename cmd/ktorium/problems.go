@@ -36,7 +36,7 @@ type scriptProblem struct {
 	reason, detail, speaker, stageCategory, stageDetail string
 	code                                                preview.DiagnosticCode
 	target                                              string
-	core, structure                                     bool
+	core, structure, legacyChinese                      bool
 }
 
 type problemState struct {
@@ -245,7 +245,7 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, workspace projectContext, ass
 		if legacyCount > 1 {
 			reason = messages().ProblemOccurrences(reason, legacyCount)
 		}
-		problems = append(problems, scriptProblem{level: problemWarning, line: legacyLine, reason: reason})
+		problems = append(problems, scriptProblem{level: problemWarning, line: legacyLine, reason: reason, legacyChinese: true})
 	}
 	for _, item := range assets {
 		if item.file.path != "" {
