@@ -9822,6 +9822,16 @@ func (msgs Messages) StatsSections() string {
 	return Catalog.Format(msgs.locale, "statsSections", nil)
 }
 
+// StatsSpeakerShare says "台词字数占比"
+// in the language the app shows.
+func StatsSpeakerShare() string { return In(i18n.Locale()).StatsSpeakerShare() }
+
+// StatsSpeakerShare says "台词字数占比"
+// in the language of msgs.
+func (msgs Messages) StatsSpeakerShare() string {
+	return Catalog.Format(msgs.locale, "statsSpeakerShare", nil)
+}
+
 // StatsTranslation says "查看翻译进度"
 // in the language the app shows.
 func StatsTranslation() string { return In(i18n.Locale()).StatsTranslation() }

@@ -951,6 +951,7 @@
   "statsPerSection": "各节",
   "statsSectionCount": "{count, number} 节",
   "statsSections": "节",
+  "statsSpeakerShare": "台词字数占比",
   "statsTranslation": "查看翻译进度",
   "statsUndeclared": "未声明",
   "statsWords": "字数",

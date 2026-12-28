@@ -264,6 +264,9 @@ func TestStatisticsSectionsSpeakersAndStatusEntry(t *testing.T) {
 		t.Fatalf("stats = %+v", stats)
 	}
 	clickOverview(t, tt, messages().StatusWordCount(12))
+	if !tt.HasText("83.3%") || !tt.HasText("16.7%") {
+		t.Fatalf("expected word shares for dialogue only: %v", tt.Texts())
+	}
 	if a.settingsPage.category != "statistics" || slices.Contains(tt.Texts(), tr("statsUndeclared")) {
 		t.Fatalf("status did not open statistics: %v", tt.Texts())
 	}

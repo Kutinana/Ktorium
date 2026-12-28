@@ -951,6 +951,7 @@
   "statsPerSection": "セクション別",
   "statsSectionCount": "{count, number}セクション",
   "statsSections": "セクション",
+  "statsSpeakerShare": "セリフの文字数の割合",
   "statsTranslation": "翻訳の進捗を表示",
   "statsUndeclared": "未宣言",
   "statsWords": "文字数",

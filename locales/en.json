@@ -951,6 +951,7 @@
   "statsPerSection": "By section",
   "statsSectionCount": "{count, plural, one {# section} other {# sections}}",
   "statsSections": "Sections",
+  "statsSpeakerShare": "Share of dialogue by character count",
   "statsTranslation": "View translation progress",
   "statsUndeclared": "Undeclared",
   "statsWords": "Characters",
