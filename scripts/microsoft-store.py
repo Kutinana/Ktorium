@@ -112,8 +112,8 @@ def package_version(package):
     }.items()):
         raise ValueError('The MSIX identity or architecture does not match Ktorium.')
     version = version_parts(actual.get('Version'))
-    if version[0] == 0 or version[3] != 0:
-        raise ValueError('The MSIX must have a positive major version and a zero Store revision.')
+    if version[3] != 0:
+        raise ValueError('The fourth MSIX version component is reserved for the Store and must be zero.')
     return version
 
 

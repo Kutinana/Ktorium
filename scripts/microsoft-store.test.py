@@ -17,14 +17,14 @@ class StoreSubmissionTests(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.package = Path(directory.name) / 'Ktorium-v1.1.0-windows-x64.msix'
-        self.write_package('1.1.0.0')
+        self.package = Path(directory.name) / 'Ktorium-v0.1.0-alpha.4-windows-x64.msix'
+        self.write_package('0.1.4.0')
         self.published = {
             'pricing': {'priceId': 'Free'},
             'listings': {'en-us': {'baseListing': {'title': 'Ktorium'}}},
             'applicationPackages': [
-                {'architecture': 'X64', 'version': '1.0.0.0', 'fileStatus': 'Uploaded'},
-                {'architecture': 'Arm64', 'version': '1.0.0.0', 'fileStatus': 'Uploaded'},
+                {'architecture': 'X64', 'version': '0.1.0.0', 'fileStatus': 'Uploaded'},
+                {'architecture': 'Arm64', 'version': '0.1.0.0', 'fileStatus': 'Uploaded'},
             ],
         }
 
@@ -39,7 +39,7 @@ class StoreSubmissionTests(unittest.TestCase):
 
     def test_invalid_store_versions_do_not_write(self):
         with patch.object(store, 'request_microsoft') as api:
-            for version in ('0.1.0.0', '1.0.6.1', '1.0.65536.0', '0.1.0-alpha.4'):
+            for version in ('0.1.0.4', '0.1.4.1', '0.1.65536.0', '0.1.0-alpha.4'):
                 with self.subTest(version=version):
                     self.write_package(version)
                     with self.assertRaises(ValueError):
@@ -48,16 +48,13 @@ class StoreSubmissionTests(unittest.TestCase):
 
     def test_store_assigned_revision_is_the_same_release(self):
         with patch.object(store, 'request_microsoft') as api:
-            self.published['applicationPackages'][0]['version'] = '1.1.0.2'
+            self.published['applicationPackages'][0]['version'] = '0.1.4.2'
             store.publish({}, {}, self.published, self.package)
             pending = dict(self.published, id='456', status='Certification')
             store.publish({}, pending, self.published, self.package)
             api.assert_not_called()
 
     def test_updates_x64_only_and_commits_after_upload(self):
-        self.package = self.package.with_name('Ktorium-v0.1.0-alpha.4-windows-x64.msix')
-        self.write_package('1.0.6.0')
-        self.published['applicationPackages'][0]['version'] = '0.1.0.0'
         new_submission = {**self.published, 'id': '123', 'status': 'PendingCommit',
                           'fileUploadUrl': 'https://example.blob.core.windows.net/container/blob?sig=test'}
         with patch.object(store, 'request_microsoft', side_effect=[new_submission, {}, None,
@@ -81,12 +78,12 @@ class StoreSubmissionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'already has submission'):
                 store.publish({}, {'id': '456'}, self.published, self.package)
             in_review = {'id': '456', 'status': 'Certification', 'applicationPackages': [
-                {'architecture': 'X64', 'version': '1.1.0.0'},
+                {'architecture': 'X64', 'version': '0.1.4.0'},
             ]}
             store.publish({}, in_review, self.published, self.package)
-            self.published['applicationPackages'][0]['version'] = '1.1.0.0'
+            self.published['applicationPackages'][0]['version'] = '0.1.4.0'
             store.publish({}, {}, self.published, self.package)
-            self.published['applicationPackages'][0]['version'] = '1.2.0.0'
+            self.published['applicationPackages'][0]['version'] = '0.2.1.0'
             with self.assertRaisesRegex(ValueError, 'older than'):
                 store.publish({}, {}, self.published, self.package)
             api.assert_not_called()

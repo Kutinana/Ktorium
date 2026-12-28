@@ -24,6 +24,20 @@ jobs:
       - run: node --test scripts/macos-notary.test.mjs
       - name: Verify Microsoft Store submission logic
         run: python3 -B scripts/microsoft-store.test.py
+      - name: Verify Microsoft Store version mapping
+        shell: pwsh
+        run: |
+          foreach ($case in @(
+            @('v0.1.0-alpha.4', 6, '0.1.4.0'),
+            @('v0.1.0-alpha.4', 9, '0.1.4.0'),
+            @('v0.1.0-beta.1', 10, '0.2.1.0'),
+            @('v0.1.0-beta.2+build.1', 13, '0.2.2.0'),
+            @('v0.1.0', 65538, '1.1.2.0')
+          )) {
+            $tag, $run, $expected = $case
+            $actual = ./scripts/msix/version.ps1 -Tag $tag -ReleaseRunNumber $run
+            if ($actual -cne $expected) { throw "Expected $expected for $tag, got $actual." }
+          }
 
   core:
     name: Preview core
@@ -108,7 +122,7 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: |
           $output = Join-Path $env:RUNNER_TEMP 'ktorium-msix-test'
-          ./scripts/package-msix.ps1 -Tag v0.1.0-alpha.4 -StoreBuildNumber 65538 -OutputDirectory $output
+          ./scripts/package-msix.ps1 -Tag v0.1.0-alpha.4 -ReleaseRunNumber 6 -OutputDirectory $output
           $package = Join-Path $output 'Ktorium-v0.1.0-alpha.4-windows-x64.msix'
           if (-not (Test-Path $package -PathType Leaf)) { throw "Missing MSIX: $package" }
           . ./scripts/msix/sdk.ps1
@@ -120,7 +134,7 @@ jobs:
           [xml]$manifest = Get-Content (Join-Path $unpacked 'AppxManifest.xml') -Raw
           $actual = $manifest.Package.Identity
           if ($actual.Name -cne $identity.name -or $actual.Publisher -cne $identity.publisher -or
-              $actual.Version -cne '1.1.2.0' -or $actual.ProcessorArchitecture -cne 'x64' -or
+              $actual.Version -cne '0.1.4.0' -or $actual.ProcessorArchitecture -cne 'x64' -or
               $manifest.Package.Properties.PublisherDisplayName -cne $identity.publisherDisplayName) {
             throw 'Unexpected MSIX manifest identity.'
           }

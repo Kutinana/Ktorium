@@ -58,12 +58,14 @@ The script builds both the per-user installer and the portable ZIP. Neither requ
 
 Every release tag, including a prerelease such as `v0.1.0-alpha.4`, builds a separate unsigned x64 MSIX as the workflow artifact `release-windows-msix`. Pushing a prerelease tag **also sends an update to the regular Store listing**. The GitHub release remains a prerelease.
 
-About, the Windows executable and the download names keep the Git tag. Only the MSIX identity uses the [Release workflow run number](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context). For run N the version is `1.(N ÷ 65536 rounded down).(N mod 65536).0`. Run 6 yields `1.0.6.0`, and run 65536 yields `1.1.0.0`. This keeps the [Store revision](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/package-version-numbering) at zero. Manual runs can leave gaps. A rerun of the same workflow run keeps its number. If replacing the Release workflow, check its counter against the published version first.
+About, the Windows executable and the download names keep the Git tag. The [MSIX identity](../scripts/msix/version.ps1) maps `alpha.N` to `0.1.N.0` and `beta.N` to `0.2.N.0`. For example, `v0.1.0-alpha.4` produces `0.1.4.0` and `v0.1.0-beta.1` produces `0.2.1.0`. Keep N increasing within each series, up to 65535. Retries, manual runs and build metadata leave these versions unchanged.
+
+Other tags keep the [Release workflow run number](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context) split across the middle components of `1.x.y.0`. The [Store revision](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/package-version-numbering) stays zero. Once a higher series ships, the Store cannot update users to a lower series.
 
 For a local packaging check, install the Windows SDK with MakeAppx and MakePri. Set `MAKEAPPX_DIR` if you need to specify the SDK's x64 tools directory.
 
 ```powershell
-.\scripts\package-msix.ps1 -Tag v0.1.0-alpha.4 -StoreBuildNumber 6 -OutputDirectory dist/release
+.\scripts\package-msix.ps1 -Tag v0.1.0-alpha.4 -ReleaseRunNumber 6 -OutputDirectory dist/release
 ```
 
 `scripts/msix/identity.json` holds the Partner Center identity of the Store product (ID `9P0THN36MFJ7`); keep it in sync with **Product identity** there. Microsoft Store signs and distributes the package. Store builds deliver updates through Microsoft Store, as shown in About.

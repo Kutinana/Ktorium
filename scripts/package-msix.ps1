@@ -4,8 +4,8 @@ param(
     [string]$Tag,
 
     [Parameter(Mandatory = $true)]
-    [ValidateRange(1, 4294967295)]
-    [long]$StoreBuildNumber,
+    [Alias('StoreBuildNumber')]
+    [long]$ReleaseRunNumber,
 
     [Parameter(Mandatory = $true)]
     [string]$OutputDirectory
@@ -15,10 +15,8 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-build.ps1')
 . (Join-Path $PSScriptRoot 'msix/sdk.ps1')
 
-# Run numbers are shared by all Release tags and stay fixed across retries.
-# Keep the tag for About and the EXE. Only the MSIX identity uses this counter.
-$numericVersion = '1.{0}.{1}.0' -f ($StoreBuildNumber -shr 16), ($StoreBuildNumber -band 65535)
-Write-Output "Microsoft Store version $numericVersion for $Tag (Release run $StoreBuildNumber)"
+$numericVersion = & (Join-Path $PSScriptRoot 'msix/version.ps1') -Tag $Tag -ReleaseRunNumber $ReleaseRunNumber
+Write-Output "Microsoft Store version $numericVersion for $Tag (Release run $ReleaseRunNumber)"
 
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $name = "Ktorium-$Tag-windows-x64.msix"
