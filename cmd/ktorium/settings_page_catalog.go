@@ -33,6 +33,7 @@ type settingRow struct {
 	toggle             func()
 	on                 bool
 	slider             *settingRange
+	link               *settingLink
 	buttons            []settingAction
 	footer             settingAction
 }
@@ -59,6 +60,11 @@ type settingAction struct {
 	name string
 	run  func()
 	risk bool
+}
+
+type settingLink struct {
+	icon int
+	open func()
 }
 
 type settingOption struct{ value, name string }
@@ -222,11 +228,11 @@ func (a *lab) settingsCatalog() []settingsCategory {
 			}},
 		}},
 		{id: "about", label: "settingsAbout", keywords: "settingsAboutKeywords", sections: []settingsSection{
+			{rows: []settingRow{{id: "Update"}}},
 			{rows: []settingRow{
-				{id: "Update"},
-				{id: "Docs", buttons: []settingAction{{name: messages().SettingsDocs(), run: func() { a.ui.OpenURL(helpDocsURL(currentInterfaceLanguage())) }}}},
-				{id: "SyntaxReference", buttons: []settingAction{{name: messages().SettingsSyntaxReference(), run: func() { a.ui.OpenURL(helpSyntaxReferenceURL(currentInterfaceLanguage())) }}}},
-				{id: "ReportIssue", buttons: []settingAction{{name: messages().SettingsReportIssue(), run: func() { a.ui.OpenURL(reportIssueURL) }}}},
+				{id: "Docs", link: &settingLink{chromeScript, func() { a.ui.OpenURL(helpDocsURL(currentInterfaceLanguage())) }}},
+				{id: "SyntaxReference", link: &settingLink{syntaxIcon, func() { a.ui.OpenURL(helpSyntaxReferenceURL(currentInterfaceLanguage())) }}},
+				{id: "ReportIssue", link: &settingLink{feedbackIcon, func() { a.ui.OpenURL(reportIssueURL) }}},
 			}},
 		}},
 	}

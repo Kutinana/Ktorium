@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"ktorium/motion"
 )
 
 //go:embed about_logo.png
@@ -94,17 +95,57 @@ func (a *lab) aboutSettings(c *ui.Context, pal palette, width float32, content *
 	})
 	content.space(20)
 	for _, section := range sections {
-		for _, row := range section.rows {
+		for i, row := range section.rows {
 			if row.id == "Update" {
 				a.aboutUpdateRow(c, pal, width, content)
 				content.space(16)
-			} else if len(row.buttons) > 0 {
-				content.add(row.id, 36, func() {
-					a.settingButton(c, pal, row.id+".button.0", row.buttons[0])
-				})
+			} else if row.link != nil {
+				a.settingLinkRow(c, pal, width, content, row, i == 0, i == len(section.rows)-1)
 			}
 		}
 	}
+}
+
+func (a *lab) settingLinkRow(c *ui.Context, pal palette, width float32, content *settingsContent, row settingRow, first, last bool) {
+	const height, inset, labelX = 42, 12, 40
+	content.add(row.id, height, func() {
+		key := row.id + ".button.0"
+		ref := a.settingsPage.focusControl(key)
+		b := ui.ButtonBase(c).Key(key).Label(row.name).Size(width, height).Cursor(ui.CursorPointer).
+			PaddingLeft(labelX).PaddingRight(36).Justify(ui.Start).FocusRingOffset(-2).
+			Bind(ref).HandleInput(a.handleApplicationOverlayKey).OnClick(row.link.open)
+		var top, bottom, hover float32
+		if first {
+			top = 10
+		}
+		if last {
+			bottom = 10
+		}
+		// A page also focuses its first control on open, before any Tab press.
+		if b.Hovered() || ref != nil && ref == a.settingsPage.tabFocus && b.Focused() {
+			hover = 1
+		}
+		if !a.reduceMotion(c) {
+			hover = b.Animate("hover", hover, motion.Press)
+		}
+		fill := .045 + .055*hover
+		if b.Pressed() {
+			fill = .15
+		}
+		b.Radius(top, top, bottom, bottom).Background(pal.text.Alpha(fill)).Draw(func(p *ui.Painter, box ui.Rect) {
+			if !first {
+				p.Fill(ui.Rect{X: box.X + labelX, Y: box.Y, W: box.W - labelX - inset, H: 1}, pal.text.Alpha(.08), 0)
+			}
+			mid := box.Y + box.H/2
+			ink := pal.speaker.Mix(pal.text, hover)
+			drawChromeIcon(p, ui.Rect{X: box.X + inset, Y: mid - 8, W: 16, H: 16}, row.link.icon, ink)
+			x, y := box.X+box.W-inset-6, mid
+			p.StrokePolyline([][2]float32{{x - 4, y + 4}, {x + 4, y - 4}}, 1.4, ink)
+			p.StrokePolyline([][2]float32{{x - 3, y - 4}, {x + 4, y - 4}, {x + 4, y + 3}}, 1.4, ink)
+		}).Children(func() {
+			ui.Text(c, row.name).FontSize(14).TextColor(pal.text).SingleLine().Ellipsis("…").MinWidth(0)
+		})
+	})
 }
 
 func formatLastUpdateCheck(last, now time.Time) string {

@@ -63,6 +63,7 @@ type settingsPage struct {
 	controls                               map[string]*ui.Handle
 	controlPositions                       map[string]*motion.Spring
 	returnFocus, menuFocus, pendingFocus   *ui.Handle
+	tabFocus                               *ui.Handle
 	focusOrder                             []settingsFocus
 	focusRow                               settingsFocus
 	focusIndex                             int
@@ -491,6 +492,7 @@ func (a *lab) closeSettingsPage() {
 }
 
 func (s *settingsPage) cancelPendingFocus() {
+	s.tabFocus = nil
 	if s.pendingFocus != nil {
 		s.pendingFocus.CancelFocus()
 		s.pendingFocus = nil
@@ -632,7 +634,7 @@ func (s *settingsPage) tab(backward bool) {
 	}
 	s.focusIndex = (index + count) % count
 	focus := s.focusOrder[s.focusIndex]
-	s.pendingFocus = focus.ref
+	s.pendingFocus, s.tabFocus = focus.ref, focus.ref
 	s.scroll.revealRow(focus.top, focus.height)
 }
 

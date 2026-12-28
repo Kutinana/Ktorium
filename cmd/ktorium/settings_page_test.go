@@ -262,6 +262,59 @@ func TestSettingsAboutShowsUpdateStatusBelowVersion(t *testing.T) {
 	}
 }
 
+func TestAboutLinksUseFullRowsAndTabOrder(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 760)
+	tt.SetSize(760, 520)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openSettingsPage("about", "")
+	tt.Frame()
+
+	docs := settingsButtonBounds(t, tt, messages().SettingsDocs())
+	syntax := settingsButtonBounds(t, tt, messages().SettingsSyntaxReference())
+	issue := settingsButtonBounds(t, tt, messages().SettingsReportIssue())
+	update, ok := tt.Find(messages().SettingsUpdate())
+	if !ok || docs.X != update.X || docs.W != a.settingsPage.catPaneBox.W-2*settingsContentInset || docs.Y < update.Y+update.H {
+		t.Fatalf("link group does not fill the pane below Updates: %+v, %+v", update, docs)
+	}
+	previous := docs
+	for _, row := range []ui.Rect{syntax, issue} {
+		if row.X != previous.X || row.W != previous.W || row.H != previous.H || row.Y != previous.Y+previous.H {
+			t.Fatalf("misaligned link rows: %+v and %+v", previous, row)
+		}
+		previous = row
+	}
+
+	// The trailing arrow and the whitespace before it belong to the button.
+	tt.ClickAt(docs.X+docs.W-18, docs.Y+docs.H/2)
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused(messages().SettingsSyntaxReference()) {
+		t.Fatal("Tab did not move from Documentation to Syntax Reference")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.ClickAt(issue.X+issue.W-48, issue.Y+issue.H/2)
+	lang := currentInterfaceLanguage()
+	if got := tt.OpenedURLs(); !slices.Equal(got, []string{helpDocsURL(lang), helpSyntaxReferenceURL(lang), reportIssueURL}) {
+		t.Fatalf("About links opened %v", got)
+	}
+}
+
+func TestSettingsSearchKeepsAboutLinksClickable(t *testing.T) {
+	a, tt := openTestLab(t, ": text", 1000)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.openSettingsPage("", "")
+	tt.Frame()
+	tt.Type(tr("settingsAbout"))
+	syntax := settingsButtonBounds(t, tt, messages().SettingsSyntaxReference())
+	row := settingsButtonBounds(t, tt, messages().SettingsReportIssue())
+	if row.Y != syntax.Y+syntax.H || row.W != settingsRootWidth-2*settingsListInset-16 {
+		t.Fatalf("search did not group About links: %+v, %+v", syntax, row)
+	}
+	tt.ClickAt(row.X+12, row.Y+row.H/2)
+	if got := tt.OpenedURLs(); !slices.Equal(got, []string{reportIssueURL}) {
+		t.Fatalf("Report Issue search result opened %v", got)
+	}
+}
+
 func TestSettingsSliderThumbClearsValue(t *testing.T) {
 	a, tt := openTestLab(t, ": text", 880)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})

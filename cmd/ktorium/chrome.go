@@ -39,6 +39,8 @@ const (
 	settingsIcon
 	displayIcon
 	previewJumpIcon
+	syntaxIcon
+	feedbackIcon
 )
 
 var chromeLabels = [chromeCount]string{
@@ -361,6 +363,20 @@ func drawChromeIcon(p *ui.Painter, box ui.Rect, index int, ink ui.Color) {
 			LineTo(x+15, y+2).QuadTo(x+11, y+1, x+8, y+4).Close()
 		p.StrokePath(&path, 1.5, ink)
 		line(8, 4, 8, 14)
+	case syntaxIcon:
+		p.StrokePolyline([][2]float32{{x + 5, y + 4}, {x + 1, y + 8}, {x + 5, y + 12}}, 1.5, ink)
+		p.StrokePolyline([][2]float32{{x + 11, y + 4}, {x + 15, y + 8}, {x + 11, y + 12}}, 1.5, ink)
+		line(9.5, 2, 6.5, 14)
+	case feedbackIcon:
+		var path ui.Path
+		path.MoveTo(x+4, y+2).LineTo(x+12, y+2).QuadTo(x+15, y+2, x+15, y+5).
+			LineTo(x+15, y+9).QuadTo(x+15, y+12, x+12, y+12).LineTo(x+8, y+12).
+			LineTo(x+4, y+15).LineTo(x+4, y+12).QuadTo(x+1, y+12, x+1, y+9).
+			LineTo(x+1, y+5).QuadTo(x+1, y+2, x+4, y+2).Close()
+		p.StrokePath(&path, 1.5, ink)
+		for _, dx := range []float32{5, 8, 11} {
+			p.Fill(ui.Rect{X: x + dx - .8, Y: y + 6.2, W: 1.6, H: 1.6}, ink, .8)
+		}
 	case displayIcon:
 		p.Stroke(ui.Rect{X: x + 1, Y: y + 2, W: 14, H: 12}, ink, 2, 1.5)
 		line(8, 2, 8, 14)

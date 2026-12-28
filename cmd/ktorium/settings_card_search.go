@@ -84,14 +84,20 @@ func (a *lab) settingsRoot(c *ui.Context, pal palette, width float32, content *s
 			continue
 		}
 		settingsGroupHeading(c, pal, content, tr(category.label))
-		for _, result := range results {
+		for i, result := range results {
 			if result.navigate {
 				a.addSettingsNavigation(c, pal, content, width, result.target, result.name, "")
 				continue
 			}
 			s.targets = append(s.targets, result.target)
 			var form settingsContent
-			a.settingRow(c, pal, width-16, &form, result.row, false)
+			if result.row.link != nil {
+				first := i == 0 || results[i-1].row.link == nil
+				last := i == len(results)-1 || results[i+1].row.link == nil
+				a.settingLinkRow(c, pal, width-16, &form, result.row, first, last)
+			} else {
+				a.settingRow(c, pal, width-16, &form, result.row, false)
+			}
 			content.add(result.target.key(), form.height, func() {
 				row := ui.Column(c).Key("search-result").PaddingX(8).Width(width).Height(form.height).
 					Focusable().TabStop(false).Bind(s.focusControl(result.target.key())).Label(result.name).
