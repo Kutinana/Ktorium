@@ -32,6 +32,31 @@ func setAssetName(t *testing.T, tt *ui.Tester, name string) {
 	tt.Frame()
 }
 
+func TestAssetVersionFollowsMovedFileNotReusedName(t *testing.T) {
+	base := t.TempDir()
+	path := writeOverviewFile(t, base, "original.png", "first")
+	v, ok := readAssetVersion(path)
+	if !ok {
+		t.Fatal("could not snapshot asset")
+	}
+	moved := filepath.Join(base, "moved.png")
+	if err := os.Rename(path, moved); err != nil {
+		t.Fatal(err)
+	}
+	// Reusing the name, size and timestamp must not fool identity checks.
+	writeOverviewFile(t, base, "original.png", "other")
+	if err := os.Chtimes(path, v.file.modified, v.file.modified); err != nil {
+		t.Fatal(err)
+	}
+	if v.current() {
+		t.Fatal("accepted a different file at the old path")
+	}
+	v.file.path = moved
+	if !v.current() {
+		t.Fatal("lost the original file identity after moving it")
+	}
+}
+
 func TestAssetEditorRenameReferencesAndHistory(t *testing.T) {
 	const source = "@speaker p: en=Hero\n  .portrait(id='face', side=right)\n#.bg(face)\np: Hello .portrait(face.png, left) // .portrait(face)\n: face"
 	a, tt := openTestLab(t, source, 1100)

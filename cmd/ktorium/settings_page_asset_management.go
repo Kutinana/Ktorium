@@ -208,13 +208,16 @@ func (a *lab) trashAssets(base string, files []stageFile) {
 	a.assetBrowser.stopAudio()
 	var moved []trashedAsset
 	for _, file := range files {
-		info, err := os.Lstat(file.path)
-		if err != nil || !info.Mode().IsRegular() || !localAssetPath(base, file.path) || existingStageFile(file.path) != file {
+		if !localAssetPath(base, file.path) {
+			continue
+		}
+		version, ok := readAssetVersion(file.path)
+		if !ok || version.file != file {
 			continue
 		}
 		path, err := a.moveAssetToTrash(file.path)
 		if err == nil {
-			moved = append(moved, trashedAsset{file.path, path, info})
+			moved = append(moved, trashedAsset{file.path, path, version.info})
 		}
 	}
 	a.assetsChanged()

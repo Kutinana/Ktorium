@@ -22,16 +22,29 @@ type assetVersion struct {
 }
 
 func readAssetVersion(name string) (assetVersion, bool) {
-	info, err := os.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() {
+	entry, err := os.Lstat(name)
+	if err != nil || !entry.Mode().IsRegular() {
+		return assetVersion{}, false
+	}
+	// Windows may defer a path-based FileInfo's ID lookup until SameFile.
+	// Capture it from the handle while the original name still exists and
+	// close the handle before Explorer moves the file to the recycle bin.
+	f, err := os.Open(name)
+	if err != nil {
+		return assetVersion{}, false
+	}
+	info, err := f.Stat()
+	_ = f.Close()
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(entry, info) {
 		return assetVersion{}, false
 	}
 	return assetVersion{stageFile{name, info.ModTime(), info.Size()}, info}, true
 }
 
 func (v assetVersion) current() bool {
-	now, ok := readAssetVersion(v.file.path)
-	return ok && now.file == v.file && os.SameFile(now.info, v.info)
+	info, err := os.Lstat(v.file.path)
+	return err == nil && info.Mode().IsRegular() && info.Size() == v.file.size &&
+		info.ModTime() == v.file.modified && os.SameFile(info, v.info)
 }
 
 func (v assetVersion) remove() {
