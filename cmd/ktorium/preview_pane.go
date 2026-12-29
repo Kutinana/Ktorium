@@ -14,10 +14,9 @@ import (
 )
 
 const (
-	previewBarHeight float32 = 36
-	previewSide      float32 = 28
-	previewMaxWidth  float32 = 520
-	previewSpacing   float32 = 18
+	previewSide     float32 = 28
+	previewMaxWidth float32 = 520
+	previewSpacing  float32 = 18
 )
 
 type previewAction struct {
@@ -592,7 +591,7 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 		dt = min(dt, time.Second/60)
 		p.transition = false
 	}
-	toolbarHeight := p.toolbar.height.Value
+	previousControlsHeight := p.toolbar.height.Value
 	moving := p.animateToolbarLayout(dt)
 	moving = p.errorBar.animate(c, height, dt, p.reduced) || moving
 	mark := p.settings.showUntranslated()
@@ -605,7 +604,7 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 		(p.historyWidthPending || p.splitResizing && oldColumn != p.columnWidth)
 	historyWidthFrame := false
 	if bottom := p.errorBar.rect(width, height).Y; bottom != p.historyBottom || reflow ||
-		p.lastZoom != zoom || p.hintFocused != p.focused || p.markUntranslated != mark || toolbarHeight != p.toolbar.height.Value ||
+		p.lastZoom != zoom || p.hintFocused != p.focused || p.markUntranslated != mark || previousControlsHeight != p.toolbar.height.Value ||
 		p.historyWidthPending && (!p.splitResizing || !deferWidth) {
 		p.historyBottom = bottom
 		p.lastZoom, p.hintFocused = zoom, p.focused
@@ -651,7 +650,7 @@ func (p *previewPane) render(c *ui.Context, surface ui.Element, width, height fl
 			// Toolbar presses keep the current focus. History presses still focus the pane.
 			ui.Box(c).Key("preview-toolbar").Absolute().Top(0).Left(0).Size(width, p.historyY).Role(ui.RoleNone).KeepFocus()
 			dragHandle := func(id string, x, width float32) {
-				handle := ui.Box(c).Key(id).Absolute().Top(0).Left(x).Size(width, previewBarHeight).
+				handle := ui.Box(c).Key(id).Absolute().Top(0).Left(x).Size(width, toolbarHeight).
 					Role(ui.RoleNone).KeepFocus().DragWindow()
 				if p.onTitleDoubleClick != nil && handle.WindowDoubleClicked() {
 					p.onTitleDoubleClick()
@@ -782,8 +781,8 @@ func (p *previewPane) draw(out *ui.Painter, viewport ui.Rect) {
 	out.Fill(viewport, background, 0)
 	out.Clip(viewport, 0, func() {
 		paintPreviewText(out, p.title, viewport.X, viewport.Y, p.palette.speaker)
-		if p.historyY > previewBarHeight {
-			out.Clip(ui.Rect{X: viewport.X, Y: viewport.Y + previewBarHeight, W: viewport.W, H: p.historyY - previewBarHeight}, 0, func() {
+		if p.historyY > toolbarHeight {
+			out.Clip(ui.Rect{X: viewport.X, Y: viewport.Y + toolbarHeight, W: viewport.W, H: p.historyY - toolbarHeight}, 0, func() {
 				p.drawToolbar(out, viewport)
 			})
 		}
@@ -950,7 +949,7 @@ func (p *previewPane) input(ev ui.InputEvent) (previewAction, bool) {
 		return previewAction{}, true
 	case ui.InputPointerDown:
 		if ev.Button == 0 {
-			if ev.Y < previewBarHeight {
+			if ev.Y < toolbarHeight {
 				return previewAction{}, false
 			}
 			p.pointerDown = p.clickAction(ev.X, ev.Y)

@@ -12,11 +12,10 @@ import (
 )
 
 const (
-	previewControlY    float32 = previewBarHeight + (previewBarHeight-dropdownHeight)/2
-	previewLanguageGap float32 = 8
-	previewModeGap     float32 = 3
-	previewModeDivider float32 = 1
-	previewModePadding float32 = 8
+	previewControlsHeight float32 = 36
+	previewControlY               = toolbarHeight + (previewControlsHeight-dropdownHeight)/2
+	previewLanguageGap    float32 = 8
+	previewModeDivider    float32 = 1
 )
 
 const (
@@ -150,7 +149,7 @@ func (p *previewPane) activeSecondaryLocale() string {
 }
 
 func (p *previewPane) layoutToolbar() {
-	font := interfaceFont(12, 16, 400)
+	font := interfaceFont(modeLabelSize, 18, 400)
 	right := max(0, p.width-max(previewSide, p.titleRightInset))
 	title := messages().PreviewTitle()
 	if section := previewSection(p.request.EntryBlock); section != "" {
@@ -160,17 +159,18 @@ func (p *previewPane) layoutToolbar() {
 	t := &p.toolbar
 	var modeWidth float32
 	for i, label := range previewModeLabels() {
-		t.modeWidths[i] = max(40, newPreviewText(label, font, 0, 0, 0).box.W+2*previewModePadding)
+		t.modeWidths[i] = modeButtonWidth(newPreviewText(label, font, 0, 0, 0).box.W)
 		modeWidth += t.modeWidths[i]
 	}
-	const modeSpacing = 2*previewModeGap + previewModeDivider
+	const modeSpacing = 2*modeButtonGap + previewModeDivider
 	scale := min(1, max(0, right-modeSpacing)/modeWidth)
 	for i := range t.modeWidths {
 		t.modeWidths[i] *= scale
 	}
 	p.modeX = max(0, right-modeSpacing-modeWidth*scale)
-	p.title = previewSingleLine(title, font, max(0, p.modeX-12-p.left), p.left, (previewBarHeight-16)/2)
-	p.historyY = previewBarHeight
+	p.title = previewSingleLine(title, interfaceFont(12, 16, 400), max(0, p.modeX-12-p.left), p.left, 0)
+	p.title.box.Y = (toolbarHeight - p.title.box.H) / 2
+	p.historyY = toolbarHeight
 
 	old := *t
 	t.main, t.secondary, t.close, t.conditions = previewLanguage{}, previewLanguage{}, previewLanguage{}, previewLanguage{}
@@ -178,7 +178,7 @@ func (p *previewPane) layoutToolbar() {
 	if !p.showToolbarRow() {
 		return
 	}
-	p.historyY += previewBarHeight
+	p.historyY += previewControlsHeight
 	right = p.left + p.columnWidth
 	showLanguages := p.showLanguages()
 	showConditions := p.showConditions()
@@ -325,12 +325,12 @@ func (p *previewPane) animateToolbarLayout(dt time.Duration) bool {
 	shown := p.showToolbarRow()
 	target := 0.
 	if shown {
-		target = float64(previewBarHeight)
+		target = float64(previewControlsHeight)
 	}
 	moving := stepVisibility(&t.visibility, shown, dt, p.reduced)
 	moving = step(&t.height, target, dt, motion.Layout, false, p.reduced) || moving
 	moving = stepVisibility(&t.closeFade, p.showLanguages() && p.activeSecondaryLocale() != "", dt, p.reduced) || moving
-	p.historyY = previewBarHeight + float32(t.height.Value)
+	p.historyY = toolbarHeight + float32(t.height.Value)
 	if !shown && t.visibility.Value == 0 {
 		t.main, t.secondary, t.close, t.conditions = previewLanguage{}, previewLanguage{}, previewLanguage{}, previewLanguage{}
 		t.segments, t.track, t.slideInitialized = nil, ui.Rect{}, false
@@ -600,14 +600,14 @@ func previewModeLabels() [2]string {
 }
 
 func (p *previewPane) modeControls(c *ui.Context, dt time.Duration) {
-	ui.Row(c).Absolute().Top(5).Left(p.modeX).Height(26).AlignItems(ui.Center).Gap(previewModeGap).Children(func() {
+	ui.Row(c).Absolute().Top(modeButtonY).Left(p.modeX).Height(modeButtonHeight).AlignItems(ui.Center).Gap(modeButtonGap).Children(func() {
 		for i, label := range previewModeLabels() {
 			if i > 0 {
-				ui.Box(c).Size(previewModeDivider, 11).Background(p.palette.rule)
+				ui.Box(c).Size(previewModeDivider, modeLabelSize).Background(p.palette.rule)
 			}
 			stage := i == 1
-			b := ui.ButtonBase(c).Label(label).KeepFocus().Size(p.toolbar.modeWidths[i], 26).Padding(0, previewModePadding).
-				Radius(6).AlignItems(ui.Center).Justify(ui.Center)
+			b := ui.ButtonBase(c).Label(label).KeepFocus().Size(p.toolbar.modeWidths[i], modeButtonHeight).
+				Radius(6).Row().AlignItems(ui.Center).Justify(ui.Center)
 			active := stage == (p.stage != nil)
 			target, period := 0., motion.Control
 			switch {
@@ -629,7 +629,7 @@ func (p *previewPane) modeControls(c *ui.Context, dt time.Duration) {
 				p.selectMode(stage)
 			}
 			b.Children(func() {
-				ui.Text(c, label).Font(interfaceFontFamily()).FontSize(12).TextColor(color).SingleLine().MinWidth(0)
+				ui.Text(c, label).Font(interfaceFontFamily()).FontSize(modeLabelSize).TextColor(color).SingleLine().MinWidth(0).Ellipsis("…")
 			})
 		}
 	})

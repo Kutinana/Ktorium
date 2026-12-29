@@ -113,7 +113,7 @@ func TestFollowPreviewWrappedBeatAndEscapeAfterPause(t *testing.T) {
 			client := attachPositionTestClient(a, tt)
 			first := coreItem{Kind: "line", LineNumber: 1, Text: "test"}
 			showPositionTestReply(t, client, tt, 0, first)
-			tt.ClickAt(a.editorWidth+60, previewBarHeight+20)
+			tt.ClickAt(a.editorWidth+60, a.preview.historyY+20)
 			showPositionTestReply(t, client, tt, 0, first, coreItem{Kind: "line", LineNumber: 46, Text: body})
 			p := &a.paper
 			row := p.byID[a.previewPosition().Block]

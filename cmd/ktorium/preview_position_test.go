@@ -305,7 +305,7 @@ func TestJumpToSelectedChoiceFromPreviewFocusInPerformance(t *testing.T) {
 	choice := coreItem{Kind: "choice", LineNumber: 42, Options: []coreOption{{LineNumber: 43}, {LineNumber: 45, Chosen: true}}}
 	showPositionTestReply(t, client, tt, 0, start)
 	// An actual preview click gives the pane keyboard focus and continues.
-	tt.ClickAt(a.editorWidth+60, previewBarHeight+20)
+	tt.ClickAt(a.editorWidth+60, a.preview.historyY+20)
 	if !a.previewFocused {
 		t.Fatal("preview did not take keyboard focus")
 	}

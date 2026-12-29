@@ -654,7 +654,7 @@ func TestPreviewConditionsHiddenForLinearScriptAndFitsNarrowPane(t *testing.T) {
 	tt.Frame()
 	a.preview.apply(coreReply{OK: true, CurrentIndex: 0, Items: []coreItem{{Kind: "line", Text: "Just a line"}}})
 	tt.Frame()
-	if a.preview.showConditions() || a.preview.toolbar.conditions.hit.W != 0 || a.preview.historyY != previewBarHeight {
+	if a.preview.showConditions() || a.preview.toolbar.conditions.hit.W != 0 || a.preview.historyY != toolbarHeight {
 		t.Fatalf("linear script showed conditions toolbar: show=%t hit=%+v historyY=%g",
 			a.preview.showConditions(), a.preview.toolbar.conditions.hit, a.preview.historyY)
 	}

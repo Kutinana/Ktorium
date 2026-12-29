@@ -156,7 +156,7 @@ func TestPreviewErrorBarAtBottomAndCopy(t *testing.T) {
 	tt.Frame()
 	bar := b.rect(p.width, p.height)
 	if !b.active || b.expanded || bar.H != 32 || bar.Y+bar.H != p.height ||
-		p.historyY != previewBarHeight || p.historyBottom != bar.Y ||
+		p.historyY != toolbarHeight || p.historyBottom != bar.Y ||
 		len(b.summary.layout.Lines()) != 1 || b.summary.box.W > p.columnWidth-18 {
 		t.Fatalf("collapsed error bar = %+v, history = %g–%g", bar, p.historyY, p.historyBottom)
 	}
@@ -316,7 +316,8 @@ func TestPreviewToolbarSwitchesByPaneWidthAndLanguageCount(t *testing.T) {
 	pane.apply(reply)
 	tt.Frame()
 	toolbar := &pane.toolbar
-	if pane.historyY != 72 || len(toolbar.segments) != 3 || toolbar.segments[0].locale != "" || toolbar.track.X != pane.left ||
+	if pane.historyY != toolbarHeight+36 || toolbar.track.Y+(toolbar.track.H/2) != toolbarHeight+18 ||
+		len(toolbar.segments) != 3 || toolbar.segments[0].locale != "" || toolbar.track.X != pane.left ||
 		toolbar.secondary.hit.X+toolbar.secondary.hit.W != pane.left+pane.columnWidth {
 		t.Fatalf("controls do not align with the content column: %+v", toolbar)
 	}
@@ -351,7 +352,7 @@ func TestPreviewToolbarSwitchesByPaneWidthAndLanguageCount(t *testing.T) {
 	pane.follow(coreRequest{})
 	pane.apply(reply)
 	tt.Frame()
-	if pane.historyY != 36 || toolbar.main.hit.W != 0 || toolbar.secondary.hit.W != 0 || len(toolbar.segments) != 0 {
+	if pane.historyY != toolbarHeight || toolbar.main.hit.W != 0 || toolbar.secondary.hit.W != 0 || len(toolbar.segments) != 0 {
 		t.Fatal("single-language preview reserved a second toolbar row")
 	}
 	reply.HasUnlabeledText = true

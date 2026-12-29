@@ -78,7 +78,7 @@ func TestEnglishStageControlsFitTranslatedLabels(t *testing.T) {
 	}
 	stageMode := messages().PreviewStageMode()
 	mode := rect(stageMode)
-	if want := newPreviewText(stageMode, interfaceFont(12, 16, 400), 0, 0, 0).box.W + 2*previewModePadding; mode.W+.01 < want || !nearStage(mode.X+mode.W, 1200-132) {
+	if want := newPreviewText(stageMode, interfaceFont(modeLabelSize, 18, 400), 0, 0, 0).box.W + 2*modeButtonInset; mode.W+.01 < want || !nearStage(mode.X+mode.W, 1200-132) {
 		t.Fatalf("stage mode control is too narrow or shifted: %+v (require at least %.1f px)", mode, want)
 	}
 	click(stageMode)
@@ -95,6 +95,28 @@ func TestEnglishStageControlsFitTranslatedLabels(t *testing.T) {
 	}
 	click(tr("assetsFolders"))
 	rect(messages().AssetsAddFolder())
+}
+
+func TestPreviewAndEditorTitleRowsAlign(t *testing.T) {
+	a, tt, _ := stageLab(t)
+	tt.SetTitleBar(ui.TitleBar{Left: 72, Height: 32})
+	for _, width := range []int{1457, 980} {
+		tt.SetSize(width, 640)
+		writing, ok := tt.Find(messages().ViewWriting())
+		if !ok || writing.Y*2+writing.H != a.paper.viewportTop {
+			t.Fatalf("writing control %+v is not centered above the manuscript at %g", writing, a.paper.viewportTop)
+		}
+		for _, label := range previewModeLabels() {
+			button, ok := tt.Find(label)
+			if !ok || button.Y != writing.Y || button.H != writing.H {
+				t.Fatalf("%s control %+v does not align with writing %+v", label, button, writing)
+			}
+		}
+		p := &a.preview
+		if p.historyY != a.paper.viewportTop || !nearStage(p.title.box.Y+p.title.box.H/2, p.historyY/2) {
+			t.Fatalf("title %+v, preview top %g, manuscript top %g", p.title.box, p.historyY, a.paper.viewportTop)
+		}
+	}
 }
 
 func TestEditorTitlebarKeepsSpaceAfterNativeWindowControls(t *testing.T) {

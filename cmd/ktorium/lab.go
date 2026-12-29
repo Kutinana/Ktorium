@@ -11,7 +11,17 @@ import (
 	"ktorium/motion"
 )
 
-const toolbarHeight, statusHeight float32 = 52, 30
+// The editor and preview share one title row above their scrolling content.
+const (
+	toolbarHeight    float32 = 52
+	modeButtonHeight float32 = 30
+	modeButtonY              = (toolbarHeight - modeButtonHeight) / 2
+	modeButtonGap    float32 = 8
+	modeButtonInset  float32 = 12
+	modeLabelSize    float32 = 13
+	statusHeight     float32 = 30
+)
+
 const windowResizeQuiet = 120 * time.Millisecond
 
 const (
@@ -358,6 +368,10 @@ func (a *lab) editorSplitTarget(width, sidebar float32) (float32, bool) {
 	return min(contentWidth-previewMinimum-dividerWidth, max(editorMinimum, contentWidth*(1-a.previewFraction)-dividerWidth)), true
 }
 
+func modeButtonWidth(labelWidth float32) float32 {
+	return max(52, labelWidth+2*modeButtonInset)
+}
+
 func (a *lab) modeSwitcherLayout(c *ui.Context, available float32) (total, gap float32, widths [5]float32) {
 	labels := [5]string{
 		messages().ViewWriting(),
@@ -367,11 +381,11 @@ func (a *lab) modeSwitcherLayout(c *ui.Context, available float32) (total, gap f
 		messages().ViewStructure(),
 	}
 	for i, label := range labels {
-		widths[i] = max(52, settingLabelWidth(c, label, 13)+24)
+		widths[i] = modeButtonWidth(settingLabelWidth(c, label, modeLabelSize))
 		total += widths[i]
 	}
 	// Four 1px dividers and eight gaps between the nine row children.
-	gap = min(8, max(3, (available-total-4)/8))
+	gap = min(modeButtonGap, max(3, (available-total-4)/8))
 	if room := max(0, available-4-8*gap); room < total {
 		for i := range widths {
 			widths[i] *= room / total
@@ -391,15 +405,15 @@ func (a *lab) editorView(c *ui.Context, width, height float32, pal palette) {
 		if bar.Left > 0 {
 			left = max(0, bar.Left+12-a.projectSidebarWidth())
 		}
-		if ui.Box(c).Absolute().Top(0).Left(left).Size(max(0, width-left-right), 44).DragWindow().WindowDoubleClicked() {
+		if ui.Box(c).Absolute().Top(0).Left(left).Size(max(0, width-left-right), toolbarHeight).DragWindow().WindowDoubleClicked() {
 			a.toggleWindowMaximize()
 		}
 		available := max(0, width-left-right)
 		switcherWidth, gap, buttonWidths := a.modeSwitcherLayout(c, available)
 		switcherX := left + max(0, (available-switcherWidth)/2)
 		a.renderFileName(c, left, switcherX, pal)
-		ui.Row(c).Absolute().Left(switcherX).Top((toolbarHeight-30)/2).
-			Size(switcherWidth, 30).AlignItems(ui.Center).Justify(ui.Center).Gap(gap).Children(func() {
+		ui.Row(c).Absolute().Left(switcherX).Top(modeButtonY).
+			Size(switcherWidth, modeButtonHeight).AlignItems(ui.Center).Justify(ui.Center).Gap(gap).Children(func() {
 			a.modeButton(c, messages().ViewWriting(), ktory.Writing, 0, buttonWidths[0], pal.text)
 			ui.Box(c).Size(1, 13).Background(pal.rule)
 			a.modeButton(c, messages().ViewPerformance(), ktory.Performance, 1, buttonWidths[1], pal.text)
@@ -560,7 +574,7 @@ func (a *lab) toggleWindowMaximize() {
 }
 
 func (a *lab) modeButton(c *ui.Context, label string, mode ktory.Mode, index int, buttonWidth float32, color ui.Color) {
-	b := ui.ButtonBase(c).Label(label).KeepFocus().Size(buttonWidth, 30).Radius(6).
+	b := ui.ButtonBase(c).Label(label).KeepFocus().Size(buttonWidth, modeButtonHeight).Radius(6).
 		Row().AlignItems(ui.Center).Justify(ui.Center)
 	if b.Clicked() {
 		a.setMode(mode)
@@ -586,7 +600,7 @@ func (a *lab) modeButton(c *ui.Context, label string, mode ktory.Mode, index int
 		b.Background(color.Alpha(float32(m.Value) * .10))
 	}
 	b.Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(color.Alpha(.62 + .38*float32(m.Value))).
+		ui.Text(c, label).FontSize(modeLabelSize).TextColor(color.Alpha(.62 + .38*float32(m.Value))).
 			MinWidth(0).SingleLine().Ellipsis("…")
 	})
 }
