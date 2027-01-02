@@ -9,7 +9,7 @@ edition = "2024"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-ktory-core = { git = "https://github.com/Kutinana/Ktory", rev = "0d69cfab4026482a65bd9a8a5a6d18a8f43556c3" }
+ktory-core = { git = "https://github.com/Kutinana/Ktory", rev = "12aeedb3e98f08d3cffa7009340669eafe6877a0" }
 
 [profile.release]
 opt-level = "s"
