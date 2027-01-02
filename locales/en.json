@@ -946,6 +946,8 @@
   "stageAnimationFallback": "Unknown animation preset {name}. Preview will use fade.",
   "stageAnimationPositive": "{name} must be greater than 0",
   "stageAnimationSecondsConflict": "Specify seconds inside the animation preset when using animation",
+  "stageActorMissing": "No portrait on stage for “{name}”. Check the speaker ID or enter the actor first.",
+  "stageSpeakerRequired": "No current speaker. Specify a speaker ID.",
   "stagePortraitDefaultMissing": "No default portrait for {name}. Specify an id.",
   "stagePortraitDirectiveOnly": "Portrait entrances and exits require a standalone # directive on the main track",
   "stageArgumentNonnegative": "{name} must be 0 or greater",

@@ -198,7 +198,7 @@ export function stageRenderer(root, assets, report) {
       picture(side, assets.portrait(item, unusable), {...item, seconds: .2, transition: fx ? 'none' : 'fade'}, {
         left, top,
         height: 1.6 * item.scale + '%', transform: `translateX(-50%) scaleX(${item.flip ? -1 : 1})`,
-        filter: (item.speaker || stage.speakerSide) && stage.speakerSide !== side ? 'brightness(.8)' : '',
+        filter: item.speaker && stage.activeSpeaker !== item.speaker ? 'brightness(.8)' : '',
       }, portraitCut);
     }
     camera.style.transitionDuration = (motion.matches ? 0 : stage.camera.seconds) + 's';

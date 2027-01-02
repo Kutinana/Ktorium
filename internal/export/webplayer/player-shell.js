@@ -434,6 +434,8 @@ async function boot() {
         await startStory(session, entry);
         restored = await session.restoreSnapshot(stored.snapshot);
         stage = stored.stage ?? initialStage();
+        stage.activeSpeaker ??= stage.portraits[stage.speakerSide]?.speaker ?? '';
+        delete stage.speakerSide;
         history = stored.history ?? [];
         renderer.render(stage);
         renderer.finish();

@@ -70,7 +70,7 @@
   - 出场：淡入并上移 0.02 H，0.3 秒。
   - 退场：淡出，0.25 秒。
   - 同一位置换立绘或表情时，等新图解码完成，再用 0.15 秒过渡。先按权重混合新旧图的预乘颜色和透明度，再把结果叠到背景上。两张图都不透明的区域全程遮住背景。中途再次换图时，从当前画面继续过渡。
-- **压暗**：正在说话的那一侧立绘正常亮度，其余立绘压暗到 80% 亮度。优先按当前说话人的 ID 查找在场位置，其次看这一句的单拍 `portrait`。旁白和无法确定说话人时都不压暗。
+- **发言提示**由 Ktorium 预览自行决定。舞台只提供当前对白的规范角色 ID `activeSpeaker`，旁白时为空。预览可按 ID 定位发言人，旁白和无法定位时保留原亮度。游戏可以独立设计发言提示。
 - **层次**：从下到上依次是背景、立绘、对话框和名牌、选项、闪白。
 
 ### 3.4 对话框
@@ -131,8 +131,8 @@
 | `portraitEnter(speaker, id=…, side=…, animation=fade)` | 在主线指令拍按角色 ID 入场。默认读取该角色首个 `portrait` 的资源和布局，`id`、`side` 可分别覆盖 | 持续 |
 | `portraitExit(speaker, animation=fade)` | 在主线指令拍让指定角色退场，省略角色则让所有持久立绘退场 | 持续 |
 | `portraitClear(side=all, seconds=0.25)` | 清除指定槽位，`all` 清场 | 持续 |
-| `expression(id, side=current)` | 依次查找 `P_id`、`P/id`、`id`，缺失时显示基础立绘并提示 | 持续 |
-| `portraitMotion(motion, side=current, seconds=0.3)` | `hop`、`nod`、`shiver`、`flinch` | 一次性 |
+| `expression(id, speaker?)` | 依次查找 `P_id`、`P/id`、`id`，缺失时显示基础立绘并提示 | 持续 |
+| `portraitMotion(motion, speaker?, seconds=0.3)` | `hop`、`nod`、`shiver`、`flinch` | 一次性 |
 | `cameraZoom(scale=100, seconds=0.5, x=50, y=50)` | 场景缩放 50–300%，锚点为画面坐标百分比 | 持续 |
 | `fadeOut(color=black, seconds=0.8, coverUi=false)` | 保留纯色遮罩，`coverUi=true` 时盖过界面 | 持续 |
 | `fadeIn(seconds=0.8)` | 淡出已有遮罩 | 持续 |
@@ -146,8 +146,10 @@
 - **背景的状态**：按到达位置为止执行过的 `bg`、`bgPan` 依次套出来：`bg` 换背景并清掉移动；`bgPan` 设置当前背景的移动。
 - **立绘的语义**和网页试读器、Unity Minimal UI 一致：
   - `portrait` 保持单拍语义。每句台词或旁白根据本句的标签和 `@speaker` 声明决定临时立绘，清掉未提到的临时立绘。指令拍中包含 `portrait` 时同样处理。选择拍不改立绘。
-  - `portraitEnter` 让立绘跨台词和旁白保留。角色 ID 区分大小写。没有默认图时需写 `id`，站位缺省为左侧。只读取默认图及其布局，其余角色标签不执行。同角色再次进场时换位，同位换人时替换原角色。
-  - 持久立绘占位优先。在场角色发言时，忽略其与在场图或默认图相同的单拍立绘，避免重复。表情在新一句开始时重置。重复退出已离开的角色不会改变画面。`portraitClear` 可以按槽位清除两类立绘。
+  - `portraitEnter` 让立绘跨台词和旁白保留。角色 ID 区分大小写。没有默认图时需写 `id`，站位缺省为左侧。入场读取默认图、布局和本人默认表情，不触发其他角色标签。同角色再次进场时换位，同位换人时替换原角色。
+  - 持久立绘占位优先。在场角色发言时，忽略其与在场图或默认图相同的单拍立绘，避免重复。重复退出已离开的角色不会改变画面。`portraitClear` 可以按槽位清除两类立绘。
+  - `expression` 和 `portraitMotion` 的第二个参数是区分大小写的角色 ID，省略时指本句发言人。旁白可以写 `.expression(shock, saki).expression(shock, speaker=yuki)`。项目可定义名为 `left` 的角色。找不到目标时按行警告并跳过，不转为站位。
+  - 本人发言时恢复声明的默认表情（未声明则用基础立绘），再应用本句表情。旁白、他人发言和换位保留原表情，退场清除。若默认是 `smile`，手动恢复可写 `.expression(smile, saki)`。`default` 是普通资源名。
   - `x`、`y`、`scale` 跟着标签走：声明里写了默认位置，某句里再写一次 `portrait` 带别的值，就用这一句的。
   - 同一位换了 `x`／`y`／`scale` 但图没换时，平滑移过去（0.3 秒），不淡出淡入。
 - **动画预设**在 `portraitEnter`、`portraitExit`、`showUi`、`hideUi` 中共用，`animation` 为命名参数，与外层 `seconds` 互斥。参数目录见 `internal/stage/animations.json`。例如

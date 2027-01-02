@@ -47,7 +47,7 @@ func TestStandardStageReductionAtBeatBoundaries(t *testing.T) {
 		return got
 	}
 	first := at(0, 0)
-	if p := first.Portraits[0]; p.ID != "hero" || p.Expression != "smile" || !p.Flip || first.SpeakerSide != "left" ||
+	if p := first.Portraits[0]; p.ID != "hero" || p.Expression != "smile" || !p.Flip || first.ActiveSpeaker != "a" ||
 		len(first.Shots) != 2 || first.Shots[0].Motion != "hop" || first.Shots[0].Side != "left" || first.Shots[1].ID != "first" {
 		t.Fatalf("first beat: %+v", first)
 	}

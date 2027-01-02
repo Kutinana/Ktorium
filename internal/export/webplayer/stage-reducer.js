@@ -67,7 +67,7 @@ export function animationPreset(value, entering, ui, warn) {
 export function initialStage() {
   return {
     bg: {id: ''}, cg: {id: ''}, pan: null, portraits: {}, portraitExit: {},
-    speakerSide: '', camera: {scale: 100, x: 50, y: 50, seconds: 0},
+    activeSpeaker: '', camera: {scale: 100, x: 50, y: 50, seconds: 0},
     tint: {opacity: 0}, mask: {opacity: 0}, hidden: false, uiSeconds: 0,
     bgm: empty(), ambience: empty(),
   };
@@ -157,12 +157,13 @@ export function stageTags(definitions, report, resolvePreset) {
       const source = tag.speakerPortrait;
       if (source && fold(source.name) !== 'portrait') return invalid('invalid speaker portrait');
       if (!source && !effect.id) return invalid('missing id and speaker portrait');
-      // Resolve only this one default. Other speaker tags must not run on entry.
+      // Entry consumes portrait and expression defaults without executing other speaker tags.
       const base = source ? normalize(source, line) : normalize({name: 'portrait', namedArgs: {id: effect.id}}, line);
       if (!base) return null;
       const id = effect.id ?? base.id;
       if (fold(id) === 'none') return invalid('missing portrait');
-      effect.portrait = {...base, id, side: effect.side ?? base.side, speaker: effect.speaker, expression: ''};
+      effect.portrait = {...base, id, side: effect.side ?? base.side, speaker: effect.speaker, expression: tag.speakerExpression ?? ''};
+      if (tag.speakerExpression) effect.portrait.defaultExpression = tag.speakerExpression;
       if (base.id !== id) effect.portrait.defaultId = base.id;
       effect.portrait.opacity = effect.animation.name === 'fade' ? effect.animation.to : 1;
       if (effect.animation.name === 'scale') effect.portrait.scale *= effect.animation.to;
@@ -181,7 +182,7 @@ const overlay = (fx, opacity) => ({
 });
 
 export function reduceStage(stage, effects, {
-  dialogue = false, choice = false, speaker = false, speakerId, directive = false, continuing = false, report,
+  dialogue = false, choice = false, speakerId, directive = false, continuing = false, report,
 } = {}) {
   const shots = [];
   const animations = new Map();
@@ -190,18 +191,17 @@ export function reduceStage(stage, effects, {
     if (animation) animations.set(target, {...animation, target});
   }
   let hold = 0;
-  const previousSpeaker = stage.portraits[stage.speakerSide]?.speaker;
+  if (dialogue || directive || choice) stage.activeSpeaker = dialogue ? speakerId ?? '' : '';
   stage.portraitExit = {};
   if (!continuing && (dialogue || (directive && effects.some(fx => fx.name === 'portrait')))) {
     for (const side of sides) {
       const item = stage.portraits[side];
       if (!item?.speaker) delete stage.portraits[side];
-      else {
-        item.expression = '';
+      else if (dialogue && item.speaker === speakerId) {
+        item.expression = item.defaultExpression ?? '';
         delete item.expressionLine;
       }
     }
-    stage.speakerSide = '';
   }
   if (choice && stage.hidden) {
     stage.hidden = false;
@@ -221,6 +221,9 @@ export function reduceStage(stage, effects, {
       const item = {...fx.portrait};
       const old = resident(fx.speaker);
       if (old) {
+        const previous = stage.portraits[old];
+        item.expression = previous.expression;
+        if (previous.expressionLine != null) item.expressionLine = previous.expressionLine;
         delete stage.portraits[old];
         delete stage.portraitExit[old];
         schedule(old);
@@ -251,15 +254,9 @@ export function reduceStage(stage, effects, {
       }
     }
   }
-  if (dialogue) {
-    const occupied = sides.filter(side => stage.portraits[side]);
-    const single = occupied.length === 1 && !stage.portraits[occupied[0]].speaker;
-    stage.speakerSide = resident(speakerId) || ((speaker || speakerId) && single ? occupied[0] : '');
-  } else if (!stage.portraits[stage.speakerSide] || stage.portraits[stage.speakerSide].speaker !== previousSpeaker) {
-    stage.speakerSide = '';
-  }
+  const occupied = sides.filter(side => stage.portraits[side]);
+  const single = occupied.length === 1 && !stage.portraits[occupied[0]].speaker;
   for (const fx of effects) {
-    const side = fx.side === 'current' ? stage.speakerSide : fx.side;
     if (directive && ['bg', 'bgclear', 'cg', 'cgclear', 'fadein', 'fadeout'].includes(fx.name)) {
       hold = Math.max(hold, fx.seconds);
     }
@@ -276,12 +273,17 @@ export function reduceStage(stage, effects, {
       case 'cg':
       case 'cgclear': stage.cg = image(fx.id, fx); break;
       case 'expression':
-        if (stage.portraits[side]) {
+      case 'portraitmotion': {
+        const id = fx.speaker ?? (dialogue ? speakerId : '');
+        const side = resident(id) || (id && dialogue && id === speakerId && single ? occupied[0] : '');
+        if (!side) {
+          report?.('warning', 'stage.invalid-argument', `.${fx.name}: no portrait for speaker "${id ?? ''}"`, fx.line);
+        } else if (fx.name === 'expression') {
           stage.portraits[side].expression = fx.id;
           stage.portraits[side].expressionLine = fx.line;
-        }
+        } else shots.push({...fx, speaker: id, side});
         break;
-      case 'portraitmotion': if (stage.portraits[side]) shots.push({...fx, side}); break;
+      }
       case 'tint':
         stage.tint = fx.color === 'none' ? {...stage.tint, opacity: 0, seconds: fx.seconds} : overlay(fx, fx.opacity);
         break;

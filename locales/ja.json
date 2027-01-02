@@ -946,6 +946,8 @@
   "stageAnimationFallback": "アニメーションプリセット {name} が見つからないため、プレビューでは fade を使用します",
   "stageAnimationPositive": "{name} には 0 より大きい値を指定してください",
   "stageAnimationSecondsConflict": "animation を使う場合、seconds はプリセット内に指定してください",
+  "stageActorMissing": "「{name}」の立ち絵がありません。話者 ID を確認するか、先に登場させてください。",
+  "stageSpeakerRequired": "現在の話者がいません。speaker に話者 ID を指定してください。",
   "stagePortraitDefaultMissing": "{name} の既定の立ち絵がありません。id を指定してください",
   "stagePortraitDirectiveOnly": "立ち絵の登退場はメイントラックの独立した # 指示行に指定してください",
   "stageArgumentNonnegative": "{name} は 0 以上の値を指定してください",

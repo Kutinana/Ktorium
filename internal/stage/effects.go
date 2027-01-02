@@ -18,25 +18,25 @@ import (
 type contextError struct{ error }
 
 type Effect struct {
-	Speaker, DefaultID        string
-	Animation                 Animation
-	Kind, ID, Side, Direction string
-	Transition, From, Motion  string
-	Seconds, Volume, Strength float64
-	Placement                 Placement
-	Color                     uint32
-	Opacity                   float64
-	Loop, Flip, CoverUI       bool
+	Speaker, DefaultID, DefaultExpression string
+	Animation                             Animation
+	Kind, ID, Side, Direction             string
+	Transition, From, Motion              string
+	Seconds, Volume, Strength             float64
+	Placement                             Placement
+	Color                                 uint32
+	Opacity                               float64
+	Loop, Flip, CoverUI                   bool
 }
 
 type Placement struct{ X, Y, Scale float64 }
 
 type Portrait struct {
-	Speaker, DefaultID string
-	Opacity            float64
-	ID, Expression     string
-	Placement          Placement
-	Flip               bool
+	Speaker, DefaultID, DefaultExpression string
+	Opacity                               float64
+	ID, Expression                        string
+	Placement                             Placement
+	Flip                                  bool
 }
 
 type Pan struct {
@@ -160,6 +160,7 @@ func NormalizeEvent(params []string, e preview.Event) (Effect, error) {
 		}
 		f.Animation, f.Seconds = animation, animation.Seconds
 		if f.Kind == "portraitenter" {
+			f.DefaultExpression = e.SpeakerExpression
 			if e.SpeakerPortrait != nil && strings.EqualFold(e.SpeakerPortrait.Name, "portrait") {
 				fallback, err := NormalizeEvent(renderedTags["portrait"].names, *e.SpeakerPortrait)
 				if err != nil {

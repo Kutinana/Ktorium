@@ -189,10 +189,10 @@ func TestStageStandardPortraitMotionClearAndChoice(t *testing.T) {
 	a.setStageMode(true)
 	tt.SetPreferences(ui.Preferences{})
 	core := realCoreClient(t)
-	const script = "a: Today .portrait(lead,left).portrait(guest,right).portraitMotion(hop,left,0.3)\n" +
+	const script = "#.portraitEnter(a,id=lead,side=left,animation=instant).portraitEnter(b,id=guest,side=right,animation=instant)\na: Today .portraitMotion(hop,a,0.3)\n" +
 		"#.portraitClear(left,0.4).hideUi()\n" +
 		"#choice\n  * [Continue]\n    : Done"
-	deliverStage(t, tt, client, standardStageReply(t, core, script, 1))
+	deliverStage(t, tt, client, standardStageReply(t, core, script, 2))
 	s := a.preview.stage
 	a.playPreviewBeat(tt.Now())
 	tt.Frame()
@@ -200,7 +200,7 @@ func TestStageStandardPortraitMotionClearAndChoice(t *testing.T) {
 	if s.portraitMotion[0].y >= 0 || s.portraitMotion[2].y != 0 {
 		t.Fatalf("motion affected the wrong slot: %+v", s.portraitMotion)
 	}
-	deliverStage(t, tt, client, standardStageReply(t, core, script, 2))
+	deliverStage(t, tt, client, standardStageReply(t, core, script, 3))
 	if s.layers[1].target.id != "" || s.layers[3].target.id != "guest" ||
 		len(s.layers[1].sprites) != 1 || s.layers[1].sprites[0].duration != .4 {
 		t.Fatalf("expected a gradual exit of only the left portrait: %+v", s.layers)
@@ -209,7 +209,7 @@ func TestStageStandardPortraitMotionClearAndChoice(t *testing.T) {
 	if len(s.layers[1].sprites) != 0 || s.visuals.dialogue.value(s.now, stageMix) != 0 {
 		t.Fatal("portrait or dialogue did not finish fading out")
 	}
-	deliverStage(t, tt, client, standardStageReply(t, core, script, 3))
+	deliverStage(t, tt, client, standardStageReply(t, core, script, 4))
 	if s.target.UIHidden || s.choice == nil || !s.choice.Pending || len(s.options) != 1 {
 		t.Fatalf("dialogue did not restore for choice: target=%+v choice=%+v", s.target, s.choice)
 	}

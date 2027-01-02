@@ -625,7 +625,7 @@ func (s *stageView) updatePictures(now time.Time, reduced, frozen, resizing bool
 		pic, _ := picture(stageResource{"background", old.Background}, true, &s.outgoing)
 		background(&s.outgoing, pic, old)
 	}
-	s.speakerSide = visible.SpeakerSide
+	s.speakerSide = visible.ActivePortraitSide()
 	for i, portrait := range s.target.Portraits {
 		layer := &s.layers[i+1]
 		preset := &s.portraitPresets[i]

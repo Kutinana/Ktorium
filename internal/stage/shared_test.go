@@ -86,7 +86,7 @@ func stageProjection(target Target) map[string]any {
 		p := target.Portraits[i]
 		if p.ID != "" {
 			portraits[side] = map[string]any{"id": p.ID, "x": p.Placement.X, "y": p.Placement.Y,
-				"scale": p.Placement.Scale, "flip": p.Flip, "expression": p.Expression, "speaker": p.Speaker, "opacity": p.Opacity, "defaultId": p.DefaultID}
+				"scale": p.Placement.Scale, "flip": p.Flip, "expression": p.Expression, "speaker": p.Speaker, "opacity": p.Opacity, "defaultId": p.DefaultID, "defaultExpression": p.DefaultExpression}
 		}
 		if fade := target.PortraitExit[i]; fade.Set {
 			exit[side] = fade.Seconds
@@ -99,7 +99,7 @@ func stageProjection(target Target) map[string]any {
 	shots := make([]any, 0, len(target.Shots))
 	for _, shot := range target.Shots {
 		shots = append(shots, map[string]any{"name": shot.Kind, "id": shot.ID, "side": shot.Side,
-			"motion": shot.Motion, "volume": shot.Volume, "seconds": shot.Seconds,
+			"speaker": shot.Speaker, "motion": shot.Motion, "volume": shot.Volume, "seconds": shot.Seconds,
 			"strength": shot.Strength, "color": fmt.Sprintf("#%06X", shot.Color)})
 	}
 	overlay := func(o Overlay) map[string]any {
@@ -120,7 +120,7 @@ func stageProjection(target Target) map[string]any {
 		"animations": animations, "uiOpacity": target.UIOpacity, "uiScale": target.UIScale,
 		"bg":  map[string]any{"id": target.Background, "transition": target.Transition, "from": target.From, "seconds": target.BackgroundSeconds},
 		"cg":  map[string]any{"id": target.CG, "transition": target.CGTransition, "seconds": target.CGSeconds},
-		"pan": pan, "portraits": portraits, "portraitExit": exit, "speakerSide": target.SpeakerSide,
+		"pan": pan, "portraits": portraits, "portraitExit": exit, "activeSpeaker": target.ActiveSpeaker,
 		"tint": overlay(target.Tint), "mask": overlay(target.Mask),
 		"camera": map[string]any{"scale": target.Camera.Scale, "x": target.Camera.X, "y": target.Camera.Y, "seconds": target.CameraSeconds},
 		"hidden": target.UIHidden, "uiSeconds": target.UISeconds, "hold": target.DirectiveSeconds,

@@ -14,12 +14,12 @@ import (
 func TestStageD26PreviewAndExport(t *testing.T) {
 	const story = `@defaultLang: en
 @speaker a: en="A"
-  .portrait(phos, left)
+  .portrait(phos, left).expression(phos)
 @speaker b: en="B"
 #.portraitEnter(a, animation=fade(from=0.2, seconds=0.4)).portraitEnter(b, id=hakumei, side=right, animation=slide(from=right))
-a: Hello.
+a: Hello. .expression(hakumei)
 : A pause.
-b: Hello.
+b: Hello. .expression(phos,a).expression(hakumei,b).portraitMotion(nod, a)
 #.portraitExit(b, animation=jump(to=bottom, height=0.06))
 a: See you.
 #.portraitExit(animation=instant)
@@ -46,14 +46,20 @@ a: See you.
 		return r.Reply
 	}
 	for i, tc := range []struct {
-		line              int
-		side, left, right string
+		line                 int
+		speaker, left, right string
 	}{
-		{6, "left", "phos", "hakumei"}, {7, "", "phos", "hakumei"}, {8, "right", "phos", "hakumei"}, {10, "left", "phos", ""}, {12, "", "", ""},
+		{6, "a", "phos", "hakumei"}, {7, "", "phos", "hakumei"}, {8, "b", "phos", "hakumei"}, {10, "a", "phos", ""}, {12, "", "", ""},
 	} {
 		r := send(preview.Request{ID: uint64(i + 1), TargetLine: tc.line})
 		got := stage.Reduce(&r, r.CurrentIndex)
-		if len(got.Issues) != 0 || got.SpeakerSide != tc.side || got.Portraits[0].ID != tc.left || got.Portraits[2].ID != tc.right {
+		if i < 4 {
+			want := []string{"hakumei", "hakumei", "phos", "phos"}[i]
+			if got.Portraits[0].DefaultExpression != "phos" || got.Portraits[0].Expression != want {
+				t.Fatalf("line %d: %+v", tc.line, got.Portraits[0])
+			}
+		}
+		if len(got.Issues) != 0 || got.ActiveSpeaker != tc.speaker || got.Portraits[0].ID != tc.left || got.Portraits[2].ID != tc.right {
 			t.Fatalf("line %d: %+v", tc.line, got)
 		}
 	}

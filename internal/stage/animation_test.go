@@ -18,10 +18,10 @@ func TestStageD26PersistentActorDoesNotReplaySpeakerTags(t *testing.T) {
         {"name":"portrait","kind":"line","beat":1,"itemIndex":0,"afterItem":-1,"reached":true,"positionalArgs":["Default","left"]},
         {"name":"expression","kind":"line","beat":1,"itemIndex":0,"afterItem":-1,"reached":true,"positionalArgs":["smile"]}
     ]}}`)
-	for i, side := range []string{"right", "", "right"} {
+	for i, speaker := range []string{"actor", "", "actor"} {
 		result := Reduce(&r, i)
 		p := result.Portraits[2]
-		if len(result.Issues) != 0 || len(result.Animations) != 1 || result.SpeakerSide != side || result.Portraits[0].ID != "" || p.ID != "Night" || !p.Flip || p.Placement != (Placement{2, -3, 90}) || (p.Expression == "smile") != (i == 0) {
+		if len(result.Issues) != 0 || len(result.Animations) != 1 || result.ActiveSpeaker != speaker || result.Portraits[0].ID != "" || p.ID != "Night" || !p.Flip || p.Placement != (Placement{2, -3, 90}) || (p.Expression == "smile") != (i < 2) {
 			t.Fatalf("beat %d: %+v", i, result)
 		}
 	}

@@ -25,7 +25,15 @@ for (let i = 0; i < 32; ++i) {
     });
     animations.push(...result.animations.map(a => [a.target, a.name]));
     if (dialogue && !partial) {
-      beats.push([line, stage.speakerSide, stage.portraits.left?.id, stage.portraits.right?.id]);
+      if (line !== 12) {
+        assert.equal(stage.portraits.left.defaultExpression, 'phos');
+        assert.equal(stage.portraits.left.expression, line <= 7 ? 'hakumei' : 'phos');
+      }
+      if (line === 8) {
+        assert.equal(stage.portraits.right.expression, 'hakumei');
+        assert.equal(result.shots[0].speaker, 'a');
+      }
+      beats.push([line, stage.activeSpeaker, stage.portraits.left?.id, stage.portraits.right?.id]);
     }
   }
   if (step.status === 'Completed' || beats.length === 5) break;
@@ -35,10 +43,10 @@ for (let i = 0; i < 32; ++i) {
   else step = await session.tick(0.016, step.sessionId, {});
 }
 assert.deepEqual(beats, [
-  [6, 'left', 'phos', 'hakumei'],
+  [6, 'a', 'phos', 'hakumei'],
   [7, '', 'phos', 'hakumei'],
-  [8, 'right', 'phos', 'hakumei'],
-  [10, 'left', 'phos', undefined],
+  [8, 'b', 'phos', 'hakumei'],
+  [10, 'a', 'phos', undefined],
   [12, '', undefined, undefined],
 ]);
 assert.deepEqual(animations, [

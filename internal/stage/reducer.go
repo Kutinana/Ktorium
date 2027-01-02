@@ -49,7 +49,7 @@ type Scenery struct {
 	PanStopped         bool
 	Background         string
 	Portraits          [3]Portrait
-	SpeakerSide        string
+	ActiveSpeaker      string
 	CG                 string
 	Tint, Mask         Overlay
 	Camera             Placement
@@ -147,6 +147,7 @@ func ReduceWithCatalog(reply *preview.Reply, current int, catalog Catalog) Targe
 				t.selectSpeaker(reply.Items[nextItem].SpeakerID)
 			}
 			if kind == "choice" {
+				t.ActiveSpeaker = ""
 				t.showDialogue()
 			}
 		}
@@ -202,23 +203,32 @@ func (t *Target) resetLine() {
 	for i, p := range t.Portraits {
 		if p.Speaker == "" {
 			t.Portraits[i] = Portrait{}
-		} else {
-			t.Portraits[i].Expression = ""
 		}
 	}
 }
 
 func (t *Target) selectSpeaker(speaker *string) {
-	t.SpeakerSide = ""
+	t.ActiveSpeaker = ""
 	if speaker == nil || *speaker == "" {
 		return
 	}
-	occupied := 0
-	single := ""
+	t.ActiveSpeaker = *speaker
 	for i, p := range t.Portraits {
 		if p.Speaker == *speaker {
-			t.SpeakerSide = sides[i]
-			return
+			t.Portraits[i].Expression = p.DefaultExpression
+		}
+	}
+}
+
+// A single temporary portrait may stand in for the speaker of this line.
+func (s Scenery) actorSide(id string, temporary bool) string {
+	if id == "" {
+		return ""
+	}
+	occupied, single := 0, ""
+	for i, p := range s.Portraits {
+		if p.Speaker == id {
+			return sides[i]
 		}
 		if p.ID != "" {
 			occupied++
@@ -227,9 +237,14 @@ func (t *Target) selectSpeaker(speaker *string) {
 			}
 		}
 	}
-	if occupied == 1 {
-		t.SpeakerSide = single
+	if temporary && occupied == 1 {
+		return single
 	}
+	return ""
+}
+
+func (s Scenery) ActivePortraitSide() string {
+	return s.actorSide(s.ActiveSpeaker, true)
 }
 
 func (t *Target) duplicateDefault(speaker *string, id string) bool {
@@ -257,6 +272,7 @@ func (t *Target) animate(target string, a Animation, current bool) {
 type beatEffect struct {
 	effect  Effect
 	current bool
+	line    int
 }
 
 func (t *Target) applyBeat(reply *preview.Reply, first *preview.Event, group []preview.Event, before Scenery, catalog Catalog, seen map[string]bool) {
@@ -271,7 +287,7 @@ func (t *Target) applyBeat(reply *preview.Reply, first *preview.Event, group []p
 		if !ok {
 			continue
 		}
-		effects = append(effects, beatEffect{f, e.AtCurrent})
+		effects = append(effects, beatEffect{f, e.AtCurrent, e.LineNumber})
 		if e.AtCurrent && t.BeforeEffects == nil {
 			t.BeforeEffects = &before
 		}
@@ -292,6 +308,14 @@ func (t *Target) applyBeat(reply *preview.Reply, first *preview.Event, group []p
 	if first.Kind == "line" && first.ItemIndex != nil && *first.ItemIndex >= 0 && *first.ItemIndex < len(reply.Items) {
 		speaker = reply.Items[*first.ItemIndex].SpeakerID
 	}
+	if first.Lane == nil {
+		switch first.Kind {
+		case "line":
+			t.selectSpeaker(speaker)
+		case "directive", "choice":
+			t.ActiveSpeaker = ""
+		}
+	}
 	if first.Kind == "choice" {
 		t.showDialogue()
 	}
@@ -299,14 +323,16 @@ func (t *Target) applyBeat(reply *preview.Reply, first *preview.Event, group []p
 		f := e.effect
 		switch f.Kind {
 		case "portraitenter":
+			expression := f.DefaultExpression
 			for i, p := range t.Portraits {
 				if p.Speaker == f.Speaker {
+					expression = p.Expression
 					t.animate(sides[i], Animation{}, e.current)
 					t.Portraits[i] = Portrait{}
 				}
 			}
 			i := slices.Index(sides[:], f.Side)
-			p := Portrait{Speaker: f.Speaker, ID: f.ID, DefaultID: f.DefaultID, Opacity: 1, Placement: f.Placement, Flip: f.Flip}
+			p := Portrait{Speaker: f.Speaker, Expression: expression, DefaultExpression: f.DefaultExpression, ID: f.ID, DefaultID: f.DefaultID, Opacity: 1, Placement: f.Placement, Flip: f.Flip}
 			switch f.Animation.Name {
 			case "fade":
 				p.Opacity = f.Animation.To
@@ -346,27 +372,27 @@ func (t *Target) applyBeat(reply *preview.Reply, first *preview.Event, group []p
 			}
 		}
 	}
-	side := slices.Index(sides[:], t.SpeakerSide)
-	if first.Kind == "line" {
-		t.selectSpeaker(speaker)
-	} else if side < 0 || t.Portraits[side].ID == "" || before.Portraits[side].Speaker != t.Portraits[side].Speaker {
-		t.SpeakerSide = ""
-	}
 	for _, e := range effects {
 		f := e.effect
 		switch f.Kind {
 		case "portrait", "portraitenter", "portraitexit", "portraitclear":
 		case "expression", "portraitmotion":
-			if f.Side == "current" {
-				f.Side = t.SpeakerSide
+			if f.Speaker == "" && speaker != nil {
+				f.Speaker = *speaker
 			}
+			f.Side = t.actorSide(f.Speaker, speaker != nil && f.Speaker == *speaker)
 			i := slices.Index(sides[:], f.Side)
-			if i >= 0 && t.Portraits[i].ID != "" {
-				if f.Kind == "expression" {
-					t.Portraits[i].Expression = f.ID
-				} else if e.current {
-					t.Shots = append(t.Shots, f)
+			if i < 0 {
+				m := locales.Interface()
+				detail := m.StageActorMissing(f.Speaker)
+				if f.Speaker == "" {
+					detail = m.StageSpeakerRequired()
 				}
+				t.Issues = append(t.Issues, Issue{"context", m.StageInvalidTagLine(f.Kind, strconv.Itoa(e.line), detail)})
+			} else if f.Kind == "expression" {
+				t.Portraits[i].Expression = f.ID
+			} else if e.current {
+				t.Shots = append(t.Shots, f)
 			}
 		default:
 			t.applyEffect(f, e.current, before)

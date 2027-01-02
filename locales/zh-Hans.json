@@ -946,6 +946,8 @@
   "stageAnimationFallback": "未识别动画预设 {name}，预览将使用 fade",
   "stageAnimationPositive": "{name} 必须大于 0",
   "stageAnimationSecondsConflict": "使用 animation 时请将 seconds 写在预设内",
+  "stageActorMissing": "找不到角色「{name}」的在场立绘，请检查角色 ID 或先让角色入场",
+  "stageSpeakerRequired": "当前没有发言人，请用 speaker 指定角色 ID",
   "stagePortraitDefaultMissing": "找不到 {name} 的默认立绘，请指定 id",
   "stagePortraitDirectiveOnly": "立绘登场和退场只可写在主轨的独立指令拍 # 上",
   "stageArgumentNonnegative": "{name} 不得小于 0",

@@ -137,12 +137,12 @@ func TestStageEffectivePortraitPlacement(t *testing.T) {
 	all := r.Stage.Events
 	r.Stage.Events = all[:1]
 	first := Reduce(&r, 0)
-	if first.Portraits[2] != (Portrait{ID: "phos", Placement: Placement{-3, 8, 110}}) || first.SpeakerSide != "right" {
+	if first.Portraits[2] != (Portrait{ID: "phos", Placement: Placement{-3, 8, 110}}) || first.ActiveSpeaker != "phos" {
 		t.Fatal(first)
 	}
 	r.Stage.Events = all
 	next := Reduce(&r, 1)
-	if next.Portraits[2].ID != "" || next.Portraits[1] != (Portrait{ID: "phos", Placement: Placement{Scale: 100}}) || next.SpeakerSide != "center" {
+	if next.Portraits[2].ID != "" || next.Portraits[1] != (Portrait{ID: "phos", Placement: Placement{Scale: 100}}) || next.ActiveSpeaker != "phos" {
 		t.Fatal(next)
 	}
 }
@@ -195,13 +195,13 @@ func TestStagePortraitsAtBeatBoundaries(t *testing.T) {
 		want         [3]string
 		speaking     string
 	}{
-		{2, 0, [3]string{"a", "", "b"}, ""}, {3, 1, [3]string{"", "C", ""}, "center"}, {4, 1, [3]string{"", "C", ""}, "center"},
-		{5, 2, [3]string{"", "C", ""}, "center"}, {6, 2, [3]string{"", "", "d"}, ""}, {7, 2, [3]string{}, ""},
+		{2, 0, [3]string{"a", "", "b"}, "her"}, {3, 1, [3]string{"", "C", ""}, "him"}, {4, 1, [3]string{"", "C", ""}, ""},
+		{5, 2, [3]string{"", "C", ""}, ""}, {6, 2, [3]string{"", "", "d"}, ""}, {7, 2, [3]string{}, ""},
 		{5, 3, [3]string{}, ""}, {8, 3, [3]string{"after", "", ""}, ""},
 	} {
 		r.Stage.Events = all[:test.end]
 		got := Reduce(&r, test.current)
-		if [3]string{got.Portraits[0].ID, got.Portraits[1].ID, got.Portraits[2].ID} != test.want || got.SpeakerSide != test.speaking {
+		if [3]string{got.Portraits[0].ID, got.Portraits[1].ID, got.Portraits[2].ID} != test.want || got.ActiveSpeaker != test.speaking {
 			t.Fatalf("end %d, item %d: %+v", test.end, test.current, got)
 		}
 	}

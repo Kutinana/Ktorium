@@ -9774,6 +9774,26 @@ func (msgs Messages) StageAnimationSecondsConflict() string {
 	return Catalog.Format(msgs.locale, "stageAnimationSecondsConflict", nil)
 }
 
+// StageActorMissing says "找不到角色「{name}」的在场立绘，请检查角色 ID 或先让角色入场"
+// in the language the app shows.
+func StageActorMissing(name string) string { return In(i18n.Locale()).StageActorMissing(name) }
+
+// StageActorMissing says "找不到角色「{name}」的在场立绘，请检查角色 ID 或先让角色入场"
+// in the language of msgs.
+func (msgs Messages) StageActorMissing(name string) string {
+	return Catalog.Format(msgs.locale, "stageActorMissing", map[string]any{"name": name})
+}
+
+// StageSpeakerRequired says "当前没有发言人，请用 speaker 指定角色 ID"
+// in the language the app shows.
+func StageSpeakerRequired() string { return In(i18n.Locale()).StageSpeakerRequired() }
+
+// StageSpeakerRequired says "当前没有发言人，请用 speaker 指定角色 ID"
+// in the language of msgs.
+func (msgs Messages) StageSpeakerRequired() string {
+	return Catalog.Format(msgs.locale, "stageSpeakerRequired", nil)
+}
+
 // StagePortraitDefaultMissing says "找不到 {name} 的默认立绘，请指定 id"
 // in the language the app shows.
 func StagePortraitDefaultMissing(name string) string {
