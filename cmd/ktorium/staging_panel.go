@@ -140,7 +140,7 @@ func (a *lab) stagingOpenArgument(site stagingSite, arg stagingux.Argument, from
 	p.Open(stagingux.ChooseArgument, site.block.ID, site.base+arg.Start, fromBody)
 	p.portrait = ""
 	if strings.EqualFold(arg.Tag, "expression") {
-		p.portrait = p.editor.StagePortrait(site.block)
+		p.portrait = p.editor.StagePortrait(site.block, site.base+arg.Start)
 	}
 	a.refreshStaging(at)
 	return true
@@ -212,7 +212,8 @@ func (a *lab) refreshStaging(at time.Time) {
 		}
 		p.arg, p.param = arg, param
 		values := param.Enum
-		speakers := param.Name == "speaker" && (strings.EqualFold(tag.Name, "portraitEnter") || strings.EqualFold(tag.Name, "portraitExit"))
+		speakers := param.Name == "speaker" && (strings.EqualFold(tag.Name, "portraitEnter") || strings.EqualFold(tag.Name, "portraitExit") ||
+			strings.EqualFold(tag.Name, "expression") || strings.EqualFold(tag.Name, "portraitMotion"))
 		if speakers && len(values) == 0 {
 			for _, speaker := range e.KnownSpeakers() {
 				values = append(values, speaker.ID)

@@ -284,15 +284,19 @@ func TestStagingEditsOnlyInnerArgument(t *testing.T) {
 }
 
 func TestStagingOffersSpeakerIDs(t *testing.T) {
-	const source = "@speaker saki: zh=祥子\n@speaker yuki: zh=雪穗\n#.portraitExit()"
-	a, tt := openTestLab(t, source, 1050)
-	a.setMode(ktory.Performance)
-	place(t, a, tt, 2, ktory.RawField, len("#.portraitExit"))
-	tt.Key(0, ui.KeyRight)
-	if a.staging.Phase != stagingux.ChooseArgument || len(a.staging.rows) != 2 || a.staging.rows[1].value != "yuki" {
-		t.Fatalf("speakers = %+v", a.staging.rows)
+	for _, prefix := range []string{"#.portraitExit(", "#.expression(smile,", "#.portraitMotion(nod,speaker="} {
+		t.Run(prefix, func(t *testing.T) {
+			source := "@speaker saki: zh=祥子\n@speaker yuki: zh=雪穗\n" + prefix + ")"
+			a, tt := openTestLab(t, source, 1050)
+			a.setMode(ktory.Performance)
+			place(t, a, tt, 2, ktory.RawField, len(prefix)-1)
+			tt.Key(0, ui.KeyRight)
+			if a.staging.Phase != stagingux.ChooseArgument || len(a.staging.rows) != 2 || a.staging.rows[1].value != "yuki" {
+				t.Fatalf("speakers = %+v", a.staging.rows)
+			}
+			tt.Key(0, ui.KeyDown)
+			tt.Key(0, ui.KeyEnter)
+			requireSource(t, a, strings.TrimSuffix(source, ")")+"yuki)")
+		})
 	}
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyEnter)
-	requireSource(t, a, strings.Replace(source, "()", "(yuki)", 1))
 }

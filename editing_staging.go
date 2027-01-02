@@ -82,7 +82,7 @@ func (e *Editor) EditStageTag(start, end int, text string, caret int, field Fiel
 }
 
 // StagePortrait returns the portrait effective for expression completion.
-func (e *Editor) StagePortrait(block Block) string {
+func (e *Editor) StagePortrait(block Block, offset int) string {
 	e.materialize()
 	line := block.Line
 	index := block.LineIndex
@@ -99,6 +99,26 @@ func (e *Editor) StagePortrait(block Block) string {
 			continue
 		}
 		for _, tag := range SourceLineTags(e.Text, e.Script.Lines, i) {
+			if tag.Start <= offset && offset < tag.End && strings.EqualFold(tag.Name, "expression") {
+				args := tag.Arguments(e.Text)
+				var target string
+				if len(args.Positional) > 1 {
+					target, _ = args.Positional[1].(string)
+				}
+				for name, value := range args.Named {
+					if strings.EqualFold(name, "speaker") {
+						target, _ = value.(string)
+					}
+				}
+				if target != "" {
+					for _, speaker := range e.ScriptSpeakers() {
+						if speaker.ID == target {
+							return speaker.PortraitID
+						}
+					}
+					return ""
+				}
+			}
 			if strings.EqualFold(tag.Name, "portrait") {
 				portrait = parsePortrait(e.Text, tag).id.value
 			}
