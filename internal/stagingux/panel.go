@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"ktorium/internal/stage"
+	"ktorium/internal/tagdef"
 )
 
 type Field uint8
@@ -31,6 +32,10 @@ type Argument struct {
 	Tag, Key                            string
 	Index, Start, End, Delimiter, Close int
 	Query                               string
+	// A cursor inside a parameterized value edits its own argument range.
+	Value, outerKey string
+	outerIndex      int
+	keys            []string
 }
 
 type Phase uint8
@@ -208,7 +213,21 @@ func (s Site) Argument() (Argument, bool) {
 		return Argument{}, false
 	}
 	_, _, arg := s.tagAtCaret()
-	return arg, arg.Tag != ""
+	if arg.Tag == "" {
+		return Argument{}, false
+	}
+	if name := tagdef.ValueName(s.Source[arg.Start:arg.End]); name != "" {
+		open := arg.Start + len(name)
+		if s.Caret <= open {
+			// Replacing only the preset name must retain its arguments.
+			arg.End = open
+		} else if s.Caret < arg.End || s.Source[arg.End-1] != ')' {
+			inner, _, _ := argumentAt(s.Source[:arg.End], arg.Tag, open+1, s.Caret)
+			inner.Value, inner.outerKey, inner.outerIndex = name, arg.Key, arg.Index
+			return inner, inner.Tag != ""
+		}
+	}
+	return arg, true
 }
 
 // tagAtCaret walks the tag chain from its start. A period in a parameter
@@ -257,6 +276,7 @@ func argumentAt(src, name string, start, caret int) (Argument, int, bool) {
 	param, index, depth := start, 0, 0
 	var quote byte
 	var found Argument
+	var keys []string
 	for i := start; i <= len(src); i++ {
 		ch := byte(0)
 		if i < len(src) {
@@ -273,14 +293,17 @@ func argumentAt(src, name string, start, caret int) (Argument, int, bool) {
 			quote = ch
 		case ch == '(' || ch == '[' || ch == '{':
 			depth++
-		case depth == 0 && (ch == ')' || ch == ',' || ch == 0):
+		case ch == 0 || depth == 0 && (ch == ')' || ch == ','):
 			key, lo, hi := argumentValue(src, param, i)
+			if key != "" {
+				keys = append(keys, strings.ToLower(key))
+			}
 			if param <= caret && caret <= i && (key == "" || caret >= lo) {
 				found = Argument{Tag: name, Key: key, Index: index, Start: lo, End: hi, Delimiter: i,
 					Query: strings.Trim(src[lo:max(lo, min(caret, hi))], "'`\"")}
 			}
 			if ch != ',' {
-				found.Close = i
+				found.Close, found.keys = i, keys
 				return found, i + 1, ch == ')'
 			}
 			param = i + 1
@@ -321,21 +344,62 @@ func argumentValue(src string, lo, hi int) (key string, start, end int) {
 }
 
 func Parameter(tag stage.TagDefinition, argument Argument) (stage.TagParam, bool) {
-	index := argument.Index
-	for _, p := range tag.Params {
+	key, index := argument.Key, argument.Index
+	if argument.Value != "" {
+		key, index = argument.outerKey, argument.outerIndex
+	}
+	param, ok := tagParameter(tag, key, index)
+	if !ok || !strings.EqualFold(param.Name, "animation") || param.Type != "any" {
+		return param, ok && argument.Value == ""
+	}
+	entering := strings.EqualFold(tag.Name, "portraitEnter") || strings.EqualFold(tag.Name, "showUi")
+	if !entering && !strings.EqualFold(tag.Name, "portraitExit") && !strings.EqualFold(tag.Name, "hideUi") {
+		return param, argument.Value == ""
+	}
+	presets := stage.AnimationPresets(entering)
+	if argument.Value == "" {
+		if len(param.Enum) == 0 {
+			for _, preset := range presets {
+				param.Enum = append(param.Enum, preset.Name)
+			}
+		}
+		return param, true
+	}
+	for _, preset := range presets {
+		if !strings.EqualFold(preset.Name, argument.Value) {
+			continue
+		}
 		if argument.Key != "" {
-			if strings.EqualFold(argument.Key, p.Name) {
+			return tagParameter(preset, argument.Key, argument.Index)
+		}
+		// Offer only the keys still available for this animation and phase.
+		keys := stage.TagParam{Name: preset.Name, Type: "parameterized", Positional: true}
+		for _, p := range preset.Params {
+			if !slices.Contains(argument.keys, strings.ToLower(p.Name)) {
+				keys.Enum = append(keys.Enum, p.Name+"=")
+			}
+		}
+		return keys, len(keys.Enum) != 0
+	}
+	return stage.TagParam{}, false
+}
+
+func tagParameter(tag stage.TagDefinition, key string, index int) (stage.TagParam, bool) {
+	at := index
+	for _, p := range tag.Params {
+		if key != "" {
+			if strings.EqualFold(key, p.Name) {
 				return p, true
 			}
 		} else if p.Positional {
-			if index == 0 {
+			if at == 0 {
 				return p, true
 			}
-			index--
+			at--
 		}
 	}
-	if argument.Key == "" && argument.Index < len(tag.Params) {
-		return tag.Params[argument.Index], true
+	if key == "" && index < len(tag.Params) {
+		return tag.Params[index], true
 	}
 	return stage.TagParam{}, false
 }

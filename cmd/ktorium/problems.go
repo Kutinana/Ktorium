@@ -213,20 +213,27 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, workspace projectContext, ass
 			}
 			legacyCount++
 		}
-		for _, tag := range ktory.SourceLineTags(source, lines, i) {
+		for name, args := range ktory.SourceLineArguments(source, lines, i) {
+			decl, exists := manifest[strings.ToLower(name)]
 			var reason string
+			// D26 syntax applies even to open or undeclared project tags.
 			switch {
-			case checkManifest:
-				if decl, exists := manifest[strings.ToLower(tag.Name)]; exists {
-					reason = decl.validate(tag.Arguments(source))
-				}
-			case !hasManifest:
-				params, builtin := stage.Parameters(tag.Name)
+			case args.Malformed:
+				reason = messages().ProblemArgumentMalformed()
+			case args.NonFinite:
+				reason = messages().ProblemArgumentFinite()
+			case args.TooDeep:
+				reason = messages().ProblemArgumentDepth()
+			case args.NestedDuplicate != "":
+				reason = messages().StageDuplicateArgument(args.NestedDuplicate)
+			case checkManifest && exists && !decl.standardAnimation:
+				reason = decl.validate(args)
+			case !hasManifest || checkManifest && decl.standardAnimation:
+				params, builtin := stage.Parameters(name)
 				if !builtin {
 					continue
 				}
-				args := tag.Arguments(source)
-				event := stageEvent{Name: tag.Name, Positional: args.Positional, Named: args.Named}
+				event := stageEvent{Name: name, Positional: args.Positional, Named: args.Named}
 				if args.Duplicate != "" {
 					reason = messages().StageDuplicateArgument(args.Duplicate)
 				} else if _, err := stage.NormalizeEvent(params, event); err != nil {
@@ -235,8 +242,8 @@ func scanScriptProblemsWithAssets(e *ktory.Editor, workspace projectContext, ass
 			}
 			if reason != "" {
 				problems = append(problems, scriptProblem{level: problemError, line: i,
-					reason: messages().ProblemTag(tag.Name, reason), stageCategory: "invalid",
-					stageDetail: messages().StageInvalidTagLine(tag.Name, strconv.Itoa(i+1), reason)})
+					reason: messages().ProblemTag(name, reason), stageCategory: "invalid",
+					stageDetail: messages().StageInvalidTagLine(name, strconv.Itoa(i+1), reason)})
 			}
 		}
 	}
@@ -281,7 +288,7 @@ func problemStageResource(event stageEvent) (stageResource, bool) {
 		kind = "background"
 	case "cg":
 		kind = "cg"
-	case "portrait":
+	case "portrait", "portraitenter":
 		kind = "portrait"
 	case "playbgm":
 		kind, parameter = "music", "track"
@@ -295,7 +302,8 @@ func problemStageResource(event stageEvent) (stageResource, bool) {
 		return stageResource{}, false
 	}
 	value := event.Named[parameter]
-	if len(event.Positional) != 0 {
+	// portraitEnter's first positional argument is a speaker, not a resource.
+	if len(event.Positional) != 0 && !strings.EqualFold(event.Name, "portraitEnter") {
 		value = event.Positional[0]
 	}
 	id, ok := value.(string)
@@ -304,8 +312,9 @@ func problemStageResource(event stageEvent) (stageResource, bool) {
 }
 
 type problemTagDeclaration struct {
-	OpenArgs bool
-	Params   []problemTagParameter
+	standardAnimation bool
+	OpenArgs          bool
+	Params            []problemTagParameter
 }
 
 type problemTagParameter struct {
@@ -322,6 +331,15 @@ func readProblemTagManifest(path string) (map[string]problemTagDeclaration, bool
 	for _, field := range file.catalog.tags {
 		var decl problemTagDeclaration
 		_ = json.Unmarshal(field.value, &decl)
+		// A generated manifest declares animation as any. Retain preset
+		// validation for the standard signature, respecting project overrides.
+		if def, ok := (stage.Catalog{}).Lookup(field.name); ok && !decl.OpenArgs {
+			decl.standardAnimation = slices.ContainsFunc(def.Params, func(p stage.TagParam) bool { return p.Name == "animation" }) &&
+				slices.EqualFunc(decl.Params, def.Params, func(p problemTagParameter, standard stage.TagParam) bool {
+					return strings.EqualFold(p.Name, standard.Name) && p.Type == standard.Type &&
+						p.Required == standard.Required && p.Positional == standard.Positional
+				})
+		}
 		tags[strings.ToLower(field.name)] = decl
 	}
 	return tags, true
@@ -394,6 +412,10 @@ func (decl problemTagDeclaration) validate(args ktory.TagArguments) string {
 		case "string":
 			if _, ok := value.(string); !ok {
 				return messages().ProblemArgumentText(p.Name)
+			}
+		case "parameterized":
+			if _, ok := value.(map[string]any); !ok {
+				return messages().ProblemArgumentParameterized(p.Name)
 			}
 		case "number":
 			if _, ok := value.(float64); !ok {

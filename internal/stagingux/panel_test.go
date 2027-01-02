@@ -1,6 +1,7 @@
 package stagingux
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,39 @@ func TestTagCompletionBoundaries(t *testing.T) {
 			site := Site{Source: strings.Replace(tc.source, "|", "", 1), Caret: strings.IndexByte(tc.source, '|'), Field: Raw}
 			if got := site.CanInsert(catalog); got != tc.want {
 				t.Fatalf("CanInsert = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParameterizedArgumentCompletionScope(t *testing.T) {
+	for _, tc := range []struct {
+		source, value, parameter, edited string
+		options                          []string
+	}{
+		{"#.portraitEnter(saki, animation=sli|de(from=top))", "", "animation", "slide", []string{"instant", "fade", "scale", "slide", "jump"}},
+		{"#.portraitEnter(saki, animation=slide(from=bo|ttom,seconds=0.5), side=left)", "slide", "from", "bottom", []string{"left", "right", "top", "bottom"}},
+		{"#.portraitExit(saki, animation=slide(|))", "slide", "slide", "", []string{"to=", "seconds=", "easing="}},
+		{"#.portraitEnter(saki, animation=slide(f|,Seconds=1))", "slide", "slide", "f", []string{"from=", "easing="}},
+		{"#.showUi(animation=jump(he|))", "jump", "jump", "he", []string{"from=", "height=", "seconds=", "easing="}},
+		{"#.hideUi(animation=fade(easing=ea|))", "fade", "easing", "ea", []string{"linear", "easeIn", "easeOut", "easeInOut"}},
+		{"#.hideUi(animation=scale(from=1, to=1.|2))", "scale", "to", "1.2", nil},
+		{"#.showUi(animation=fade(to=0.|", "fade", "to", "0.", nil},
+		{`#.showUi(animation=memory(note="a,b)", key=|))`, "memory", "", "", nil},
+		{`#.portraitEnter(saki, animation=memory(note="a,b)"), side=le|ft)`, "", "side", "left", []string{"left", "center", "right"}},
+		{"#.showUi(animation=slide(to=|))", "slide", "", "", nil},
+		{"#.hideUi(animation=instant(|))", "instant", "", "", nil},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			site := Site{Source: strings.Replace(tc.source, "|", "", 1), Caret: strings.IndexByte(tc.source, '|'), Field: Raw}
+			arg, ok := site.Argument()
+			if !ok || arg.Value != tc.value || site.Source[arg.Start:arg.End] != tc.edited {
+				t.Fatalf("unexpected range %+v", arg)
+			}
+			tag, _ := (stage.Catalog{}).Lookup(arg.Tag)
+			p, found := Parameter(tag, arg)
+			if found != (tc.parameter != "") || found && (p.Name != tc.parameter || !slices.Equal(p.Enum, tc.options)) {
+				t.Fatalf("param=%+v found=%v", p, found)
 			}
 		})
 	}

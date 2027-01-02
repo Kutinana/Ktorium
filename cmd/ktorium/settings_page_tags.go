@@ -249,6 +249,8 @@ func tagExample(name string, params []tagObject, pal palette) []ui.Span {
 			value = "1"
 		case "boolean":
 			value = "true"
+		case "parameterized":
+			value = name + "()"
 		}
 		if !tagBool(param, "positional") {
 			value = name + "=" + value
@@ -324,15 +326,21 @@ func (a *lab) tagParameter(c *ui.Context, pal palette, width float32, content *s
 	content.add(key+"-type", 34, func() {
 		kind := tagString(param, "type")
 		if kind == "" {
-			kind = "string"
+			kind = "any"
 		}
 		row := settingRow{id: key + "-type", name: tr("tagsType")}
-		for _, option := range []settingOption{{"string", "tagsString"}, {"number", "tagsNumber"}, {"boolean", "tagsBoolean"}} {
+		for _, option := range []settingOption{{"string", "tagsString"}, {"number", "tagsNumber"}, {"boolean", "tagsBoolean"}, {"parameterized", "tagsParameterized"}, {"any", "tagsAny"}} {
 			row.options = append(row.options, settingChoice{option.name, kind == option.value, func() { change("type", option.value) }})
 		}
 		ui.Row(c).Width(width).Height(34).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Text(c, row.name).FontSize(12).TextColor(pal.speaker)
-			a.settingControl(c, pal, row, measureSettingControl(c, row), false)
+			available := max(1, width-settingLabelWidth(c, row.name, 12)-10)
+			controlWidth := measureSettingControl(c, row)
+			if controlWidth > available {
+				a.settingChoiceDropdown(c, pal, row, min(available, settingsDropdownWidth(c, activeSettingChoice(row))))
+			} else {
+				a.settingControl(c, pal, row, controlWidth, false)
+			}
 		})
 	})
 	content.add(key+"-flags", 32, func() {

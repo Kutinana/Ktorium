@@ -14,6 +14,17 @@ func DescribeEnum(value, language string) string {
 }
 
 var enumDescriptions = map[string][3]string{
+	"bottom":    {"Bottom", "下方", "下"},
+	"top":       {"Top", "上方", "上"},
+	"instant":   {"Apply immediately", "立即切换", "即時に切り替え"},
+	"scale":     {"Change size", "缩放", "拡大・縮小"},
+	"slide":     {"Slide", "滑动", "スライド"},
+	"jump":      {"Jump", "跳跃", "ジャンプ"},
+	"linear":    {"Constant speed", "匀速", "等速"},
+	"easeIn":    {"Accelerate", "先慢后快", "加速"},
+	"easeOut":   {"Decelerate", "先快后慢", "減速"},
+	"easeInOut": {"Accelerate then decelerate", "先加速后减速", "加速後に減速"},
+
 	"all":     {"All portrait slots", "全部立绘槽位", "立ち絵の全スロット"},
 	"black":   {"Black", "黑色", "黒"},
 	"center":  {"Center", "居中", "中央"},

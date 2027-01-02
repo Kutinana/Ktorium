@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/stage"
 	"ktorium/internal/stagingux"
 )
 
@@ -29,7 +30,7 @@ func TestStagingPanelInsertsBackgroundAndKeepsExistingChip(t *testing.T) {
 			place(t, a, tt, 0, ktory.BodyField, -1)
 			tt.Type(" ")
 			tt.Type(".")
-			if a.staging.Phase != stagingux.ChooseTag || len(a.staging.rows) != 27 || a.staging.hit.W <= 0 {
+			if a.staging.Phase != stagingux.ChooseTag || len(a.staging.rows) != len((stage.Catalog{}).Tags())+2 || a.staging.hit.W <= 0 {
 				t.Fatalf("tag panel phase=%v choices=%d hit=%v, source=%q, cursor=%+v", a.staging.Phase, len(a.staging.rows), a.staging.hit, a.doc.Editor.Text, a.doc.Editor.Cursor)
 			}
 			if tail != "" && a.paper.byID[a.doc.Editor.Cursor.Block].raw {
@@ -257,4 +258,41 @@ func checkStagingSourceFont(t *testing.T, a *lab) {
 	if text.font.Family != "monospace" || text.font.Size != a.paper.s(14) || text.color != a.paper.palette.muted {
 		t.Fatalf("expanded tag source style = %v, %v", text.font, text.color)
 	}
+}
+
+func TestStagingEditsOnlyInnerArgument(t *testing.T) {
+	const source = `#.portraitEnter(saki, animation=slide(fr, seconds=1), side=left).wait(1)`
+	a, tt := openTestLab(t, source, 1050)
+	a.setMode(ktory.Performance)
+	place(t, a, tt, 0, ktory.RawField, strings.Index(source, "fr,")+1)
+	tt.Key(0, ui.KeyRight)
+	if a.staging.Phase != stagingux.ChooseArgument || len(a.staging.rows) != 1 || a.staging.rows[0].value != "from=" {
+		t.Fatalf("key completion = %+v (%+v)", a.staging.rows, a.staging.arg)
+	}
+	tt.Key(0, ui.KeyTab)
+	requireSource(t, a, strings.Replace(source, "fr,", "from=,", 1))
+	if a.staging.Phase != stagingux.ChooseArgument || len(a.staging.rows) != 4 || a.staging.rows[0].value != "left" {
+		t.Fatalf("direction completion = %+v (%+v)", a.staging.rows, a.staging.arg)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	requireSource(t, a, strings.Replace(source, "fr,", "from=right,", 1))
+	if !a.doc.Editor.Undo() {
+		t.Fatal("expected undo for value completion")
+	}
+	requireSource(t, a, strings.Replace(source, "fr,", "from=,", 1))
+}
+
+func TestStagingOffersSpeakerIDs(t *testing.T) {
+	const source = "@speaker saki: zh=祥子\n@speaker yuki: zh=雪穗\n#.portraitExit()"
+	a, tt := openTestLab(t, source, 1050)
+	a.setMode(ktory.Performance)
+	place(t, a, tt, 2, ktory.RawField, len("#.portraitExit"))
+	tt.Key(0, ui.KeyRight)
+	if a.staging.Phase != stagingux.ChooseArgument || len(a.staging.rows) != 2 || a.staging.rows[1].value != "yuki" {
+		t.Fatalf("speakers = %+v", a.staging.rows)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	requireSource(t, a, strings.Replace(source, "()", "(yuki)", 1))
 }

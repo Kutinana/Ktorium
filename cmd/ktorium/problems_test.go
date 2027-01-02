@@ -403,3 +403,142 @@ func analyzeTestSource(t *testing.T, client *coreClient, source string) coreRepl
 	}
 	return reply
 }
+
+func TestProblemParameterizedManifestValues(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "script.ktr")
+	manifest := `{"tags":{"cue":{"params":[{"name":"animation","type":"parameterized","positional":true},{"name":"p","type":"any"},{"name":"text","type":"string"}]}}}`
+	writeOverviewFile(t, filepath.Dir(path), tagCatalogName, manifest)
+	src := `#.cue(fade(), p=point(2,3),text="fade()")
+#.cue(animation=fade(from=0.5, to=1),p=2)
+#.cue("fade()")
+#.cue(fade(from=1, From=1))
+#.cue(fade(point()))
+#.cue(text=fade())`
+	hits := scanScriptProblems(ktory.NewEditor(src), path, defaultStageConfig())
+	want := []string{messages().ProblemArgumentParameterized("animation"), messages().StageDuplicateArgument("fade.from"), messages().ProblemArgumentDepth(), messages().ProblemArgumentText("text")}
+	if len(hits) != len(want) {
+		t.Fatalf("diagnostics = %+v", hits)
+	}
+	for i, reason := range want {
+		if hits[i].line != i+2 || hits[i].reason != messages().ProblemTag("cue", reason) {
+			t.Fatalf("diagnostics = %+v", hits)
+		}
+	}
+}
+
+func TestProblemStageParameterTypesWithDefaultManifest(t *testing.T) {
+	const source = `#.portraitEnter(saki, animation=fade(from=left))
+#.portraitEnter(saki, animation=slide(from=left))
+#.portraitExit(saki, animation=slide(from=left))
+#.hideUi(0.2, animation=fade())
+#.showUi(animation=scale(to=1.2))
+#.portraitEnter(saki, id=explicit)`
+	for _, manifest := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "script.ktr")
+		if manifest {
+			writeOverviewFile(t, filepath.Dir(path), tagCatalogName, string(defaultTagCatalog().encode()))
+		}
+		hits := scanScriptProblems(ktory.NewEditor(source), path, defaultStageConfig())
+		if len(hits) != 4 || hits[0].line != 0 || hits[1].line != 2 || hits[2].line != 3 ||
+			hits[3].line != 5 || hits[3].reason != messages().ProblemMissingPortrait("explicit") {
+			t.Fatalf("with manifest %v: diagnostics=%+v", manifest, hits)
+		}
+	}
+}
+
+func TestD26AuditMalformedValuesReachProblems(t *testing.T) {
+	for _, source := range []string{
+		`#.portraitEnter(hana, animation=fade(from=0)tail)`,
+		`#.portraitEnter(hana, animation=fade(from=0)`,
+		`#.portraitEnter(animation=fade(from=0, hana)`,
+		`#.portraitEnter(animation=fade(from=0) hana)`,
+		`#.showUi(animation=fade(from=0))tail`,
+		`#.showUi(animation=fade(from=0`,
+		`#.hideUi(animation=slide(to='left)`,
+		`#.hideUi(animation=fade(from=0,,to=1))`,
+		`#.showUi(animation=fade(from=))`,
+		`#.showUi(animation=fade(from==0))`,
+		`#.showUi(animation=fade (from=0))`,
+		`#.portraitEnter(hana,,animation=fade())`,
+		`#.portraitExit(animation=fade(),)`,
+		`#.showUi(animation=custom(x=1)tail)`,
+		`#.showUi(animation=custom(x=1e9999))`,
+		`#.showUi(animation=custom(x=+NaN))`,
+		`#.cue(animation=p(NaN))`,
+		`#.cue(p(first=+Infinity))`,
+		`#.cue(p(a=1,-Infinity))`,
+		`#.cue(p(bad-key=1))`,
+		`#.cue(p("x"tail))`,
+		`#.cue(p(x=1)tail, label="ok")`,
+		`#.cue(bad=, p())`,
+		`#.cue(p(), bad=)`,
+		`#.cue(x==0, p())`,
+		`#.cue(p(), x==0)`,
+		`#.cue(p()).cue(x,)`,
+		`#.cue(p()).cue(from=)`,
+		`#.cue(p(),q()) .cue(p(`,
+		`: hi .cue(p(1)`,
+	} {
+		t.Run(source, func(t *testing.T) {
+			for _, catalog := range []string{"", string(defaultTagCatalog().encode()), `{"tags":{"cue":{"openArgs":true}}}`} {
+				path := filepath.Join(t.TempDir(), "a.ktr")
+				if catalog != "" {
+					writeOverviewFile(t, filepath.Dir(path), tagCatalogName, catalog)
+				}
+				hits := scanScriptProblems(ktory.NewEditor(": First\n"+source), path, defaultStageConfig())
+				if len(hits) != 1 || hits[0].level != problemError || hits[0].line != 1 || hits[0].stageCategory != "invalid" || hits[0].reason == "" {
+					t.Errorf("catalog bytes %d: diagnostics %+v", len(catalog), hits)
+				}
+			}
+		})
+	}
+}
+
+func TestD26AuditPreserveValidScalarsAndQuotedValues(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.ktr")
+	writeOverviewFile(t, filepath.Dir(path), tagCatalogName, `{"tags":{"cue":{"params":[{"name":"arg","type":"string","positional":true},{"name":"config","type":"parameterized"}]}}}`)
+	const source = `#.cue(Infinity)
+#.cue(-Infinity)
+#.cue(NaN)
+#.cue(Inf)
+#.cue(config=p(1, x=3, "a),(", Inf), "literal()")
+#.cue(config=project(word='x=(', escaped="a,\\b", from='NaN', to="Infinity"))
+#.cue("fade(from=0)tail",config=p("https://x/a,b", x='// right)')) // comment
+#.cue("fade(from=0")
+#.cue('fade(from=0)tail')
+#.cue(config=p()) // .cue(p(
+: Plain text (word). // .cue(p(
+: Quoted "two .cue(p(a)"
+: '''.cue(p(1)'''
+#.showUi(animation=MyProject)
+#.showUi(animation=MyProject(color='red',mode="fade("))
+#.portraitEnter(animation=fade(from=.5), hana)
+#.portraitExit(animation='instant')`
+	if got := scanScriptProblems(ktory.NewEditor(source), path, defaultStageConfig()); len(got) > 0 {
+		t.Fatalf("legal sources: %+v", got)
+	}
+	if got := scanScriptProblems(ktory.NewEditor(source), "", defaultStageConfig()); len(got) > 0 {
+		t.Fatalf("no manifest: %+v", got)
+	}
+}
+
+func TestD26AuditVisibleProblemList(t *testing.T) {
+	const src = `#.portraitEnter(hana, animation=fade(from=0)tail)
+#.portraitEnter(animation=fade(from=0), hana)
+#.showUi(animation=custom(x=Infinity))
+#.showUi(animation=fade(from=0)`
+	a, tt := openTestLab(t, src, 1200)
+	a.doc.Path = filepath.Join(t.TempDir(), "test.ktr")
+	a.setStageMode(true)
+	showTestAnalysis(t, a, tt, true, nil)
+	waitAssetScan(t, a, tt)
+	var found []int
+	for _, p := range a.problems.visible {
+		if p.level == problemError {
+			found = append(found, p.line)
+		}
+	}
+	if !slices.Equal(found, []int{0, 2, 3}) {
+		t.Fatalf("problem list = %+v", a.problems.visible)
+	}
+}

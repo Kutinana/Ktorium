@@ -207,11 +207,17 @@ func (a *lab) refreshStaging(at time.Time) {
 			a.closeStaging(false)
 			return
 		}
-		if p.arg.Tag != arg.Tag || p.arg.Index != arg.Index || p.arg.Key != arg.Key || p.arg.Query != arg.Query {
+		if p.arg.Tag != arg.Tag || p.arg.Value != arg.Value || p.arg.Index != arg.Index || p.arg.Key != arg.Key || p.arg.Query != arg.Query {
 			p.ResetSelection()
 		}
 		p.arg, p.param = arg, param
 		values := param.Enum
+		speakers := param.Name == "speaker" && (strings.EqualFold(tag.Name, "portraitEnter") || strings.EqualFold(tag.Name, "portraitExit"))
+		if speakers && len(values) == 0 {
+			for _, speaker := range e.KnownSpeakers() {
+				values = append(values, speaker.ID)
+			}
+		}
 		if param.Type == "boolean" {
 			values = []string{"true", "false"}
 		}
@@ -236,7 +242,9 @@ func (a *lab) refreshStaging(at time.Time) {
 		language := locales.CurrentInterfaceLanguage()
 		for _, value := range stagingux.FilterValues(values, arg.Query) {
 			label := ""
-			if param.Type == "boolean" || slices.Contains(param.Enum, value) {
+			if speakers {
+				label = e.SpeakerDisplayName(value)
+			} else if param.Type == "boolean" || slices.Contains(param.Enum, value) {
 				label = stagingux.DescribeEnum(value, language)
 			}
 			if string(param.Default) == value || string(param.Default) == strconv.Quote(value) {
@@ -255,6 +263,8 @@ func (a *lab) refreshStaging(at time.Time) {
 			hint += " · " + messages().StagingParamRange(fmt.Sprintf("%g–%g", *param.Min, *param.Max))
 		} else if param.Min != nil {
 			hint += " · " + messages().StagingParamRange(fmt.Sprintf("≥ %g", *param.Min))
+		} else if param.ExclusiveMin != nil {
+			hint += " · " + messages().StagingParamRange(fmt.Sprintf("> %g", *param.ExclusiveMin))
 		}
 		if p.footer == "" {
 			p.footer = hint
@@ -311,6 +321,18 @@ func (a *lab) acceptStaging(at time.Time) bool {
 			value = p.param.Name + "=" + value
 		}
 		start, end := site.base+p.arg.Start, site.base+p.arg.End
+		if p.arg.Value != "" {
+			// A nested completion edits only this key or value. Stay inside
+			// the list, even when the shortcut was invoked from the body.
+			isKey := p.arg.Key == ""
+			e.EditStageTag(start, end, value, start+len(value), e.Cursor.Field, at, false)
+			if isKey {
+				a.refreshStaging(at)
+			} else {
+				a.closeStaging(false)
+			}
+			break
+		}
 		closeAt := site.base + p.arg.Close
 		if p.arg.Close < len(site.Source) && site.Source[p.arg.Close] == ')' {
 			closeAt++
@@ -324,6 +346,13 @@ func (a *lab) acceptStaging(at time.Time) bool {
 }
 
 func stagingBareValue(value string) bool {
+	// String IDs that look like scalar literals need quotes.
+	if strings.EqualFold(value, "true") || strings.EqualFold(value, "false") {
+		return false
+	}
+	if _, err := strconv.ParseFloat(value, 64); err == nil {
+		return false
+	}
 	for _, r := range value {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_-", r)) {
 			return false
@@ -338,7 +367,7 @@ func (a *lab) finishStagingArgument(site stagingSite, at time.Time) {
 		atByte := site.base + p.arg.Close + 1
 		p.editor.EditStageTag(atByte, atByte, "", atByte, p.editor.Cursor.Field, at, false)
 	}
-	a.closeStaging(true)
+	a.closeStaging(p.arg.Value == "")
 }
 
 func (a *lab) stagingMoved(fromBody bool, at time.Time) {
