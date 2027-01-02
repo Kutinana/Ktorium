@@ -25,24 +25,30 @@
    go test -count=1 ./...
    ```
 
-同一次变更提交 `core/Cargo.toml`、`core/Cargo.lock`、`cmd/ktorium/ktory_core.wasm`、`core/wasm.sha256` 和 `internal/export/webplayer/`。浏览器 WASM 从锁定的 Core 提交构建，编译时需要 Ktory 的 Reader 工具依赖。播放器 JS、CSS 和舞台标签参数表从 Ktory 的 `packages/ktory-web-player/` 同步。Go 的舞台一致性用例来自 Ktory 的 `crates/ktory-conformance/stage/stage-v1.json`，同步脚本更新 `internal/stage/testdata/stage-v1.json` 及校验和。
+同一次变更提交 `core/Cargo.toml`、`core/Cargo.lock`、`cmd/ktorium/ktory_core.wasm`、`core/wasm.sha256` 和 `internal/export/webplayer/`。浏览器 WASM 从锁定的 Core 提交构建，编译时需要 Ktory 的 Reader 工具依赖。保持 Ktory 工作树与锁定提交一致。播放器 JS、CSS 和舞台标签参数表从 Ktory 的 `packages/ktory-web-player/` 同步，动画预设来自 `docs/ktory.stage.v1.animations.json`。Go 的舞台一致性用例来自 Ktory 的 `crates/ktory-conformance/stage/stage-v1.json`，同步脚本更新 `internal/stage/testdata/stage-v1.json` 及校验和。
 
+## 验证正式预览与 H5 导出
 
-## 多文件项目本地构建
+原生宿主、编辑器内嵌 WASM 和 H5 播放器使用同一份 Core 锁定提交。常规测试覆盖带参数的值、立绘进退场、发言高亮与多文件项目。完成上面的构建后，可以在 Ktorium 根目录单独检查预览和导出，并保留两个样例包。
 
-`sh scripts/build-local-project.sh ../Ktory [输出可执行文件]` 用当前 Ktory 源码在临时目录构建原生预览与 H5 WASM，然后生成单独的 Ktorium 开发版。设置 `KTORIUM_PROJECT_TEST_EXPORT` 为一个现有目录时，会在生成可执行文件前运行真实 Core 的多文件预览和导出测试，并保留测试导出包。开发版以两份 WASM 的内容摘要标识导出版本。
+```sh
+out=$(mktemp -d)
+REQUIRE_KTORY_CORE=1 KTORIUM_PROJECT_TEST_EXPORT="$out" go test -count=1 -v ./internal/preview ./internal/export \
+    -run '^(TestWASMParameterizedValues|TestWASMMatchesNativeCore|TestStageD26PreviewAndExport|TestProjectCorePreviewAndExport)$'
+node scripts/smoke-stage-export.mjs "$out/D26-H5"
+```
 
-正式版从 `core/Cargo.lock` 固定的 Ktory 提交构建。原生预览、内嵌预览 WASM 和 H5 播放器均支持多文件项目。Go 全量测试包含项目预览和 H5 导出用例。旧项目可将共享说话人声明移到根目录的 `_project.ktr`，并用 `相对路径.ktr#节名` 指明跨文件目标。
+检查 `D26-H5/manifest.json` 和 `Project-H5/manifest.json` 的 `coreRevision` 与 `core/Cargo.lock` 一致。第一个样例验证双人立绘及四次动画，第二个验证跨文件调用。
 
-## D26 审计版与本地预览
+## 使用本地 Ktory 工作树
 
-仓库当前锁定的 Core 提交为 `d70abc5`。直接运行普通构建命令仍使用该版本。要验证尚未发布的带参数值和持久立绘，使用同一份 Ktory 工作树构建原生宿主、内嵌预览 WASM 和 H5 运行时。脚本仅在临时目录改写依赖并启用 `ktory_d26`，开发版标识是本地运行时摘要。
+要试验还没更新到锁文件的改动，可以用 `sh scripts/build-local-project.sh ../Ktory [输出可执行文件]`。脚本只在临时目录替换依赖，开发版使用两份 WASM 的内容摘要标识导出版本。指定一个新的输出目录可同时保留多文件导出包和双人样稿。
 
 在 macOS 上准备 Go、Rust（含 WASM 目标）、Node 及 Ktory 的 `scripts/reader-tools` 依赖后，从 Ktorium 根目录执行以下命令。选择新的输出目录，脚本会拒绝覆盖已有的应用。
 
 ```sh
 export PATH="$HOME/.cargo/bin:$PATH"
-out="$PWD/dist/d26-audit"
+out="$PWD/dist/project-preview"
 mkdir -p "$out"
 KTORIUM_PROJECT_TEST_EXPORT="$out" sh scripts/build-local-project.sh ../Ktory "$out/Ktorium.app"
 ```
@@ -51,4 +57,3 @@ KTORIUM_PROJECT_TEST_EXPORT="$out" sh scripts/build-local-project.sh ../Ktory "$
 
 - 用开发版打开 `D26/main.ktr`，切到舞台，从头播放。两人分别淡入和从右滑入。第一句左侧发言，旁白时两边亮度一致，随后右侧发言。跳出后只剩左侧角色，结尾瞬间清空。
 - 用静态 HTTP 服务打开 `D26-H5/` 验证浏览器运行时。同目录的 `Project-H5/` 是多文件回归样例。也可执行 `node scripts/smoke-stage-export.mjs "$out/D26-H5"`，直接加载导出包里的 WASM，核对 5 个对白或旁白拍和 4 次动画。
-- 正式升级时，先取得含 D26 的可访问 Core 提交，再按本文开头的流程更新依赖和所有产物。此时应移除 Rust 宿主和构建脚本的 `ktory_d26` 条件、旧版空实现、Cargo 的对应检查声明，以及 `internal/preview`、`internal/export` 两项测试的构建限制，重新跑差分测试和 Go 全量测试。

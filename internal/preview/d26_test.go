@@ -1,5 +1,3 @@
-//go:build ktory_d26
-
 package preview
 
 import (

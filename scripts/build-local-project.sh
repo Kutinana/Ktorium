@@ -34,9 +34,6 @@ sed 's|^ktory-core = { git = .*|ktory-core = { path = "../../ktory/crates/ktory-
 mv core/Cargo.local.toml core/Cargo.toml
 (
     cd core
-    # The release Core pin predates D26. Keep the adapter and its tests
-    # opt-in until the matching Ktory commit is available.
-    export RUSTFLAGS="${RUSTFLAGS-} --cfg ktory_d26"
     cargo test --offline
     case "$output" in
         *.app) cargo build --offline --release --bin ktory-core-host ;;
@@ -66,8 +63,8 @@ fi
 $hash cmd/ktorium/ktory_core.wasm internal/export/webplayer/ktory_wasm.wasm | $hash |
     cut -c1-40 > internal/export/webplayer/player.sha256
 
-GOWORK=off go test -tags ktory_d26 -count=1 ./internal/preview -run '^TestWASMParameterizedValues$'
-GOWORK=off go test -tags ktory_d26 -count=1 ./internal/stage ./internal/export ./cmd/ktorium -run '^(TestSharedStageConformance|TestStageD26.*)$'
+GOWORK=off go test -count=1 ./internal/preview -run '^TestWASMParameterizedValues$'
+GOWORK=off go test -count=1 ./internal/stage ./internal/export ./cmd/ktorium -run '^(TestSharedStageConformance|TestStageD26.*)$'
 if [ -n "${KTORIUM_PROJECT_TEST_EXPORT-}" ]; then
     sample="$KTORIUM_PROJECT_TEST_EXPORT/D26"
     bundle="$KTORIUM_PROJECT_TEST_EXPORT/D26-H5"

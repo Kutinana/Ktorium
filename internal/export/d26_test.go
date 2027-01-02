@@ -1,5 +1,3 @@
-//go:build ktory_d26
-
 package webexport
 
 import (
@@ -11,7 +9,7 @@ import (
 	"ktorium/internal/stage"
 )
 
-// Run the exact development WASM, including import analysis. One character
+// Run the embedded preview WASM, including import analysis. One character
 // uses its declaration, the other has an explicit entry-only asset.
 func TestStageD26PreviewAndExport(t *testing.T) {
 	const story = `@defaultLang: en

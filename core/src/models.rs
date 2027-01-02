@@ -69,12 +69,10 @@ pub(crate) fn tag_value(value: &TagValue) -> Json {
         TagValue::Integer(integer) => (*integer).into(),
         TagValue::Number(number) if number.is_finite() => float(*number),
         TagValue::Number(number) => format_f64(*number).into(),
-        #[cfg(ktory_d26)]
         TagValue::Parameterized(v) => argument_object(&v.name, &v.positional_args, &v.named_args),
     }
 }
 
-#[cfg(ktory_d26)]
 fn argument_object(name: &str, positional: &[TagValue], named: &[(String, TagValue)]) -> Json {
     Json::object([
         ("name", name.into()),
@@ -96,7 +94,6 @@ fn argument_object(name: &str, positional: &[TagValue], named: &[(String, TagVal
 
 // A directive does not inherit speaker tags. Include only the referenced
 // default portrait in the source file's scope, without dispatching it.
-#[cfg(ktory_d26)]
 pub(crate) fn speaker_portrait(script: &Script, id: TagId) -> Option<Json> {
     let tag = &script[id];
     if !tag.name.eq_ignore_ascii_case("portraitEnter") {
@@ -122,11 +119,6 @@ pub(crate) fn speaker_portrait(script: &Script, id: TagId) -> Option<Json> {
         &portrait.positional_args,
         &portrait.named_args,
     ))
-}
-
-#[cfg(not(ktory_d26))]
-pub(crate) fn speaker_portrait(_: &Script, _: TagId) -> Option<Json> {
-    None
 }
 
 impl PreviewResult {

@@ -793,7 +793,6 @@ mod tests {
         assert_eq!(err, "Timing values must be finite numbers.");
     }
 
-    #[cfg(ktory_d26)]
     #[test]
     fn parameterized_values_match_between_preview_and_export() {
         let text = r#"#.cue(point(12, 24), animation=custom("a,b)", flag=true, from=0.5), label="fade()").wait(1)"#;
