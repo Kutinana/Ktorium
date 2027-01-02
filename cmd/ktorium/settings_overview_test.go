@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	ktory "ktorium"
+	"ktorium/internal/stage"
 )
 
 func writeOverviewFile(t *testing.T, dir, file, value string) string {
@@ -297,7 +298,7 @@ func TestTagCatalogDefaultsAndOrderedExternalWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := readTagCatalog(path)
-	if file.catalog == nil || len(file.catalog.tags) != 25 {
+	if file.catalog == nil || len(file.catalog.tags) != len((stage.Catalog{}).Tags()) {
 		t.Fatalf("default Stage Standard v1 catalog: %+v", file)
 	}
 	if bg, _ := file.catalog.stageCatalog().Lookup("bg"); len(bg.Params) != 4 || bg.Params[0].Resource != "background" {

@@ -44,15 +44,16 @@ type Overlay struct {
 }
 
 type Scenery struct {
-	Pan         Pan
-	PanStopped  bool
-	Background  string
-	Portraits   [3]Portrait
-	SpeakerSide string
-	CG          string
-	Tint, Mask  Overlay
-	Camera      Placement
-	UIHidden    bool
+	UIOpacity, UIScale float64
+	Pan                Pan
+	PanStopped         bool
+	Background         string
+	Portraits          [3]Portrait
+	SpeakerSide        string
+	CG                 string
+	Tint, Mask         Overlay
+	Camera             Placement
+	UIHidden           bool
 }
 
 type SlotFade struct {
@@ -73,6 +74,7 @@ func SoundKind(effect string) string {
 }
 
 type Target struct {
+	Animations []Animation
 	Scenery
 	Before                                     Scenery
 	BeforeEffects                              *Scenery
@@ -109,8 +111,17 @@ func resolveEvent(e preview.Event, catalog Catalog, seen map[string]bool, target
 	}
 	f, err := NormalizeEvent(params, e)
 	if err != nil {
-		target.Issues = append(target.Issues, Issue{"invalid", locales.Interface().StageInvalidTagLine(e.Name, strconv.Itoa(e.LineNumber), err.Error())})
+		m := locales.Interface()
+		kind := "invalid"
+		if _, needsContext := err.(contextError); needsContext {
+			kind = "context"
+		}
+		target.Issues = append(target.Issues, Issue{kind, m.StageInvalidTagLine(e.Name, strconv.Itoa(e.LineNumber), err.Error())})
 		return Effect{}, false
+	}
+	if f.Animation.Custom != nil {
+		m := locales.Interface()
+		target.Issues = append(target.Issues, Issue{"unknown", m.StageInvalidTagLine(e.Name, strconv.Itoa(e.LineNumber), m.StageAnimationFallback(f.Animation.Custom.Name))})
 	}
 	return f, true
 }
@@ -122,7 +133,7 @@ func Reduce(reply *preview.Reply, current int) Target {
 }
 
 func ReduceWithCatalog(reply *preview.Reply, current int, catalog Catalog) Target {
-	t := Target{Music: Music{Seconds: .3}, Scenery: Scenery{Camera: Placement{X: 50, Y: 50, Scale: 100}}}
+	t := Target{Music: Music{Seconds: .3}, Scenery: Scenery{UIOpacity: 1, UIScale: 1, Camera: Placement{X: 50, Y: 50, Scale: 100}}}
 	if reply == nil {
 		return t
 	}
@@ -132,7 +143,8 @@ func ReduceWithCatalog(reply *preview.Reply, current int, catalog Catalog) Targe
 		for ; nextItem <= min(last, len(reply.Items)-1); nextItem++ {
 			kind := reply.Items[nextItem].Kind
 			if kind == "line" {
-				t.Portraits, t.SpeakerSide = [3]Portrait{}, ""
+				t.resetLine()
+				t.selectSpeaker(reply.Items[nextItem].SpeakerID)
 			}
 			if kind == "choice" {
 				t.showDialogue()
@@ -182,7 +194,63 @@ func ReduceWithCatalog(reply *preview.Reply, current int, catalog Catalog) Targe
 
 func (t *Target) showDialogue() {
 	if t.UIHidden {
-		t.UIHidden, t.UISeconds = false, .25
+		t.UIHidden, t.UISeconds, t.UIOpacity, t.UIScale = false, .25, 1, 1
+	}
+}
+
+func (t *Target) resetLine() {
+	for i, p := range t.Portraits {
+		if p.Speaker == "" {
+			t.Portraits[i] = Portrait{}
+		} else {
+			t.Portraits[i].Expression = ""
+		}
+	}
+}
+
+func (t *Target) selectSpeaker(speaker *string) {
+	t.SpeakerSide = ""
+	if speaker == nil || *speaker == "" {
+		return
+	}
+	occupied := 0
+	single := ""
+	for i, p := range t.Portraits {
+		if p.Speaker == *speaker {
+			t.SpeakerSide = sides[i]
+			return
+		}
+		if p.ID != "" {
+			occupied++
+			if p.Speaker == "" {
+				single = sides[i]
+			}
+		}
+	}
+	if occupied == 1 {
+		t.SpeakerSide = single
+	}
+}
+
+func (t *Target) duplicateDefault(speaker *string, id string) bool {
+	if speaker == nil || *speaker == "" {
+		return false
+	}
+	for _, p := range t.Portraits {
+		if p.Speaker == *speaker && (p.ID == id || p.DefaultID == id) {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *Target) animate(target string, a Animation, current bool) {
+	if current {
+		t.Animations = slices.DeleteFunc(t.Animations, func(p Animation) bool { return p.Target == target })
+	}
+	if current && a.Name != "" {
+		a.Target = target
+		t.Animations = append(t.Animations, a)
 	}
 }
 
@@ -218,7 +286,11 @@ func (t *Target) applyBeat(reply *preview.Reply, first *preview.Event, group []p
 		}
 	}
 	if resetPortraits {
-		t.Portraits = [3]Portrait{}
+		t.resetLine()
+	}
+	var speaker *string
+	if first.Kind == "line" && first.ItemIndex != nil && *first.ItemIndex >= 0 && *first.ItemIndex < len(reply.Items) {
+		speaker = reply.Items[*first.ItemIndex].SpeakerID
 	}
 	if first.Kind == "choice" {
 		t.showDialogue()
@@ -226,10 +298,39 @@ func (t *Target) applyBeat(reply *preview.Reply, first *preview.Event, group []p
 	for _, e := range effects {
 		f := e.effect
 		switch f.Kind {
+		case "portraitenter":
+			for i, p := range t.Portraits {
+				if p.Speaker == f.Speaker {
+					t.animate(sides[i], Animation{}, e.current)
+					t.Portraits[i] = Portrait{}
+				}
+			}
+			i := slices.Index(sides[:], f.Side)
+			p := Portrait{Speaker: f.Speaker, ID: f.ID, DefaultID: f.DefaultID, Opacity: 1, Placement: f.Placement, Flip: f.Flip}
+			switch f.Animation.Name {
+			case "fade":
+				p.Opacity = f.Animation.To
+			case "scale":
+				p.Placement.Scale *= f.Animation.To
+			}
+			t.Portraits[i], t.PortraitExit[i] = p, SlotFade{}
+			t.animate(f.Side, f.Animation, e.current)
+		case "portraitexit":
+			for i, p := range t.Portraits {
+				if p.Speaker != "" && (f.Speaker == "" || f.Speaker == p.Speaker) {
+					t.Portraits[i] = Portrait{}
+					t.PortraitExit[i] = SlotFade{f.Seconds, e.current}
+					t.animate(sides[i], f.Animation, e.current)
+				}
+			}
 		case "portrait":
 			if first.Kind == "line" || first.Kind == "directive" {
 				i := slices.Index(sides[:], f.Side)
+				if t.Portraits[i].Speaker != "" || t.duplicateDefault(speaker, f.ID) {
+					continue
+				}
 				t.Portraits[i] = Portrait{}
+				t.animate(f.Side, Animation{}, e.current)
 				t.PortraitExit[i] = SlotFade{}
 				if !strings.EqualFold(f.ID, "none") {
 					t.Portraits[i] = Portrait{ID: f.ID, Placement: f.Placement, Flip: f.Flip}
@@ -238,6 +339,7 @@ func (t *Target) applyBeat(reply *preview.Reply, first *preview.Event, group []p
 		case "portraitclear":
 			for i, side := range sides {
 				if f.Side == "all" || f.Side == side {
+					t.animate(side, Animation{}, e.current)
 					t.Portraits[i] = Portrait{}
 					t.PortraitExit[i] = SlotFade{f.Seconds, e.current}
 				}
@@ -245,24 +347,15 @@ func (t *Target) applyBeat(reply *preview.Reply, first *preview.Event, group []p
 		}
 	}
 	side := slices.Index(sides[:], t.SpeakerSide)
-	if first.Kind == "line" || side < 0 || t.Portraits[side].ID == "" {
+	if first.Kind == "line" {
+		t.selectSpeaker(speaker)
+	} else if side < 0 || t.Portraits[side].ID == "" || before.Portraits[side].Speaker != t.Portraits[side].Speaker {
 		t.SpeakerSide = ""
-	}
-	if first.Kind == "line" && first.ItemIndex != nil && *first.ItemIndex >= 0 && *first.ItemIndex < len(reply.Items) && reply.Items[*first.ItemIndex].SpeakerID != nil {
-		for i, portrait := range t.Portraits {
-			if portrait.ID != "" {
-				if t.SpeakerSide != "" {
-					t.SpeakerSide = ""
-					break
-				}
-				t.SpeakerSide = sides[i]
-			}
-		}
 	}
 	for _, e := range effects {
 		f := e.effect
 		switch f.Kind {
-		case "portrait", "portraitclear":
+		case "portrait", "portraitenter", "portraitexit", "portraitclear":
 		case "expression", "portraitmotion":
 			if f.Side == "current" {
 				f.Side = t.SpeakerSide
@@ -318,6 +411,16 @@ func (t *Target) applyEffect(f Effect, current bool, before Scenery) {
 		t.Camera, t.CameraSeconds = f.Placement, f.Seconds
 	case "hideui", "showui":
 		t.UIHidden, t.UISeconds = f.Kind == "hideui", f.Seconds
+		if !t.UIHidden {
+			t.UIOpacity, t.UIScale = 1, 1
+			switch f.Animation.Name {
+			case "fade":
+				t.UIOpacity = f.Animation.To
+			case "scale":
+				t.UIScale = f.Animation.To
+			}
+		}
+		t.animate("ui", f.Animation, current)
 	case "playbgm":
 		t.Music = Music{Track: f.ID, Volume: f.Volume, Loop: f.Loop}
 	case "setbgmvolume":

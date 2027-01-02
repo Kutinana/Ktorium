@@ -11,7 +11,7 @@ func TestStandardTagOverridesAndCueLifecycle(t *testing.T) {
 		{Name: "timeline"},
 		{Name: "marker"},
 	})
-	if len(catalog.Tags()) != 27 || catalog.Tags()[0].Name != "BG" ||
+	if len(catalog.Tags()) != 29 || catalog.Tags()[0].Name != "BG" ||
 		catalog.Tags()[0].Params[0].Name != "override" || catalog.Class("bg") != Standard ||
 		catalog.Class("Timeline") != CustomDeclared || catalog.Class("unknown") != Undeclared {
 		t.Fatalf("merged catalog: %+v", catalog.Tags())

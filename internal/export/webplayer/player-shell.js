@@ -256,8 +256,8 @@ async function boot() {
     history.push(entry);
     if (history.length > 1000) history.shift();
   }
-  function renderStage() {
-    renderer.render(stage);
+  function renderStage(animations) {
+    renderer.render(stage, animations);
     audio.set('bgm', stage.bgm);
     audio.set('ambience', stage.ambience);
   }
@@ -267,7 +267,8 @@ async function boot() {
     if (result.hold && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       holdUntil = Math.max(holdUntil, performance.now() + result.hold * 1000);
     }
-    renderStage();
+    renderStage(result.animations);
+    if (skip && result.animations.length && state.timing?.canClick) renderer.finish();
     for (const fx of result.shots) {
       if (fx.name === 'voice') visibleVoice = fx;
       renderer.shot(fx);
@@ -292,7 +293,7 @@ async function boot() {
       }
       applyEffects(tags, line, {
         dialogue: dialogue && event.isMain, continuing, directive: directive && event.isMain,
-        choice: Boolean(event?.choice), speaker: Boolean(payload?.speakerId),
+        choice: Boolean(event?.choice), speakerId: payload?.speakerId, report,
       });
       if (dialogue && !partial && payload?.text?.primary?.content) {
         addHistory({name: payload.speakerName?.primary, words: payload.text, voice: visibleVoice, line});
@@ -435,6 +436,7 @@ async function boot() {
         stage = stored.stage ?? initialStage();
         history = stored.history ?? [];
         renderer.render(stage);
+        renderer.finish();
         audio.set('bgm', stage.bgm, stored.audio?.bgm ?? 0, true);
         audio.set('ambience', stage.ambience, stored.audio?.ambience ?? 0, true);
         $('cover').hidden = true;
@@ -466,6 +468,7 @@ async function boot() {
   }
   function setSkip(enabled) {
     skip = Boolean(enabled);
+    if (skip && state?.timing?.canClick) renderer.finish();
     $('skip').setAttribute('aria-pressed', String(skip));
   }
   function renderSaves() {
@@ -669,6 +672,7 @@ async function boot() {
         deferredTick = 0;
         if ((auto || skip) && !state.choice && state.timing?.phase !== 'printing' &&
             state.timing?.canClick && now >= autoAt) {
+          if (skip) renderer.finish();
           consume(await session.click(...token()));
         } else if (state.status !== 'Completed' || state.hasPendingDisplayLifetime) {
           consume(await session.tick(tick, state.sessionId, positions));

@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use ktory_core::ast::{Script, TagId, TagValue};
+use ktory_core::dotnet::format_f64;
 use ktory_core::{DiagnosticCode, DiagnosticParams, ProjectContext, SyntaxError, json::Json};
 
 #[derive(Clone, Debug)]
@@ -58,6 +60,73 @@ pub struct PreviewResult {
     pub secondary_locale: Option<String>,
     pub error: Option<PreviewError>,
     pub stage: Option<PreviewStage>,
+}
+
+pub(crate) fn tag_value(value: &TagValue) -> Json {
+    match value {
+        TagValue::String(text) => text.as_str().into(),
+        TagValue::Bool(flag) => (*flag).into(),
+        TagValue::Integer(integer) => (*integer).into(),
+        TagValue::Number(number) if number.is_finite() => float(*number),
+        TagValue::Number(number) => format_f64(*number).into(),
+        #[cfg(ktory_d26)]
+        TagValue::Parameterized(v) => argument_object(&v.name, &v.positional_args, &v.named_args),
+    }
+}
+
+#[cfg(ktory_d26)]
+fn argument_object(name: &str, positional: &[TagValue], named: &[(String, TagValue)]) -> Json {
+    Json::object([
+        ("name", name.into()),
+        (
+            "positionalArgs",
+            Json::Array(positional.iter().map(tag_value).collect()),
+        ),
+        (
+            "namedArgs",
+            Json::Object(
+                named
+                    .iter()
+                    .map(|(k, v)| (k.clone(), tag_value(v)))
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
+// A directive does not inherit speaker tags. Include only the referenced
+// default portrait in the source file's scope, without dispatching it.
+#[cfg(ktory_d26)]
+pub(crate) fn speaker_portrait(script: &Script, id: TagId) -> Option<Json> {
+    let tag = &script[id];
+    if !tag.name.eq_ignore_ascii_case("portraitEnter") {
+        return None;
+    }
+    let TagValue::String(name) = tag
+        .positional_args
+        .first()
+        .or_else(|| ktory_core::ast::get_ci(&tag.named_args, "speaker"))?
+    else {
+        return None;
+    };
+    let speaker = script
+        .speaker_for_tag(id, name)
+        .filter(|s| s.id.as_deref() == Some(name.as_str()))?;
+    let portrait = speaker
+        .default_tags
+        .iter()
+        .map(|&id| &script[id])
+        .find(|tag| tag.name.eq_ignore_ascii_case("portrait"))?;
+    Some(argument_object(
+        &portrait.name,
+        &portrait.positional_args,
+        &portrait.named_args,
+    ))
+}
+
+#[cfg(not(ktory_d26))]
+pub(crate) fn speaker_portrait(_: &Script, _: TagId) -> Option<Json> {
+    None
 }
 
 impl PreviewResult {
@@ -137,6 +206,7 @@ pub struct PreviewStageEvent {
     pub name: String,
     pub positional_args: Vec<Json>,
     pub named_args: Vec<(String, Json)>,
+    pub speaker_portrait: Option<Json>,
     pub item_index: Option<i32>,
     pub after_item: i32,
     pub reached: bool,
@@ -274,7 +344,7 @@ impl PreviewError {
 
 impl PreviewStageEvent {
     fn into_json(self) -> Json {
-        Json::object([
+        let mut fields = ObjectFields::new([
             ("beat", self.beat.into()),
             ("kind", self.kind.into()),
             ("lineNumber", self.line_number.into()),
@@ -286,7 +356,9 @@ impl PreviewStageEvent {
             ("afterItem", self.after_item.into()),
             ("reached", self.reached.into()),
             ("atCurrent", self.at_current.into()),
-        ])
+        ]);
+        fields.optional("speakerPortrait", self.speaker_portrait);
+        fields.finish()
     }
 }
 

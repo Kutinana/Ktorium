@@ -4,8 +4,6 @@ use ktory_core::ast::{
     BlockId, FlowType, ItemId, Script, StepId, StepKind, Tag, TagId, TagValue, builtin_tag, eq_ci,
     get_ci,
 };
-use ktory_core::dotnet::format_f64;
-use ktory_core::json::Json;
 use ktory_core::runtime::{
     ChoiceOption, ChoicePayload, ExecutionStatus, ExecutionTrace, LocalizedTextOutput,
     OperationResult, PresentationController, RuntimeError, RuntimeErrorKind, StepType, StoryOutput,
@@ -16,7 +14,7 @@ use ktory_core::{DiagnosticAction, DiagnosticCode, ProjectContext, Sequencer, pa
 
 use crate::models::{
     PreviewError, PreviewItem, PreviewOption, PreviewRequest, PreviewResult, PreviewStage,
-    PreviewStageEvent, PreviewText, PreviewTiming, float,
+    PreviewStageEvent, PreviewText, PreviewTiming, tag_value,
 };
 
 const STEP_LIMIT: i32 = 2000;
@@ -1320,11 +1318,12 @@ impl<'a> Execution<'a> {
     }
 
     fn add_tags(&mut self, tags: &[TagId], beat: i32, at: StageBeat<'_>) {
-        for tag in tags
-            .iter()
-            .map(|&id| &self.sequencer.script()[id])
-            .filter(|tag| !builtin_tag(&tag.name))
-        {
+        let script = self.sequencer.script();
+        for &id in tags {
+            let tag = &script[id];
+            if builtin_tag(&tag.name) {
+                continue;
+            }
             self.stage.push(StageEvent {
                 lane_id: at.lane_id.to_owned(),
                 recording: self.recording_main || self.track_id.is_some(),
@@ -1340,11 +1339,12 @@ impl<'a> Execution<'a> {
                             .to_owned()
                     }),
                     name: tag.name.clone(),
-                    positional_args: tag.positional_args.iter().map(json_scalar).collect(),
+                    speaker_portrait: crate::models::speaker_portrait(script, id),
+                    positional_args: tag.positional_args.iter().map(tag_value).collect(),
                     named_args: tag
                         .named_args
                         .iter()
-                        .map(|(name, value)| (name.clone(), json_scalar(value)))
+                        .map(|(name, value)| (name.clone(), tag_value(value)))
                         .collect(),
                     item_index: at.item_index,
                     after_item: at.after_item,
@@ -1411,16 +1411,6 @@ fn preview_text(text: &LocalizedTextOutput) -> PreviewText {
             .secondary
             .as_ref()
             .and_then(|value| value.actual_language.clone()),
-    }
-}
-
-fn json_scalar(value: &TagValue) -> Json {
-    match value {
-        TagValue::String(text) => text.as_str().into(),
-        TagValue::Bool(flag) => (*flag).into(),
-        TagValue::Integer(integer) => (*integer).into(),
-        TagValue::Number(number) if number.is_finite() => float(*number),
-        TagValue::Number(number) => format_f64(*number).into(),
     }
 }
 

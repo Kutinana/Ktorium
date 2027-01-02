@@ -20,11 +20,12 @@ func TestSharedStageConformance(t *testing.T) {
 		Cases         []struct {
 			Name  string
 			Beats []struct {
-				Line    int
-				Kind    string
-				Speaker bool
-				Tags    []preview.Event
-				Expect  map[string]any
+				Line      int
+				Kind      string
+				Speaker   bool
+				SpeakerID string
+				Tags      []preview.Event
+				Expect    map[string]any
 			}
 		}
 	}
@@ -40,8 +41,11 @@ func TestSharedStageConformance(t *testing.T) {
 				var itemIndex *int
 				if beat.Kind == "line" || beat.Kind == "choice" {
 					item := preview.Item{Kind: beat.Kind, LineNumber: beat.Line}
-					if beat.Speaker {
-						speaker := "fixture"
+					if beat.Speaker || beat.SpeakerID != "" {
+						speaker := beat.SpeakerID
+						if speaker == "" {
+							speaker = "fixture"
+						}
 						item.SpeakerID = &speaker
 					}
 					reply.Items = append(reply.Items, item)
@@ -82,7 +86,7 @@ func stageProjection(target Target) map[string]any {
 		p := target.Portraits[i]
 		if p.ID != "" {
 			portraits[side] = map[string]any{"id": p.ID, "x": p.Placement.X, "y": p.Placement.Y,
-				"scale": p.Placement.Scale, "flip": p.Flip, "expression": p.Expression}
+				"scale": p.Placement.Scale, "flip": p.Flip, "expression": p.Expression, "speaker": p.Speaker, "opacity": p.Opacity, "defaultId": p.DefaultID}
 		}
 		if fade := target.PortraitExit[i]; fade.Set {
 			exit[side] = fade.Seconds
@@ -104,7 +108,16 @@ func stageProjection(target Target) map[string]any {
 	audio := func(m Music) map[string]any {
 		return map[string]any{"id": m.Track, "volume": m.Volume, "seconds": m.Seconds, "loop": m.Loop, "paused": m.Paused}
 	}
+	animations := make([]any, 0, len(target.Animations))
+	for _, a := range target.Animations {
+		data := map[string]any{"name": a.Name, "target": a.Target, "entering": a.Entering, "seconds": a.Seconds, "from": a.From, "to": a.To, "easing": a.Easing, "direction": a.Direction, "height": a.Height}
+		if a.Custom != nil {
+			data["custom"] = map[string]any{"name": a.Custom.Name, "positionalArgs": a.Custom.Positional, "namedArgs": a.Custom.Named}
+		}
+		animations = append(animations, data)
+	}
 	return map[string]any{
+		"animations": animations, "uiOpacity": target.UIOpacity, "uiScale": target.UIScale,
 		"bg":  map[string]any{"id": target.Background, "transition": target.Transition, "from": target.From, "seconds": target.BackgroundSeconds},
 		"cg":  map[string]any{"id": target.CG, "transition": target.CGTransition, "seconds": target.CGSeconds},
 		"pan": pan, "portraits": portraits, "portraitExit": exit, "speakerSide": target.SpeakerSide,

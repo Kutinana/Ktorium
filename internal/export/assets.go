@@ -24,7 +24,7 @@ type reference struct {
 }
 
 var resourceKinds = map[string]string{
-	"bg": "background", "cg": "cg", "portrait": "portrait", "playbgm": "music",
+	"bg": "background", "cg": "cg", "portrait": "portrait", "portraitenter": "portrait", "playbgm": "music",
 	"playambience": "ambience", "playse": "sound", "voice": "voice",
 }
 

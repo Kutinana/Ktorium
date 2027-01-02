@@ -23,5 +23,22 @@
     {"line":2,"kind":"line","tags":[{"name":"pauseBgm"},{"name":"setBgmVolume","positionalArgs":[0.3,2]}],"expect":{"bgm":{"id":"theme","volume":0.3,"seconds":2,"paused":true},"ambience":{"id":"sea"},"shots":[]}},
     {"line":3,"kind":"directive","tags":[{"name":"playBgm","positionalArgs":["theme",0.7,false]},{"name":"stopAmbience","positionalArgs":[0.75]}],"expect":{"bgm":{"id":"theme","volume":0.7,"loop":false,"paused":false},"ambience":{"id":"","seconds":0.75},"shots":[]}},
     {"line":4,"kind":"directive","tags":[{"name":"stopBgm","positionalArgs":[0.4]},{"name":"playSe","positionalArgs":["oops",1.5]}],"expect":{"bgm":{"id":"","seconds":0.4},"shots":[],"warnings":[4]}}
+  ]},
+  {"name":"persistent-cast-and-single-line-expressions","beats":[
+    {"line":1,"kind":"directive","tags":[{"name":"portraitEnter","positionalArgs":["saki"],"speakerPortrait":{"name":"portrait","positionalArgs":["Saki","left"]},"namedArgs":{"animation":{"name":"fade","positionalArgs":[],"namedArgs":{"from":0.5,"to":0.9}}}},{"name":"portraitEnter","positionalArgs":["yuki"],"namedArgs":{"id":"Shadow","side":"right","animation":{"name":"slide","positionalArgs":[],"namedArgs":{"from":"bottom"}}}}],"expect":{"portraits":{"left":{"id":"Saki","speaker":"saki","opacity":0.9},"right":{"id":"Shadow","speaker":"yuki"}},"hold":0}},
+    {"line":2,"kind":"line","speaker":true,"speakerId":"saki","tags":[{"name":"portrait","positionalArgs":["Saki","left"]},{"name":"expression","positionalArgs":["Soft"]}],"expect":{"portraits":{"left":{"expression":"Soft","opacity":0.9},"right":{"id":"Shadow"}},"speakerSide":"left"}},
+    {"line":3,"kind":"line","tags":[],"expect":{"portraits":{"left":{"id":"Saki","expression":""},"right":{"id":"Shadow"}},"speakerSide":""}},
+    {"line":4,"kind":"line","speaker":true,"speakerId":"yuki","tags":[{"name":"portrait","positionalArgs":["Shadow","right"]}],"expect":{"speakerSide":"right","portraits":{"left":{"id":"Saki"},"right":{"speaker":"yuki"}}}},
+    {"line":5,"kind":"directive","tags":[{"name":"portraitExit","positionalArgs":["yuki"],"namedArgs":{"animation":"instant"}}],"expect":{"portraits":{"left":{"id":"Saki"},"right":null},"speakerSide":"","hold":0}},
+    {"line":6,"kind":"directive","tags":[{"name":"portraitExit"}],"expect":{"portraits":{"left":null,"right":null}}},
+    {"line":7,"kind":"line","speaker":true,"speakerId":"saki","tags":[{"name":"portrait","positionalArgs":["Saki"]}],"expect":{"speakerSide":"left","portraits":{"left":{"id":"Saki"}}}},
+    {"line":8,"kind":"line","tags":[],"expect":{"speakerSide":"","portraits":{"left":null}}}
+  ]},
+  {"name":"animation-values-targets-and-invalid-arguments","beats":[
+    {"line":1,"kind":"directive","tags":[{"name":"portraitEnter","positionalArgs":["actor"],"namedArgs":{"id":"guest","animation":{"name":"scale","positionalArgs":[],"namedArgs":{"from":1,"to":1.2}}}}],"expect":{"portraits":{"left":{"scale":120}}}},
+    {"line":2,"kind":"directive","tags":[{"name":"portraitExit","namedArgs":{"animation":{"name":"fade","positionalArgs":[],"namedArgs":{"from":"left"}}}}],"expect":{"warnings":[2],"portraits":{"left":{"id":"guest"}}}},
+    {"line":3,"kind":"directive","tags":[{"name":"hideUi","namedArgs":{"animation":{"name":"slide","positionalArgs":[],"namedArgs":{"to":"right","seconds":0.7}}}}],"expect":{"hidden":true,"uiSeconds":0.7}},
+    {"line":4,"kind":"directive","tags":[{"name":"showUi","namedArgs":{"animation":{"name":"fade","positionalArgs":[],"namedArgs":{"to":0.75}}}}],"expect":{"hidden":false,"uiOpacity":0.75}},
+    {"line":5,"kind":"directive","tags":[{"name":"portraitExit","namedArgs":{"animation":{"name":"jump","positionalArgs":[],"namedArgs":{"to":"bottom","height":0.2}}}}],"expect":{"portraits":{"left":null},"hold":0}}
   ]}
 ]}

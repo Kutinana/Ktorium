@@ -1,0 +1,38 @@
+{
+  "instant": {
+    "params": []
+  },
+  "fade": {
+    "params": [
+      {"name": "from", "type": "number", "min": 0, "max": 1},
+      {"name": "to", "type": "number", "min": 0, "max": 1},
+      {"name": "seconds", "type": "number", "min": 0},
+      {"name": "easing", "type": "string", "enum": ["linear", "easeIn", "easeOut", "easeInOut"]}
+    ]
+  },
+  "scale": {
+    "params": [
+      {"name": "from", "type": "number", "exclusiveMin": 0},
+      {"name": "to", "type": "number", "exclusiveMin": 0},
+      {"name": "seconds", "type": "number", "min": 0},
+      {"name": "easing", "type": "string", "enum": ["linear", "easeIn", "easeOut", "easeInOut"]}
+    ]
+  },
+  "slide": {
+    "params": [
+      {"name": "from", "type": "string", "enum": ["left", "right", "top", "bottom"], "phase": "enter"},
+      {"name": "to", "type": "string", "enum": ["left", "right", "top", "bottom"], "phase": "exit"},
+      {"name": "seconds", "type": "number", "min": 0},
+      {"name": "easing", "type": "string", "enum": ["linear", "easeIn", "easeOut", "easeInOut"]}
+    ]
+  },
+  "jump": {
+    "params": [
+      {"name": "from", "type": "string", "enum": ["left", "right", "top", "bottom"], "phase": "enter"},
+      {"name": "to", "type": "string", "enum": ["left", "right", "top", "bottom"], "phase": "exit"},
+      {"name": "height", "type": "number", "min": 0, "max": 1},
+      {"name": "seconds", "type": "number", "min": 0},
+      {"name": "easing", "type": "string", "enum": ["linear", "easeIn", "easeOut", "easeInOut"]}
+    ]
+  }
+}

@@ -793,6 +793,46 @@ mod tests {
         assert_eq!(err, "Timing values must be finite numbers.");
     }
 
+    #[cfg(ktory_d26)]
+    #[test]
+    fn parameterized_values_match_between_preview_and_export() {
+        let text = r#"#.cue(point(12, 24), animation=custom("a,b)", flag=true, from=0.5), label="fade()").wait(1)"#;
+        let request = Json::object([("text", text.into()), ("targetLine", 1.into())]);
+        let preview = Json::parse(&handle_line(&request.stringify())).unwrap();
+        let export = Json::parse(&handle_line(
+            &Json::object([("mode", "web-export".into()), ("text", text.into())]).stringify(),
+        ))
+        .unwrap();
+        let event = &preview
+            .get("stage")
+            .unwrap()
+            .get("events")
+            .unwrap()
+            .as_array()
+            .unwrap()[0];
+        let tags = export
+            .get("export")
+            .unwrap()
+            .get("tags")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        let cue = tags
+            .iter()
+            .find(|tag| tag.get("name").and_then(Json::as_str) == Some("cue"))
+            .unwrap();
+        for key in ["positionalArgs", "namedArgs"] {
+            assert_eq!(event.get(key), cue.get(key));
+        }
+        assert_eq!(
+            event.get("positionalArgs").unwrap().as_array().unwrap()[0],
+            Json::parse(r#"{"name":"point","positionalArgs":[12,24],"namedArgs":{}}"#).unwrap()
+        );
+        let args = event.get("namedArgs").unwrap();
+        assert_eq!(args.get("label").and_then(Json::as_str), Some("fade()"));
+        assert_eq!(args.get("animation"),Some(&Json::parse(r#"{"name":"custom","positionalArgs":["a,b)"],"namedArgs":{"flag":true,"from":0.5}}"#).unwrap()));
+    }
+
     #[test]
     fn finite_floats_round_trip_bit_for_bit_across_wait_and_bg() {
         let positive_literals = ["2.9802322387695312e-8", "4.1045368012983762e-289"];

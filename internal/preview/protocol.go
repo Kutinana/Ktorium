@@ -24,11 +24,11 @@ type Request struct {
 	Variables            map[string]bool               `json:"variables,omitempty"`
 	UnknownConditionMode *bool                         `json:"unknownConditionMode,omitempty"`
 	ProjectFiles         map[string]string             `json:"projectFiles,omitempty"`
-	EntryPath        string                        `json:"entryPath,omitempty"`
-	ProjectEntry     bool                          `json:"projectEntry,omitempty"`
-	Project          bool                          `json:"project,omitempty"`
-	ExternalSections []project.ExternalSection     `json:"externalSections,omitempty"`
-	SharedSpeakers   []project.SharedSpeakerSource `json:"sharedSpeakers,omitempty"`
+	EntryPath            string                        `json:"entryPath,omitempty"`
+	ProjectEntry         bool                          `json:"projectEntry,omitempty"`
+	Project              bool                          `json:"project,omitempty"`
+	ExternalSections     []project.ExternalSection     `json:"externalSections,omitempty"`
+	SharedSpeakers       []project.SharedSpeakerSource `json:"sharedSpeakers,omitempty"`
 }
 
 const AnalyzeMode = "analyze"
@@ -226,19 +226,20 @@ func SameItem(a, b Item) bool {
 
 // Event records a stage tag and its position in the preview timeline.
 type Event struct {
-	FilePath     string         `json:"filePath,omitempty"`
-	PlaybackLine int            `json:"playbackLine,omitempty"`
-	Beat         int            `json:"beat"`
-	Kind         string         `json:"kind"`
-	LineNumber   int            `json:"lineNumber"`
-	Lane         *string        `json:"lane"`
-	Name         string         `json:"name"`
-	Positional   []any          `json:"positionalArgs"`
-	Named        map[string]any `json:"namedArgs"`
-	ItemIndex    *int           `json:"itemIndex"`
-	AfterItem    int            `json:"afterItem"`
-	Reached      bool           `json:"reached"`
-	AtCurrent    bool           `json:"atCurrent"`
+	SpeakerPortrait *Event         `json:"speakerPortrait,omitempty"`
+	FilePath        string         `json:"filePath,omitempty"`
+	PlaybackLine    int            `json:"playbackLine,omitempty"`
+	Beat            int            `json:"beat"`
+	Kind            string         `json:"kind"`
+	LineNumber      int            `json:"lineNumber"`
+	Lane            *string        `json:"lane"`
+	Name            string         `json:"name"`
+	Positional      []any          `json:"positionalArgs"`
+	Named           map[string]any `json:"namedArgs"`
+	ItemIndex       *int           `json:"itemIndex"`
+	AfterItem       int            `json:"afterItem"`
+	Reached         bool           `json:"reached"`
+	AtCurrent       bool           `json:"atCurrent"`
 }
 
 type Stage struct {
@@ -259,11 +260,11 @@ type wireRequest struct {
 	Variables            map[string]bool               `json:"variables,omitempty"`
 	UnknownConditionMode *bool                         `json:"unknownConditionMode,omitempty"`
 	ProjectFiles         map[string]string             `json:"projectFiles,omitempty"`
-	EntryPath        string                        `json:"entryPath,omitempty"`
-	ProjectEntry     bool                          `json:"projectEntry,omitempty"`
-	Project          bool                          `json:"project,omitempty"`
-	ExternalSections []project.ExternalSection     `json:"externalSections,omitempty"`
-	SharedSpeakers   []project.SharedSpeakerSource `json:"sharedSpeakers,omitempty"`
+	EntryPath            string                        `json:"entryPath,omitempty"`
+	ProjectEntry         bool                          `json:"projectEntry,omitempty"`
+	Project              bool                          `json:"project,omitempty"`
+	ExternalSections     []project.ExternalSection     `json:"externalSections,omitempty"`
+	SharedSpeakers       []project.SharedSpeakerSource `json:"sharedSpeakers,omitempty"`
 }
 
 type documentSnapshot struct {

@@ -2,14 +2,7 @@ use ktory_core::ast::{FlowType, StepKind, TagValue, get_ci};
 use ktory_core::json::Json;
 use ktory_core::{ProjectContext, analyze_with_project, parse};
 
-fn value_json(value: &TagValue) -> Json {
-    match value {
-        TagValue::String(value) => value.as_str().into(),
-        TagValue::Bool(value) => (*value).into(),
-        TagValue::Integer(value) => Json::number(*value),
-        TagValue::Number(value) => Json::number(*value),
-    }
-}
+use crate::models::tag_value;
 
 fn issue(line: u32, message: impl Into<String>) -> Json {
     Json::object([("line", line.into()), ("message", message.into().into())])
@@ -146,15 +139,19 @@ pub(super) fn analyze_script(
         .iter()
         .enumerate()
         .map(|(index, tag)| {
-            let path = script.tag_file_path(ktory_core::ast::TagId(index as u32));
-            (tag, path)
+            let id = ktory_core::ast::TagId(index as u32);
+            (
+                tag,
+                script.tag_file_path(id),
+                crate::models::speaker_portrait(&script, id),
+            )
         })
-        .chain(
-            declarations
-                .into_iter()
-                .flat_map(|file| file.tags.iter().map(|tag| (tag, Some("_project.ktr")))),
-        )
-        .map(|(tag, path)| {
+        .chain(declarations.into_iter().flat_map(|file| {
+            file.tags
+                .iter()
+                .map(|tag| (tag, Some("_project.ktr"), None))
+        }))
+        .map(|(tag, path, portrait)| {
             if tag.name.eq_ignore_ascii_case("clock")
                 && let Some(TagValue::String(source)) = get_ci(&tag.named_args, "source")
             {
@@ -167,24 +164,28 @@ pub(super) fn analyze_script(
                     ));
                 }
             }
-            Json::object([
+            let mut fields = Json::object([
                 ("filePath", path.map_or(Json::Null, Json::from)),
                 ("name", tag.name.as_str().into()),
                 ("lineNumber", tag.source_range.0.into()),
                 (
                     "positionalArgs",
-                    Json::Array(tag.positional_args.iter().map(value_json).collect()),
+                    Json::Array(tag.positional_args.iter().map(tag_value).collect()),
                 ),
                 (
                     "namedArgs",
                     Json::Object(
                         tag.named_args
                             .iter()
-                            .map(|(name, value)| (name.clone(), value_json(value)))
+                            .map(|(name, value)| (name.clone(), tag_value(value)))
                             .collect(),
                     ),
                 ),
-            ])
+            ]);
+            if let (Some(default), Json::Object(obj)) = (portrait, &mut fields) {
+                obj.push(("speakerPortrait".into(), default));
+            }
+            fields
         })
         .collect();
     if !issues.is_empty() {

@@ -14,15 +14,17 @@ import (
 var standardTagsJSON []byte
 
 type TagParam struct {
-	Name       string          `json:"name"`
-	Type       string          `json:"type"`
-	Required   bool            `json:"required,omitempty"`
-	Positional bool            `json:"positional,omitempty"`
-	Default    json.RawMessage `json:"default,omitempty"`
-	Enum       []string        `json:"enum,omitempty"`
-	Resource   string          `json:"resource,omitempty"`
-	Min        *float64        `json:"min,omitempty"`
-	Max        *float64        `json:"max,omitempty"`
+	Phase        string          `json:"phase,omitempty"`
+	ExclusiveMin *float64        `json:"exclusiveMin,omitempty"`
+	Name         string          `json:"name"`
+	Type         string          `json:"type"`
+	Required     bool            `json:"required,omitempty"`
+	Positional   bool            `json:"positional,omitempty"`
+	Default      json.RawMessage `json:"default,omitempty"`
+	Enum         []string        `json:"enum,omitempty"`
+	Resource     string          `json:"resource,omitempty"`
+	Min          *float64        `json:"min,omitempty"`
+	Max          *float64        `json:"max,omitempty"`
 }
 
 type TagDefinition struct {

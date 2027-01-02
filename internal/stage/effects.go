@@ -13,7 +13,13 @@ import (
 	"ktorium/locales"
 )
 
+// Errors requiring the active speaker table or the playback lane cannot
+// be reported by the editor's source-only argument scan.
+type contextError struct{ error }
+
 type Effect struct {
+	Speaker, DefaultID        string
+	Animation                 Animation
 	Kind, ID, Side, Direction string
 	Transition, From, Motion  string
 	Seconds, Volume, Strength float64
@@ -26,9 +32,11 @@ type Effect struct {
 type Placement struct{ X, Y, Scale float64 }
 
 type Portrait struct {
-	ID, Expression string
-	Placement      Placement
-	Flip           bool
+	Speaker, DefaultID string
+	Opacity            float64
+	ID, Expression     string
+	Placement          Placement
+	Flip               bool
 }
 
 type Pan struct {
@@ -50,7 +58,7 @@ type renderTag struct {
 var renderedTags = func() map[string]renderTag {
 	names := []string{
 		"bg", "bgClear", "bgPan", "cg", "cgClear", "tint",
-		"portrait", "portraitClear", "expression", "portraitMotion",
+		"portrait", "portraitEnter", "portraitExit", "portraitClear", "expression", "portraitMotion",
 		"cameraZoom", "shake", "flash", "fadeOut", "fadeIn",
 		"playBgm", "setBgmVolume", "pauseBgm", "stopBgm", "playAmbience", "stopAmbience", "playSe", "voice",
 		"hideUi", "showUi",
@@ -130,6 +138,56 @@ func NormalizeEvent(params []string, e preview.Event) (Effect, error) {
 		}
 	}
 	switch f.Kind {
+	case "portraitenter", "portraitexit", "showui", "hideui":
+		ui := f.Kind == "showui" || f.Kind == "hideui"
+		entering := f.Kind == "portraitenter" || f.Kind == "showui"
+		if !ui && (e.Kind != "" && e.Kind != "directive" || e.Lane != nil) {
+			return f, contextError{errors.New(m.StagePortraitDirectiveOnly())}
+		}
+		raw, explicit := args["animation"]
+		if explicit {
+			if _, present := args["seconds"]; present {
+				return f, errors.New(m.StageAnimationSecondsConflict())
+			}
+		} else if ui {
+			return f, nil
+		} else {
+			raw = "fade"
+		}
+		animation, err := ParseAnimation(raw, entering, ui)
+		if err != nil {
+			return f, err
+		}
+		f.Animation, f.Seconds = animation, animation.Seconds
+		if f.Kind == "portraitenter" {
+			if e.SpeakerPortrait != nil && strings.EqualFold(e.SpeakerPortrait.Name, "portrait") {
+				fallback, err := NormalizeEvent(renderedTags["portrait"].names, *e.SpeakerPortrait)
+				if err != nil {
+					return f, err
+				}
+				f.Placement, f.Flip = fallback.Placement, fallback.Flip
+				if f.ID == "" {
+					f.ID = fallback.ID
+				} else if f.ID != fallback.ID {
+					f.DefaultID = fallback.ID
+				}
+				if f.Side == "" {
+					f.Side = fallback.Side
+				}
+			} else {
+				f.Placement.Scale = 100
+				if f.Side == "" {
+					f.Side = "left"
+				}
+			}
+			// The editor's source-only check does not have access to speaker defaults.
+			if animation.Name == "scale" && math.IsInf(f.Placement.Scale*animation.To, 0) {
+				return f, errors.New(m.StageArgumentNumber("scale"))
+			}
+			if (f.ID == "" && e.Kind != "") || strings.EqualFold(f.ID, "none") {
+				return f, contextError{errors.New(m.StagePortraitDefaultMissing(f.Speaker))}
+			}
+		}
 	case "bg":
 		if _, explicit := args["seconds"]; !explicit {
 			f.Seconds = 1
@@ -161,6 +219,10 @@ func (f *Effect) argument(p TagParam, name string, value any) error {
 		word, ok := value.(string)
 		if !ok || strings.TrimSpace(word) == "" {
 			return f.stringArgumentError(p)
+		}
+		if name == "speaker" {
+			f.Speaker = word
+			return nil
 		}
 		if name == "id" || name == "track" {
 			f.ID = word

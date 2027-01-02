@@ -5246,6 +5246,48 @@ func (msgs Messages) ProblemArgumentBoolean(name string) string {
 	return Catalog.Format(msgs.locale, "problemArgumentBoolean", map[string]any{"name": name})
 }
 
+// ProblemArgumentDepth says "参数值只允许嵌套一层"
+// in the language the app shows.
+func ProblemArgumentDepth() string { return In(i18n.Locale()).ProblemArgumentDepth() }
+
+// ProblemArgumentDepth says "参数值只允许嵌套一层"
+// in the language of msgs.
+func (msgs Messages) ProblemArgumentDepth() string {
+	return Catalog.Format(msgs.locale, "problemArgumentDepth", nil)
+}
+
+// ProblemArgumentFinite says "带参数的值中只能使用有限数，若要表示文本请加引号"
+// in the language the app shows.
+func ProblemArgumentFinite() string { return In(i18n.Locale()).ProblemArgumentFinite() }
+
+// ProblemArgumentFinite says "带参数的值中只能使用有限数，若要表示文本请加引号"
+// in the language of msgs.
+func (msgs Messages) ProblemArgumentFinite() string {
+	return Catalog.Format(msgs.locale, "problemArgumentFinite", nil)
+}
+
+// ProblemArgumentMalformed says "带参数的值格式有误，请检查括号、引号和参数分隔符"
+// in the language the app shows.
+func ProblemArgumentMalformed() string { return In(i18n.Locale()).ProblemArgumentMalformed() }
+
+// ProblemArgumentMalformed says "带参数的值格式有误，请检查括号、引号和参数分隔符"
+// in the language of msgs.
+func (msgs Messages) ProblemArgumentMalformed() string {
+	return Catalog.Format(msgs.locale, "problemArgumentMalformed", nil)
+}
+
+// ProblemArgumentParameterized says "{name} 必须是带参数的值，例如 fade()"
+// in the language the app shows.
+func ProblemArgumentParameterized(name string) string {
+	return In(i18n.Locale()).ProblemArgumentParameterized(name)
+}
+
+// ProblemArgumentParameterized says "{name} 必须是带参数的值，例如 fade()"
+// in the language of msgs.
+func (msgs Messages) ProblemArgumentParameterized(name string) string {
+	return Catalog.Format(msgs.locale, "problemArgumentParameterized", map[string]any{"name": name})
+}
+
 // ProblemArgumentText says "{name} 必须为文本"
 // in the language the app shows.
 func ProblemArgumentText(name string) string { return In(i18n.Locale()).ProblemArgumentText(name) }
@@ -9698,6 +9740,62 @@ func (msgs Messages) ShortcutWriteSpeakerNavigate() string {
 	return Catalog.Format(msgs.locale, "shortcutWriteSpeakerNavigate", nil)
 }
 
+// StageAnimationFallback says "未识别动画预设 {name}，预览将使用 fade"
+// in the language the app shows.
+func StageAnimationFallback(name string) string {
+	return In(i18n.Locale()).StageAnimationFallback(name)
+}
+
+// StageAnimationFallback says "未识别动画预设 {name}，预览将使用 fade"
+// in the language of msgs.
+func (msgs Messages) StageAnimationFallback(name string) string {
+	return Catalog.Format(msgs.locale, "stageAnimationFallback", map[string]any{"name": name})
+}
+
+// StageAnimationPositive says "{name} 必须大于 0"
+// in the language the app shows.
+func StageAnimationPositive(name string) string {
+	return In(i18n.Locale()).StageAnimationPositive(name)
+}
+
+// StageAnimationPositive says "{name} 必须大于 0"
+// in the language of msgs.
+func (msgs Messages) StageAnimationPositive(name string) string {
+	return Catalog.Format(msgs.locale, "stageAnimationPositive", map[string]any{"name": name})
+}
+
+// StageAnimationSecondsConflict says "使用 animation 时请将 seconds 写在预设内"
+// in the language the app shows.
+func StageAnimationSecondsConflict() string { return In(i18n.Locale()).StageAnimationSecondsConflict() }
+
+// StageAnimationSecondsConflict says "使用 animation 时请将 seconds 写在预设内"
+// in the language of msgs.
+func (msgs Messages) StageAnimationSecondsConflict() string {
+	return Catalog.Format(msgs.locale, "stageAnimationSecondsConflict", nil)
+}
+
+// StagePortraitDefaultMissing says "找不到 {name} 的默认立绘，请指定 id"
+// in the language the app shows.
+func StagePortraitDefaultMissing(name string) string {
+	return In(i18n.Locale()).StagePortraitDefaultMissing(name)
+}
+
+// StagePortraitDefaultMissing says "找不到 {name} 的默认立绘，请指定 id"
+// in the language of msgs.
+func (msgs Messages) StagePortraitDefaultMissing(name string) string {
+	return Catalog.Format(msgs.locale, "stagePortraitDefaultMissing", map[string]any{"name": name})
+}
+
+// StagePortraitDirectiveOnly says "立绘登场和退场只可写在主轨的独立指令拍 # 上"
+// in the language the app shows.
+func StagePortraitDirectiveOnly() string { return In(i18n.Locale()).StagePortraitDirectiveOnly() }
+
+// StagePortraitDirectiveOnly says "立绘登场和退场只可写在主轨的独立指令拍 # 上"
+// in the language of msgs.
+func (msgs Messages) StagePortraitDirectiveOnly() string {
+	return Catalog.Format(msgs.locale, "stagePortraitDirectiveOnly", nil)
+}
+
 // StageArgumentNonnegative says "{name} 不得小于 0"
 // in the language the app shows.
 func StageArgumentNonnegative(name string) string {
@@ -10448,6 +10546,16 @@ func (msgs Messages) TagsBadFormat() string {
 	return Catalog.Format(msgs.locale, "tagsBadFormat", nil)
 }
 
+// TagsAny says "任意"
+// in the language the app shows.
+func TagsAny() string { return In(i18n.Locale()).TagsAny() }
+
+// TagsAny says "任意"
+// in the language of msgs.
+func (msgs Messages) TagsAny() string {
+	return Catalog.Format(msgs.locale, "tagsAny", nil)
+}
+
 // TagsBoolean says "布尔值"
 // in the language the app shows.
 func TagsBoolean() string { return In(i18n.Locale()).TagsBoolean() }
@@ -10778,6 +10886,16 @@ func TagsParameterName() string { return In(i18n.Locale()).TagsParameterName() }
 // in the language of msgs.
 func (msgs Messages) TagsParameterName() string {
 	return Catalog.Format(msgs.locale, "tagsParameterName", nil)
+}
+
+// TagsParameterized says "带参数的值"
+// in the language the app shows.
+func TagsParameterized() string { return In(i18n.Locale()).TagsParameterized() }
+
+// TagsParameterized says "带参数的值"
+// in the language of msgs.
+func (msgs Messages) TagsParameterized() string {
+	return Catalog.Format(msgs.locale, "tagsParameterized", nil)
 }
 
 // TagsParameters says "参数"

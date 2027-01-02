@@ -11,6 +11,10 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 ktory-core = { git = "https://github.com/Kutinana/Ktory", rev = "d70abc5263c0c318c39410c262c9f6a0e2093b22" }
 
+# The local integration build can exercise an unpublished Core before a pin update.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ktory_d26)'] }
+
 [profile.release]
 opt-level = "s"
 lto = true

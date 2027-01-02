@@ -16,7 +16,7 @@ checksums() {
     fi
     printf '%s\n' "$core_rev"
     find "$destination" -type f ! -name player.sha256 -exec "$@" {} + | LC_ALL=C sort -k2
-    "$@" cmd/ktorium/ktory_core.wasm core/Cargo.lock core/wasm.sha256 internal/stage/standard_tags.json internal/stage/testdata/stage-v1.json
+    "$@" cmd/ktorium/ktory_core.wasm core/Cargo.lock core/wasm.sha256 internal/stage/standard_tags.json internal/stage/animations.json internal/stage/testdata/stage-v1.json
 }
 
 if [ "${1-}" = '--check' ]; then
@@ -38,6 +38,7 @@ for file in index.html player.css player-shell.js stage-audio.js stage-deliverie
     install -m 644 "$ktory/packages/ktory-web-player/$file" "$destination/$file"
 done
 install -m 644 "$ktory/packages/ktory-web-player/standard_tags.json" internal/stage/standard_tags.json
+install -m 644 "$ktory/docs/ktory.stage.v1.animations.json" internal/stage/animations.json
 mkdir -p internal/stage/testdata
 install -m 644 "$ktory/crates/ktory-conformance/stage/stage-v1.json" internal/stage/testdata/stage-v1.json
 for file in ktory-wasm.js ktory_wasm.wasm; do
