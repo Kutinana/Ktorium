@@ -78,10 +78,7 @@ type stageVisuals struct {
 }
 
 func (v *stageVisuals) snap(s stage.Scenery) {
-	opacity := float32(1)
-	if s.UIHidden {
-		opacity = 0
-	}
+	opacity := dialogueOpacity(s)
 	*v = stageVisuals{
 		tint:     stageTween[stageOverlay]{target: overlayOf(s.Tint)},
 		mask:     stageTween[stageOverlay]{target: overlayOf(s.Mask)},
@@ -93,21 +90,25 @@ func (v *stageVisuals) snap(s stage.Scenery) {
 
 func (s *stageView) updateVisuals(now time.Time, snap bool) bool {
 	v, t := &s.visuals, s.target
+	if snap || s.snapVisuals {
+		s.dialoguePreset = stagePreset{}
+	}
 	snap = snap || !v.ready || s.snapVisuals
 	v.ready = true
 	camera := t.Camera
 	if camera.Scale == 0 {
 		camera = stagePlacement{X: 50, Y: 50, Scale: 100}
 	}
-	opacity := float32(1)
-	if t.UIHidden {
-		opacity = 0
-	}
+	opacity := dialogueOpacity(t.Scenery)
 	tint := v.tint.update(now, overlayOf(t.Tint), t.Tint.Seconds, snap, mixStageOverlay)
 	mask := v.mask.update(now, overlayOf(t.Mask), t.Mask.Seconds, snap, mixStageOverlay)
 	zoom := v.camera.update(now, camera, t.CameraSeconds, snap, mixStageCamera)
-	dialogue := v.dialogue.update(now, opacity, t.UISeconds, snap, stageMix)
-	return tint || mask || zoom || dialogue
+	_, running := s.dialoguePreset.sample(now)
+	dialogue := v.dialogue.update(now, opacity, t.UISeconds, snap || s.dialoguePreset.animation.Name != "", stageMix)
+	if !running {
+		s.dialoguePreset = stagePreset{}
+	}
+	return tint || mask || zoom || dialogue || running
 }
 
 func stagePortraitMotion(motion string, progress float64, height float32) (x, y, scale float32) {
@@ -143,6 +144,7 @@ func stageCurtainInk(transition string) ui.Color {
 
 func (s *stageView) finishEffects() {
 	s.snapVisuals = true
+	s.portraitPresets = [3]stagePreset{}
 	s.pulses = nil
 	s.updateVisuals(s.now, true)
 }

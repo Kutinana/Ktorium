@@ -66,11 +66,11 @@
 
 - **半身**：立绘按“显示高度 = 1.6 H”等比缩放，图片顶边放在画面顶边往下 0.04 H 处，水平中心分别在画面宽度的 22%（左）、50%（中）、78%（右）。超出画面底边的部分裁掉，所以通常只露出上半身，下半身被对话框挡住或在画面外。
 - **位置**：`portrait` 标签的 `x`、`y`、`scale` 在上面的默认位置上再调（第 4 节）。想让某个角色总在某个位置，就写进 `@speaker` 声明的默认标签，例如声明下一行写 `  .portrait(phos, right, y=4, scale=105)`。
-- **过渡**：
+- **单拍立绘的过渡**：
   - 出场：淡入并上移 0.02 H，0.3 秒。
   - 退场：淡出，0.25 秒。
-  - 同一位换图：先淡出旧图再淡入新图，交叠 0.15 秒。
-- **压暗**：正在说话的那一侧立绘正常亮度，其余立绘压暗到 80% 亮度。哪侧是说话人：这一句的有效 `portrait` 标签所在的位；无法判断时都不压暗。
+  - 同一位置换立绘或表情时，等新图解码完成，再用 0.15 秒过渡。先按权重混合新旧图的预乘颜色和透明度，再把结果叠到背景上。两张图都不透明的区域全程遮住背景。中途再次换图时，从当前画面继续过渡。
+- **压暗**：正在说话的那一侧立绘正常亮度，其余立绘压暗到 80% 亮度。优先按当前说话人的 ID 查找在场位置，其次看这一句的单拍 `portrait`。旁白和无法确定说话人时都不压暗。
 - **层次**：从下到上依次是背景、立绘、对话框和名牌、选项、闪白。
 
 ### 3.4 对话框
@@ -110,7 +110,7 @@
 
 ## 4. 舞台认的标签
 
-舞台实现 Stage Standard v1 的 25 个标签，标签名和命名参数均不分大小写。标签目录及参数定义维护于 `internal/stage/standard_tags.json`。项目自定义标签通过场记条显示。
+舞台实现 Stage Standard v1 的 27 个标签，标签名和命名参数均不分大小写。标签目录及参数定义维护于 `internal/stage/standard_tags.json`。项目自定义标签通过场记条显示。
 
 | 标签 | 参数 | 持续还是一次性 |
 | --- | --- | --- |
@@ -128,14 +128,16 @@
 | `cg(id, seconds=0.6, transition=fade)` | 独立 CG 层，支持 `fade`、`black`、`white`；`none` 清除 CG | 持续 |
 | `cgClear(seconds=0.5)` | 淡出 CG 并显露底层场景 | 持续 |
 | `tint(color, opacity=0.3, seconds=0.5)` | `none`、`night`、`sunset`、`sepia`、`dim` 或 `#RRGGBB` | 持续 |
+| `portraitEnter(speaker, id=…, side=…, animation=fade)` | 在主线指令拍按角色 ID 入场。默认读取该角色首个 `portrait` 的资源和布局，`id`、`side` 可分别覆盖 | 持续 |
+| `portraitExit(speaker, animation=fade)` | 在主线指令拍让指定角色退场，省略角色则让所有持久立绘退场 | 持续 |
 | `portraitClear(side=all, seconds=0.25)` | 清除指定槽位，`all` 清场 | 持续 |
 | `expression(id, side=current)` | 依次查找 `P_id`、`P/id`、`id`，缺失时显示基础立绘并提示 | 持续 |
 | `portraitMotion(motion, side=current, seconds=0.3)` | `hop`、`nod`、`shiver`、`flinch` | 一次性 |
 | `cameraZoom(scale=100, seconds=0.5, x=50, y=50)` | 场景缩放 50–300%，锚点为画面坐标百分比 | 持续 |
 | `fadeOut(color=black, seconds=0.8, coverUi=false)` | 保留纯色遮罩，`coverUi=true` 时盖过界面 | 持续 |
 | `fadeIn(seconds=0.8)` | 淡出已有遮罩 | 持续 |
-| `hideUi(seconds=0.25)` | 淡出对白和说话人栏，后续对白和旁白保持隐藏 | 持续 |
-| `showUi(seconds=0.25)` | 恢复对白和说话人栏。进入选择拍时先以 0.25 秒自动恢复隐藏的界面，再应用该拍的标签 | 持续 |
+| `hideUi(seconds=0.25)` 或 `hideUi(animation=…)` | 隐藏对白和说话人栏，后续对白和旁白保持隐藏 | 持续 |
+| `showUi(seconds=0.25)` 或 `showUi(animation=…)` | 恢复对白和说话人栏。进入选择拍时先以 0.25 秒自动恢复隐藏的界面，再应用该拍的标签 | 持续 |
 | `playAmbience(track, volume=0.6, seconds=0.5)` | 独立于 BGM 的循环环境音轨 | 持续 |
 | `stopAmbience(seconds=0.5)` | 淡出环境音 | 持续 |
 | `voice(id, volume=1)` | 切拍或遇到新语音时截断上一条 | 一次性 |
@@ -143,10 +145,27 @@
 - 位置参数按上表的顺序（`bg` 的 `transition`、`from`，`cg` 的 `transition`，`portrait` 的 `flip` 和 `fadeOut` 的 `coverUi` 使用命名参数）；命名参数用上表的参数名，不分大小写。
 - **背景的状态**：按到达位置为止执行过的 `bg`、`bgPan` 依次套出来：`bg` 换背景并清掉移动；`bgPan` 设置当前背景的移动。
 - **立绘的语义**和网页试读器、Unity Minimal UI 一致：
-  - 每一句台词、旁白按这一句的有效立绘标签（包括 `@speaker` 声明的默认值）重新决定所有位：这一句没提到的位清掉。
-  - 指令拍里有立绘标签时同样重算所有位；没有的指令拍保留立绘。选择拍不改立绘。
+  - `portrait` 保持单拍语义。每句台词或旁白根据本句的标签和 `@speaker` 声明决定临时立绘，清掉未提到的临时立绘。指令拍中包含 `portrait` 时同样处理。选择拍不改立绘。
+  - `portraitEnter` 让立绘跨台词和旁白保留。角色 ID 区分大小写。没有默认图时需写 `id`，站位缺省为左侧。只读取默认图及其布局，其余角色标签不执行。同角色再次进场时换位，同位换人时替换原角色。
+  - 持久立绘占位优先。在场角色发言时，忽略其与在场图或默认图相同的单拍立绘，避免重复。表情在新一句开始时重置。重复退出已离开的角色不会改变画面。`portraitClear` 可以按槽位清除两类立绘。
   - `x`、`y`、`scale` 跟着标签走：声明里写了默认位置，某句里再写一次 `portrait` 带别的值，就用这一句的。
   - 同一位换了 `x`／`y`／`scale` 但图没换时，平滑移过去（0.3 秒），不淡出淡入。
+- **动画预设**在 `portraitEnter`、`portraitExit`、`showUi`、`hideUi` 中共用，`animation` 为命名参数，与外层 `seconds` 互斥。参数目录见 `internal/stage/animations.json`。例如
+
+  ```ktr
+  @speaker a: zh="甲"
+    .portrait(host, left)
+  @speaker b: zh="乙"
+  #.portraitEnter(a, animation=fade(from=0.5, to=1)).portraitEnter(b, id=guest, side=right, animation=slide(from=right))
+  a: 你来了。
+  b: 久等了。
+  #.portraitExit(b, animation=jump(to=bottom, height=0.06))
+  #.hideUi(animation=scale(from=1, to=0.9))
+  #.showUi(animation=instant)
+  ```
+
+  - `instant` 不接受参数。`fade` 的 `from`、`to` 是透明度，`scale` 对应缩放倍率。`slide` 和 `jump` 入场用 `from`，退场用 `to`，方向默认 `bottom`，位移是相应屏幕边长的 12%。`jump` 的弧线高度默认为屏高的 4%。
+  - 非瞬时动画共享 `seconds` 和 `easing`，默认入场 0.3 秒、退场和界面 0.25 秒，缓动为 `easeInOut`。指令拍不阻塞对白。冻结或减少动态效果时直接显示终态。未知项目预设保留参数并提示，预览回退到淡入或淡出。
 - **放配乐**：再次放同一首时只应用新的音量和循环设置，不从头放；暂停中的同一首从原处续放。换成另一首时旧的淡出 0.3 秒，新的从头放。
 - **参数有误**：参数类型不对、少了必填参数、`direction`／`side`／`transition`／`from` 不认识时，这个标签不生效，状态条提示里列出（标签名、行号、原因）。
 - **没有效果的标签**：不在上表里的标签不生效，列进“没有舞台效果”的提示。核心已经滤掉 Ktory 的保留标签。
@@ -202,7 +221,7 @@
 
 把所有 `reached` 为 true 的事件按顺序套一遍，得到当前位置的目标状态，再和舞台现在的样子比，有变化的用第 3 节的过渡变过去。光标移到哪、改了什么、往下读到哪，都只是“目标状态变了”。
 
-- 背景、立绘标识没变：什么都不做。
+- 背景、立绘标识不变时复用现有资源。首个包含 `portraitEnter`、`portraitExit` 或界面预设的活动拍按预设过渡，紧跟的对白不会重播或中断同一角色的动画。历史拍只用于还原终态。
 - 配乐曲目没变：接着放，只应用音量变化。
 - 目标状态里没有配乐：淡出 0.3 秒；如果是 `stopMusic` 造成的，按它的 `seconds` 淡出。
 - 暂停：按暂停处理。
@@ -239,6 +258,7 @@
 7. **文字模式**：切回文字模式，声音停止，文字模式和以前完全一样，原有测试全部通过。
 8. **深浅色**：画面以外的部分（包括圆按钮和弹出面板）跟随主题，画面本身一样。
 9. **缩放**：把试读区拖宽、拖窄，画面里所有元素等比缩放，正文行数不变，背景移动不跳。
+10. **表情切换**　在深色背景前让同一角色从默认表情切换到微笑再切回来。正常播放和快速连续换图时，脸和衣服都不应闪暗，半透明发丝的边缘也不应加深。
 
 ## 9. 回退与回看
 

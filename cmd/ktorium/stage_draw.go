@@ -9,7 +9,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"ktorium/internal/locale"
-	"ktorium/internal/stage"
 	"ktorium/motion"
 )
 
@@ -366,8 +365,11 @@ func (s *stageView) drawScene(out *ui.Painter, p *previewPane, frame ui.Rect) {
 		s.drawBackground(out, p, frame)
 		if s.cg.current.id == "" || s.cg.progress < 1 {
 			for i, layer := range s.layers[1:] {
+				if len(layer.sprites) > 1 && s.blendPortraits(out, frame, i, layer.sprites) {
+					continue
+				}
 				for _, sprite := range layer.sprites {
-					s.drawSprite(out, p, frame, i+1, sprite, sprite.alpha(s.now))
+					s.drawSprite(out, p, frame, i+1, sprite, sprite.alpha(s.now)*float32(s.portraitFrame(i).Opacity))
 				}
 			}
 		}
@@ -470,25 +472,8 @@ func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i
 	rect := frame
 	brightness := float32(1)
 	if i > 0 {
-		aspect := float32(portraitSilhouetteAspect)
-		if pic.bitmap != nil {
-			w, h := pic.bitmap.Size()
-			aspect = float32(w) / float32(h)
-		}
-		rect = portraitRect(rect, i-1, aspect, sprite.position(now))
-		rect.Y += frame.H * sprite.rise * (1 - sprite.progress(now))
-		d := s.portraitMotion[i-1]
-		if d.scale > 0 && d.scale != 1 {
-			rect.X += rect.W * (1 - d.scale) / 2
-			rect.Y += rect.H * (1 - d.scale) / 2
-			rect.W *= d.scale
-			rect.H *= d.scale
-		}
-		rect.X += d.x
-		rect.Y += d.y
-		if s.speakerSide != "" && s.speakerSide != stage.SideName(i-1) {
-			brightness = .8
-		}
+		rect = s.portraitBounds(frame, i-1, sprite)
+		brightness = s.portraitBrightness(i - 1)
 	}
 	if pic.bitmap != nil {
 		var crop ui.Rect
@@ -520,11 +505,23 @@ func (s *stageView) drawSprite(out *ui.Painter, p *previewPane, frame ui.Rect, i
 	stageCentered(out, pic.id, labelBox, interfaceFont(frame.H*placeholderFontSize, frame.H*placeholderFontSize*stageLabelLeading, 400), stageInk.Alpha(.30*alpha*brightness))
 }
 func (s *stageView) drawDialogue(out *ui.Painter, frame ui.Rect) {
-	c := s.caption
-	alpha := s.visuals.dialogue.value(s.now, stageMix)
-	if c.item == nil || alpha <= 0 {
+	pose := s.dialogueFrame()
+	if s.caption.item == nil || pose.Opacity <= 0 {
 		return
 	}
+	frame.X += float32(pose.X) * frame.W
+	frame.Y += float32(pose.Y) * frame.H
+	if pose.Scale == 1 {
+		s.drawDialogueAt(out, frame, float32(pose.Opacity))
+		return
+	}
+	box := s.caption.box
+	out.Transform(ui.Scaling(float32(pose.Scale), float32(pose.Scale)), frame.X+box.X+box.W/2, frame.Y+box.Y+box.H/2, func() {
+		s.drawDialogueAt(out, frame, float32(pose.Opacity))
+	})
+}
+func (s *stageView) drawDialogueAt(out *ui.Painter, frame ui.Rect, alpha float32) {
+	c := s.caption
 	box := offsetRect(c.box, frame.X, frame.Y)
 	out.FillGradient(box, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
 		{Color: stageShade.Alpha(0), At: 0}, {Color: stageShade.Alpha(.78 * alpha), At: .38}, {Color: stageShade.Alpha(.86 * alpha), At: 1},

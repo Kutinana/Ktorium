@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -20,6 +21,7 @@ const (
 type stagePicture struct {
 	id     string
 	bitmap *ui.Bitmap
+	pixels *image.RGBA
 	flip   bool
 }
 type stageSprite struct {
@@ -84,6 +86,7 @@ func (s stageSprite) alpha(now time.Time) float32 {
 type stageLayer struct {
 	target  stagePicture
 	sprites []stageSprite
+	blend   portraitBuffer
 }
 
 func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, seconds float64, placement stagePlacement, reduced, frozen bool, exit ...stage.SlotFade) bool {
@@ -105,6 +108,11 @@ func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, se
 		} else if pic.id == "" && len(exit) > 0 && exit[0].Set {
 			leave = exit[0].Seconds
 		}
+		// Re-entering during a fade-out must not add the new portrait
+		// on top of an independently running (possibly very long) exit.
+		if !background && l.target.id == "" {
+			leave = enter
+		}
 		if reduced || frozen {
 			enter, leave = 0, 0
 		}
@@ -112,7 +120,9 @@ func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, se
 			l.sprites = nil
 		}
 		for i, s := range l.sprites {
-			if s.to == 0 {
+			// A new expression may interrupt a dissolve. Fade the whole
+			// current mixture from its current weights on the same clock.
+			if s.to == 0 && background {
 				continue
 			}
 			s.from, s.to, s.rise = s.alpha(now), 0, s.rise*(1-s.progress(now))
@@ -124,12 +134,18 @@ func (l *stageLayer) change(now time.Time, pic stagePicture, background bool, se
 			if !background && l.target.id == "" {
 				s.rise = portraitRise
 			}
+			if !background {
+				l.preparePortrait(&s)
+			}
 			l.sprites = append(l.sprites, s)
 		}
 		l.target = pic
 	}
 	instant := reduced || frozen
 	l.sprites = slices.DeleteFunc(l.sprites, func(s stageSprite) bool { return s.to == 0 && (instant || s.progress(now) >= 1) })
+	if len(l.sprites) < 2 {
+		l.blend = portraitBuffer{}
+	}
 	moving := false
 	for i := range l.sprites {
 		s := &l.sprites[i]
@@ -151,6 +167,8 @@ type stagePulse struct {
 	phase  float64
 }
 type stageView struct {
+	portraitPresets       [3]stagePreset
+	dialoguePreset        stagePreset
 	scriptIssues          []stageIssue
 	prefetch              []stageFile
 	project               projectContext
@@ -226,6 +244,7 @@ func (s *stageView) resetPlayback() {
 	s.reply = nil
 	s.cues, s.cueAlpha, s.cueMore = stage.CueState{}, 0, ui.Rect{}
 	s.target, s.baseline = stageTarget{}, stageBaseline{}
+	s.portraitPresets, s.dialoguePreset = [3]stagePreset{}, stagePreset{}
 	s.locations, s.beforeLocations, s.prefetch = nil, nil, nil
 	s.layers, s.outgoing = [4]stageLayer{}, stageLayer{}
 	s.cg, s.visuals, s.snapVisuals = stageCG{}, stageVisuals{}, false
@@ -275,15 +294,20 @@ func (s *stageView) accept(p *previewPane, now time.Time, configChanged bool) {
 	fresh := r != s.reply
 	// reached and atCurrent refer to the core cursor, including when text
 	// mode exposes a trailing pending choice from a legacy reply.
+	previousScene := s.target.Scenery
 	s.target = p.stageState()
 	if configChanged {
 		s.baseline = stageBaseline{}
 		s.pending = nil
 	}
 	beat := stageBeatAt(r, r.CurrentIndex)
+	changedBeat := s.reply == nil || stageBeatAt(s.reply, s.reply.CurrentIndex) != beat
+	if latest && (playCurrent || changedBeat || configChanged) {
+		s.beginPresets(previousScene, now, p.active && !p.reduced && !configChanged)
+	}
 	fire := s.baseline.Diff(beat, s.target.Shots, latest)
 	if fresh {
-		if s.reply == nil || stageBeatAt(s.reply, s.reply.CurrentIndex) != beat {
+		if changedBeat {
 			s.audio.stopSpeech()
 			s.pending = nil
 			s.snapVisuals = false
@@ -456,7 +480,13 @@ func (s *stageView) update(c *ui.Context, p *previewPane, x, y float32, over boo
 	s.updateTyping(now, p.settings.stageTypeSpeed(), p.reduced)
 	issues := slices.Clone(s.scriptIssues)
 	for _, issue := range s.target.Issues {
-		if issue.Category == "unknown" {
+		// Static argument diagnostics already come from the source scan.
+		if issue.Category == "context" {
+			issue.Category = "invalid"
+		} else if issue.Category != "unknown" {
+			continue
+		}
+		if !slices.Contains(issues, issue) {
 			issues = append(issues, issue)
 		}
 	}
@@ -556,7 +586,7 @@ func (s *stageView) updatePictures(now time.Time, reduced, frozen, resizing bool
 			if entry.err != nil && !previous {
 				issues = append(issues, stageIssue{Category: "decode", Detail: file.path + " · " + entry.err.Error()})
 			}
-			pic.bitmap = entry.image
+			pic.bitmap, pic.pixels = entry.image, entry.portrait
 		}
 		return pic, true
 	}
@@ -598,19 +628,39 @@ func (s *stageView) updatePictures(now time.Time, reduced, frozen, resizing bool
 	s.speakerSide = visible.SpeakerSide
 	for i, portrait := range s.target.Portraits {
 		layer := &s.layers[i+1]
+		preset := &s.portraitPresets[i]
+		if reduced || frozen {
+			*preset = stagePreset{}
+		}
+		_, running := preset.sample(now)
+		explicit := preset.animation.Name != ""
+		if !before && running && !preset.animation.Entering && visible.Portraits[i].ID == "" {
+			// The target slot is empty already. Keep the prior decoded
+			// sprite just until the exit preset reaches its last frame.
+			moving = true
+			continue
+		}
 		pos := portrait.Placement
 		id := s.expressions[i]
 		pic, ready := picture(stageResource{"portrait", id}, false, layer)
 		pic.flip = portrait.Flip
 		if before {
 			prior := visible.Portraits[i]
-			pic, _ = picture(stageResource{"portrait", s.beforeExpressions[i]}, true, layer)
+			pic, ready = picture(stageResource{"portrait", s.beforeExpressions[i]}, true, layer)
 			pic.flip = prior.Flip
 			pos = prior.Placement
 		}
-		if ready || frozen || reduced || curtain {
-			animating := layer.change(now, pic, false, 0, pos, reduced, frozen || curtain, s.target.PortraitExit[i])
-			moving = moving || animating && !frozen
+		// Keep a decoded portrait visible while its replacement loads,
+		// even when scrubbing the cursor or using reduced motion.
+		if ready || layer.target.bitmap == nil && (frozen || reduced || curtain) {
+			// Presets replace the default rise/fade. A changed expression
+			// on the same actor still uses its normal cross-dissolve.
+			snap := explicit && (layer.target.id == "" || pic.id == "" || preset.start == now)
+			animating := layer.change(now, pic, false, 0, pos, reduced, frozen || curtain || snap, s.target.PortraitExit[i])
+			moving = moving || (animating || running) && !frozen
+			if !running && !before {
+				*preset = stagePreset{}
+			}
 		}
 	}
 	cg, _ := picture(stageResource{"cg", s.target.CG}, false, &stageLayer{target: s.cg.current})

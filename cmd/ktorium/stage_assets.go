@@ -70,6 +70,7 @@ type stageAsset struct {
 	duration time.Duration
 	done     chan struct{}
 	image    *ui.Bitmap
+	portrait *image.RGBA
 	sound    *audio.Sound
 	err      error
 	used     uint64
@@ -188,6 +189,11 @@ func decodeStageAsset(ctx context.Context, workers chan struct{}, key stageAsset
 	asset, err := stage.DecodeAsset(ctx, key.file.path, key.kind, key.width, key.height)
 	out.duration, out.sound, out.err = asset.Duration, asset.Sound, err
 	if asset.Image != nil && ctx.Err() == nil {
+		if key.kind == "portrait" {
+			// Share the same premultiplied pixel storage with the software dissolver.
+			out.portrait = portraitRGBA(asset.Image)
+			asset.Image = out.portrait
+		}
 		out.image = ui.NewBitmap(asset.Image)
 	}
 }
