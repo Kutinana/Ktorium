@@ -56,7 +56,7 @@ Ktorium 的试读区用这份约定取得试读结果，实现在本目录（Rus
 
 试读的 `stage.events` 与 `web-export` 的 `export.tags` 使用相同的参数结构。`positionalArgs` 和 `namedArgs` 的值可以是标量，也可以是包含 `name`、`positionalArgs`、`namedArgs` 的对象。例如 `animation=fade(from=0.5)` 交付为 `{"name":"fade","positionalArgs":[],"namedArgs":{"from":0.5}}`。内部参数只允许标量。对象不会作为独立事件执行。
 
-当 `portraitEnter` 指向一个在当前源文件作用域内有默认立绘的角色 ID 时，事件和导出标签另外附带 `speakerPortrait`。它保存首个 `portrait` 标签的 `name`、`positionalArgs` 和 `namedArgs`，让舞台先取角色布局，再应用显式覆盖。找不到默认立绘时省略此字段。试读时不会因入场指令触发角色的其他标签。
+当 `portraitEnter` 指向一个在当前源文件作用域内有默认立绘的角色 ID 时，事件和导出标签另外附带 `speakerPortrait`。它保存首个 `portrait` 标签的 `name`、`positionalArgs` 和 `namedArgs`，让舞台先取角色布局，再应用显式覆盖。找不到默认立绘时省略此字段。若该角色声明了给本人的默认表情，另附字符串 `speakerExpression`，取最后一个有效声明的素材 ID。舞台保留这个默认值，以便发言人本句只给其他人指定表情时仍能恢复自己的默认值。试读时不会因入场指令触发角色的其他标签。
 
 ## 回复
 

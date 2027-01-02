@@ -25,11 +25,11 @@
    go test -count=1 ./...
    ```
 
-同一次变更提交 `core/Cargo.toml`、`core/Cargo.lock`、`cmd/ktorium/ktory_core.wasm`、`core/wasm.sha256` 和 `internal/export/webplayer/`。浏览器 WASM 从锁定的 Core 提交构建，编译时需要 Ktory 的 Reader 工具依赖。保持 Ktory 工作树与锁定提交一致。播放器 JS、CSS 和舞台标签参数表从 Ktory 的 `packages/ktory-web-player/` 同步，动画预设来自 `docs/ktory.stage.v1.animations.json`。Go 的舞台一致性用例来自 Ktory 的 `crates/ktory-conformance/stage/stage-v1.json`，同步脚本更新 `internal/stage/testdata/stage-v1.json` 及校验和。
+同一次变更提交 `core/Cargo.toml`、`core/Cargo.lock`、`cmd/ktorium/ktory_core.wasm`、`core/wasm.sha256` 和 `internal/export/webplayer/`。浏览器 WASM 的解释器与宿主 JSON 投影均从锁定的 Ktory 提交构建。编译时需要 Ktory 的 Reader 工具依赖。请让同步播放器的 Ktory 工作树与该提交一致。播放器 JS、CSS 和舞台标签参数表从 Ktory 的 `packages/ktory-web-player/` 同步，动画预设来自 `docs/ktory.stage.v1.animations.json`。Go 的舞台一致性用例来自 Ktory 的 `crates/ktory-conformance/stage/stage-v1.json`，同步脚本更新 `internal/stage/testdata/stage-v1.json` 及校验和。
 
 ## 验证正式预览与 H5 导出
 
-原生宿主、编辑器内嵌 WASM 和 H5 播放器使用同一份 Core 锁定提交。常规测试覆盖带参数的值、立绘进退场、发言高亮与多文件项目。完成上面的构建后，可以在 Ktorium 根目录单独检查预览和导出，并保留两个样例包。
+原生宿主、编辑器内嵌 WASM 和 H5 播放器使用同一份 Core 锁定提交。常规测试覆盖带参数的值、立绘进退场、发言人身份、表情持续与多文件项目。完成上面的构建后，可以在 Ktorium 根目录单独检查预览和导出，并保留两个样例包。
 
 ```sh
 out=$(mktemp -d)

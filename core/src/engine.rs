@@ -1324,6 +1324,7 @@ impl<'a> Execution<'a> {
             if builtin_tag(&tag.name) {
                 continue;
             }
+            let defaults = crate::models::speaker_defaults(script, id);
             self.stage.push(StageEvent {
                 lane_id: at.lane_id.to_owned(),
                 recording: self.recording_main || self.track_id.is_some(),
@@ -1339,7 +1340,8 @@ impl<'a> Execution<'a> {
                             .to_owned()
                     }),
                     name: tag.name.clone(),
-                    speaker_portrait: crate::models::speaker_portrait(script, id),
+                    speaker_portrait: defaults.portrait,
+                    speaker_expression: defaults.expression,
                     positional_args: tag.positional_args.iter().map(tag_value).collect(),
                     named_args: tag
                         .named_args

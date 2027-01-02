@@ -143,15 +143,19 @@ pub(super) fn analyze_script(
             (
                 tag,
                 script.tag_file_path(id),
-                crate::models::speaker_portrait(&script, id),
+                crate::models::speaker_defaults(&script, id),
             )
         })
         .chain(declarations.into_iter().flat_map(|file| {
-            file.tags
-                .iter()
-                .map(|tag| (tag, Some("_project.ktr"), None))
+            file.tags.iter().map(|tag| {
+                (
+                    tag,
+                    Some("_project.ktr"),
+                    crate::models::SpeakerDefaults::default(),
+                )
+            })
         }))
-        .map(|(tag, path, portrait)| {
+        .map(|(tag, path, defaults)| {
             if tag.name.eq_ignore_ascii_case("clock")
                 && let Some(TagValue::String(source)) = get_ci(&tag.named_args, "source")
             {
@@ -182,8 +186,11 @@ pub(super) fn analyze_script(
                     ),
                 ),
             ]);
-            if let (Some(default), Json::Object(obj)) = (portrait, &mut fields) {
+            if let (Some(default), Json::Object(obj)) = (defaults.portrait, &mut fields) {
                 obj.push(("speakerPortrait".into(), default));
+            }
+            if let (Some(expression), Json::Object(obj)) = (defaults.expression, &mut fields) {
+                obj.push(("speakerExpression".into(), expression.into()));
             }
             fields
         })

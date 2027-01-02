@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "ktory-core"
 version = "0.7.0"
-source = "git+https://github.com/Kutinana/Ktory?rev=12aeedb3e98f08d3cffa7009340669eafe6877a0#12aeedb3e98f08d3cffa7009340669eafe6877a0"
+source = "git+https://github.com/Kutinana/Ktory?rev=69d3bbf5f6a405236d906ae1ce089ede131d1974#69d3bbf5f6a405236d906ae1ce089ede131d1974"
 
 [[package]]
 name = "ktory-core-host"

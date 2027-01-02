@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use ktory_core::ast::{Script, TagId, TagValue};
+use ktory_core::ast::{Script, Tag, TagId, TagValue};
 use ktory_core::dotnet::format_f64;
 use ktory_core::{DiagnosticCode, DiagnosticParams, ProjectContext, SyntaxError, json::Json};
 
@@ -92,33 +92,70 @@ fn argument_object(name: &str, positional: &[TagValue], named: &[(String, TagVal
     ])
 }
 
-// A directive does not inherit speaker tags. Include only the referenced
-// default portrait in the source file's scope, without dispatching it.
-pub(crate) fn speaker_portrait(script: &Script, id: TagId) -> Option<Json> {
+// Entry reads only the two visual defaults in this file's scope.
+#[derive(Default)]
+pub(crate) struct SpeakerDefaults {
+    pub portrait: Option<Json>,
+    pub expression: Option<String>,
+}
+
+pub(crate) fn speaker_defaults(script: &Script, id: TagId) -> SpeakerDefaults {
     let tag = &script[id];
     if !tag.name.eq_ignore_ascii_case("portraitEnter") {
-        return None;
+        return SpeakerDefaults::default();
     }
-    let TagValue::String(name) = tag
+    let Some(TagValue::String(name)) = tag
         .positional_args
         .first()
-        .or_else(|| ktory_core::ast::get_ci(&tag.named_args, "speaker"))?
+        .or_else(|| ktory_core::ast::get_ci(&tag.named_args, "speaker"))
     else {
-        return None;
+        return SpeakerDefaults::default();
     };
-    let speaker = script
+    let Some(speaker) = script
         .speaker_for_tag(id, name)
-        .filter(|s| s.id.as_deref() == Some(name.as_str()))?;
-    let portrait = speaker
-        .default_tags
-        .iter()
-        .map(|&id| &script[id])
-        .find(|tag| tag.name.eq_ignore_ascii_case("portrait"))?;
-    Some(argument_object(
-        &portrait.name,
-        &portrait.positional_args,
-        &portrait.named_args,
-    ))
+        .filter(|s| s.id.as_deref() == Some(name.as_str()))
+    else {
+        return SpeakerDefaults::default();
+    };
+    let defaults = speaker.default_tags.iter().map(|&id| &script[id]);
+    SpeakerDefaults {
+        portrait: defaults
+            .clone()
+            .find(|t| t.name.eq_ignore_ascii_case("portrait"))
+            .map(|t| argument_object(&t.name, &t.positional_args, &t.named_args)),
+        expression: defaults
+            .rev()
+            .find_map(|t| default_expression(t, name))
+            .map(str::to_owned),
+    }
+}
+
+// The last expression addressed to the declaring speaker is its own default.
+fn default_expression<'a>(tag: &'a Tag, speaker: &str) -> Option<&'a str> {
+    if !tag.name.eq_ignore_ascii_case("expression")
+        || !tag.duplicate_named_args.is_empty()
+        || tag.positional_args.len() > 2
+    {
+        return None;
+    }
+    let mut id = tag.positional_args.first();
+    let mut target = tag.positional_args.get(1);
+    for (k, v) in &tag.named_args {
+        if k.eq_ignore_ascii_case("id") && id.is_none() {
+            id = Some(v);
+        } else if k.eq_ignore_ascii_case("speaker") && target.is_none() {
+            target = Some(v);
+        } else {
+            return None;
+        }
+    }
+    if target.is_some_and(|s| !matches!(s, TagValue::String(name) if name == speaker)) {
+        return None;
+    }
+    match id? {
+        TagValue::String(value) if !value.trim().is_empty() => Some(value),
+        _ => None,
+    }
 }
 
 impl PreviewResult {
@@ -199,6 +236,7 @@ pub struct PreviewStageEvent {
     pub positional_args: Vec<Json>,
     pub named_args: Vec<(String, Json)>,
     pub speaker_portrait: Option<Json>,
+    pub speaker_expression: Option<String>,
     pub item_index: Option<i32>,
     pub after_item: i32,
     pub reached: bool,
@@ -350,6 +388,7 @@ impl PreviewStageEvent {
             ("atCurrent", self.at_current.into()),
         ]);
         fields.optional("speakerPortrait", self.speaker_portrait);
+        fields.optional("speakerExpression", self.speaker_expression);
         fields.finish()
     }
 }
