@@ -257,7 +257,7 @@ func singleQuoteRunEnd(text string, start, end int) int {
 }
 
 // Keep source comments outside the text ranges that translation can replace.
-// Core treats a double slash inside a double-quoted value or a URI as text.
+// Core treats a double slash inside a quoted tag value or a URI as text.
 func scriptSyntaxEnd(text string, start, end int) int {
 	comment, _ := scanScriptComment(text, start, end, false, 0)
 	return comment
@@ -265,7 +265,36 @@ func scriptSyntaxEnd(text string, start, end int) int {
 
 func scanScriptComment(text string, start, end int, rawText bool, openFence int) (int, int) {
 	quoted := false
+	depth := 0
 	for i := start; i < end; i++ {
+		if !quoted && openFence == 0 {
+			switch text[i] {
+			case '(':
+				name := i
+				for name > start && tagNameByte(text[name-1]) {
+					name--
+				}
+				if depth > 0 || name > start && text[name-1] == '.' {
+					depth++
+				}
+			case ')':
+				if depth > 0 {
+					depth--
+				}
+			case '\'':
+				if depth > 0 {
+					prev := trimSpaceEnd(text, start, i)
+					if prev > start && strings.ContainsRune("(,=:", rune(text[prev-1])) {
+						after := quotedEnd(text, i, end)
+						if after < 0 {
+							return end, 0
+						}
+						i = after - 1
+						continue
+					}
+				}
+			}
+		}
 		if rawText && text[i] == '\'' {
 			after := singleQuoteRunEnd(text, i, end)
 			width := after - i

@@ -80,6 +80,12 @@ func TestScriptTokenKinds(t *testing.T) {
 			plain("  "), {".wait", ScriptTokenTagName, Timing}, punct("("), {"seconds", ScriptTokenArgKey, Timing}, punct("="),
 			{"1.5", ScriptTokenArgValue, Timing}, punct(")"), plain(" "), comment("// 注"),
 		}},
+		{"parameterized tag value", "", []scriptTokenPart{
+			punct("#"), {".cue", ScriptTokenTagName, Other}, punct("("), {"animation", ScriptTokenArgKey, Other}, punct("="),
+			{"fade", ScriptTokenArgValue, Other}, punct("("), {"from", ScriptTokenArgKey, Other}, punct("="),
+			{"0.5", ScriptTokenArgValue, Other}, punct(","), plain(" "), {"标签", ScriptTokenArgKey, Other}, punct("="),
+			{`"a,b)"`, ScriptTokenArgValue, Other}, punct("))"), {".next", ScriptTokenTagName, Timing},
+		}},
 		{"instruction", "", []scriptTokenPart{
 			punct("#"), {".bg", ScriptTokenTagName, Visual}, punct("("), {"cliff", ScriptTokenArgValue, Visual}, punct(")"),
 			{".bgPan", ScriptTokenTagName, Visual}, punct("("), {"down", ScriptTokenArgValue, Visual}, punct(","), plain(" "),

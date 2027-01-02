@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"ktorium/internal/tagdef"
 )
 
 // ScriptTokenKind identifies a script fragment independently of its visual style.
@@ -303,25 +305,34 @@ func (t *scriptTokenWriter) tag(text string, tag Tag) {
 	if nameEnd >= tag.End {
 		return
 	}
-	t.add(nameEnd, nameEnd+1, ScriptTokenPunctuation)
-	close := tag.End - 1
-	for at := nameEnd + 1; at < close; {
+	t.arguments(text, nameEnd, tag.End-1, tag.Category, false)
+}
+
+func (t *scriptTokenWriter) arguments(text string, open, close int, category TagCategory, inner bool) {
+	t.add(open, open+1, ScriptTokenPunctuation)
+	for at := open + 1; at < close; {
 		end := tagArgumentEnd(text, at, close, ",")
 		start, stop := skipSpace(text, at, end), trimSpaceEnd(text, at, end)
 		if start < stop {
 			separator := tagArgumentEnd(text, start, stop, "=:")
 			if separator < stop {
 				keyEnd := trimSpaceEnd(text, start, separator)
-				if validTagName(text[start:keyEnd]) {
-					t.addCategory(start, keyEnd, ScriptTokenArgKey, tag.Category)
+				key := text[start:keyEnd]
+				if inner && tagdef.ValidValueName(key) || !inner && validTagName(key) {
+					t.addCategory(start, keyEnd, ScriptTokenArgKey, category)
 					t.add(separator, separator+1, ScriptTokenPunctuation)
 					start = skipSpace(text, separator+1, stop)
 				} else {
 					start = stop // Leave the unrecognized argument as text.
 				}
 			}
-			if start < stop && scriptTagValue(text, start, stop) {
-				t.addCategory(start, stop, ScriptTokenArgValue, tag.Category)
+			if start < stop {
+				if name := tagdef.ValueName(text[start:stop]); !inner && name != "" && argumentsEnd(text, start+len(name), stop) == stop {
+					t.addCategory(start, start+len(name), ScriptTokenArgValue, category)
+					t.arguments(text, start+len(name), stop-1, category, true)
+				} else if scriptTagValue(text, start, stop) {
+					t.addCategory(start, stop, ScriptTokenArgValue, category)
+				}
 			}
 		}
 		if end < close {
@@ -329,7 +340,7 @@ func (t *scriptTokenWriter) tag(text string, tag Tag) {
 		}
 		at = end + 1
 	}
-	t.add(close, tag.End, ScriptTokenPunctuation)
+	t.add(close, close+1, ScriptTokenPunctuation)
 }
 
 func scriptTagValue(text string, start, end int) bool {

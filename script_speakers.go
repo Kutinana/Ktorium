@@ -342,6 +342,21 @@ func (e *Editor) RenameScriptSpeaker(key int, id string) error {
 			edits = append(edits, sourceEdit{start: use.start, end: use.end, text: reference})
 		}
 	}
+	// Stage references use the canonical ID. Keep display aliases, asset
+	// IDs and identically named fields inside presets untouched.
+	if item.ID != "" && id != "" {
+		for i := range e.Script.Lines {
+			for _, tag := range SourceLineTags(e.Text, e.Script.Lines, i) {
+				if !strings.EqualFold(tag.Name, "portraitEnter") && !strings.EqualFold(tag.Name, "portraitExit") {
+					continue
+				}
+				arg := parseAssetArgs(e.Text, tag, "speaker").id
+				if arg.present && arg.value == item.ID {
+					edits = append(edits, sourceEdit{start: arg.start, end: arg.end, text: portraitLiteral(id, arg.quote)})
+				}
+			}
+		}
+	}
 	e.applyScriptSettings(edits...)
 	return nil
 }

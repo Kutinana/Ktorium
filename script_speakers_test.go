@@ -296,3 +296,21 @@ func TestChangingSpeakerLanguageEditsOnlyTheSourceKey(t *testing.T) {
 		t.Fatalf("the display name did not move: %v", names)
 	}
 }
+
+func TestRenameSpeakerUpdatesStageIDsInSingleEdit(t *testing.T) {
+	const before = `@speaker old: zh=祥子
+  .portrait(old, left)
+#.portraitEnter("old", id=old, animation=memory(speaker=old))
+old: hello
+#.portraitExit(speaker=old).portraitExit()`
+	e := NewEditor(before)
+	if err := e.RenameScriptSpeaker(e.ScriptSpeakers()[0].Key, "saki"); err != nil {
+		t.Fatal(err)
+	}
+	const want = `@speaker saki: zh=祥子
+  .portrait(old, left)
+#.portraitEnter("saki", id=old, animation=memory(speaker=old))
+saki: hello
+#.portraitExit(speaker=saki).portraitExit()`
+	checkSpeakerEdit(t, e, before, want)
+}

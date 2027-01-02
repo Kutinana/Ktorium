@@ -700,7 +700,8 @@ func quotedEnd(text string, start, end int) int {
 }
 
 func tagCategory(name string) TagCategory {
-	if strings.EqualFold(name, "bgClear") || strings.EqualFold(name, "bgPan") {
+	if strings.EqualFold(name, "bgClear") || strings.EqualFold(name, "bgPan") ||
+		strings.EqualFold(name, "portraitEnter") || strings.EqualFold(name, "portraitExit") {
 		return Visual
 	}
 	switch name {

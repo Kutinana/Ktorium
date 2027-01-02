@@ -228,7 +228,7 @@ func parseAssetArgs(text string, tag Tag, parameter string) portraitArgs {
 				slot = &a.side
 			}
 			from = skipSpace(text, delimiter+1, to)
-		} else {
+		} else if parameter == "speaker" || !strings.EqualFold(tag.Name, "portraitEnter") {
 			switch position {
 			case 0:
 				slot = &a.id
@@ -259,6 +259,9 @@ func tagArgumentEnd(text string, start, end int, separators string) int {
 			}
 			at = after - 1
 		case '(':
+			if strings.ContainsRune(separators, '(') {
+				return at
+			}
 			after := argumentsEnd(text, at, end)
 			if after < 0 {
 				return end
